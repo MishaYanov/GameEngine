@@ -24,6 +24,8 @@ use std::{
 use tauri::{Emitter, State, WebviewWindow};
 mod agent_context;
 pub use agent_context::*;
+mod agent_proposals;
+pub use agent_proposals::*;
 mod agent_session;
 pub use agent_session::*;
 mod mcp_access;
@@ -52,6 +54,8 @@ mod animator;
 pub use animator::*;
 mod controls_graph;
 pub use controls_graph::*;
+mod ui_document;
+pub use ui_document::*;
 mod authored_clip;
 pub use authored_clip::*;
 mod clip_timeline;
@@ -326,6 +330,7 @@ impl ModelAssetDto {
 				runtime::asset_catalog::AssetKind::AnimatorGraph => "animator_graph",
 				runtime::asset_catalog::AssetKind::AnimationClip => "animation_clip",
 				runtime::asset_catalog::AssetKind::ControlsGraph => "controls_graph",
+				runtime::asset_catalog::AssetKind::UiDocument => "ui_document",
 				runtime::asset_catalog::AssetKind::InputActions => "input_actions",
 				runtime::asset_catalog::AssetKind::Texture => "texture",
 				runtime::asset_catalog::AssetKind::RustScript => "rust_script",

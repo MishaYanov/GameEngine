@@ -1,12 +1,18 @@
-import {DestroyRef, effect, inject, Injectable, signal, untracked} from '@angular/core';
+import {computed, DestroyRef, effect, inject, Injectable, linkedSignal, signal, untracked} from '@angular/core';
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
 import {EditorService} from '../../../../core/editor/editor.service';
+import type {Vec3} from '../../../../core/editor/editor.models';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
+import {WORKSPACE_LAYOUT_SCOPE} from '../../../../shared/services/layout-preferences-storage';
 import type {AgentSelectionContext} from './agent-selection-context';
+import {
+    EMPTY_AGENT_BRIEF, MAX_AGENT_PROMPT, MAX_BRIEF_FIELD, readAgentTask,
+    type AgentAssetTarget, type AgentCheckStatus, type AgentIntent, type AgentPlayObservation, type AgentTask, type CreationBrief,
+} from './agent-task.models';
 
 const STREAM_EVENT = 'editor-agent-session';
-const MAX_QUESTION = 512;
+const TASK_STORAGE_PREFIX = 'game-engine.editor.agent-task.v1.';
 const MAX_ANSWER = 32_768;
 
 export interface AgentReference {
@@ -35,6 +41,9 @@ export interface AgentAnswer {
     readonly id: string;
     readonly question: string;
     readonly selection: AgentSelectionContext | null;
+    readonly requestScope: {readonly sceneId: string; readonly revision: number};
+    readonly asset: AgentAssetTarget | null;
+    readonly intent: AgentIntent;
     readonly text: string;
     readonly references: readonly AgentReference[];
     readonly status: 'starting' | 'streaming' | FinishStatus;
@@ -53,12 +62,46 @@ export class AgentDrawerService {
     private readonly editor = inject(EditorService);
     private readonly viewport = inject(ViewportEditorService);
     private readonly destroy = inject(DestroyRef);
+    private readonly taskScope = inject(WORKSPACE_LAYOUT_SCOPE, {optional: true});
+    readonly playMoment = linkedSignal({
+        source: this.editor.workspaceGeneration,
+        computation: (): string | null => null,
+    });
+    private readonly markScope = computed(() => JSON.stringify([
+        this.editor.workspaceGeneration(), this.editor.snapshot()?.active_scene_id,
+    ]));
+    private readonly sceneMarks = linkedSignal({source: this.markScope, computation: (): readonly Vec3[] => []});
+    readonly markedPoints = this.sceneMarks.asReadonly();
+    private readonly projectDraft = linkedSignal({
+        source: this.editor.workspaceGeneration,
+        computation: () => ({question: '', asset: null} as {question: string; asset: AgentAssetTarget | null}),
+    });
+    readonly question = computed(() => this.projectDraft().question);
+    readonly asset = computed(() => this.projectDraft().asset);
+    readonly task = linkedSignal({
+        source: () => [this.editor.workspaceGeneration(), this.taskStorageKey()] as const,
+        computation: ([generation, key], previous): AgentTask => {
+            if (previous?.source[0] === generation && Object.values(previous.value.brief).some(Boolean)) {
+                return previous.value;
+            }
+            if (key) {
+                const stored = this.loadTask(key);
+                if (stored) return stored;
+            }
+            return previous?.source[0] === generation ? previous.value : {brief: EMPTY_AGENT_BRIEF, check: 'unrun'};
+        },
+    });
+    readonly canSaveTask = computed(() => this.taskStorageKey() !== null);
+    readonly taskNotice = signal<string | null>(null);
     private readonly history = signal<readonly AgentAnswer[]>([]);
     readonly answers = this.history.asReadonly();
     private readonly active = signal<ActiveQuestion | null>(null);
     readonly running = this.active.asReadonly();
     readonly failure = signal<string | null>(null);
     private ready: Promise<boolean> | null = null;
+    private frame: number | null = null;
+    private pendingText = '';
+    private playCapture = 0;
     private release: (() => void) | null = null;
     private scope = this.editor.workspaceGeneration();
 
@@ -73,6 +116,7 @@ export class AgentDrawerService {
                 if (changed) {
                     this.scope = scope;
                     this.failure.set(null);
+                    this.taskNotice.set(null);
                     this.history.set([]);
                 }
             });
@@ -83,13 +127,115 @@ export class AgentDrawerService {
         });
     }
 
-    async start(question: string, selection: AgentSelectionContext | null): Promise<boolean> {
-        const prompt = question.trim();
+    markScenePoint(scope: {workspaceGeneration: number; sceneId: string}, position: Vec3): boolean {
+        const snapshot = this.editor.snapshot();
+        if (scope.workspaceGeneration !== this.editor.workspaceGeneration() || snapshot?.mode !== 'edit' ||
+            snapshot.active_scene_id !== scope.sceneId || !position.every(Number.isFinite)) return false;
+        const point: Vec3 = [...position];
+        this.sceneMarks.update(points => points.length === 1 ? [points[0], point] : [point]);
+        return true;
+    }
+
+    clearMarks(): void {
+        this.sceneMarks.set([]);
+    }
+
+    async observePlay(target: string): Promise<void> {
+        const before = this.editor.snapshot();
+        const workspace_generation = this.viewport.state()?.workspace_generation;
+        const generation = this.editor.workspaceGeneration();
+        const query = target.trim();
+        if (!before || before.mode !== 'play' || workspace_generation == null || !query || query.length > 120) return;
+        const request = ++this.playCapture;
+        const current = () => !this.destroy.destroyed && request === this.playCapture &&
+            this.editor.workspaceGeneration() === generation && this.viewport.state()?.workspace_generation === workspace_generation;
+        this.taskNotice.set('Reading Play state…');
+        try {
+            const result = await invoke<AgentPlayObservation>('editor_agent_play_observation', {
+                request: {workspace_generation, revision: before.revision, query},
+            });
+            if (!current()) return;
+            if (result.targets.length !== 1 || result.truncated) {
+                this.taskNotice.set(result.targets.length
+                    ? 'More than one object matches. Use its exact object ID.' : 'No Play object matches that target.');
+                return;
+            }
+            const object = result.targets[0];
+            this.playMoment.set(
+                'Tick ' + result.simulation_tick + ', ' + object.path + ' [' + object.key + '], local XYZ ' +
+                object.position.map(value => value.toFixed(2)).join(', '),
+            );
+            this.taskNotice.set('Play observation attached.');
+        } catch (error) {
+            if (current()) this.taskNotice.set(agentError(error));
+        }
+    }
+
+    setQuestion(question: string): void {
+        this.projectDraft.update(draft => ({...draft, question: question.slice(0, MAX_AGENT_PROMPT)}));
+    }
+
+    setAsset(asset: AgentAssetTarget | null): void {
+        this.projectDraft.update(draft => ({...draft, asset: asset ? {...asset} : null}));
+    }
+
+    updateBrief(field: keyof CreationBrief, value: string): void {
+        const bounded = value.slice(0, MAX_BRIEF_FIELD);
+        this.task.update(task => ({
+            brief: {...task.brief, [field]: bounded},
+            check: field === 'doneWhen' ? 'unrun' : task.check,
+        }));
+    }
+
+    setCheck(check: AgentCheckStatus): void {
+        if (this.task().brief.doneWhen.trim()) this.task.update(task => ({...task, check}));
+    }
+
+    saveTask(): void {
+        const key = this.taskStorageKey();
+        if (!key) return;
+        try {
+            globalThis.localStorage.setItem(key, JSON.stringify(this.task()));
+            this.taskNotice.set('Task saved for this project.');
+        } catch {
+            this.taskNotice.set('Task storage is unavailable.');
+        }
+    }
+
+    forgetTask(): void {
+        const key = this.taskStorageKey();
+        try {
+            if (key) globalThis.localStorage.removeItem(key);
+            this.task.set({brief: EMPTY_AGENT_BRIEF, check: 'unrun'});
+            this.taskNotice.set('Task cleared.');
+        } catch {
+            this.taskNotice.set('The saved task could not be removed.');
+        }
+    }
+
+    private taskStorageKey(): string | null {
+        const scope = this.taskScope?.();
+        return typeof scope === 'string' && /^[0-9a-f]{64}$/.test(scope) ? TASK_STORAGE_PREFIX + scope : null;
+    }
+
+    private loadTask(key: string): AgentTask | null {
+        try {
+            const value = globalThis.localStorage.getItem(key);
+            return value ? readAgentTask(JSON.parse(value) as unknown) : null;
+        } catch {
+            return null;
+        }
+    }
+
+    async start(
+        question: string, selection: AgentSelectionContext | null, fullPrompt = question, intent: AgentIntent = 'explain',
+    ): Promise<boolean> {
+        const prompt = fullPrompt.trim();
         const snapshot = this.editor.snapshot();
         const native = this.viewport.state()?.workspace_generation;
         const scope = this.editor.workspaceGeneration();
         if (!this.editor.nativeAvailable || !snapshot || native === undefined || native === null || this.active() ||
-            this.destroy.destroyed || !prompt || [...prompt].length > MAX_QUESTION) return false;
+            this.destroy.destroyed || !question.trim() || !prompt || [...prompt].length > MAX_AGENT_PROMPT) return false;
         if (selection && (selection.subject.scope.workspaceGeneration !== scope ||
             selection.subject.scope.nativeGeneration !== native ||
             selection.subject.scope.revision !== snapshot.revision)) {
@@ -102,7 +248,9 @@ export class AgentDrawerService {
         this.failure.set(null);
         this.active.set(request);
         this.history.update(history => [...history.slice(-11), {
-            id: request.id, status: 'starting', selection: captured, question: prompt, text: '', references: [],
+            id: request.id, status: 'starting', selection: captured, question: question.trim(), text: '', references: [],
+            requestScope: {sceneId: snapshot.active_scene_id, revision: snapshot.revision},
+            asset: this.asset(), intent,
         }]);
         try {
             if (!await this.connect()) throw new Error('The native Agent event stream could not be opened.');
@@ -155,8 +303,8 @@ export class AgentDrawerService {
                 break;
             case 'delta':
                 if (typeof event.text === 'string') {
-                    this.update(request.id, answer => ({...answer,
-                        text: answer.text + event.text.slice(0, MAX_ANSWER - answer.text.length)}));
+                    this.pendingText += event.text.slice(0, MAX_ANSWER - this.pendingText.length);
+                    this.frame ??= globalThis.requestAnimationFrame(() => this.flushText(request));
                 }
                 break;
             case 'sources':
@@ -177,7 +325,17 @@ export class AgentDrawerService {
             request.native === this.viewport.state()?.workspace_generation;
     }
 
+    private flushText(request: ActiveQuestion): void {
+        if (this.frame !== null) globalThis.cancelAnimationFrame(this.frame);
+        this.frame = null;
+        const text = this.pendingText;
+        this.pendingText = '';
+        if (!text || this.active() !== request || !this.current(request)) return;
+        this.update(request.id, answer => ({...answer, text: answer.text + text.slice(0, MAX_ANSWER - answer.text.length)}));
+    }
+
     private finish(request: ActiveQuestion, status: FinishStatus, message?: string): void {
+        this.flushText(request);
         this.active.set(null);
         this.update(request.id, answer => ({...answer, status, message}));
     }

@@ -485,8 +485,25 @@ impl SimulationSession {
 	) -> Option<crate::runtime_lifecycle::RuntimeEntityHandle> {
 		self.lifecycle.handle(key)
 	}
+	/// Resolve a scene binding to a handle for its current live object.
+	pub fn runtime_handle_by_binding(
+		&self,
+		name: &str,
+	) -> Option<crate::runtime_lifecycle::RuntimeEntityHandle> {
+		self.runtime_handle(self.world.binding_key(name)?)
+	}
 	pub fn pending_runtime_spawns(&self) -> Vec<crate::runtime_lifecycle::RuntimeSpawnRequest> {
 		self.lifecycle.requests()
+	}
+	pub(crate) fn ui_motion(&self, key: &EntityKey, field: crate::ui_document::UiField) -> Option<crate::ui_document::UiValue> {
+		use crate::ui_document::{UiField, UiValue};
+		let state = self.characters.state(key)?;
+		let grounded = state.committed_grounded()?;
+		match field {
+			UiField::Grounded => Some(UiValue::Boolean(grounded)),
+			UiField::Speed => Some(UiValue::Number(state.motion(self.lifecycle.handle(key)?).planar_speed)),
+			UiField::Health => None,
+		}
 	}
 	pub fn character_motion(&self) -> Vec<crate::character_controller::CommittedMotion> {
 		self.characters

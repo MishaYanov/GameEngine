@@ -29,6 +29,7 @@ mod prefab;
 mod primitive;
 mod script;
 mod sky_panorama;
+mod ui_document;
 
 pub use animation_clip::{prepare_animation_clip, read_animation_clip};
 pub use animator::prepare_animator;
@@ -42,10 +43,14 @@ pub use particle_sprite::prepare_particle_sprite_import;
 use prefab::prefab_dependencies;
 pub use primitive::{PreparedPrimitive, prepare_primitive};
 pub use script::prepare_rust_script;
+pub use ui_document::prepare_ui_document;
 pub use sky_panorama::{prepare_sky_panorama_import, read_sky_panorama};
 
 const MAX_SOURCE: usize = 64 * 1024 * 1024;
 fn asset_byte_limit(kind: AssetKind) -> usize {
+	if kind == AssetKind::UiDocument {
+		return engine_core::ui_document::MAX_BYTES;
+	}
 	if kind == AssetKind::RustScript {
 		return engine_core::components::MAX_RUST_SCRIPT_BYTES;
 	}

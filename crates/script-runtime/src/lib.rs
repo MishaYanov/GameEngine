@@ -29,6 +29,10 @@ pub enum Hook<'a> {
 		target: &'a str,
 	},
 	Destroy,
+	WidgetMount,
+	WidgetBindingChanged,
+	WidgetActivate,
+	WidgetUnmount,
 }
 
 #[derive(Clone, Debug)]
@@ -53,6 +57,10 @@ pub enum ScriptCommand {
 	SetAnimatorBool { parameter: String, value: bool },
 	EmitParticleBurst { effect: String, position: [f32; 3] },
 	DestroyOwner,
+	SetWidgetOpacity(f32),
+	SetWidgetText(String),
+	SetWidgetVisible(bool),
+	ActivateWidgetAction,
 }
 
 #[derive(Clone, Default)]
@@ -214,6 +222,10 @@ fn request(
 		Hook::Action { .. } => 2,
 		Hook::Hit { .. } => 3,
 		Hook::Destroy => 4,
+		Hook::WidgetMount => 5,
+		Hook::WidgetBindingChanged => 6,
+		Hook::WidgetActivate => 7,
+		Hook::WidgetUnmount => 8,
 	});
 	data.long(context.tick);
 	data.float(context.step_seconds);
@@ -290,6 +302,10 @@ fn response(state: &mut ScriptState, output: &[u8]) -> Result<Vec<ScriptCommand>
 				position: output.vector()?,
 			},
 			3 => ScriptCommand::DestroyOwner,
+			6 => ScriptCommand::SetWidgetOpacity(output.float()?),
+			7 => ScriptCommand::SetWidgetText(output.text(512)?.to_owned()),
+			8 => ScriptCommand::SetWidgetVisible(output.boolean()?),
+			9 => ScriptCommand::ActivateWidgetAction,
 			_ => return Err("Unknown script command".into()),
 		});
 	}

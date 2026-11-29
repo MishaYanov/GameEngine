@@ -58,11 +58,13 @@ impl Worker {
 	}
 
 	pub(super) fn poll_gamepad(&mut self, now: Instant) -> Option<Instant> {
+		let ui_scope = self.ui_gamepad_scope();
+		let pause_ui = ui_scope.is_some();
 		let context = if self.active() && !self.failed && self.native_keyboard_focused() {
 			self.shared
 				.lock()
 				.ok()
-				.and_then(|guard| self.interaction.gamepad_context(guard.as_ref()?))
+				.and_then(|guard| self.interaction.gamepad_context(guard.as_ref()?, pause_ui))
 		} else {
 			None
 		};
@@ -72,10 +74,25 @@ impl Worker {
 		};
 		// XInput can query multiple slots on discovery. Never do that while
 		// holding the workspace lock used by document and simulation work.
-		if self.interaction.poll_gamepad(now) {
+		let changed = self.interaction.poll_gamepad(now);
+		if let Some(scope) = ui_scope {
+			let sample = self.interaction.ui_gamepad_sample();
+			let result = self
+				.gpu
+				.as_mut()
+				.filter(|gpu| gpu.generation == scope.workspace_generation)
+				.map(|gpu| {
+					gpu.authored_ui.fence_input(&scope.run);
+					gpu.authored_ui.gamepad(sample, pause_ui)
+				});
+			if result.is_some_and(|result| self.consume_ui_input(result, &scope)) {
+				return self.interaction.gamepad_deadline().or(Some(now + FRAME));
+			}
+		}
+		if changed {
 			let result = self.shared.lock().ok().and_then(|mut guard| {
 				let workspace = guard.as_mut()?;
-				let current = self.interaction.gamepad_context(workspace)?;
+				let current = self.interaction.gamepad_context(workspace, pause_ui)?;
 				if current != context {
 					self.interaction.reset_gamepad();
 				}

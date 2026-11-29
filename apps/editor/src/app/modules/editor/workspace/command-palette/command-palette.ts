@@ -16,7 +16,7 @@ const commandIds = (Object.keys(EDITOR_ACTIONS) as EditorActionId[]).filter(id =
                        [renderFields]="false" (closed)="runPending()">
             @if (open()) {
                 <editor-search-picker label="Search commands" placeholder="Type a command…"
-                                      [options]="commands()" [expanded]="true" [autofocus]="true"
+                                      [options]="commands()" [expanded]="true" [autofocus]="true" [rankLabels]="true"
                                       (picked)="choose($event)"/>
             }
         </editor-dialog>
@@ -25,6 +25,7 @@ const commandIds = (Object.keys(EDITOR_ACTIONS) as EditorActionId[]).filter(id =
 export class CommandPalette {
     readonly open = model(false);
     readonly canRun = input.required<(id: EditorActionId) => boolean>();
+    readonly disabledReason = input<(id: EditorActionId) => string>(() => 'Unavailable in this workspace');
     readonly commandRequested = output<EditorActionId>();
     protected readonly config: Config<DialogSettings> = {
         draggable: false, resizable: false, expandable: false, closeOnBackdrop: true,
@@ -35,12 +36,16 @@ export class CommandPalette {
             const shortcut = editorShortcutLabel(id);
             const disabled = !canRun(id);
             const action = EDITOR_ACTIONS[id];
-            const description = [shortcut, disabled ? 'Unavailable' : ''].filter(Boolean).join(' · ');
+            const category = {
+                editor: 'Workspace', create: 'Create', workspace: 'Editor', viewport: 'Scene view',
+            }[action.target];
+            const description = [category, shortcut, disabled ? this.disabledReason()(id) : '']
+                .filter(Boolean).join(' · ');
             return {
                 id,
                 label: action.label,
                 description,
-                keywords: id.replace(/[.-]/g, ' '),
+                keywords: [id.replace(/[._-]/g, ' '), 'aliases' in action && action.aliases].filter(Boolean).join(' '),
                 disabled,
             };
         });

@@ -15,6 +15,7 @@ export interface AgentSelectionContext {
     readonly subject: InspectorSubject;
     readonly label: string;
     readonly componentId?: string;
+    readonly breadcrumb?: string;
 }
 
 interface Candidate {
@@ -37,8 +38,20 @@ function candidate(
         componentIds: components?.map(record => record.id) ?? Object.values(legacyIds)};
 }
 
-function sceneCandidate(subject: InspectorSubject | null, object: SceneEntity | undefined): Candidate | null {
-    return candidate(subject, object, object?.component_views, object?.component_ids);
+function sceneCandidate(
+    subject: InspectorSubject | null, object: SceneEntity | undefined, entities: readonly SceneEntity[],
+): Candidate | null {
+    const entry = candidate(subject, object, object?.component_views, object?.component_ids);
+    if (!entry || !object) return null;
+    const ancestors = [object.name];
+    let parent = object.parent;
+    while (parent && ancestors.length < 16) {
+        const owner = entities.find(item => item.key === parent);
+        if (!owner) break;
+        ancestors.unshift(owner.name);
+        parent = owner.parent;
+    }
+    return {...entry, context: {...entry.context, breadcrumb: ancestors.length > 1 ? ancestors.join(' / ') : undefined}};
 }
 
 function identity(subject: InspectorSubject): string {
@@ -77,7 +90,8 @@ export class AgentSelectionContextService {
             if (!target || !this.currentScope(target.subject, scope)) return null;
             const result = target.subject.address.kind === 'prop' ?
                 this.propCandidate(target.subject) :
-                sceneCandidate(target.subject, snapshot.document.entities.find(entity => entity.key === target.ownerKey));
+                sceneCandidate(target.subject, snapshot.document.entities.find(entity => entity.key === target.ownerKey),
+                    snapshot.document.entities);
             return result ? {...result, context: {...result.context, componentId: target.componentId}} : null;
         }
         const inProp = this.views.propView() || (this.views.animationView() && this.views.animationOrigin() === 'prop');
@@ -91,7 +105,7 @@ export class AgentSelectionContextService {
         if (!subject || subject.address.kind === 'prop' || subject.address.scene !== snapshot.active_scene_id ||
             (subject.address.kind === 'scene' && subject.address.object !== object?.key) ||
             !this.currentScope(subject, scope)) return null;
-        return sceneCandidate(subject, object);
+        return sceneCandidate(subject, object, snapshot.document.entities);
     });
     private readonly pinnedLinkedTarget = computed<LinkedInspectorTarget | null>(() => {
         const pin = this.pin(), scope = this.scope(), snapshot = this.editor.snapshot();
@@ -120,14 +134,15 @@ export class AgentSelectionContextService {
         if (!object) return null;
         if (address.kind === 'scene') {
             if (linkedInspectorRoot(object, snapshot.document.entities)) return null;
-            return sceneCandidate(sceneInspectorSubject(snapshot, object.key, scope, original.access === 'scene-edit'), object);
+            return sceneCandidate(sceneInspectorSubject(snapshot, object.key, scope, original.access === 'scene-edit'),
+                object, snapshot.document.entities);
         }
         const current = this.live();
         if (current && identity(current.context.subject) === identity(original)) return current;
         const target = this.pinnedLinkedTarget();
         const subject = target ? linkedInspectorSubject(snapshot, target, this.pinnedLinkedAddress(),
             original.access === 'linked-overrides') : null;
-        return subject && identity(subject) === identity(original) ? sceneCandidate(subject, object) : null;
+        return subject && identity(subject) === identity(original) ? sceneCandidate(subject, object, snapshot.document.entities) : null;
     });
     private readonly selected = computed(() => this.pin() ? this.resolvedPin() : this.live());
     readonly context = computed(() => this.selected()?.context ?? null);
@@ -137,6 +152,10 @@ export class AgentSelectionContextService {
 
     setSceneSubject(read: () => InspectorSubject | null): void {
         this.sceneSubject.set(read);
+    }
+
+    followSelection(): void {
+        this.pin.set(null);
     }
 
     togglePin(): void {

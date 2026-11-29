@@ -73,8 +73,12 @@ export class ProjectSetup {
         if (this.form.invalid || !this.desktop) return;
         this.creating.set(true);
         this.error.set('');
-        this.openMessage.set(this.form.controls.template.value === 'blank'
-            ? 'Creating a blank project…' : 'Creating an editable copy of Cinder Oath…');
+        const template = this.form.controls.template.value;
+        this.openMessage.set({
+            blank: 'Creating a blank project…',
+            first_playable: 'Building the Key and Door starter…',
+            cinder_oath: 'Creating an editable copy of Cinder Oath…',
+        }[template]);
         this.form.disable();
         try {
             const values = this.form.getRawValue();

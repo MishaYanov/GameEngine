@@ -39,6 +39,12 @@ impl<'a> RenderObject<'a> {
 		self.transform.flags[0] |= 3;
 		self
 	}
+	/// Draw a textured screen-space quad with texture alpha and per-draw tint.
+	pub fn screen_ui(mut self) -> Self {
+		self.transform.flags[0] |= 2 | 2048;
+		self.shadow_caster = false;
+		self
+	}
 	/// Request depth-tested vertex markers for this object in an editor draw.
 	pub fn with_vertex_markers(mut self) -> Self {
 		self.vertex_markers = true;

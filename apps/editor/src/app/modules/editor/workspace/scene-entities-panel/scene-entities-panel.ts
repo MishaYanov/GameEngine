@@ -113,6 +113,7 @@ export class SceneEntitiesPanel {
     readonly selectionRequested = output<EntityKey>();
     readonly selectionSetRequested = output<readonly EntityKey[]>();
     readonly usagesRequested = output<EntityKey>();
+    readonly askAgentRequested = output<EntityKey>();
     readonly reparentRequested = output<HierarchyReparentRequest>();
     readonly folderRequested = output<HierarchyFolderCommand>();
     readonly creationRequested = output<HierarchyCreateRequest>();
@@ -150,6 +151,7 @@ export class SceneEntitiesPanel {
     private readonly viewportHeight = signal(280);
     private readonly drawer = viewChild(Drawer);
     private readonly tree = viewChild<ElementRef<HTMLElement>>('tree');
+    private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
     private readonly newFolder = viewChild<ElementRef<HTMLButtonElement>>('newFolder');
     private readonly injector = inject(Injector);
     private destroyed = false;
@@ -285,6 +287,10 @@ export class SceneEntitiesPanel {
                 this.focus(entityHierarchyKey(context.key));
                 this.selectionRequested.emit(context.key);
             }).build())
+        .action(ContextActionBuilder.create<EntityMenuContext>('entity.ask-agent', 'Ask Agent')
+            .icon('agent')
+            .enabledWhen(context => this.canUseEntityMenu(context))
+            .run(context => this.askAgentRequested.emit(context.key)).build())
         .action(ContextActionBuilder.create<EntityMenuContext>('entity.find-usages', 'Find Usages…')
             .icon('graph')
             .enabledWhen(context => this.canUseEntityMenu(context))
@@ -954,6 +960,14 @@ export class SceneEntitiesPanel {
         const selected = this.rows().slice(Math.min(anchor, destination), Math.max(anchor, destination) + 1);
         if (anchor > destination) selected.reverse();
         this.selectionSetRequested.emit(selected.flatMap(row => row.item.kind === 'entity' ? [row.item.entity.key] : []));
+    }
+
+    focusSearch(): void {
+        const drawer = this.drawer();
+        if (drawer && (drawer.collapsed() || !drawer.isExpanded())) {
+            drawer.config.update(config => ({...config, collapsed: false, expanded: true}));
+        }
+        afterNextRender(() => this.searchBox()?.nativeElement.focus({preventScroll: true}), {injector: this.injector});
     }
 
     private focus(key: HierarchyKey, select = false): void {

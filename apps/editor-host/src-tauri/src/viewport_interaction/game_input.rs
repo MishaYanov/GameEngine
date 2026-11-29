@@ -295,15 +295,26 @@ impl ViewportInteraction {
 	}
 
 	#[cfg(windows)]
-	pub(crate) fn gamepad_context(&self, workspace: &EditorWorkspace) -> Option<(u64, u64)> {
+	pub(crate) fn gamepad_context(
+		&self,
+		workspace: &EditorWorkspace,
+		pause_ui: bool,
+	) -> Option<(u64, u64)> {
 		let session = workspace.backend.session();
 		(self.game_keyboard_active()
 			&& self.keyboard_focused()
 			&& !self.preview_active()
 			&& self.generation == Some(workspace.generation)
 			&& session.is_playing()
-			&& !session.is_paused())
-		.then(|| (workspace.generation, session.revision()))
+			&& (!session.is_paused() || pause_ui))
+			.then(|| (workspace.generation, session.revision()))
+	}
+
+	#[cfg(windows)]
+	pub(crate) fn ui_gamepad_sample(&self) -> Option<runtime::input::PhysicalGamepadSample> {
+		self.play_gamepad
+			.connected()
+			.then(|| self.play_gamepad.sample())
 	}
 
 	#[cfg(windows)]

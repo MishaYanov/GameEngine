@@ -65,6 +65,7 @@ button:disabled {
   min-inline-size: 0;
   min-block-size: var(--layout-control-height);
   padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid transparent;
   border-radius: var(--radius-sm);
   cursor: var(--cursor-action);
   line-height: 1.35;
@@ -84,6 +85,11 @@ button:disabled {
   color: var(--color-text-disabled);
   cursor: default;
 }
+
+[aria-disabled='true'] .detail {
+  color: var(--color-text-secondary);
+}
+
 
 .detail,
 .empty {
@@ -127,14 +133,13 @@ button:disabled {
   }
 
   [role='option'] {
-    gap: 1px;
+    gap: 2px;
     align-content: center;
     border-inline-start: 2px solid transparent;
     border-radius: 0;
   }
 
   [role='option'][aria-selected='true'] {
-    border: 0;
     border-inline-start: 2px solid var(--color-selection-edge);
     background: var(--color-selected);
   }

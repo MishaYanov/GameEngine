@@ -2,9 +2,18 @@
     <section #content class="agent-content" aria-label="Agent guidance" tabindex="-1">
         <div class="selection-context">
             <div aria-live="polite">
-                @if (selection.context(); as current) {
+                @if (session.asset(); as asset) {
+                    <p>Asset reference</p>
+                    <p class="selection-label">{{ asset.label }}</p>
+                    <p>{{ asset.path }}</p>
+                } @else if (selection.context(); as current) {
                     <p>{{ selection.pinned() ? 'Pinned' : 'Following selection' }}</p>
-                    <p class="selection-label">{{ current.label }}</p>
+                    <p class="selection-label">{{ current.breadcrumb ?? current.label }}</p>
+                    @switch (current.subject.address.kind) {
+                        @case ('prop') { <p>Prop source</p> }
+                        @case ('linked') { <p>Linked Prop instance</p> }
+                        @case ('scene') { <p>Scene · {{ current.subject.address.scene }}</p> }
+                    }
                 } @else if (selection.pinnedLabel(); as label) {
                     <p>Pinned selection unavailable</p>
                     <p class="selection-label">{{ label }}</p>
@@ -12,7 +21,9 @@
                     <p>Select an object or Prop to work with it in context.</p>
                 }
             </div>
-            @if (selection.context() || selection.pinned()) {
+            @if (session.asset()) {
+                <button type="button" (click)="session.setAsset(null)">Remove Asset</button>
+            } @else if (selection.context() || selection.pinned()) {
                 <button type="button" [attr.aria-pressed]="selection.pinned()" (click)="selection.togglePin()">
                     {{ selection.pinned() ? 'Unpin' : 'Pin' }}
                 </button>

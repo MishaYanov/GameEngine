@@ -103,6 +103,14 @@ export class RuntimeInspector {
 		});
 	}
 
+    observationTarget(): string | null {
+        const page = this.result();
+        const status = this.viewport.gameStatus();
+        if (!page || !status || page.play_session_id !== status.play_session_id ||
+            page.scene_id !== status.scene_id || page.run_id !== status.run_id) return null;
+        return this.entity()?.handle.key ?? null;
+    }
+
 	protected selectEntity(key: string): void {
         if (key === this.selected()) return;
         this.selected.set(key);

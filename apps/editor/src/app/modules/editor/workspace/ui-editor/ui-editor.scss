@@ -1,0 +1,225 @@
+:host {
+    display: block;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    container-type: inline-size;
+}
+
+.ui-workspace {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.toolbar, .preview-toolbar, .commands, .palette {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2, .5rem);
+}
+
+.toolbar, .empty, .error {
+    padding: var(--space-2, .5rem);
+}
+
+.toolbar label, .preview-toolbar label, .check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2, .5rem);
+}
+
+.toolbar {
+    border-bottom: 1px solid var(--color-pane-edge);
+}
+
+.designer {
+    display: grid;
+    grid-template-columns: minmax(9rem, 14rem) minmax(16rem, 1fr) minmax(14rem, 19rem);
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+.hierarchy, .inspector, .preview {
+    padding: var(--space-2, .5rem);
+    min-width: 0;
+}
+
+.hierarchy, .inspector {
+    overflow: auto;
+}
+
+.hierarchy {
+    border-right: 1px solid var(--color-pane-edge);
+}
+
+.inspector {
+    border-left: 1px solid var(--color-pane-edge);
+}
+
+.hierarchy ul {
+    list-style: none;
+    padding: 0;
+}
+
+.hierarchy li > button {
+    text-align: start;
+    width: 100%;
+    overflow-wrap: anywhere;
+}
+
+h3 {
+    font-size: 1rem;
+    margin-block: .25rem .5rem;
+}
+
+fieldset {
+    display: grid;
+    gap: .4rem;
+    min-width: 0;
+    margin: 0 0 .75rem;
+    padding: .5rem;
+    border: 1px solid var(--color-pane-edge);
+}
+
+fieldset label:not(.check) {
+    display: grid;
+    gap: .15rem;
+}
+
+input, select, button {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.vector {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: .25rem;
+}
+
+.vector > span {
+    grid-column: 1 / -1;
+}
+
+.preview {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    gap: .5rem;
+    overflow: auto;
+}
+
+.preview-surface {
+    flex: 1;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    min-width: 0;
+    padding: .4rem;
+}
+
+.canvas {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    width: 100%;
+    background: #1b242e;
+    border: 1px solid #44586b;
+}
+
+.canvas-empty {
+    text-align: center;
+    color: #d6e5f4;
+}
+
+.widget {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: #17202b;
+    outline: 1px solid transparent;
+    font-size: clamp(.6rem, 1.5cqi, 1rem);
+    color: var(--widget-color);
+    cursor: move;
+    touch-action: none;
+}
+
+.widget:hover, .widget:focus-visible, .widget.selected, .hierarchy button[aria-pressed="true"] {
+    outline: 1px solid #9cf9eb;
+}
+
+.widget.panel, .widget.image {
+    background: var(--widget-color);
+    color: #101820;
+}
+
+.widget.label-widget, .widget.crosshair {
+    background: transparent;
+}
+
+.crosshair::before,
+.crosshair::after {
+    position: absolute;
+    background: var(--widget-color);
+    content: '';
+}
+
+.crosshair::before {
+    width: 100%;
+    height: max(1px, 10%);
+}
+
+.crosshair::after {
+    width: max(1px, 10%);
+    height: 100%;
+}
+
+.widget img {
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    pointer-events: none;
+}
+
+.bar {
+    align-self: stretch;
+    margin-inline-end: auto;
+    background: var(--widget-color);
+}
+
+.error {
+    color: var(--color-danger, #ef8a8a);
+}
+
+@container (max-width: 58rem) {
+    .designer {
+        grid-template-columns: minmax(8rem, 12rem) minmax(12rem, 1fr);
+        grid-template-rows: minmax(16rem, 1fr) auto;
+    }
+
+    .inspector {
+        grid-column: 1 / -1;
+        border-top: 1px solid var(--color-pane-edge);
+        border-left: 0;
+    }
+}
+
+@container (max-width: 32rem) {
+    .designer {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .hierarchy, .inspector {
+        overflow: visible;
+    }
+}

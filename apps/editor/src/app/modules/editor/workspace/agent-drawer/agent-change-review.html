@@ -1,0 +1,100 @@
+<details #review class="review" (toggle)="closePreview(review.open)">
+    <summary>Draft a scene edit</summary>
+    <div class="review-body">
+        <p>Move or rename a scene object, or add a point light. Review the change before applying it.</p>
+        @if (operationKind() !== 'create_point_light') {
+        <div class="search">
+            <label for="agent-target-query">Find target in this scene</label>
+            <input id="agent-target-query" #queryInput type="search" maxlength="120"
+                   [disabled]="pending() || !scope()" [value]="query()" (input)="setQuery(queryInput.value)"
+                   (keydown.enter)="find(); $event.preventDefault()" placeholder="Name, path, or object ID">
+            <button type="button" (click)="find()" [disabled]="pending() || !scope()">Find</button>
+        </div>
+        @if (hasSearch()) {
+            @if (matches().length) {
+                <ul class="targets" aria-label="Matching scene objects">
+                    @for (target of matches(); track target.key) {
+                        <li>
+                            <label>
+                                <input type="checkbox" #picked [checked]="selection().includes(target.key)"
+                                       [disabled]="pending() || !target.editable" (change)="pick(target.key, picked.checked)">
+                                <span>
+                                    <strong>{{ target.name }}</strong>
+                                    <small>{{ target.path }} · {{ target.key }}</small>
+                                    @if (!target.editable) { <small>Read only</small> }
+                                </span>
+                            </label>
+                            <button type="button" (click)="showTarget(target)" [disabled]="pending()"
+                                    [attr.aria-label]="'Show ' + target.name + ' at ' + target.path">Show</button>
+                        </li>
+                    }
+                </ul>
+                @if (truncated()) { <p>More matches exist. Enter a longer name or path.</p> }
+            } @else {
+                <p>No objects match this search.</p>
+            }
+        }
+        }
+        <label for="agent-edit-operation">Change</label>
+        <select id="agent-edit-operation" #kind [disabled]="pending() || !scope()" [value]="operationKind()"
+                (change)="setKind(kind.value)">
+            <option value="move_by">Offset local position</option>
+            <option value="move_to">Set local position</option>
+            <option value="rename">Rename</option>
+            <option value="create_point_light">Create point light</option>
+        </select>
+        @if (operationKind() === 'create_point_light') {
+            <label for="agent-light-name">Light name</label>
+            <input id="agent-light-name" #name [disabled]="pending() || !scope()"
+                   maxlength="128" [value]="lightName()" (input)="setLightName(name.value)">
+        }
+        <label for="agent-edit-value">
+            @switch (operationKind()) {
+                @case ('rename') { New name }
+                @case ('create_point_light') { World X, Y, Z }
+                @default { Local X, Y, Z }
+            }
+        </label>
+        <input id="agent-edit-value" #editValue [disabled]="pending() || !scope()" [value]="value()"
+               maxlength="128" (input)="setValue(editValue.value)"
+               [placeholder]="operationKind() === 'rename' ? 'New object name' : '1, 0, 0'">
+        <div class="controls">
+            @if (operationKind() === 'create_point_light' && markedPoints().length) {
+                <button type="button" [disabled]="pending()" (click)="useMark()">Use Marked Point</button>
+            }
+            <button type="button" (click)="preview()" [disabled]="!canPreview()">Preview Changes</button>
+        </div>
+        @if (proposal(); as current) {
+            <section class="proposal" aria-label="Proposed scene changes">
+                <h3>Review Changes</h3>
+                @if (constraint().trim()) { <p><strong>Keep</strong> · {{ constraint() }}</p> }
+                @if (!proposalCurrent()) {
+                    <p role="status">The scene changed. Find the objects again to refresh this preview.</p>
+                }
+                <ul class="changes">
+                    @for (change of current.changes; track change.key) {
+                        <li>
+                            <strong>{{ change.name }}</strong>
+                            <small>{{ change.path }}</small>
+                            <dl>
+                                @if (change.before; as before) {
+                                    <div><dt>Before</dt><dd>{{ before.name }} · {{ position(before.position) }}</dd></div>
+                                } @else {
+                                    <div><dt>Before</dt><dd>New light</dd></div>
+                                }
+                                <div><dt>After</dt><dd>{{ change.after.name }} · {{ position(change.after.position) }}</dd></div>
+                            </dl>
+                        </li>
+                    }
+                </ul>
+                <div class="controls">
+                    <button type="button" (click)="apply()" [disabled]="pending() || !proposalCurrent()">Apply Changes</button>
+                    <button type="button" (click)="resetReview()" [disabled]="pending()">Discard Preview</button>
+                </div>
+            </section>
+        }
+        @if (pending()) { <p role="status">Checking the current scene…</p> }
+        @if (notice(); as message) { <p role="status">{{ message }}</p> }
+        @if (error(); as message) { <p role="alert">{{ message }}</p> }
+    </div>
+</details>

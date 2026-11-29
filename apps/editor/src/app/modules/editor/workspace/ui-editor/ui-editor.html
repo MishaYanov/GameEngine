@@ -1,0 +1,273 @@
+<section class="ui-workspace" aria-label="Game UI editor">
+    <header class="toolbar">
+        <label>Document
+            <select #asset [disabled]="workspace.pending() || workspace.refreshing()" (change)="open(asset.value); asset.value = workspace.asset()?.id ?? ''">
+                <option value="" [selected]="!workspace.asset()">Choose a UI Document</option>
+                @for (item of workspace.catalog(); track item.id) {
+                    <option [value]="item.id" [selected]="workspace.asset()?.id === item.id">{{ item.path }}</option>
+                }
+            </select>
+        </label>
+        <button type="button" (click)="workspace.startNew()" [disabled]="workspace.pending()">New UI Document</button>
+        @if (workspace.document()) {
+            @if (!workspace.asset()) {
+                <label>Asset path
+                    <input #path [value]="workspace.path()" (input)="workspace.path.set(path.value)"
+                           [disabled]="workspace.pending()" maxlength="512">
+                </label>
+            }
+            <button type="button" (click)="workspace.undo()" [disabled]="!workspace.canUndo()">Undo</button>
+            <button type="button" (click)="workspace.redo()" [disabled]="!workspace.canRedo()">Redo</button>
+            <button type="button" (click)="workspace.save()" [disabled]="!workspace.canSave()">Save UI Document</button>
+            @if (workspace.canSaveProject()) {
+                <button type="button" (click)="workspace.saveProject()">Save Project</button>
+            }
+            @if (workspace.asset(); as current) {
+                <label>Screen
+                    <select #slot [disabled]="workspace.pending()" [value]="workspace.slot()" (change)="workspace.chooseSlot(slot.value)">
+                        <option value="hud">HUD</option>
+                        <option value="pause">Pause Menu</option>
+                    </select>
+                </label>
+                @if (workspace.assignedId() === current.id) {
+                    <button type="button" (click)="workspace.assign(null)" [disabled]="workspace.pending()">Clear screen</button>
+                } @else {
+                    <button type="button" (click)="workspace.assign(current.id)"
+                            [disabled]="workspace.pending() || workspace.dirty()">Assign to screen</button>
+                }
+            }
+        }
+        @if (workspace.status(); as status) { <span role="status">{{ status }}</span> }
+        @if (workspace.dirty()) { <span role="status">Unsaved UI changes</span> }
+        @if (workspace.pending()) { <span role="status">Workingâ€¦</span> }
+    </header>
+    @if (workspace.error(); as error) { <p class="error" role="alert">{{ error }}</p> }
+    @if (workspace.document()) {
+        <div class="designer">
+            <section aria-label="Widget hierarchy" class="hierarchy">
+                <h3>Widgets</h3>
+                <div class="palette">
+                    @for (kind of kinds; track kind[0]) {
+                        <button type="button" [disabled]="!workspace.canAdd()" (click)="workspace.add(kind[0])"
+                                [attr.aria-label]="'Add ' + kind[1]">{{ kind[1] }}</button>
+                    }
+                </div>
+                <ul aria-label="Document widgets">
+                    @for (row of workspace.hierarchy(); track row.widget.id) {
+                        <li [style.padding-inline-start.rem]="row.depth * .7">
+                            <button type="button" (click)="workspace.selection.set(row.widget.id)"
+                                    [attr.aria-pressed]="workspace.selection() === row.widget.id" [title]="row.widget.id"
+                                    [editorContextMenu]="widgetMenu(row.widget)" [editorContextMenuLabel]="row.widget.label + ' actions'">
+                                {{ row.widget.label }}
+                            </button>
+                        </li>
+                    }
+                </ul>
+            </section>
+            <section class="preview" aria-label="Canvas preview">
+                <div class="preview-toolbar">
+                    <label>Aspect ratio
+                        <select #aspect [value]="previewSize()" (change)="cancelDrag(); previewSize.set(+aspect.value)">
+                            @for (size of extents; track size.name; let index = $index) {
+                                <option [value]="index">{{ size.name }}</option>
+                            }
+                        </select>
+                    </label>
+                    <details>
+                        <summary>Preview values</summary>
+                        <label>Health
+                            <input #health type="range" min="0" max="100" [value]="previewHealth()"
+                                   (input)="previewHealth.set(health.valueAsNumber)">
+                            {{ previewHealth() }} / 100
+                        </label>
+                        <label>Grounded
+                            <input #grounded type="checkbox" [checked]="previewGrounded()" (change)="previewGrounded.set(grounded.checked)">
+                        </label>
+                        <label>Speed
+                            <input #speed type="range" min="0" max="10" [value]="previewSpeed()"
+                                   (input)="previewSpeed.set(speed.valueAsNumber)">
+                            {{ previewSpeed() }} m/s
+                        </label>
+                    </details>
+                </div>
+                @if (imageError(); as error) { <p class="error" role="status">{{ error }}</p> }
+                @if (previewError(); as error) { <p class="error" role="status">{{ error }}</p> }
+                <div class="preview-surface">
+                    <div #canvas class="canvas" [style.aspect-ratio]="extent().width + ' / ' + extent().height">
+                        @for (widget of drawOrder(); track widget.id) {
+                            @if (bounds(widget); as box) {
+                                <button type="button" class="widget" [class.selected]="workspace.selection() === widget.id"
+                                        [class.panel]="widget.kind === 'panel'" [class.image]="widget.kind === 'image'"
+                                        [class.crosshair]="widget.kind === 'crosshair' && !(widget.image && imageSources().has(widget.image))"
+                                        [class.label-widget]="widget.kind === 'label'"
+                                        [attr.aria-label]="widget.label" [attr.aria-pressed]="workspace.selection() === widget.id"
+                                        [editorContextMenu]="widgetMenu(widget)" [editorContextMenuLabel]="widget.label + ' actions'"
+                                        [style.left.%]="box[0]" [style.top.%]="box[1]"
+                                        [style.width.%]="box[2]" [style.height.%]="box[3]" [style.--widget-color]="tint(widget)"
+                                        [style.clip-path]="clipping(widget)"
+                                        (click)="workspace.selection.set(widget.id)"
+                                        (pointerdown)="beginDrag($event, widget, canvas)" (pointermove)="advanceDrag($event)"
+                                        (pointerup)="finishDrag($event)" (pointercancel)="cancelDrag()"
+                                        (lostpointercapture)="cancelDrag()" (keydown)="canvasKey($event, widget)">
+                                    @switch (widget.kind) {
+                                        @case ('label') { <span>{{ previewLabel(widget) }}</span> }
+                                        @case ('button') { <span>{{ previewLabel(widget) }}</span> }
+                                        @case ('image') {
+                                            @if (widget.image && imageSources().get(widget.image); as url) {
+                                                <img alt="" [src]="url" [style.opacity]="widget.color[3]">
+                                            } @else {
+                                                <span>{{ widget.label }}</span>
+                                            }
+                                        }
+                                        @case ('crosshair') {
+                                            @if (widget.image && imageSources().get(widget.image); as url) {
+                                                <img alt="" [src]="url" [style.opacity]="widget.color[3]">
+                                            }
+                                        }
+                                        @case ('progress_bar') { <span class="bar" [style.width.%]="previewValue(widget) * 100"></span> }
+                                    }
+                                </button>
+                            }
+                        } @empty {
+                            <p class="canvas-empty">Add a widget to start designing.</p>
+                        }
+                    </div>
+                </div>
+            </section>
+            <section aria-label="Widget Inspector" class="inspector">
+                <h3>Inspector</h3>
+                @if (workspace.selected(); as widget) {
+                    <fieldset [disabled]="workspace.pending()">
+                        <legend>Layout</legend>
+                        <label>Name
+                            <input #name [value]="widget.label" maxlength="80"
+                                   (change)="name.value.trim() ? workspace.updateWidget(widget.id, {label: name.value.trim()}) : name.value = widget.label">
+                        </label>
+                        <label>Parent
+                            <select #parent [value]="widget.parent ?? ''"
+                                    (change)="workspace.updateWidget(widget.id, {parent: parent.value || undefined})">
+                                <option value="" [selected]="!widget.parent">Canvas</option>
+                                @for (item of workspace.validParents(); track item.id) {
+                                    <option [value]="item.id" [selected]="item.id === widget.parent">{{ item.label }}</option>
+                                }
+                            </select>
+                        </label>
+                        <div class="commands" role="group" aria-label="Position in parent">
+                            @for (position of positions; track position.label) {
+                                <button type="button" [disabled]="dragging()"
+                                        (click)="placeWidget(widget, position.point)">{{ position.label }}</button>
+                            }
+                        </div>
+                        @for (field of fields; track field.key) {
+                            <div class="vector" role="group" [attr.aria-label]="field.name">
+                                <span>{{ field.name }}</span>
+                                @for (axis of axes; track axis) {
+                                    <label>{{ axis === 0 ? 'X' : 'Y' }}
+                                        <input #number type="number" [min]="field.min" [max]="field.max" [step]="field.step"
+                                               [attr.aria-label]="field.name + (axis === 0 ? ' X' : ' Y')"
+                                               [value]="(field.key === 'offset' ? liveOffset() : widget[field.key] ?? widget.anchor)[axis]"
+                                               [readOnly]="dragging()"
+                                               (change)="changeLayout(widget, field.key, axis, number.valueAsNumber)">
+                                    </label>
+                                }
+                            </div>
+                        }
+                        @if (widget.kind === 'panel') {
+                            <div class="commands" aria-label="Arrange panel children">
+                                <button type="button" (click)="workspace.arrangeStack(widget, 1)">Stack vertically</button>
+                                <button type="button" (click)="workspace.arrangeStack(widget, 0)">Stack horizontally</button>
+                            </div>
+                        }
+                        <div class="commands" role="group" aria-label="Widget actions">
+                            <button type="button" [disabled]="!workspace.canMove(widget, 1)"
+                                    (click)="workspace.move(widget, 1)">Bring Forward</button>
+                            <button type="button" [disabled]="!workspace.canMove(widget, -1)"
+                                    (click)="workspace.move(widget, -1)">Send Backward</button>
+                            <button type="button" (click)="workspace.duplicate(widget)">Duplicate</button>
+                            <button type="button" (click)="workspace.delete(widget)">Delete</button>
+                        </div>
+                    </fieldset>
+                    <fieldset [disabled]="workspace.pending()">
+                        <legend>Appearance</legend>
+                        <label class="check">Visible
+                            <input #visible type="checkbox" [checked]="widget.visible !== false"
+                                   (change)="workspace.updateWidget(widget.id, {visible: visible.checked})">
+                        </label>
+                        <label>Tint
+                            <input #tint type="color" [value]="colorInput(widget)" (change)="changeTint(widget, tint.value)">
+                        </label>
+                        <label>Opacity
+                            <input #opacity type="number" min="0" max="1" step="0.05" [value]="widget.color[3]"
+                                   (change)="changeOpacity(widget, opacity.valueAsNumber)">
+                        </label>
+                        @if (widget.kind === 'label' || widget.kind === 'button') {
+                            <label>Text
+                                <input #text maxlength="256" [value]="widget.text ?? ''"
+                                       (change)="workspace.updateWidget(widget.id, {text: text.value})">
+                            </label>
+                        }
+                        @if (widget.kind === 'image' || widget.kind === 'crosshair') {
+                            <editor-search-picker label="Texture" placeholder="Find a PNG textureâ€¦" [clearable]="true"
+                                                  [resultLimit]="60" [options]="textures()" [value]="widget.image ?? null"
+                                                  [disabled]="workspace.pending()"
+                                                  (picked)="workspace.updateWidget(widget.id, {image: $event || undefined})"/>
+                        }
+                    </fieldset>
+                    <fieldset [disabled]="workspace.pending()">
+                        <legend>Bindings</legend>
+                        <label>Source
+                            <select #source [value]="widget.binding?.source ?? ''" (change)="changeBindingSource(widget, source.value)">
+                                <option value="">None</option>
+                                <option value="local_player">Local player</option>
+                                <option value="object">Scene object</option>
+                                <option value="scene_binding">Scene role</option>
+                            </select>
+                        </label>
+                        @if (widget.binding; as binding) {
+                            @if (binding.source !== 'local_player') {
+                                <editor-search-picker label="Target" placeholder="Find an object or scene roleâ€¦"
+                                                      [resultLimit]="60" [options]="targets(binding.source)"
+                                                      [value]="binding.target ?? null" [disabled]="workspace.pending()"
+                                                      (picked)="changeBindingTarget(widget, $event)"/>
+                            }
+                            <label>Value
+                                <select #field [value]="binding.field" (change)="changeBindingField(widget, field.value)">
+                                    <option value="grounded">Grounded</option>
+                                    <option value="speed">Speed</option>
+                                    <option value="health">Health (current and maximum)</option>
+                                </select>
+                            </label>
+                        } @else if (widget.kind === 'progress_bar') {
+                            <label>Fill (0 to 1)
+                                <input #fill type="number" min="0" max="1" step=".05" [value]="widget.value ?? 0"
+                                       (change)="changeValue(widget, fill.valueAsNumber)">
+                            </label>
+                        }
+                        @if (widget.kind === 'button') {
+                            <label>Action
+                                <select #action [value]="widget.action ?? ''" (change)="changeAction(widget, action.value)">
+                                    <option value="">None</option>
+                                    <option value="pause">Pause</option>
+                                    <option value="resume">Resume</option>
+                                    <option value="restart">Restart</option>
+                                    <option value="quit">Quit</option>
+                                </select>
+                            </label>
+                        }
+                    </fieldset>
+                    <fieldset [disabled]="workspace.pending()">
+                        <legend>Scripts</legend>
+                        <editor-search-picker label="Rust script" placeholder="Find a Rust scriptâ€¦" [clearable]="true"
+                                              [resultLimit]="60" [options]="scripts()" [value]="widget.script ?? null"
+                                              [disabled]="workspace.pending()"
+                                              (picked)="workspace.updateWidget(widget.id, {script: $event || undefined})"/>
+                    </fieldset>
+                } @else {
+                    <p>Select a widget to change its properties.</p>
+                }
+            </section>
+        </div>
+    } @else {
+        <p class="empty">Open a UI Document or create one to design the HUD or Pause Menu.</p>
+    }
+</section>

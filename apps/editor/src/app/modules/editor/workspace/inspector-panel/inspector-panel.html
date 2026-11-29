@@ -17,6 +17,9 @@
                     <div class="selection-title">
                         <p class="object-kind">{{ selected.linked_prefab ? 'Linked Prop' : linkedMemberRoot() ? 'Linked Prop object' : 'Scene object' }}</p>
                         <h3>{{ selected.name }}</h3>
+                        @if (objectLocation()) {
+                            <p class="object-path" [title]="objectLocation()">{{ objectLocation() }}</p>
+                        }
                     </div>
                     @if (activationAvailable()) {
                         <label class="activation">
@@ -26,6 +29,14 @@
                         </label>
                     }
                 </header>
+                <div class="object-actions" role="group" aria-label="Object actions">
+                    @if (canAskAboutObject()) {
+                        <button type="button" (click)="askAgentRequested.emit()">Ask Agent</button>
+                    }
+                    @if (selected.component_views !== undefined) {
+                        <button type="button" (click)="focusComponents(componentRegion)">Go to Components</button>
+                    }
+                </div>
                 @if (readOnlyReason(); as reason) {
                     <p class="read-only">{{ reason }}</p>
                 } @else if (activationAvailable() && linkedMemberRoot()) {
@@ -123,6 +134,7 @@
                     </button>
                 </div>
             </section>
+            <section #componentRegion aria-label="Object components" tabindex="-1">
             @if (selected.component_views !== undefined) {
                 <editor-scene-component-inspector [entity]="selected" [subject]="subject()" [editable]="editable()"/>
                 <editor-linked-prefab-inspector [editable]="editable()" [entity]="selected" [subject]="subject()"
@@ -138,6 +150,7 @@
                 <button type="button" [disabled]="!editable()" (click)="physicsLayersRequested.emit()">Physics Layers…</button>
             }
             }
+            </section>
         </div>
     } @empty {
         @if (batchSelection().length < 2) {

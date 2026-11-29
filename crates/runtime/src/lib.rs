@@ -13,6 +13,7 @@ pub mod editor;
 mod engine;
 pub mod entity_key;
 mod game_content_rect;
+pub mod game_ui;
 pub mod gizmo;
 pub mod input;
 pub mod model_instance;

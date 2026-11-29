@@ -12,6 +12,12 @@
                     title="New Scene…" class="asset-icon-button" aria-haspopup="dialog" type="button">
                 <editor-icon name="plus"/>
             </button>
+            @if (uiEditorAvailable()) {
+                <button (click)="newUiDocumentRequested.emit(folder())" aria-label="New UI Document"
+                        title="New UI Document" class="asset-icon-button" type="button">
+                    <editor-icon name="layers"/>
+                </button>
+            }
             <button (click)="loadModels()" [disabled]="!canLoadModels()" [class.refreshing]="loading()"
                     [attr.aria-label]="refreshLabel()" [title]="refreshLabel()" class="asset-icon-button" type="button">
                 <editor-icon name="refresh"/>
@@ -76,6 +82,8 @@
                         <button type="button" [attr.aria-pressed]="browseScope() === 'project'"
                                 (click)="setBrowseScope('project')">Entire project
                         </button>
+                        <button type="button" [attr.aria-pressed]="browseScope() === 'used'"
+                                (click)="setBrowseScope('used')">Used in Scene</button>
                     </div>
                     <ng-template #filters let-items let-disclosure="disclosure">
                         @for (filter of items; track filter.value) {
@@ -113,7 +121,7 @@
 
                         <ul [attr.aria-label]="searching() ? 'Asset file results' : 'Folder contents'"
                             class="asset-grid" role="list">
-                            @for (folder of folderContents().folders; track folder[1]) {
+                            @for (folder of pagedContents().folders; track folder[1]) {
                                 <li>
                                     <button (click)="openFolder(folder[1])" type="button">
                                         <editor-icon name="folder"/>
@@ -121,7 +129,7 @@
                                     </button>
                                 </li>
                             }
-                            @for (file of folderContents().files; track assetRowKey(file)) {
+                            @for (file of pagedContents().files; track assetRowKey(file)) {
                                 <li [title]="file.path" class="asset-file">
                                     <button
                                         #assetRow
@@ -142,7 +150,7 @@
                                         <editor-icon [name]="assetIcons[file.kind]"/>
                                         <span class="asset-entry">
                                             <span class="asset-name">{{ file.name }}</span>
-                                            @if (searching() || browseScope() === 'project') {
+                                            @if (searching() || browseScope() !== 'folder') {
                                                 <span class="asset-path">{{ file.path }}</span>
                                             }
                                         </span>
@@ -154,7 +162,20 @@
                                 </li>
                             }
                         </ul>
-                        @if (noMatches()) {
+                        @if (pagedContents(); as results) {
+                            @if (results.pageCount > 1) {
+                                <nav class="asset-pages" aria-label="Asset results pages">
+                                    <button type="button" aria-label="Previous assets" [disabled]="results.page === 0"
+                                            (click)="changePage(-1)">Previous</button>
+                                    <span aria-live="polite">Page {{ results.page + 1 }} of {{ results.pageCount }} · {{ results.total }} entries</span>
+                                    <button type="button" aria-label="Next assets" [disabled]="results.page + 1 >= results.pageCount"
+                                            (click)="changePage(1)">Next</button>
+                                </nav>
+                            }
+                        }
+                        @if (browseScope() === 'used' && !folderContents().files.length) {
+                            <p class="search-feedback" role="status">No matching catalogued assets are in use here.</p>
+                        } @else if (noMatches()) {
                             <p class="search-feedback" role="status">
                                 No matching assets.
                                 @if (searching()) {
@@ -175,6 +196,9 @@
                                     <span class="asset-path">{{ file.path }}</span>
                                 </div>
                                 <div class="asset-detail-actions" role="group" aria-label="Selected asset actions">
+                                    @if (file.kind !== 'scene' && file.asset_id) {
+                                        <button type="button" (click)="askAgent(file)">Ask Agent</button>
+                                    }
                                     @if (canShowInFolder()) {
                                         <button (click)="showInFolder(file)" aria-label="Show in Folder"
                                                 title="Show in Folder" class="asset-icon-button" type="button">
@@ -198,6 +222,23 @@
                                     }
                                 </div>
                             </div>
+                            @if (selectedUses().length) {
+                                <details class="asset-usages">
+                                    <summary>{{ selectedUses().length }} authored references in this scene and project screens</summary>
+                                    <ul>
+                                        @for (use of selectedUses().slice(0, 32); track $index) {
+                                            <li>
+                                                @if (use.entity; as owner) {
+                                                    <button type="button" (click)="inspectOwnerRequested.emit(owner)">{{ use.owner }} · {{ use.field }}</button>
+                                                } @else {
+                                                    {{ use.owner }} · {{ use.field }}
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                    @if (selectedUses().length > 32) { <p>Showing the first 32 references.</p> }
+                                </details>
+                            }
                             @if (file.kind === 'audio_clip') {
                                 <editor-audio-clip-details [asset]="file"/>
                             } @else if (fileGuidance[file.kind]; as guidance) {
@@ -206,6 +247,27 @@
                         </section>
                     }
                 </div>
+                @if (missingReferences().length) {
+                    <div class="asset-warnings">
+                        <button type="button" [attr.aria-expanded]="showMissing()"
+                                (click)="showMissing.set(!showMissing())">Missing references ({{ missingReferences().length }})</button>
+                        @if (showMissing()) {
+                            <ul aria-label="Missing asset references">
+                                @for (use of missingReferences().slice(0, 32); track $index) {
+                                    <li>
+                                        @if (use.entity; as owner) {
+                                            <button type="button" (click)="inspectOwnerRequested.emit(owner)">{{ use.owner }} · {{ use.field }}</button>
+                                        } @else {
+                                            <span>{{ use.owner }} · {{ use.field }}</span>
+                                        }
+                                        <span class="missing-path"> {{ use.path || use.id }}</span>
+                                    </li>
+                                }
+                            </ul>
+                            @if (missingReferences().length > 32) { <p>Showing the first 32 references.</p> }
+                        }
+                    </div>
+                }
             }
         </div>
     </editor-pane>

@@ -47,6 +47,7 @@ pub mod time;
 pub mod transform;
 pub mod triggers;
 pub mod visibility;
+pub mod ui_document;
 pub mod world;
 
 pub use bounds::Bounds3;

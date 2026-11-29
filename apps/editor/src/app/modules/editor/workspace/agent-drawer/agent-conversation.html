@@ -1,11 +1,30 @@
 @if (!nativeReady()) {
-    <p role="status">Open a project in the desktop Editor and stop Play to ask the Agent.</p>
+    <p role="status">Open a project and stop Play to ask the Agent or draft a scene edit.</p>
 }
 <form (submit)="ask($event)">
-    <label for="agent-question">Question</label>
-    <textarea id="agent-question" maxlength="512" rows="3" #prompt [value]="question()"
-              (input)="question.set(prompt.value)" placeholder="Ask about this object or the Editor"></textarea>
-    @if (componentIds().length) {
+    <label for="agent-question">What should the player experience?</label>
+    <textarea id="agent-question" maxlength="512" rows="3" #promptInput [value]="question()"
+              (input)="session.setQuestion(promptInput.value)" placeholder="Ask a question or describe a change"></textarea>
+    @if (session.markedPoints().length) {
+        <div class="observation">
+            <p>
+                @if (spanLength(); as meters) {
+                    <strong>Marked span</strong> · {{ meters }} m
+                } @else {
+                    <strong>Marked point</strong> · world XYZ
+                }
+                @for (point of session.markedPoints(); track $index) { <span>{{ pointLabel(point) }}</span> }
+            </p>
+            <button type="button" (click)="session.clearMarks()">Clear Marks</button>
+        </div>
+    }
+    @if (session.playMoment(); as observation) {
+        <div class="observation">
+            <p><strong>Play observation</strong> · {{ observation }}</p>
+            <button type="button" (click)="session.playMoment.set(null)">Remove Observation</button>
+        </div>
+    }
+    @if (workTarget() && componentIds().length) {
         <label for="agent-component">Ask about</label>
         <select id="agent-component" #attachment (change)="componentId.set(attachment.value)">
             <option value="" [selected]="!componentIds().includes(componentId())">Whole object</option>
@@ -14,13 +33,63 @@
             }
         </select>
     }
+    <label for="agent-intent">What help do you want?</label>
+    <select id="agent-intent" #intentChoice [value]="intent()" (change)="setIntent(intentChoice.value)">
+        <option value="explain">Explain</option>
+        <option value="plan">Plan</option>
+        <option value="diagnose">Diagnose</option>
+        <option value="suggest_edit">Suggest an edit</option>
+    </select>
     <div class="controls">
-        <button type="submit" [disabled]="!canSubmit()">Ask</button>
+        <button type="submit" [disabled]="!canSubmit()">Ask Agent</button>
+        <button type="button" [disabled]="!nativeReady()" (click)="draft()">Draft Edit</button>
         @if (session.running()) {
             <button type="button" (click)="session.stop()">Stop</button>
         }
     </div>
+    @if (!promptFits()) {
+        <p role="status">The question and attachments exceed 512 characters. Shorten the task brief or remove an attachment.</p>
+    }
 </form>
+<details class="brief">
+    <summary>Task brief and Play check</summary>
+    @let task = session.task();
+    <div class="brief-fields">
+        <label for="agent-goal">Goal</label>
+        <input id="agent-goal" #goal [maxLength]="briefLimit" [value]="task.brief.goal"
+               (input)="session.updateBrief('goal', goal.value)" placeholder="The player can unlock the gate">
+        <label for="agent-keep">Keep</label>
+        <input id="agent-keep" #keep [maxLength]="briefLimit" [value]="task.brief.keep"
+               (input)="session.updateBrief('keep', keep.value)" placeholder="Keep the gate's opening angle">
+        <label for="agent-check">Done when</label>
+        <input id="agent-check" #check [maxLength]="briefLimit" [value]="task.brief.doneWhen"
+               (input)="session.updateBrief('doneWhen', check.value)" placeholder="The gate stays locked without a key">
+        @if (task.brief.doneWhen.trim()) {
+            <label for="agent-check-status">Manual Play result</label>
+            <select id="agent-check-status" #result [value]="task.check"
+                    (change)="updateCheck(result.value)">
+                <option value="unrun">Not checked</option>
+                <option value="passed">Passed</option>
+                <option value="failed">Failed</option>
+            </select>
+            @if (task.check === 'failed') {
+                <button type="button" (click)="explainFailedCheck()">Ask About This Failure</button>
+            }
+        }
+        <div class="controls">
+            <button type="button" (click)="session.saveTask()" [disabled]="!session.canSaveTask()">Save Task</button>
+            <button type="button" (click)="copyHandoff()">Copy Handoff</button>
+            <button type="button" (click)="session.forgetTask()">Clear Task</button>
+        </div>
+    </div>
+</details>
+@if (session.taskNotice(); as notice) { <p role="status">{{ notice }}</p> }
+<editor-agent-change-review [availableTarget]="workTarget()" [constraint]="session.task().brief.keep"
+                            [markedPoints]="session.markedPoints()"
+                            (applied)="recordApply($event.changed)"/>
+@if (latestChange(); as count) {
+    <p role="status">Changes applied to {{ count }} {{ count === 1 ? 'object' : 'objects' }}. Use Play to check the result.</p>
+}
 @if (session.failure(); as message) { <p role="alert">{{ message }}</p> }
 @if (navigation.notice(); as message) {
     <p role="status">{{ message }}</p>
@@ -32,8 +101,14 @@
     @for (answer of session.answers(); track answer.id) {
         <article>
             <h3>{{ answer.question }}</h3>
-            @if (answer.selection; as selection) { <p class="selection">{{ selection.label }}</p> }
+            @if (answer.selection; as selection) { <p class="selection">Observed target · {{ selection.breadcrumb ?? selection.label }}</p> }
+            @if (answer.asset; as asset) { <p class="selection">Asset reference · {{ asset.path }}</p> }
             @if (answer.text) { <p class="answer">{{ answer.text }}</p> }
+            @if (suggestedEdit(answer); as proposal) {
+                <button type="button" (click)="reviewSuggestion(answer, proposal)"
+                        [disabled]="!suggestionIsCurrent(answer)">Review Suggested Edit</button>
+                @if (!suggestionIsCurrent(answer)) { <p>This suggestion is out of date. Ask again with the current scene.</p> }
+            }
             @if (answer.references.length) {
                 <h4>Sources</h4>
                 <ul class="sources">

@@ -1,9 +1,45 @@
-<section class="workspace-layout" [class.scene-maximized]="sceneMaximized()" [editorContextMenu]="workspaceContextMenu"
+<section #workspaceLayout class="workspace-layout" [attr.data-layout]="layout.preset()" [class.scene-maximized]="sceneMaximized()" [editorContextMenu]="workspaceContextMenu"
          [editorContextMenuWhen]="canOpenWorkspaceMenu" editorContextMenuLabel="Workspace actions">
-    <div class="workspace-controls">
+    <div class="workspace-primary" aria-label="Create, play, and get help" role="group">
+        <button #createTrigger class="workspace-action create-action" type="button"
+                aria-haspopup="menu" [attr.aria-expanded]="createMenuOpen(createTrigger)"
+                [disabled]="!canCreateScene() && (!objectActionsEnabled() || !availableObjectActions().length)"
+                (click)="openCreateMenu(createTrigger)" (keydown.arrowdown)="$event.preventDefault(); openCreateMenu(createTrigger)">
+            <editor-icon name="plus"/> Create
+        </button>
         <workspace-toolbar (paletteRequested)="openPalette()"
-                           [sceneActionsVisible]="!workspaceView.propView() && !workspaceView.animationView() && !workspaceView.animatorView() && !workspaceView.controlsGraphView() && !componentPaneActive()"
+                           [sceneActionsVisible]="!workspaceView.uiView() && !workspaceView.propView() && !workspaceView.animationView() && !workspaceView.animatorView() && !workspaceView.controlsGraphView() && !componentPaneActive()"
                            [opening]="workspaceActionBlocked()" [paletteAvailable]="canOpenPalette()"/>
+        <button class="workspace-action ask-action" type="button" title="Ask about the current selection or scene"
+                [disabled]="!canAskAgent()" (click)="openAgentForInspection()">
+            <editor-icon name="agent"/> Ask Agent
+        </button>
+        <button class="workspace-action layout-trigger" type="button" aria-label="Workspace layout"
+                title="Workspace layout and visible panels" popovertarget="editor-workspace-docks">
+            <editor-icon name="layers"/> <span>Layout</span>
+        </button>
+        <div id="editor-workspace-docks" class="workspace-docks" popover="auto" role="group" aria-label="Workspace layout">
+            <div class="dock-options" role="group" aria-label="Layout presets">
+                @for (preset of layoutPresets; track preset.id) {
+                    <button type="button" class="workspace-action" [attr.aria-pressed]="layout.preset() === preset.id"
+                            (click)="layout.select(preset.id); maximizeScene.set(false)">{{ preset.label }}</button>
+                }
+            </div>
+            <div class="dock-options" role="group" aria-label="Visible panels">
+                <button type="button" class="workspace-action"
+                        [disabled]="workspaceView.animationView() || workspaceView.uiView()"
+                        [attr.aria-pressed]="layout.hierarchy() && !sceneMaximized()"
+                        (click)="layout.toggle('hierarchy'); maximizeScene.set(false)">Hierarchy</button>
+                <button type="button" class="workspace-action" [disabled]="workspaceView.uiView()"
+                        [attr.aria-pressed]="layout.details() && !sceneMaximized()"
+                        (click)="layout.toggle('details'); maximizeScene.set(false)">Details</button>
+                <button type="button" class="workspace-action" [disabled]="workspaceView.animationView()"
+                        [attr.aria-pressed]="layout.assets() && !sceneMaximized()"
+                        (click)="layout.toggle('assets'); maximizeScene.set(false)">Assets</button>
+            </div>
+        </div>
+    </div>
+    <div class="workspace-controls">
         <editor-scene-actions [opening]="opening()" (repairRequested)="repairSceneDependency($event)"/>
         <editor-scene-flow [opening]="workspaceActionBlocked()"/>
         <editor-game-input [opening]="workspaceActionBlocked()"/>
@@ -18,7 +54,7 @@
                 <span>Problems</span>
             </button>
         }
-        @if (editorService.snapshot() && !editorService.playing()) {
+        @if (editorService.snapshot() && !editorService.playing() && !workspaceView.uiView()) {
             <div aria-label="Right drawer" class="drawer-mode-switch" role="group">
                 <button type="button" aria-label="Inspector" title="Show Inspector"
                         [attr.aria-pressed]="rightDrawerMode() === 'inspector'" [disabled]="rightDrawerSwitchDisabled()"
@@ -71,19 +107,27 @@
                         [disabled]="workspaceActionBlocked() || !workspaceView.restartAvailable()" type="button">Restart
                     Run
                 </button>
+                <button type="button" [disabled]="!playObservationTarget() || playObservationPending() || workspaceActionBlocked()"
+                        [title]="playObservationTarget() ? 'Attach the selected object to your next Agent request' : 'Select an object in Runtime Inspector'"
+                        (click)="capturePlayObservation()">Use This Play Moment</button>
+                @if (playObservationRequested() && agentSession.taskNotice(); as notice) {
+                    <span role="status">{{ notice }}</span>
+                }
             </section>
             @if (workspaceView.gameError(); as error) {
                 <p class="game-error" role="alert">{{ error }}</p>
             }
         }
     </div>
+    <editor-first-playable (inspectRequested)="inspectSceneObject($event)"
+                           (askRequested)="inspectSceneObject($event, true)"/>
     <workspace-tabs #tabs (viewSelected)="requestWorkspaceView($event)"
                     [availableViews]="workspaceView.availableViews()"
                     [activeViewKind]="workspaceView.activeViewKind()"/>
 
     <div [class.animation-active]="workspaceView.animationView()" class="workspace-main">
         <scene-entities-panel
-                [hidden]="workspaceView.animationView()"
+                [hidden]="!layout.hierarchy() || workspaceView.animationView() || workspaceView.uiView()"
                 data-editor-shortcut-scope="hierarchy"
                 drawerMaxWidth="var(--workspace-hierarchy-max)"
                 [scene]="sceneEntities()"
@@ -99,25 +143,26 @@
                 (selectionRequested)="sceneEditing.select($event)"
                 (selectionSetRequested)="sceneEditing.selectMany($event)"
                 (reparentRequested)="reparentEntity($event)"
+                (askAgentRequested)="inspectSceneObject($event, true)"
                 (folderRequested)="editHierarchyFolder($event)"
                 (creationRequested)="runObjectAction($event.action, $event.folder)"
                 (usagesRequested)="showUsages($event)"
         />
         <section aria-label="Workspace" class="workspace-center" data-editor-shortcut-scope="scene">
-            @if (!workspaceView.gameView() && !workspaceView.propView() && !workspaceView.animationView() && !workspaceView.animatorView() && !workspaceView.controlsGraphView() && !componentPaneActive() && !previewingCamera()) {
+            @if (!workspaceView.uiView() && !workspaceView.gameView() && !workspaceView.propView() && !workspaceView.animationView() && !workspaceView.animatorView() && !workspaceView.controlsGraphView() && !componentPaneActive() && !previewingCamera()) {
                 <editor-viewport-toolbar [opening]="workspaceActionBlocked()" [maximized]="sceneMaximized()"
                                          (maximizeRequested)="maximizeScene.set(!sceneMaximized())"/>
             }
             <div
-                #workspacePanel
                     [attr.aria-labelledby]="tabs.activeTabId()"
                     [id]="tabs.panelId"
+                    #workspacePanel
                     class="workspace-panel"
                     role="tabpanel"
                     tabindex="0"
             >
-                <editor-pane [icon]="workspaceView.animationView() || workspaceView.animatorView() || workspaceView.controlsGraphView() ? 'graph' : workspaceView.propView() ? 'object' : workspaceView.gameView() ? 'play' : 'cube'"
-                             [title]="workspaceView.behaviorView() ? 'Behavior' : workspaceView.audioView() ? 'Audio' : workspaceView.controlsGraphView() ? 'Controls Graph' : workspaceView.animatorView() ? 'Animator' : workspaceView.animationView() ? 'Animation' : workspaceView.propView() ? 'Prop Workspace' : selectedCameraPreview.active() ? 'Camera Preview' : previewingCamera() ? 'Orbit Camera Preview' : workspaceView.gameView() ? 'Game Preview' : 'Scene'">
+                <editor-pane [icon]="workspaceView.uiView() ? 'layers' : workspaceView.animationView() || workspaceView.animatorView() || workspaceView.controlsGraphView() ? 'graph' : workspaceView.propView() ? 'object' : workspaceView.gameView() ? 'play' : 'cube'"
+                             [title]="workspaceView.uiView() ? 'Game UI Editor' : workspaceView.behaviorView() ? 'Behavior' : workspaceView.audioView() ? 'Audio' : workspaceView.controlsGraphView() ? 'Controls Graph' : workspaceView.animatorView() ? 'Animator' : workspaceView.animationView() ? 'Animation' : workspaceView.propView() ? 'Prop Workspace' : selectedCameraPreview.active() ? 'Camera Preview' : previewingCamera() ? 'Orbit Camera Preview' : workspaceView.gameView() ? 'Game Preview' : 'Scene'">
                     @if (!workspaceView.propView() && !workspaceView.animationView() && sceneProgress(); as progress) {
                         <div class="scene-load" pane-actions>
                             <span [title]="progress.name" role="status">{{ progress.label }}</span>
@@ -188,7 +233,9 @@
                                 </section>
                             }
                             @if (workspaceView.propView()) {
-                                <editor-prop-workspace [inspectorVisible]="rightDrawerView() === 'inspector'" (closed)="closePropWorkspace()"/>
+                                <editor-prop-workspace [inspectorVisible]="rightDrawerView() === 'inspector' && layout.details()" (closed)="closePropWorkspace()"/>
+                            } @else if (workspaceView.uiView()) {
+                                <editor-ui-workspace/>
                             } @else if (workspaceView.animatorView()) {
                                 <editor-animator-workspace/>
                             } @else if (workspaceView.controlsGraphView()) {
@@ -235,7 +282,7 @@
             </div>
         </section>
         @if (rightDrawerView() === 'runtime-inspector') {
-            <editor-runtime-inspector [opening]="workspaceActionBlocked()" drawerMaxWidth="var(--workspace-inspector-max)"/>
+            <editor-runtime-inspector [hidden]="!layout.details()" [opening]="workspaceActionBlocked()" drawerMaxWidth="var(--workspace-inspector-max)"/>
         } @else {
             <app-drawer #authoringDrawer class="workspace-authoring-drawer"
                         [class.workspace-authoring-hidden]="!showingAuthoringDrawer()"
@@ -260,6 +307,7 @@
                         (colliderChanged)="sceneEditing.collider($event)"
                         (colliderInvalid)="sceneEditing.invalidateCollider()"
                         (physicsLayersRequested)="openPhysicsLayers()"
+                        (askAgentRequested)="openAgentForInspection()"
                         (colliderShapeChanged)="sceneEditing.replaceCollider($event)"
                         (colliderInteractionChanged)="sceneEditing.changeColliderInteraction($event)"
                         (editCommitted)="sceneEditing.commit()"
@@ -271,14 +319,27 @@
             </app-drawer>
         }
     </div>
-    <editor-assets-panel [hidden]="workspaceView.animationView()" (folderNavigated)="recordAssetFolder($event)"
+    <editor-assets-panel [hidden]="!layout.assets() || workspaceView.animationView()" (folderNavigated)="recordAssetFolder($event)"
+                         (askAssetRequested)="openAgentForAsset($event)" (inspectOwnerRequested)="inspectSceneObject($event)"
                          (newSceneRequested)="openNewScene()" [canCreateScene]="canCreateScene()"
                          [opening]="workspaceActionBlocked()"
                          data-editor-shortcut-scope="assets"
+                         [uiEditorAvailable]="canOpenUiEditor()" (uiDocumentRequested)="openUiEditor($event)"
+                         (newUiDocumentRequested)="openUiEditor(undefined, $event)"
                          [inputActionsAvailable]="canOpenInputActionsAsset()"
                          (inputActionsRequested)="openInputActionsAsset($event)"/>
 </section>
 <editor-particle-designer/>
+<editor-dialog title="Unsaved UI changes" [open]="uiWorkspace.confirming()" [renderFields]="false"
+               (openChange)="!$event && uiWorkspace.settleNavigation('cancel')"
+               [closeBlocked]="uiWorkspace.pending()" closeLabel="Keep Editing">
+    <p>Save or discard changes to this UI Document to continue.</p>
+    @if (uiWorkspace.error(); as message) { <p role="alert">{{ message }}</p> }
+    <button type="button" (click)="uiWorkspace.settleNavigation('save')"
+            [disabled]="!uiWorkspace.canSave()">Save UI Document and Continue</button>
+    <button type="button" (click)="uiWorkspace.settleNavigation('discard')"
+            [disabled]="uiWorkspace.pending()">Discard UI Changes</button>
+</editor-dialog>
 <editor-dialog title="Unsaved component changes" [open]="componentWorkspace.confirming()" [renderFields]="false"
                (openChange)="!$event && componentWorkspace.settleNavigation('cancel')"
                [closeBlocked]="componentWorkspace.pending()" closeLabel="Keep Editing">
@@ -290,7 +351,7 @@
             [disabled]="componentWorkspace.pending()">Discard Component Changes</button>
 </editor-dialog>
 <editor-command-palette (commandRequested)="dispatchEditorAction($event)" [(open)]="paletteOpen"
-                        [canRun]="canRunPaletteCommand"/>
+                        [canRun]="canRunPaletteCommand" [disabledReason]="paletteDisabledReason"/>
 <editor-find-usages (closed)="closeUsages()" (revealRequested)="revealUsage($event)" [contextKey]="sceneContext()"
                     [disabled]="!canRevealReference()" [references]="sceneReferences()"
                     [target]="usageTarget()"/>

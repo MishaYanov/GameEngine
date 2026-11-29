@@ -1,0 +1,72 @@
+.review {
+    border-block: 1px solid var(--color-border);
+    padding-block: var(--space-2);
+}
+
+summary {
+    cursor: pointer;
+    color: var(--color-text);
+    font-weight: 600;
+}
+
+.review-body, .search, .proposal, ul, dl {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.review-body {
+    padding-block-start: var(--space-2);
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+p, h3, ul, dl, dd {
+    margin: 0;
+}
+
+ul {
+    list-style: none;
+    padding: 0;
+}
+
+input, select, span, li {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+input:not([type='checkbox']), select {
+    padding: var(--space-1) var(--space-2);
+    color: var(--color-text);
+    background: var(--color-control);
+    border: 1px solid var(--color-border);
+    font: inherit;
+}
+
+.targets li, .targets label {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-1);
+}
+
+.targets li, .changes li {
+    border: 1px solid var(--color-border);
+    padding: var(--space-1) var(--space-2);
+}
+
+.targets strong, small {
+    display: block;
+}
+
+dt {
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+}
+
+dd {
+    color: var(--color-text);
+}

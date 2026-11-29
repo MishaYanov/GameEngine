@@ -39,6 +39,7 @@ export class EditorSearchPicker {
     readonly clearable = input(false);
     readonly describedBy = input<string | null>(null);
     readonly resultLimit = input(Infinity);
+    readonly rankLabels = input(false);
     readonly revealResults = input(false);
     readonly picked = output<string>();
 
@@ -55,12 +56,18 @@ export class EditorSearchPicker {
     private readonly list = viewChild<ElementRef<HTMLElement>>('list');
     private readonly opened = signal(false);
     private readonly query = signal<string | null>(null);
-    private readonly searchable = computed(() => this.options().map(option => ({
-        option,
-        text: `${option.label} ${option.description ?? ''} ${option.keywords ?? ''} ${option.id}`.toLocaleLowerCase(),
-    })));
+    private readonly searchable = computed(() => {
+        const searchDescriptions = !this.rankLabels();
+        return this.options().map(option => ({
+            option,
+            label: option.label.toLocaleLowerCase(),
+            text: `${option.label} ${searchDescriptions ? option.description ?? '' : ''} ${option.keywords ?? ''} ${option.id}`
+                .toLocaleLowerCase(),
+        }));
+    });
     private readonly searchResult = computed(() => {
-        const terms = (this.query() ?? '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+        const query = (this.query() ?? '').trim().toLocaleLowerCase();
+        const terms = query.split(/\s+/).filter(Boolean);
         const limit = Math.max(1, this.resultLimit());
         if (terms.length === 0) {
             const options = this.options();
@@ -68,6 +75,13 @@ export class EditorSearchPicker {
                 options: options.slice(0, limit),
                 limited: true
             };
+        }
+
+        if (this.rankLabels()) {
+            const score = (label: string) => label === query ? 0 : label.startsWith(query) ? 1 : 2;
+            const matches = this.searchable().filter(({text}) => terms.every(term => text.includes(term)))
+                .sort((a, b) => score(a.label) - score(b.label));
+            return {options: matches.slice(0, limit).map(({option}) => option), limited: matches.length > limit};
         }
 
         const options: SearchPickerOption[] = [];

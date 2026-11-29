@@ -3,8 +3,10 @@ import {TestBed} from '@angular/core/testing';
 import {invoke} from '@tauri-apps/api/core';
 import {EditorService} from '../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../core/editor/viewport-editor.service';
-import {WORKSPACE_LAYOUT_SCOPE} from '../../../shared/services/layout-preferences-storage';
-import {WORKSPACE_LAYOUT_SCOPE_PROVIDER} from './workspace-layout-preferences';
+import {EditorComponentService} from '../../../shared/services/editor-component.service';
+import {LayoutPreferencesService} from '../../../shared/services/layout-preferences.service';
+import {LAYOUT_PREFERENCES_STORAGE, WORKSPACE_LAYOUT_SCOPE} from '../../../shared/services/layout-preferences-storage';
+import {WORKSPACE_LAYOUT_SCOPE_PROVIDER, WorkspaceLayoutPreferences} from './workspace-layout-preferences';
 
 vi.mock('@tauri-apps/api/core', () => ({invoke: vi.fn(), isTauri: vi.fn(() => true)}));
 
@@ -57,5 +59,57 @@ describe('Project layout identity', () => {
         viewport.set({workspace_generation: 4});
         TestBed.tick();
         await vi.waitFor(() => expect(scope()).toBe(false));
+    });
+});
+
+
+describe('Workspace layout presets', () => {
+    it('restores the project preset and keeps compact side panels mutually exclusive', async () => {
+        const scope = signal<string | null>('a'.repeat(64));
+        const workspaceGeneration = signal(1);
+        const save = vi.fn(async () => undefined);
+        TestBed.configureTestingModule({providers: [
+            WorkspaceLayoutPreferences, EditorComponentService,
+            {provide: EditorService, useValue: {workspaceGeneration}},
+            {provide: WORKSPACE_LAYOUT_SCOPE, useValue: scope},
+            {provide: LAYOUT_PREFERENCES_STORAGE, useValue: {
+                load: async () => ({schema_version: 1, components: {
+                    [`project:${scope()}:editor.workspace-view`]: {preset: 'focus'},
+                }}),
+                save,
+            }},
+        ]});
+        const layout = TestBed.inject(WorkspaceLayoutPreferences);
+        const preferences = TestBed.inject(LayoutPreferencesService);
+        TestBed.tick();
+        await vi.waitFor(() => expect(layout.preset()).toBe('focus'));
+        expect(layout.hierarchy()).toBe(false);
+        expect(layout.details()).toBe(false);
+        expect(layout.assets()).toBe(false);
+        layout.select('build');
+        expect(layout.details()).toBe(true);
+        layout.compact.set(true);
+        expect(layout.hierarchy()).toBe(true);
+        expect(layout.details()).toBe(false);
+        layout.show('details');
+        expect(layout.details()).toBe(true);
+        expect(layout.hierarchy()).toBe(false);
+        expect(layout.assets()).toBe(true);
+        layout.compact.set(false);
+        expect(layout.hierarchy()).toBe(true);
+        expect(layout.details()).toBe(true);
+        layout.compact.set(true);
+        expect(layout.hierarchy()).toBe(false);
+        expect(layout.details()).toBe(true);
+        TestBed.tick();
+        await preferences.flush();
+        expect(save).toHaveBeenCalledWith({schema_version: 1, components: {
+            [`project:${scope()}:editor.workspace-view`]: {preset: 'build'},
+        }});
+        workspaceGeneration.set(2);
+        scope.set('b'.repeat(64));
+        TestBed.tick();
+        await vi.waitFor(() => expect(layout.details()).toBe(false));
+        expect(layout.hierarchy()).toBe(true);
     });
 });

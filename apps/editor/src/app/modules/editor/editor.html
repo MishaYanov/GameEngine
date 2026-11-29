@@ -11,6 +11,8 @@
             (newSceneRequested)="workspace.openNewScene()"
             [canCreateScene]="workspace.canCreateScene()"
             (sceneFlowRequested)="workspace.openSceneFlow()"
+            (uiEditorRequested)="workspace.openUiEditor()"
+            [canOpenUiEditor]="workspace.canOpenUiEditor()"
             (controlsRequested)="workspace.openControls()"
             (physicsLayersRequested)="workspace.openPhysicsLayers()"
             (projectSetupRequested)="openProjectSetup($event)"

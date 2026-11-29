@@ -1,0 +1,855 @@
+{
+  "schema_version": 8,
+  "bindings": {
+    "first_playable_player": "player",
+    "first_playable_gate": "gate",
+    "first_playable_key": "key-trigger"
+  },
+  "entities": [
+    {
+      "key": "player",
+      "name": "Player",
+      "model_path": "__no_mesh__",
+      "transform": {
+        "position": [
+          0,
+          0.901,
+          5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "renderable": false,
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.3,
+          0.9,
+          0.3
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 1,
+          "mask": 6
+        }
+      },
+      "character_controller": {
+        "id": "character",
+        "enabled": true,
+        "settings": {
+          "walk_speed": 4,
+          "ground_acceleration": 30,
+          "air_acceleration": 8,
+          "gravity": 20,
+          "max_fall_speed": 30,
+          "jump_speed": 7,
+          "ground_probe": 0.02,
+          "step_height": 0.25,
+          "coyote_ticks": 5,
+          "jump_buffer_ticks": 5,
+          "jump_action": "jump"
+        }
+      },
+      "player_controller": {
+        "id": "player-input",
+        "enabled": true,
+        "settings": {
+          "input": {
+            "kind": "project_default"
+          },
+          "space": "camera_relative",
+          "local": true
+        }
+      }
+    },
+    {
+      "key": "player-camera",
+      "name": "Game Camera",
+      "model_path": "__no_mesh__",
+      "transform": {
+        "position": [
+          0,
+          0.64,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "renderable": false,
+      "parent": "player",
+      "collision_enabled": false,
+      "camera": {
+        "id": "camera",
+        "enabled": true,
+        "settings": {
+          "lens": {
+            "vertical_fov": 0.96,
+            "near": 0.08,
+            "far": 80
+          },
+          "rig": {
+            "mode": "fixed"
+          }
+        }
+      }
+    },
+    {
+      "key": "key-trigger",
+      "name": "Key Pickup Sensor",
+      "model_path": "__no_mesh__",
+      "transform": {
+        "position": [
+          -1.7,
+          0.7,
+          0.3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "renderable": false,
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.7,
+          0.65,
+          0.65
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": true,
+          "layers": 4,
+          "mask": 1
+        }
+      },
+      "native_behaviors": [
+        {
+          "id": "key-door",
+          "enabled": true,
+          "behavior": {
+            "kind": "key_door",
+            "actor": "player",
+            "key_trigger": "key-trigger",
+            "door": "gate",
+            "key_visual": "bronze-key"
+          }
+        }
+      ]
+    },
+    {
+      "key": "floor",
+      "name": "Room Floor",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          0,
+          -0.25,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          16,
+          0.5,
+          18
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.14,
+          0.23,
+          0.28,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "west-wall",
+      "name": "West Wall",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          -7.75,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          3,
+          18
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.25,
+          0.33,
+          0.43,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "east-wall",
+      "name": "East Wall",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          7.75,
+          1.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.5,
+          3,
+          18
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.25,
+          0.33,
+          0.43,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "front-wall",
+      "name": "Entry Wall",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          0,
+          1.5,
+          8.75
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          16,
+          3,
+          0.5
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.25,
+          0.33,
+          0.43,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "exit-wall",
+      "name": "Far Wall",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          0,
+          1.5,
+          -8.75
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          16,
+          3,
+          0.5
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.25,
+          0.33,
+          0.43,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "left-partition",
+      "name": "Gate Partition Left",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          -4.5,
+          1.5,
+          -3.75
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          6,
+          3,
+          0.5
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.25,
+          0.33,
+          0.43,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "right-partition",
+      "name": "Gate Partition Right",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          4.5,
+          1.5,
+          -3.75
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          6,
+          3,
+          0.5
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.25,
+          0.33,
+          0.43,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "gate",
+      "name": "Gate",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          0,
+          1.24,
+          -3.75
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3,
+          2.48,
+          0.42
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.68,
+          0.18,
+          0.08,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "lintel",
+      "name": "Gate Lintel",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          0,
+          2.8,
+          -3.75
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          3,
+          0.4,
+          0.5
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.25,
+          0.33,
+          0.43,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "bronze-key",
+      "name": "Bronze Key",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          -1.7,
+          0.82,
+          0.3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.34,
+          0.36,
+          0.34
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          1,
+          0.56,
+          0.13,
+          1
+        ]
+      },
+      "collision_enabled": false
+    },
+    {
+      "key": "key-pedestal",
+      "name": "Key Pedestal",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          -1.7,
+          0.28,
+          0.3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.55,
+          0.56,
+          0.55
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.25,
+          0.33,
+          0.43,
+          1
+        ]
+      },
+      "collider": {
+        "kind": "box",
+        "half_extents": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "offset": [
+          0,
+          0,
+          0
+        ],
+        "interaction": {
+          "sensor": false,
+          "layers": 2,
+          "mask": 1
+        }
+      }
+    },
+    {
+      "key": "exit-pad",
+      "name": "Exit Pad",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          0,
+          0.011,
+          -6.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          2.1,
+          0.022,
+          1.7
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.18,
+          0.66,
+          0.48,
+          1
+        ]
+      },
+      "collision_enabled": false
+    },
+    {
+      "key": "west-stripe",
+      "name": "Gate Accent",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          -1.78,
+          1.45,
+          -3.45
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.17,
+          2.64,
+          0.08
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.45,
+          0.74,
+          0.86,
+          1
+        ]
+      },
+      "collision_enabled": false
+    },
+    {
+      "key": "east-stripe",
+      "name": "Gate Accent",
+      "model_path": "models/block.glb",
+      "transform": {
+        "position": [
+          1.78,
+          1.45,
+          -3.45
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.17,
+          2.64,
+          0.08
+        ]
+      },
+      "renderable": true,
+      "asset_id": "74d901d0-5676-46bd-ae0a-d62a39c2a67c",
+      "mesh_index": 0,
+      "material": {
+        "base_color_factor": [
+          0.45,
+          0.74,
+          0.86,
+          1
+        ]
+      },
+      "collision_enabled": false
+    }
+  ],
+  "default_game_camera": "player-camera",
+  "camera": {
+    "position": [
+      7,
+      8,
+      12
+    ],
+    "yaw": -0.52,
+    "pitch": -0.39,
+    "vertical_fov": 0.85,
+    "near": 0.08,
+    "far": 100
+  },
+  "lights": [
+    {
+      "key": "sun",
+      "name": "Room Light",
+      "kind": "directional",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "direction": [
+        -0.25,
+        -1,
+        -0.45
+      ],
+      "color": [
+        0.9,
+        0.95,
+        1
+      ],
+      "intensity": 1.3,
+      "range": 30
+    }
+  ]
+}

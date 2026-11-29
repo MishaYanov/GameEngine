@@ -34,7 +34,7 @@ describe('Command Palette', () => {
     });
 
     async function setup() {
-        const available = signal<readonly EditorActionId[]>(['document.save']);
+        const available = signal<readonly EditorActionId[]>(['document.save', 'create_cube', 'game.play']);
         TestBed.configureTestingModule({
             providers: [{
                 provide: LAYOUT_PREFERENCES_STORAGE,
@@ -46,6 +46,8 @@ describe('Command Palette', () => {
         const trigger = root.appendChild(document.createElement('button'));
         trigger.focus();
         fixture.componentRef.setInput('canRun', (id: EditorActionId) => available().includes(id));
+        fixture.componentRef.setInput('disabledReason',
+            (id: EditorActionId) => id === 'selection.duplicate' ? 'Select an object first' : 'Stop Play first');
         fixture.componentRef.setInput('open', true);
         const executed: EditorActionId[] = [];
         fixture.componentInstance.commandRequested.subscribe(id => executed.push(id));
@@ -71,6 +73,7 @@ describe('Command Palette', () => {
         const disabled = root.querySelector('[role="option"]');
         expect(disabled?.textContent).toContain('Duplicate selection');
         expect(disabled?.getAttribute('aria-disabled')).toBe('true');
+        expect(disabled?.textContent).toContain('Select an object first');
         await enter();
         expect(dialog.open).toBe(true);
         await search('save scene');
@@ -82,6 +85,23 @@ describe('Command Palette', () => {
         dialog.dispatchEvent(new Event('close'));
         expect(document.activeElement).toBe(trigger);
         expect(executed).toEqual(['document.save']);
+    });
+
+    it('resolves add a box to the same Cube action as the Create menu', async () => {
+        const {root, dialog, search, enter, executed} = await setup();
+        await search('add a box');
+        expect(root.querySelector('[role="option"]')?.textContent).toContain('Create Cube');
+        await enter();
+        dialog.dispatchEvent(new Event('close'));
+        expect(executed).toEqual(['create_cube']);
+    });
+
+    it('finds Play without returning unrelated actions whose disabled reasons mention Play', async () => {
+        const {root, search} = await setup();
+        await search('play');
+        const matches = [...root.querySelectorAll('[role="option"]')];
+        expect(matches[0]?.textContent).toContain('Play');
+        expect(matches.some(match => match.textContent.includes('Frame selection'))).toBe(false);
     });
 
     it('drops a pending command if it becomes unavailable while the dialog closes', async () => {

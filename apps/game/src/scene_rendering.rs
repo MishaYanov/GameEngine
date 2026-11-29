@@ -60,6 +60,20 @@ impl GameApp {
 			None
 		};
 		let content_extent = game_rect.map_or([width, height], GameContentRect::extent);
+		if let Err(error) = Self::prepare_authored_ui(
+			&mut self.authored_ui,
+			&self.editor,
+			renderer,
+			self.asset_manager.as_mut(),
+			game_rect,
+			self.player_controls.is_open(),
+		) {
+			self.authored_ui.report_error(error);
+		}
+		let has_authored_hud = self
+			.editor
+			.project()
+			.is_some_and(|project| project.game_hud.is_some());
 		let scale = self
 			.window
 			.as_ref()
@@ -83,6 +97,9 @@ impl GameApp {
 					)
 					.unwrap_or_else(|| {
 						let mut rows = gameplay_hud_rows(self.editor.play_status().as_ref());
+						if self.authored_ui.last_error().is_some() {
+							rows.insert(0, "Custom HUD could not load. See the Player log.".into());
+						}
 						if let Some(transition) = &self.scene_transition {
 							rows.retain(|row| !row.starts_with("Scene ") && row != "Paused");
 							rows.insert(0, format!("Loading {}  /  F7: Cancel", transition.attempt.scene_id().as_str()));
@@ -245,7 +262,7 @@ impl GameApp {
 			let panel = match cinder_phase {
 				Some(phase) => ScreenOverlayLayout::Compact {
 					bottom: phase == Phase::Intro,
-					aim: cinder_duel,
+					aim: cinder_duel && !has_authored_hud,
 				},
 				None => ScreenOverlayLayout::Standard,
 			};
@@ -254,6 +271,7 @@ impl GameApp {
 				objects.push(object);
 			}
 		}
+		objects.extend(self.authored_ui.objects());
 		self.tools.stats = stats;
 
 		runtime::scene::Scene::configure_sky(

@@ -332,6 +332,7 @@ pub struct ProjectResult {
 pub enum ProjectTemplate {
 	#[default]
 	Blank,
+	FirstPlayable,
 	CinderOath,
 }
 
@@ -347,6 +348,7 @@ pub async fn create_project(
 	tauri::async_runtime::spawn_blocking(move || {
 		let path = match template.unwrap_or_default() {
 			ProjectTemplate::Blank => compiler::create_blank_project(&name, &destination)?,
+			ProjectTemplate::FirstPlayable => compiler::create_first_playable_project(&name, &destination)?,
 			ProjectTemplate::CinderOath => resources.create_sample(&name, &destination)?,
 		};
 		Ok(ProjectResult {

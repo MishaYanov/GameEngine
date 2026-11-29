@@ -34,6 +34,8 @@
                     type="button"
             >Scene Information…
             </button>
+            <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); uiEditorRequested.emit()"
+                    [disabled]="opening() || !canOpenUiEditor()" type="button">UI Editor</button>
             <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); sceneFlowRequested.emit()"
                     [disabled]="opening() || !editorService.snapshot()"
                     aria-haspopup="dialog" type="button">Scene Flow…
@@ -65,13 +67,16 @@
         </div>
     </div>
 
-    <div class="breadcrumb">
-        <span class="workspace-label">Workspace</span>
-        <span aria-hidden="true" class="workspace-label">/</span>
+    <div class="breadcrumb" aria-label="Project and scene">
 
         <h1 [title]="editorService.snapshot()?.project?.name ?? 'Editor'">
             {{ editorService.snapshot()?.project?.name ?? 'Editor' }}
         </h1>
+
+        @if (activeSceneLabel(); as scene) {
+            <span aria-hidden="true" class="breadcrumb-divider">/</span>
+            <span class="scene-crumb" [title]="scene">{{ scene }}</span>
+        }
 
         @if (editorService.snapshot()?.dirty) {
             <span class="dirty-label">Unsaved changes</span>

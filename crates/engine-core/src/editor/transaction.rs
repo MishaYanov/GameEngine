@@ -49,4 +49,66 @@ impl EditorSession {
 		self.bump();
 		Ok(())
 	}
+
+	/// Validate reviewed scene-local commands in one detached document.
+	/// Batch publication uses the same command operations and history as manual edits.
+	pub(crate) fn prepare_scene_property_batch(
+		&self,
+		expected_revision: u64,
+		commands: Vec<Command>,
+	) -> Result<SceneData, String> {
+		let mut next = self.stage_scene_property_batch(expected_revision, commands)?;
+		crate::linked_prefab::capture_overrides(&self.data, &mut next)?;
+		next.refresh_game_camera_projection()?;
+		self.validate_project_documents(&self.project, &self.active_scene_id, &next)?;
+		Ok(next)
+	}
+
+	fn stage_scene_property_batch(
+		&self,
+		expected_revision: u64,
+		commands: Vec<Command>,
+	) -> Result<SceneData, String> {
+		self.require_edit()?;
+		self.require_no_transaction()?;
+		if expected_revision != self.revision {
+			return Err("The scene changed after this edit was prepared".into());
+		}
+		if commands.is_empty() || commands.len() > 16 {
+			return Err("A reviewed edit needs 1 to 16 scene commands".into());
+		}
+		let mut next = (*self.data).clone();
+		let mut selection = self.selection.clone();
+		for command in commands {
+			let allowed = match &command {
+				Command::Rename { .. }
+				| Command::SetTransforms {
+					space: crate::command::TransformSpace::Local,
+					snap: false,
+					..
+				} => true,
+				Command::UpsertLight { light } => {
+					light.kind == crate::scene_data::LightKind::Point
+						&& !next.entities.iter().any(|entity| entity.key == light.key)
+						&& !next.lights.iter().any(|entry| entry.key == light.key)
+				}
+				_ => false,
+			};
+			if !allowed {
+				return Err("This command is outside the reviewed scene property scope".into());
+			}
+			CommandFactory::validate(&command)?;
+			operations::apply(&mut next, &mut selection, &self.snap, &self.bounds, command)?;
+		}
+		Ok(next)
+	}
+
+	pub(crate) fn apply_scene_property_batch(
+		&mut self,
+		expected_revision: u64,
+		commands: Vec<Command>,
+	) -> Result<(), String> {
+		let next = self.stage_scene_property_batch(expected_revision, commands)?;
+		self.commit(next, self.selection.clone(), "Apply reviewed scene changes")
+	}
 }

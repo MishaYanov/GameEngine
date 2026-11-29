@@ -250,6 +250,7 @@ impl Worker {
 	}
 	pub(super) fn note_keyboard_focus(&mut self, focused: bool) {
 		if !focused {
+			self.cancel_authored_ui_input();
 			self.release_game_camera();
 			self.modifiers = ModifiersState::empty();
 			self.pending_motion = None;

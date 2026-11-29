@@ -84,7 +84,8 @@ button[aria-disabled="true"] {
 
 .shortcut {
   color: var(--color-text-secondary);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 
 .separator {

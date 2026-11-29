@@ -171,6 +171,13 @@ impl Worker {
 						animations: session.animations().cloned(),
 						animation_preview,
 						document,
+						authored_ui: if settings.view == bridge::viewport::ViewportView::Game
+							&& !self.interaction.preview_active()
+						{
+							super::game_ui::UiFrame::for_session(session)
+						} else {
+							None
+						},
 						game_camera,
 						editor_shading,
 						marked_entities,
@@ -201,6 +208,7 @@ impl Worker {
 			animation_preview,
 			mut document,
 			game_camera,
+			authored_ui,
 			editor_shading,
 			marked_entities,
 			revision,
@@ -402,6 +410,7 @@ impl Worker {
 				scene,
 				prop_preview: None,
 				particle_draw: None,
+				authored_ui: Default::default(),
 				assets: ManuallyDrop::new(assets),
 				renderer,
 				asset_root,
@@ -614,6 +623,15 @@ impl Worker {
 			&self.particle_samples,
 			Some(&mut gpu.assets),
 		)?;
+		if let (Some(frame), Some(rect)) = (authored_ui, game_rect) {
+			if let Err(error) = frame.prepare(gpu, rect, warming.asset_generation, &self.shared) {
+				if gpu.authored_ui.report_error(error.clone()) {
+					self.interaction.report(format!("Game UI: {error}"));
+				}
+			}
+		} else {
+			gpu.authored_ui.hide();
+		}
 		let (mut objects, _) = if let Some(camera) = game_camera {
 			let shared = self.shared.lock().map_err(|_| "Editor document lock is poisoned")?;
 			let lods = shared.as_ref().into_iter().flat_map(|workspace| {
@@ -626,6 +644,7 @@ impl Worker {
 			gpu.scene.try_render_view(&visibility, &marked_entities, std::iter::empty(), [0.0; 3])?
 		};
 		objects.extend(gpu.particle_draw.iter().flat_map(ParticleDraw::objects));
+		objects.extend(gpu.authored_ui.objects());
 		let frame_status = match (game_rect, editor_shading) {
 			(Some(rect), _) => gpu
 				.renderer

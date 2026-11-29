@@ -1,3 +1,4 @@
+import {OBJECT_MENU_GROUPS, type ObjectMenuAction} from './editor-object-menu';
 import type {ViewportAction, ViewportSettings} from './viewport-editor.models';
 
 export type WorkspaceAction =
@@ -5,7 +6,8 @@ export type WorkspaceAction =
     | 'selectAll' | 'duplicate' | 'deleteSelection' | 'frameSelection';
 
 type EditorActionDefinition =
-    | { readonly target: 'editor'; readonly label: string }
+    | { readonly target: 'editor'; readonly label: string; readonly aliases?: string }
+    | { readonly target: 'create'; readonly label: string; readonly command: ObjectMenuAction; readonly aliases?: string }
     | { readonly target: 'workspace'; readonly label: string; readonly command: WorkspaceAction }
     | {
     readonly target: 'viewport';
@@ -13,9 +15,24 @@ type EditorActionDefinition =
     readonly command: ViewportAction | ((settings: ViewportSettings) => ViewportAction);
 };
 
+const creationCommands = Object.fromEntries(OBJECT_MENU_GROUPS.flat().map(entry => {
+    const aliases = entry.id === 'create_cube' ? 'add a box cube' : 'add place object';
+    const entryLabel = entry.action.kind === 'create' || entry.action.kind === 'primitive'
+        ? 'Create ' + entry.label
+        : entry.label;
+    return [entry.id, {target: 'create', command: entry.id, label: entryLabel, aliases}];
+})) as Readonly<Record<ObjectMenuAction, {
+    target: 'create'; command: ObjectMenuAction; label: string; aliases: string;
+}>>;
+
 /** Editor intents are independent of the key, pane, or input device that invokes them. */
 export const EDITOR_ACTIONS = {
+    ...creationCommands,
     'palette.open': {target: 'editor', label: 'Open Command Palette'},
+    'workspace.ask-agent': {target: 'editor', label: 'Ask Agent', aliases: 'ai help assistant'},
+    'workspace.find-object': {target: 'editor', label: 'Find Object', aliases: 'find scene entity search hierarchy'},
+    'workspace.find-asset': {target: 'editor', label: 'Find Asset', aliases: 'find file search catalog models props'},
+    'scene.new': {target: 'editor', label: 'New Scene…', aliases: 'create level add scene'},
     'scene.tool.hand': {target: 'viewport', label: 'Hand', command: {type: 'set_tool', tool: 'hand'}},
     'scene.tool.move': {target: 'viewport', label: 'Move', command: {type: 'set_tool', tool: 'move'}},
     'scene.tool.rotate': {target: 'viewport', label: 'Rotate', command: {type: 'set_tool', tool: 'rotate'}},

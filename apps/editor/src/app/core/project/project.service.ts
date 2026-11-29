@@ -1,7 +1,7 @@
 import {Service} from '@angular/core';
 import {invoke, isTauri} from '@tauri-apps/api/core';
 
-export type ProjectTemplate = 'blank' | 'cinder_oath';
+export type ProjectTemplate = 'blank' | 'first_playable' | 'cinder_oath';
 
 export interface ProjectCreationResult {
     readonly path: string;

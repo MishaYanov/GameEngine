@@ -47,7 +47,7 @@ describe('EditorHeader', () => {
         await fixture.whenStable();
         expect(sceneInformation.disabled).toBe(false);
         expect(root.querySelector('h1')?.textContent.trim()).toBe('Cinder Oath');
-        expect(root.querySelector('.breadcrumb')?.textContent).not.toContain('intro');
+        expect(root.querySelector('.scene-crumb')?.textContent.trim()).toBe('intro');
         expect(root.querySelector('.dirty-label')?.textContent.trim()).toBe('Unsaved changes');
 
         fixture.componentRef.setInput('opening', true);

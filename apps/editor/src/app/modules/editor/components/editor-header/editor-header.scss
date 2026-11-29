@@ -148,15 +148,21 @@ h1 {
     flex-wrap: wrap;
   }
 
-  .breadcrumb > .workspace-label {
-    display: none;
+  .breadcrumb {
+    gap: var(--space-1);
   }
 }
 
-h1 {
+h1, .scene-crumb {
+  min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.breadcrumb-divider {
+  flex: none;
+  color: var(--color-text-secondary);
 }
 
 .dirty-label {
@@ -184,10 +190,6 @@ h1 {
 
   .breadcrumb {
     gap: var(--space-2);
-  }
-
-  .workspace-label {
-    display: none;
   }
 
   .dirty-label {

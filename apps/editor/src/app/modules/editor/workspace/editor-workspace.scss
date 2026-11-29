@@ -24,7 +24,7 @@
   padding: 0 var(--space-2);
 }
 
-.workspace-main:where(:has(.workspace-authoring-drawer:not(.workspace-authoring-hidden), editor-runtime-inspector)) {
+.workspace-main:where(:has(.workspace-authoring-drawer:not(.workspace-authoring-hidden), editor-runtime-inspector:not([hidden]))) {
   --workspace-hierarchy-max: 30%;
 }
 

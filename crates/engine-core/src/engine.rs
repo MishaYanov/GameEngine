@@ -233,6 +233,25 @@ impl Engine {
 		})
 	}
 
+
+	/// Resolve and validate a proposed property edit without installing it.
+	pub fn preview_scene_property_batch(
+		&self,
+		expected_revision: u64,
+		commands: Vec<crate::command::EditorCommandDto>,
+	) -> Result<SceneData, String> {
+		self.session.prepare_scene_property_batch(expected_revision, commands)
+	}
+
+	/// Install a reviewed scene-local edit batch as one journal event and Undo.
+	pub fn apply_scene_property_batch(
+		&mut self,
+		expected_revision: u64,
+		commands: Vec<crate::command::EditorCommandDto>,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.apply_scene_property_batch(expected_revision, commands))
+	}
+
 	pub fn replace_document(&mut self, data: SceneData) -> Result<CommandReceipt, BackendError> {
 		self.mutate_session(|session| session.replace_document(data))
 	}

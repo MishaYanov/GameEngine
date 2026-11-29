@@ -1,6 +1,8 @@
 //! Project-scoped CPU application service. No window/input policy lives here.
 #[path = "editor/agent_context.rs"]
 pub(crate) mod agent_context;
+#[path = "editor/agent_proposals.rs"]
+pub(crate) mod agent_proposals;
 #[path = "editor/asset_sources.rs"]
 pub(crate) mod asset_sources;
 #[path = "editor/assets.rs"]
@@ -63,6 +65,7 @@ static NEXT_WORKSPACE: AtomicU64 = AtomicU64::new(1);
 pub struct EditorWorkspace {
 	// A pause and resume may both finish before the native worker next wakes.
 	pub(crate) camera_capture_epoch: u64,
+	agent_proposals: agent_proposals::AgentProposals,
 	pub(crate) animation_preview: Option<crate::animation_preview::AnimationPreview>,
 	pub(crate) animation_preview_request: u64,
 	pub(crate) clip_timeline_drafts: crate::animation_preview::timeline::ClipTimelineDrafts,
@@ -500,6 +503,7 @@ impl EditorWorkspace {
 			audio_audition: Default::default(),
 			prefab_source_drafts: Default::default(),
 			asset_sources: Default::default(),
+			agent_proposals: Default::default(),
 			generation: NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed),
 			scene_verification_gate: Default::default(),
 			camera_capture_epoch: 0,

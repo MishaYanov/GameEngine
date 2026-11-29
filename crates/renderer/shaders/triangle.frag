@@ -137,20 +137,20 @@ void main() {
 	vec3 receiverNormal = cross(dFdx(inWorldPosition), dFdy(inWorldPosition));
 	vec2 normalDx = dFdx(inNormalUv);
 	vec2 normalDy = dFdy(inNormalUv);
-	outColor =
-		texture(
-			textureSampler,
-			inUv
-		) * inTint;
+	vec4 texel = texture(textureSampler, inUv);
+	outColor = texel * inTint;
 	if ((modelData.flags.x & 256u) != 0u) {
 		bool maskedMaterial = (modelData.flags.x & 512u) != 0u;
 		float cutoff = maskedMaterial ? uintBitsToFloat(modelData.flags.w) : 0.5;
 		if (outColor.a < cutoff) discard;
 		if (maskedMaterial) outColor.a = 1.0;
 	}
+	if ((modelData.flags.x & 2048u) != 0u) {
+		return;
+	}
 	if ((modelData.flags.x & 2u) != 0u) {
-		// Bitmap atlas is opaque white for foreground and black for empty cells.
-		if (outColor.r < 0.5) discard;
+		// The bitmap atlas encodes coverage independently of the foreground tint.
+		if (texel.r < 0.5) discard;
 		outColor = vec4(inNormal * inTint.rgb, 1.0);
 	} else if ((modelData.flags.x & 4u) != 0u) {
 		outColor.rgb *= inNormal;

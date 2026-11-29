@@ -13,6 +13,10 @@ pub trait GameProgress: Clone + PartialEq + Send + Sync + 'static {
 	fn retained_bytes(&self) -> usize;
 	fn action_bytes(action: &Self::Action) -> usize;
 	fn apply(&mut self, action: &Self::Action) -> Result<(), String>;
+	/// Publish game-owned health for an actor's UI. Default games have no health output.
+	fn ui_health(&self, _actor: &crate::EntityKey, _local: bool) -> Option<(f32, f32)> {
+		None
+	}
 }
 
 pub struct ProgressAction {
@@ -37,6 +41,7 @@ trait ErasedProgress: Send + Sync {
 	fn clone_value(&self) -> Box<dyn ErasedProgress>;
 	fn equals(&self, other: &dyn ErasedProgress) -> bool;
 	fn apply_action(&mut self, action: &ProgressAction) -> Result<(), String>;
+	fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)>;
 }
 
 fn validate_progress<P: GameProgress>(value: &P) -> Result<(), String> {
@@ -58,6 +63,9 @@ impl<P: GameProgress> ErasedProgress for P {
 			.as_any()
 			.downcast_ref::<P>()
 			.is_some_and(|value| value == self)
+	}
+	fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)> {
+		GameProgress::ui_health(self, actor, local)
 	}
 	fn apply_action(&mut self, action: &ProgressAction) -> Result<(), String> {
 		if action.state_type != TypeId::of::<P>() {
@@ -122,6 +130,11 @@ impl ProgressState {
 			transaction.apply(action)?;
 		}
 		Ok(transaction.commit())
+	}
+	pub(crate) fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)> {
+		self.value.ui_health(actor, local).filter(|(current, maximum)| {
+			current.is_finite() && maximum.is_finite() && *maximum > 0.0
+		})
 	}
 	pub(crate) fn transaction(&mut self) -> ProgressTransaction<'_> {
 		ProgressTransaction {

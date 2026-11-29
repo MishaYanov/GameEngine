@@ -58,6 +58,14 @@ function setup() {
     return {session, activeViewKind, execute, editComponent};
 }
 
+function targetPicker(root: HTMLElement): HTMLInputElement {
+    const label = [...root.querySelectorAll('editor-search-picker label')]
+        .find(item => item.textContent?.trim() === 'Target object');
+    const field = label?.parentElement?.querySelector<HTMLInputElement>('input[role="combobox"]');
+    if (!field) throw new Error('The Target object picker is missing.');
+    return field;
+}
+
 function control<T extends HTMLElement>(root: HTMLElement, name: string, element: string): T {
     return [...root.querySelectorAll('label')].find(label => label.textContent?.trim().startsWith(name))!
         .querySelector<T>(element)!;
@@ -72,7 +80,7 @@ describe('Behavior workspace', () => {
         await fixture.whenStable();
         const root = fixture.nativeElement as HTMLElement;
         expect(root.textContent).toContain('Receives local input from the project action profile.');
-        const target = root.querySelector<HTMLInputElement>('input[placeholder="Find an object or Prop slot…"]')!;
+        const target = targetPicker(root);
         const results = '[aria-label="Target object results"] [role="option"] > span';
         expect(target.value).toBe('Friend');
         target.click();
@@ -113,7 +121,7 @@ describe('Behavior workspace', () => {
         const fixture = TestBed.createComponent(BehaviorWorkspace);
         await fixture.whenStable();
         const root = fixture.nativeElement as HTMLElement;
-        const target = root.querySelector<HTMLInputElement>('input[placeholder="Find an object or Prop slot…"]')!;
+        const target = targetPicker(root);
         target.click();
         await fixture.whenStable();
         const slot = [...root.querySelectorAll<HTMLElement>('[aria-label="Target object results"] [role="option"]')]

@@ -36,6 +36,7 @@ import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
 import {ControlGraphWorkspaceService} from '../control-graph/control-graph-workspace.service';
 import {ContextActionBuilder} from '../../../../shared/actions/context-action';
 import {ContextMenuBuilder, type ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
+import {sceneAssetUses, type SceneAssetUse} from './scene-asset-uses';
 import {EditorContextMenuTrigger} from '../../../../shared/components/context-menu/context-menu-trigger';
 
 interface AssetFile {
@@ -48,7 +49,7 @@ type PlaceableAsset = ModelAsset & { readonly kind: 'model' | 'prefab' };
 type CataloguedAudio = ModelAsset & { readonly kind: 'audio_clip' };
 type AssetEntry = SceneAsset | PlaceableAsset | CataloguedAudio | ProjectAssetFile;
 type AssetAction = 'models' | 'add';
-type BrowseScope = 'folder' | 'project';
+type BrowseScope = 'folder' | 'project' | 'used';
 
 function isPlaceable(asset: AssetEntry): asset is PlaceableAsset {
     return asset.kind === 'model' || asset.kind === 'prefab';
@@ -57,13 +58,13 @@ function isPlaceable(asset: AssetEntry): asset is PlaceableAsset {
 const ASSET_ICONS: Readonly<Record<AssetEntry['kind'], EditorIconName>> = {
     scene: 'cube', model: 'object', prefab: 'layers', audio_clip: 'audio', game_audio: 'audio',
     animation_clip: 'play', animator_graph: 'graph', controls_graph: 'graph', input_actions: 'graph',
-    sky_panorama: 'cube', texture: 'object', rust_script: 'script',
+    sky_panorama: 'cube', texture: 'object', rust_script: 'script', ui_document: 'layers',
 };
 
 const ASSET_LABELS: Readonly<Record<AssetEntry['kind'], string>> = {
     scene: 'Scene', model: 'Model', prefab: 'Prop', audio_clip: 'Audio Clip', game_audio: 'Game Audio',
     animation_clip: 'Animation Clip', animator_graph: 'Animator', controls_graph: 'Controls Graph',
-    input_actions: 'Input Actions', sky_panorama: 'Sky Panorama', texture: 'Texture', rust_script: 'Rust Script',
+    input_actions: 'Input Actions', sky_panorama: 'Sky Panorama', texture: 'Texture', rust_script: 'Rust Script', ui_document: 'UI Document',
 };
 
 const FILE_GUIDANCE: Partial<Record<AssetEntry['kind'], string>> = {
@@ -84,6 +85,7 @@ const ASSET_FILTERS = [
     {value: 'sky_panorama', label: 'Sky Panoramas'},
     {value: 'texture', label: 'Textures'},
     {value: 'rust_script', label: 'Rust Scripts'},
+    {value: 'ui_document', label: 'UI Documents'},
     {value: 'game_audio', label: 'Game Audio'},
 ] as const;
 
@@ -114,6 +116,7 @@ export interface AssetsFolderNavigation {
 }
 
 const MAX_FOLDER_VISITS = 100;
+const ASSETS_PER_PAGE = 64;
 
 function availableFolder(entries: readonly AssetEntry[], path: string): boolean {
     return path === '' || entries.some(entry => entry.path.startsWith(path + '/'));
@@ -136,10 +139,15 @@ function parentFolder(path: string): string {
 export class AssetsPanel {
     private readonly assetDrag = inject(ViewportAssetDragService, {optional: true});
     readonly opening = input(false);
+    readonly askAssetRequested = output<{readonly id: string; readonly path: string; readonly label: string}>();
+    readonly inspectOwnerRequested = output<string>();
     readonly canCreateScene = input(false);
     readonly newSceneRequested = output<void>();
     readonly folderNavigated = output<AssetsFolderNavigation>();
     readonly inputActionsAvailable = input(false);
+    readonly uiEditorAvailable = input(false);
+    readonly uiDocumentRequested = output<string>();
+    readonly newUiDocumentRequested = output<string>();
     readonly inputActionsRequested = output<{ readonly assetId: string; readonly workspaceGeneration: number }>();
 
     protected dragAudioClip(file: AssetEntry, event: DragEvent): void {
@@ -207,7 +215,7 @@ export class AssetsPanel {
         computation: (): BrowseScope | null => null,
     });
     protected readonly browseScope = computed(() => this.scopePreference() ?? (this.searching() ? 'project' : 'folder'));
-    protected readonly canShowInFolder = computed(() => this.searching() || this.browseScope() === 'project');
+    protected readonly canShowInFolder = computed(() => this.searching() || this.browseScope() !== 'folder');
     protected readonly canRunAction = computed(() => {
         const snapshot = this.editor.snapshot();
         return snapshot?.mode === 'edit' && this.editor.nativeAvailable && !this.opening() &&
@@ -231,6 +239,30 @@ export class AssetsPanel {
         })),
         ...(this.editor.catalogueFiles?.() ?? []),
     ]);
+    private readonly sceneAssetIndex = computed(() => {
+        const snapshot = this.editor.snapshot();
+        const byEntry = new Map<AssetEntry, SceneAssetUse[]>();
+        const missing: SceneAssetUse[] = [];
+        if (!snapshot || this.models() === null) return {byEntry, missing};
+        const entries = this.entries();
+        const byPath = new Map(entries.map(entry => [entry.path, entry]));
+        const byId = new Map(entries.flatMap(entry => entry.kind === 'scene' || !entry.asset_id
+            ? [] : [[entry.asset_id, entry] as const]));
+        for (const reference of sceneAssetUses(snapshot)) {
+            const entry = reference.id ? byId.get(reference.id)
+                : reference.path ? byPath.get(reference.path) : undefined;
+            if (!entry) {
+                missing.push(reference);
+                continue;
+            }
+            const references = byEntry.get(entry);
+            if (references) references.push(reference);
+            else byEntry.set(entry, [reference]);
+        }
+        return {byEntry, missing};
+    });
+    protected readonly missingReferences = computed(() => this.sceneAssetIndex().missing);
+    protected readonly showMissing = linkedSignal({source: this.editor.workspaceGeneration, computation: () => false});
     private readonly visibleEntries = computed(() => {
         const filter = this.assetFilter();
         return filter === 'all' ? this.entries() : this.entries().filter(entry => entry.kind === filter);
@@ -294,7 +326,8 @@ export class AssetsPanel {
         const folder = this.folder();
         const query = this.query();
         const prefix = folder ? folder + '/' : '';
-        const projectWide = this.browseScope() === 'project';
+        const projectWide = this.browseScope() !== 'folder';
+        const used = this.browseScope() === 'used' ? this.sceneAssetIndex().byEntry : null;
         const folders = new Map<string, string>();
         if (!query && !projectWide) {
             for (const entry of this.entries()) {
@@ -308,6 +341,7 @@ export class AssetsPanel {
             }
         }
         const files = this.visibleEntries().filter(entry => {
+            if (used && !used.has(entry)) return false;
             if (!projectWide && !entry.path.startsWith(prefix)) return false;
             if (query) return searchable(entry.name).includes(query) || searchable(entry.path).includes(query);
             return projectWide || parentFolder(entry.path) === folder;
@@ -316,6 +350,28 @@ export class AssetsPanel {
             folders: [...folders].sort(([a], [b]) => a.localeCompare(b)),
             files: files.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)),
         };
+    });
+    private readonly page = linkedSignal({
+        source: () => [this.folder(), this.query(), this.assetFilter(), this.browseScope(), this.editor.workspaceGeneration()],
+        computation: () => 0,
+    });
+    protected readonly pagedContents = computed(() => {
+        const {folders, files} = this.folderContents();
+        const total = folders.length + files.length;
+        const pageCount = Math.max(1, Math.ceil(total / ASSETS_PER_PAGE));
+        const page = Math.min(this.page(), pageCount - 1);
+        const start = page * ASSETS_PER_PAGE;
+        const end = start + ASSETS_PER_PAGE;
+        const firstFile = Math.max(0, start - folders.length);
+        return {
+            page, pageCount, total,
+            folders: folders.slice(start, end),
+            files: files.slice(firstFile, Math.max(0, end - folders.length)),
+        };
+    });
+    protected readonly selectedUses = computed(() => {
+        const file = this.selected();
+        return file ? this.sceneAssetIndex().byEntry.get(file) ?? [] : [];
     });
     protected readonly selected = computed(() => {
         const selection = this.selection();
@@ -330,6 +386,13 @@ export class AssetsPanel {
             .run(context => {
                 const file = this.menuFile(context);
                 if (file) this.selectFile(file);
+            }).build())
+        .action(ContextActionBuilder.create<AssetMenuContext>('asset.ask-agent', 'Ask Agent About This Asset')
+            .when(({file}) => file.kind !== 'scene' && !!file.asset_id)
+            .enabledWhen(context => this.menuFile(context) !== null)
+            .run(context => {
+                const file = this.menuFile(context);
+                if (file) this.askAgent(file);
             }).build())
         .action(ContextActionBuilder.create<AssetMenuContext>('asset.show-in-folder', 'Show in Folder')
             .icon('folder')
@@ -499,13 +562,16 @@ export class AssetsPanel {
         this.scopePreference.set(null);
         this.visitFolder(folder);
         this.selectFile(file);
+        const {folders, files} = this.folderContents();
+        const index = files.findIndex(entry => this.sameFile(entry, file));
+        if (index >= 0) this.page.set(Math.floor((folders.length + index) / ASSETS_PER_PAGE));
         afterNextRender(() => {
             const selected = this.selected();
             const current = this.editor.snapshot();
             if (generation !== this.editor.workspaceGeneration() || current?.active_scene_id !== snapshot?.active_scene_id ||
                 current?.mode !== snapshot?.mode || this.searching() || this.folder() !== folder ||
                 !selected || !this.sameFile(selected, file)) return;
-            const index = this.folderContents().files.indexOf(selected);
+            const index = this.pagedContents().files.indexOf(selected);
             this.assetRows()[index]?.nativeElement.focus();
         }, {injector: this.injector});
     }
@@ -526,6 +592,25 @@ export class AssetsPanel {
     protected filterAssets(value: string): void {
         const filter = this.assetFilters().find(option => option.value === value);
         if (filter) this.assetFilter.set(filter.value);
+    }
+
+    focusSearch(): void {
+        const generation = this.editor.workspaceGeneration();
+        this.drawer()?.config.update(config => ({...config, expanded: true, collapsed: false}));
+        afterNextRender(() => {
+            if (generation === this.editor.workspaceGeneration()) this.searchInput()?.nativeElement.focus();
+        }, {injector: this.injector});
+    }
+
+    protected changePage(offset: -1 | 1): void {
+        const {page, pageCount} = this.pagedContents();
+        this.page.set(Math.max(0, Math.min(page + offset, pageCount - 1)));
+    }
+
+    protected askAgent(file: AssetEntry): void {
+        if (file.kind !== 'scene' && file.asset_id) {
+            this.askAssetRequested.emit({id: file.asset_id, label: file.name, path: file.path});
+        }
     }
 
     protected setBrowseScope(scope: BrowseScope): void {
@@ -651,6 +736,8 @@ export class AssetsPanel {
                 return this.animatorWorkspace && file.asset_id ? 'Open Animator' : null;
             case 'controls_graph':
                 return this.controlsWorkspace && file.asset_id ? 'Open Controls Graph' : null;
+            case 'ui_document':
+                return this.uiEditorAvailable() && file.asset_id ? 'Open UI Editor' : null;
             case 'input_actions':
                 return this.inputActionsAvailable() && file.asset_id ? 'Open Input Actions' : null;
             default:
@@ -685,6 +772,9 @@ export class AssetsPanel {
                     break;
                 case 'controls_graph':
                     await this.controlsWorkspace?.open(file.asset_id);
+                    break;
+                case 'ui_document':
+                    this.uiDocumentRequested.emit(file.asset_id);
                     break;
                 case 'input_actions':
                     this.inputActionsRequested.emit({

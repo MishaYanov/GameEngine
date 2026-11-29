@@ -158,3 +158,25 @@ object-creation trials. With the Input Actions response deliberately held, the p
 and the final package created it while the response was still pending. The final installer was built, and desktop
 verification used its matching portable Editor. Logs are under target/editor-workspace-qa in
 navigation-fixed-desktop.log, cold-menu-fixed.log, and held-input-catalog-before.log and held-input-catalog-after.log.
+
+
+## Agent-first Editor roadmap
+
+Designed on 2026-11-29 in the local main worktree based on 18b6c51. The
+[20 milestones](../../history/roadmaps/editor-agent-first-269-288.md) cover a faster workspace, grounded Agent intent,
+preview and approval, Play checks, and export. The design reuses the scoped Inspector references, local Agent worker,
+typed Editor commands, viewport, and Windows acceptance harness.
+
+The first implementation adds the workspace action row and compact layouts, scene-aware Assets, selection context in
+the Inspector and Agent, and reviewed Agent edits for rename, move, and point light. Approval uses one native scene
+transaction. First Playable installs an editable key-and-door starter from built-in assets, with a Game UI document and
+a playable standalone export. This slice includes the existing HUD schema, Editor, and Player pieces needed by the
+starter.
+
+The working-checkout Angular suite passed 911 tests. The isolated commit's Angular suite passed 892 tests and its
+production bundle check passed. Native tests exercised proposal rejection, preview, approval, Undo, and the starter's
+key pickup, gate crossing, and restart. The Windows installer and portable Editor were built under
+`D:/Builds/editor/Editor Agent First - Verified`. The portable desktop checks passed for compact selection and
+parenting, menu visibility, HUD editing, and the First Playable journey through standalone startup. Evidence is in
+`D:/Builds/qa/Editor Agent First`. The creation timings measure one fixture and one run. Broader proposals, visual
+alternatives, repeatable Play replay, and the multi-fixture and human acceptance checks remain in the roadmap.

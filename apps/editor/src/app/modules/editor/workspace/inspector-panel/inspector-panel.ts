@@ -56,6 +56,38 @@ export class InspectorPanel {
     readonly batchSelection = input<readonly SceneEntity[]>([]);
     readonly batchTransformRequested = output<TransformFieldEdit>();
     readonly activationRequested = output<boolean>();
+    readonly askAgentRequested = output<void>();
+    protected readonly canAskAboutObject = computed(() => !!this.subject() && this.snapshot()?.mode === 'edit');
+    protected readonly objectLocation = computed(() => {
+        const document = this.snapshot()?.document;
+        const object = this.entity();
+        if (!object || !document) return '';
+        const lookup = new Map(document.entities.map(entity => [entity.key, entity]));
+        const ancestors: string[] = [];
+        let current = object;
+        while (current.parent && ancestors.length < 8) {
+            const parent = lookup.get(current.parent);
+            if (!parent || parent.key === object.key) break;
+            ancestors.unshift(parent.name);
+            current = parent;
+        }
+        const organization = document.organization;
+        const folders = new Map(organization?.folders.map(folder => [folder.id, folder]));
+        let folder = organization?.root_membership[current.key];
+        while (folder && ancestors.length < 12) {
+            const entry = folders.get(folder);
+            if (!entry) break;
+            ancestors.unshift(entry.name);
+            folder = entry.parent ?? '';
+        }
+        return ancestors.join(' / ') || 'Scene root';
+    });
+
+    protected focusComponents(section: HTMLElement): void {
+        section.scrollIntoView({block: 'start'});
+        const firstAction = section.querySelector<HTMLElement>('button:not([disabled])');
+        (firstAction ?? section).focus({preventScroll: true});
+    }
     readonly embedded = input(false);
     readonly drawerMaxWidth = input('45%');
     readonly contextKey = input('');

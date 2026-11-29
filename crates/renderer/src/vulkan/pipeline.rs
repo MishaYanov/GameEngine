@@ -537,13 +537,15 @@ impl VulkanGraphicsPipeline {
 			.depth_bounds_test_enable(false)
 			.stencil_test_enable(false);
 
-		let color_blend_attachment = [vk::PipelineColorBlendAttachmentState {
-			blend_enable: vk::FALSE,
-
-			color_write_mask: vk::ColorComponentFlags::RGBA,
-
-			..Default::default()
-		}];
+		let color_blend_attachment = [vk::PipelineColorBlendAttachmentState::default()
+			.blend_enable(overlay)
+			.src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
+			.dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+			.color_blend_op(vk::BlendOp::ADD)
+			.src_alpha_blend_factor(vk::BlendFactor::ONE)
+			.dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+			.alpha_blend_op(vk::BlendOp::ADD)
+			.color_write_mask(vk::ColorComponentFlags::RGBA)];
 
 		let color_blending = vk::PipelineColorBlendStateCreateInfo::default()
 			.attachments(if shadow { &[] } else { &color_blend_attachment });

@@ -33,6 +33,17 @@ pub(super) fn prepare_typed_input_asset(
 	kind: AssetKind,
 	limit: usize,
 ) -> Result<PreparedAssetChange, String> {
+	prepare_typed_asset_with_dependencies(asset_root, destination, previous, bytes, (kind, limit), Vec::new())
+}
+
+pub(super) fn prepare_typed_asset_with_dependencies(
+	asset_root: &Path,
+	destination: &str,
+	previous: Option<(&AssetId, &str)>,
+	bytes: Vec<u8>,
+	(kind, limit): (AssetKind, usize),
+	dependencies: Vec<AssetId>,
+) -> Result<PreparedAssetChange, String> {
 	let root = root(asset_root)?;
 	let target = asset_path(&root, destination, false)?;
 	let original_catalog = catalog_bytes(&root)?;
@@ -75,7 +86,7 @@ pub(super) fn prepare_typed_input_asset(
 		bytes: bytes.len() as u64,
 		source_path: None,
 		meshes: Vec::new(),
-		dependencies: Vec::new(),
+		dependencies,
 	};
 	catalog.replace(asset.clone())?;
 	let candidate = unique(&root, "candidate.tmp");

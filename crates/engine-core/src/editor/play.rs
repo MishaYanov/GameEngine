@@ -227,6 +227,9 @@ impl EditorSession {
 		self.play.as_ref().map(GameSession::run_id)
 	}
 
+	pub fn play_ui_value(&self, binding: &crate::ui_document::UiBinding) -> Option<crate::ui_document::UiValue> {
+		self.play.as_ref()?.ui_value(binding)
+	}
 	pub fn play_progress<P: GameProgress>(&self) -> Option<&P> {
 		self.play.as_ref()?.progress::<P>()
 	}

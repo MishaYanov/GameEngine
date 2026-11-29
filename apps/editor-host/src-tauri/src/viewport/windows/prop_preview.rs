@@ -227,6 +227,7 @@ impl Worker {
 				scene: Scene::default(),
 				prop_preview: None,
 				particle_draw: None,
+				authored_ui: Default::default(),
 				assets: ManuallyDrop::new(assets),
 				renderer,
 				asset_root,

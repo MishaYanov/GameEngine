@@ -143,6 +143,9 @@ impl<'a> Closure<'a> {
 			.and_then(|value| value.to_str())
 			.unwrap_or("")
 			.to_ascii_lowercase();
+		if kind == Some(AssetKind::UiDocument) && metadata.len() > engine_core::ui_document::MAX_BYTES as u64 {
+			return Err(format!("UI document {} exceeds 256 KiB", relative.display()));
+		}
 		let audio_clip = kind == Some(AssetKind::AudioClip);
 		let rust_script = kind == Some(AssetKind::RustScript);
 		if rust_script && (extension != "rs" || metadata.len() > engine_core::components::MAX_RUST_SCRIPT_BYTES as u64) {
@@ -484,6 +487,9 @@ impl<'a> Closure<'a> {
 pub(super) fn prepare(project: &ProjectData, root: &Path) -> Result<DependencySnapshot, String> {
 	let (catalog, catalog_source) = catalog::capture_catalog(root)?;
 	let mut closure = Closure::new(project, root, catalog);
+	for id in project.game_hud.iter().chain(&project.game_pause_ui) {
+		closure.record_expected(id, AssetKind::UiDocument)?;
+	}
 	if let Some(audio) = bridge::feedback_audio::load(root)? {
 		audio.mix().validate_scenes(&project.scenes)?;
 		for (path, bytes) in audio.files() {

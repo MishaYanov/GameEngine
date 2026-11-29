@@ -1,0 +1,97 @@
+.workspace-primary {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: var(--space-1) var(--space-2);
+  border-block-end: var(--border-width) solid var(--color-pane-edge);
+  background: var(--color-chrome, var(--color-surface-raised));
+}
+
+.workspace-primary workspace-toolbar {
+  flex: 0 1 auto;
+}
+
+.workspace-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-block-size: max(24px, var(--layout-subject-control-height));
+  padding-inline: var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-control);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.workspace-action:enabled:hover {
+  background: var(--color-control-hover);
+}
+
+.workspace-action:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.workspace-action:disabled {
+  color: var(--color-text-disabled);
+  background: var(--color-control-disabled);
+}
+
+.workspace-action[aria-pressed='true'], .workspace-action[aria-expanded='true'] {
+  background: var(--color-selected);
+  box-shadow: inset 0 -2px var(--color-selection-edge, var(--color-border-strong));
+}
+
+.ask-action:enabled {
+  border-color: var(--color-border-strong);
+  background: var(--color-selected);
+}
+
+.layout-trigger {
+  anchor-name: --workspace-layout-trigger;
+}
+
+.workspace-docks {
+  position: fixed;
+  inset: auto;
+  position-anchor: --workspace-layout-trigger;
+  top: anchor(bottom);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline, flip-block;
+  inline-size: max-content;
+  max-inline-size: calc(100dvw - 16px);
+  padding: var(--space-2);
+  margin: var(--space-1) 0 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+}
+
+.workspace-docks:popover-open {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.dock-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.dock-options + .dock-options {
+  padding-block-start: var(--space-2);
+  border-block-start: var(--border-width) solid var(--color-pane-edge);
+}
+
+.workspace-main > [hidden], .workspace-layout > editor-assets-panel[hidden] {
+  display: none;
+}

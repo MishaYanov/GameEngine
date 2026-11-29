@@ -12,6 +12,7 @@ interface WorkspaceTabDefinition {
 const WORKSPACE_TABS: readonly WorkspaceTabDefinition[] = [
     {kind: 'scene-viewport', label: 'Scene', icon: 'cube'},
     {kind: 'game-preview', label: 'Game', icon: 'play'},
+    {kind: 'ui-workspace', label: 'UI', icon: 'layers'},
     {kind: 'prop-workspace', label: 'Prop', icon: 'object'},
     {kind: 'animation-workspace', label: 'Animation', icon: 'graph'},
     {kind: 'animation-controller', label: 'Animator', icon: 'graph'},

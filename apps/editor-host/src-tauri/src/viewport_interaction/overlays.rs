@@ -206,7 +206,54 @@ impl ViewportInteraction {
 		if self.settings.colliders {
 			self.collider_visuals.append(&mut visuals, dpi);
 		}
+		self.append_agent_preview(workspace, &mut visuals, dpi);
 		Ok(visuals)
+	}
+
+	/// Proposed bounding boxes and their displacement guides are editor-only.
+	fn append_agent_preview(
+		&self,
+		workspace: &EditorWorkspace,
+		visuals: &mut EditorVisuals,
+		dpi: f64,
+	) {
+		let color = [0.29, 0.91, 0.86, 0.85];
+		let width = (1.8 * dpi as f32).clamp(1.0, 32.0);
+		for movement in workspace.agent_preview_movements() {
+			if visuals.lines.len() + 13 > renderer::MAX_EDITOR_LINES {
+				break;
+			}
+			let offset = movement
+				.start
+				.map_or(Vec3::ZERO, |start| movement.end - start);
+			let (min, max) = self.target_indices.get(movement.key.as_str()).map_or_else(
+				|| {
+					(
+						movement.end - Vec3::splat(0.25),
+						movement.end + Vec3::splat(0.25),
+					)
+				},
+				|&index| {
+					let bounds = self.targets[index].bounds;
+					(
+						Vec3::from_array(bounds.min()) + offset,
+						Vec3::from_array(bounds.max()) + offset,
+					)
+				},
+			);
+			if let Ok(bounds) = Bounds3::new(min.to_array(), max.to_array()) {
+				box_lines(visuals, bounds, color, width);
+				if let Some(start) = movement.start {
+					visuals.lines.push(EditorLine {
+						start: start.to_array(),
+						end: movement.end.to_array(),
+						color,
+						width,
+						depth_test: false,
+					});
+				}
+			}
+		}
 	}
 }
 

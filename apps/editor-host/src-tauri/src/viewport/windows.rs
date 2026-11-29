@@ -1,6 +1,7 @@
 use super::*;
 
 mod draw;
+mod game_ui;
 mod mailbox;
 mod native_window;
 mod play;
@@ -221,6 +222,7 @@ struct GpuState {
 	scene: Scene,
 	prop_preview: Option<prop_preview::PropGpuPreview>,
 	particle_draw: Option<runtime::particle_draw::ParticleDraw>,
+	authored_ui: runtime::game_ui::GameUi,
 	assets: ManuallyDrop<AssetManager>,
 	renderer: WindowRenderer,
 	asset_root: PathBuf,
@@ -238,6 +240,7 @@ struct RenderPacket {
 	animation_preview: Option<(runtime::EntityKey, Arc<runtime::animation::AnimationPose>)>,
 	document: Option<Arc<runtime::SceneData>>,
 	game_camera: Option<Camera>,
+	authored_ui: Option<game_ui::UiFrame>,
 	editor_shading: Option<EditorShadingMode>,
 	marked_entities: Vec<runtime::EntityKey>,
 	revision: u64,
@@ -306,6 +309,7 @@ impl Drop for GpuState {
 				std::mem::take(&mut self.scene),
 				self.prop_preview.take(),
 				self.particle_draw.take(),
+				std::mem::take(&mut self.authored_ui),
 				assets,
 			))
 			.is_err()
@@ -1250,6 +1254,9 @@ impl ApplicationHandler<Wake> for Worker {
 				// An editor IPC command can open preview between two native events.
 				// Resolve its ownership before transferring OS focus or flushing fly input.
 				self.sync_workspace_interaction(false);
+				if self.authored_ui_pointer(button, state) {
+					return;
+				}
 				let button = match button {
 					MouseButton::Left => "left".into(),
 					MouseButton::Right => "right".into(),
@@ -1331,6 +1338,9 @@ impl ApplicationHandler<Wake> for Worker {
 				&& self.native_keyboard_focused() =>
 			{
 				self.flush_fly_motion();
+				if self.authored_ui_key(event.physical_key, event.state, event.repeat) {
+					return;
+				}
 				let release = event.state == ElementState::Pressed
 					&& !event.repeat
 					&& event.physical_key == PhysicalKey::Code(KeyCode::Escape);

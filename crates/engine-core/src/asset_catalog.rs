@@ -57,6 +57,7 @@ pub enum AssetKind {
 	Scene,
 	SkyPanorama,
 	Texture,
+	UiDocument,
 	AnimationClip,
 }
 
@@ -123,6 +124,12 @@ impl PersistentAsset {
 				"Controls Graph catalog entry requires a .controls.json asset within 128 KiB"
 					.into(),
 			);
+		}
+		if self.kind == AssetKind::UiDocument
+			&& (!self.path.ends_with(crate::ui_document::SUFFIX)
+				|| self.bytes > crate::ui_document::MAX_BYTES as u64)
+		{
+			return Err("UI documents require a bounded .ui.json asset".into());
 		}
 		if self.revision == 0
 			|| self.fingerprint.len() != 64

@@ -58,6 +58,8 @@ export interface ProjectData {
     readonly scene_routes?: readonly SceneRoute[];
     readonly sequences?: SequenceLibrary;
     readonly world_regions?: readonly WorldRegion[];
+    readonly game_hud?: string | null;
+    readonly game_pause_ui?: string | null;
 }
 
 export interface SceneState extends SceneDescriptor {
@@ -508,7 +510,7 @@ export interface ProjectAssetFile {
     readonly name: string;
     readonly path: string;
     readonly kind: 'animation_clip' | 'animator_graph' | 'controls_graph' | 'input_actions' |
-        'sky_panorama' | 'texture' | 'game_audio' | 'rust_script';
+        'sky_panorama' | 'texture' | 'game_audio' | 'rust_script' | 'ui_document';
     readonly asset_id?: string | null;
     readonly script_descriptor?: import('./object-scripts.models').ScriptDescriptor;
 }

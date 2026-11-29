@@ -13,6 +13,7 @@ pub mod project_audio;
 pub mod runtime_prefab;
 pub mod scene_dependencies;
 pub mod script_assets;
+pub mod ui_document;
 pub mod sky_panorama;
 pub mod viewport;
 

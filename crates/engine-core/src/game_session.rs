@@ -188,6 +188,27 @@ impl GameSession {
 	pub fn needs_tick(&self) -> bool {
 		self.pending_route().is_none() && self.active.needs_tick_with_progress(self.progress.view())
 	}
+	/// Resolve only the typed value declared by a game UI binding.
+	pub fn ui_value(&self, binding: &crate::ui_document::UiBinding) -> Option<crate::ui_document::UiValue> {
+		use crate::ui_document::{UiField, UiSource, UiValue};
+		let world = self.active();
+		let player = world.local_player();
+		let key = match binding.source {
+			UiSource::LocalPlayer => player?.key.clone(),
+			UiSource::Object => {
+				let key = crate::EntityKey::new(binding.target.as_deref()?).ok()?;
+				world.runtime_handle(&key)?.key
+			}
+			UiSource::SceneBinding => world.runtime_handle_by_binding(binding.target.as_deref()?)?.key,
+		};
+		if binding.field == UiField::Health {
+			let local = player.is_some_and(|player| player.key == key);
+			let (current, maximum) = self.progress.ui_health(&key, local)?;
+			Some(UiValue::Health { current, maximum })
+		} else {
+			world.ui_motion(&key, binding.field)
+		}
+	}
 	pub fn active(&self) -> &SimulationSession {
 		&self.active
 	}

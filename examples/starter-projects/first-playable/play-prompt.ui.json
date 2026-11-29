@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "reference_size": [
+    1280,
+    720
+  ],
+  "widgets": [
+    {
+      "id": "instruction-panel",
+      "kind": "panel",
+      "label": "Play prompt",
+      "anchor": [
+        0.5,
+        0
+      ],
+      "pivot": [
+        0.5,
+        0
+      ],
+      "size": [
+        670,
+        112
+      ],
+      "offset": [
+        0,
+        26
+      ],
+      "color": [
+        0.025,
+        0.07,
+        0.1,
+        0.88
+      ]
+    },
+    {
+      "id": "prompt",
+      "kind": "label",
+      "label": "Instructions",
+      "anchor": [
+        0.5,
+        0
+      ],
+      "pivot": [
+        0.5,
+        0
+      ],
+      "size": [
+        650,
+        62
+      ],
+      "offset": [
+        0,
+        10
+      ],
+      "color": [
+        0.9,
+        0.96,
+        1,
+        1
+      ],
+      "parent": "instruction-panel",
+      "text": "Walk to the bronze key. When the gate turns green, cross to the exit pad."
+    },
+    {
+      "id": "controls",
+      "kind": "label",
+      "label": "Controls",
+      "anchor": [
+        0.5,
+        0
+      ],
+      "pivot": [
+        0.5,
+        0
+      ],
+      "size": [
+        650,
+        32
+      ],
+      "offset": [
+        0,
+        72
+      ],
+      "color": [
+        0.67,
+        0.84,
+        0.93,
+        1
+      ],
+      "parent": "instruction-panel",
+      "text": "WASD Move   Mouse Look   Space Jump"
+    }
+  ]
+}

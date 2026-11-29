@@ -176,6 +176,52 @@ async function createPanel(options: PanelOptions = {}) {
 }
 
 describe('AssetsPanel', () => {
+    it('keeps the rendered catalog bounded while keeping all matches searchable', async () => {
+        const models = Array.from({length: 150}, (_, index) => {
+            const name = 'Prop ' + String(index).padStart(3, '0');
+            return {name, path: name + '.glb'};
+        });
+        const panel = await createPanel({models});
+        const results = () => panel.fixture.nativeElement.querySelectorAll('.asset-file');
+        expect(results()).toHaveLength(63);
+        panel.button('Next assets').click();
+        await panel.fixture.whenStable();
+        expect(results()).toHaveLength(64);
+        await panel.search('Prop 149');
+        expect(results()).toHaveLength(1);
+        expect(panel.file('Prop 149.glb')).toBeTruthy();
+    });
+
+    it('shows authored references and sends the catalog identity when asking about an asset', async () => {
+        const gate = {name: 'Gate', path: 'gate.glb', asset_id: 'gate-model'};
+        const unused = {name: 'Spare', path: 'spare.glb', asset_id: 'spare-model'};
+        const panel = await createPanel({models: [gate, unused]});
+        const component = panel.fixture.componentInstance;
+        const ask = vi.fn();
+        component.askAssetRequested.subscribe(ask);
+        const editor = TestBed.inject(EditorService);
+        const mockSnapshot = editor.snapshot as unknown as ReturnType<typeof signal<EditorSnapshot>>;
+        const entity = (key: string, model_path: string, asset_id: string) => ({
+            key, name: key, renderable: true, model_path, asset_id,
+            transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
+        } as const);
+        mockSnapshot.update(current => ({...current, document: {...current.document, entities: [
+            entity('Gate object', gate.path, gate.asset_id),
+            entity('Broken object', 'missing.glb', 'missing-model'),
+        ]}}));
+        await panel.fixture.whenStable();
+        panel.button('Used in Scene').click();
+        await panel.fixture.whenStable();
+        expect(panel.fixture.nativeElement.querySelectorAll('.asset-file')).toHaveLength(1);
+        panel.file(gate.path).click();
+        await panel.fixture.whenStable();
+        panel.button('Ask Agent').click();
+        expect(ask).toHaveBeenCalledWith({id: gate.asset_id, path: gate.path, label: gate.name});
+        panel.button('Missing references (1)').click();
+        await panel.fixture.whenStable();
+        expect(panel.fixture.nativeElement.textContent).toContain('Broken object');
+    });
+
     it('searches the full catalog by display name or path and restores the current folder when cleared', async () => {
         const prop: ModelAsset = {name: 'Main Gate', path: 'blueprints/entrance.json', kind: 'prefab', asset_id: 'gate'};
         const panel = await createPanel({models: [robot, prop, bell]});

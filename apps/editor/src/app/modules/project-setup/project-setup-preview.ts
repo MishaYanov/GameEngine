@@ -16,6 +16,7 @@ import {Component} from '@angular/core';
         </div>
         <h2>Project choices</h2>
         <p><strong>Blank project</strong> starts with one scene and a Game Camera.</p>
+        <p><strong>First Playable</strong> starts with a walkable room, a key, a gate, and an editable HUD.</p>
         <p><strong>Cinder Oath sample</strong> creates an editable copy of the game with its scenes and assets.</p>
     `,
     styleUrl: './project-setup-preview.scss',

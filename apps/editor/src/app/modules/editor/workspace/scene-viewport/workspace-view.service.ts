@@ -7,6 +7,7 @@ import {WorkspaceNavigation, type WorkspaceLocation} from '../workspace-navigati
 
 interface AuthoringAvailability {
     readonly prop: () => boolean;
+    readonly ui?: () => boolean;
     readonly animator: () => boolean;
     readonly controlsGraph: () => boolean;
     readonly audio?: () => boolean;
@@ -19,6 +20,7 @@ const PRIMARY_VIEWS = ['scene-viewport', 'game-preview'] as const;
 @Injectable()
 export class WorkspaceViewService {
     readonly gameView = computed(() => this.activeViewKind() === 'game-preview');
+    readonly uiView = computed(() => this.activeViewKind() === 'ui-workspace');
     readonly behaviorView = computed(() => this.activeViewKind() === 'behavior-workspace');
     readonly audioView = computed(() => this.activeViewKind() === 'audio-workspace');
     private readonly audioOriginState = signal<'scene' | 'prop'>('scene');
@@ -46,6 +48,7 @@ export class WorkspaceViewService {
         if (this.editor.playing() || !this.editor.snapshot()) return PRIMARY_VIEWS;
         const authoring = this.authoringAvailability();
         const views: WorkspaceViewKind[] = [...PRIMARY_VIEWS];
+        if (authoring?.ui?.()) views.push('ui-workspace');
         if (authoring?.prop()) views.push('prop-workspace');
         views.push('animation-workspace');
         if (authoring?.animator()) views.push('animation-controller');
@@ -90,7 +93,7 @@ export class WorkspaceViewService {
         });
         effect(() => {
             const state = this.viewport.state();
-            if (!state || this.propView() || this.animationView() || this.animatorView() || this.controlsGraphView() || this.audioView() || this.behaviorView()) return;
+            if (!state || this.uiView() || this.propView() || this.animationView() || this.animatorView() || this.controlsGraphView() || this.audioView() || this.behaviorView()) return;
             const view = this.gameView() ? 'game' : 'scene';
             if (state.settings.view === view || this.requestedView === view) return;
             this.requestedView = view;

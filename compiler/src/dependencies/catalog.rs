@@ -12,8 +12,8 @@ use super::{
 impl Closure<'_> {
 	pub(super) fn record_particle_sprite(&mut self, id: &AssetId) -> Result<(), String> {
 		if self.particle_sprites.contains(id) { return Ok(()); }
-		self.record_expected(id, AssetKind::Texture)?;
 		bridge::particle_sprite::read_project(self.root, id)?;
+		self.record_expected(id, AssetKind::Texture)?;
 		self.particle_sprites.insert(id.clone());
 		Ok(())
 	}
@@ -122,8 +122,10 @@ impl Closure<'_> {
 				asset.path
 			));
 		}
-		for dependency in &asset.dependencies {
-			self.record(dependency)?;
+		if asset.kind != AssetKind::UiDocument {
+			for dependency in &asset.dependencies {
+				self.record(dependency)?;
+			}
 		}
 		match asset.kind {
 			AssetKind::Model => {
@@ -157,6 +159,25 @@ impl Closure<'_> {
 					self.record_animator_clip(&state.clip)
 						.map_err(|error| format!("Animator state {:?}: {error}", state.id))?;
 				}
+			}
+			AssetKind::UiDocument => {
+				let document = engine_core::ui_document::UiDocument::from_json(&bytes)?;
+				bridge::ui_document::validate_assets(&self.catalog, &document)?;
+				let dependencies = document.assets().into_iter().cloned().collect::<Vec<_>>();
+				if !asset.dependencies.is_empty() && asset.dependencies != dependencies {
+					return Err(format!("UI dependency metadata differs from {:?}", asset.path));
+				}
+				for widget in &document.widgets {
+					if let Some(id) = &widget.image {
+						self.record_particle_sprite(id)?;
+					}
+					if let Some(id) = &widget.script {
+						self.record_expected(id, AssetKind::RustScript)?;
+					}
+				}
+				let mut asset = asset;
+				asset.dependencies = dependencies;
+				self.catalog.replace(asset)?;
 			}
 			AssetKind::Texture | AssetKind::RustScript => {}
 		}

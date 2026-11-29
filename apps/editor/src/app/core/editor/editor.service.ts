@@ -1,3 +1,5 @@
+import {type UiDocument, type UiDocumentAsset, type UiDocumentRecord, type UiSlot, type UiWidgetPreview,
+    readUiCatalog, readUiRecord, readUiPreview} from './ui-document.models';
 import {type AudioClipDetails, readAudioClipDetails} from './audio-clip.models';
 import {readSkyPanoramas, type SkyPanoramaAsset, type SkyPanoramaScope} from './sky.models';
 import {
@@ -687,6 +689,35 @@ export class EditorService {
 
     validateAnimatorActor(entityKey: EntityKey, scope: WorkspaceAssetScope): Promise<AnimatorActorValidation> {
         return this.workspaceAssetOperation('editor_validate_animator_actor', {entityKey}, scope, readAnimatorValidation);
+    }
+
+    listUiDocuments(scope: WorkspaceAssetScope): Promise<readonly UiDocumentAsset[]> {
+        return this.readWorkspaceAssetCatalog('editor_list_ui_documents', scope, readUiCatalog);
+    }
+
+    openUiDocument(assetId: string, scope: WorkspaceAssetScope): Promise<UiDocumentRecord> {
+        return this.workspaceAssetOperation('editor_load_ui_document', {assetId}, scope, readUiRecord);
+    }
+
+    saveUiDocument(
+        path: string | null, document: UiDocument, existing: UiDocumentAsset | null, scope: WorkspaceAssetScope,
+    ): Promise<UiDocumentRecord> {
+        return this.workspaceAssetOperation('editor_save_ui_document', {
+            path, document, assetId: existing?.id ?? null, expectedFingerprint: existing?.fingerprint ?? null,
+        }, scope, readUiRecord).then(record => {
+            this.invalidateAssetCatalog();
+            return record;
+        });
+    }
+
+    assignGameHud(assetId: string | null, slot: UiSlot, scope: WorkspaceAssetScope): Promise<EditorSnapshot> {
+        return this.snapshotOperation('editor_assign_game_hud', {
+            assetId, slot, expectedGeneration: scope.nativeGeneration,
+        }, false, {expectedGeneration: scope.workspaceGeneration, expectedRevision: scope.revision});
+    }
+
+    async previewUiDocument(document: UiDocument, width: number, height: number): Promise<readonly UiWidgetPreview[]> {
+        return readUiPreview(await this.native<unknown>('editor_preview_ui_document', {document, width, height}));
     }
 
     listControlGraphs(scope: WorkspaceAssetScope): Promise<readonly ControlGraphAsset[]> {

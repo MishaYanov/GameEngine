@@ -159,6 +159,11 @@ impl RuntimeWorld {
 			..WorldChange::default()
 		})
 	}
+	/// Read the stable object key for a named binding in the current world.
+	pub fn binding_key(&self, name: &str) -> Option<&EntityKey> {
+		self.document.bindings.get(name)
+	}
+
 	pub fn entity_index(&self, key: &EntityKey) -> Option<usize> {
 		self.indices.get(key).copied()
 	}

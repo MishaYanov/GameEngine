@@ -9,6 +9,7 @@ mod feedback_audio;
 mod feedback_captions;
 
 mod frame_metrics;
+mod game_ui;
 mod gizmo_overlay;
 mod input_preset_transfer;
 mod local_player_files;
@@ -93,6 +94,8 @@ struct GameApp {
 	particle_draw: Option<runtime::particle_draw::ParticleDraw>,
 	particle_samples: Vec<runtime::particle_draw::ParticleSample>,
 	game_hud: Option<renderer::ui::ScreenOverlay>,
+	authored_ui: runtime::game_ui::GameUi,
+	ui_quit_requested: bool,
 	asset_manager: Option<AssetManager>,
 	renderer: Option<WindowRenderer>,
 	window: Option<Arc<Window>>,
@@ -350,6 +353,14 @@ impl GameApp {
 		let disconnected = was_connected && !connected;
 		if disconnected {
 			self.player_controls.controller_disconnected();
+		}
+		if !self.player_controls.is_open() && self.ui_has_pause_screen() {
+			let state = self
+				.authored_ui
+				.gamepad(connected.then(|| self.play_gamepad.sample()), true);
+			if self.consume_ui_input(state) {
+				return Some(self.play_gamepad.deadline().unwrap_or(now));
+			}
 		}
 		if connected && self.player_controls_gamepad(self.play_gamepad.sample()) {
 			self.request_input_frame();
@@ -942,6 +953,9 @@ impl ApplicationHandler for GameApp {
 				self.cursor_position = None;
 			}
 			WindowEvent::MouseInput { state, button, .. } => {
+				if self.authored_ui_pointer(button, state) {
+					return;
+				}
 				if self.player_controls.is_open() {
 					if state == ElementState::Released {
 						self.input.release(native_input::mouse_button(button));
@@ -1066,6 +1080,9 @@ impl ApplicationHandler for GameApp {
 						})) {
 					return;
 				}
+				if self.authored_ui_key(event.physical_key, event.state, event.repeat) {
+					return;
+				}
 				if event.state == ElementState::Pressed
 					&& self.mouse_captured
 					&& event.physical_key == PhysicalKey::Code(winit::keyboard::KeyCode::Escape)
@@ -1126,6 +1143,7 @@ impl ApplicationHandler for GameApp {
 				}
 			}
 			WindowEvent::Focused(false) => {
+				self.authored_ui.cancel_input();
 				self.set_project_sound_focus(false);
 				self.player_controls.cancel_action_key_capture();
 				if !self.standalone_runtime {
@@ -1267,6 +1285,10 @@ impl ApplicationHandler for GameApp {
 		let now = Instant::now();
 		#[cfg(windows)]
 		let controller_deadline = self.poll_play_gamepad(now);
+		if self.ui_quit_requested {
+			event_loop.exit();
+			return;
+		}
 		#[cfg(not(windows))]
 		let controller_deadline: Option<Instant> = None;
 		let Some(window) = self.window.as_ref() else {
@@ -1343,6 +1365,7 @@ impl Drop for GameApp {
 					self.selection_overlay.take(),
 					self.particle_draw.take(),
 					self.game_hud.take(),
+					std::mem::take(&mut self.authored_ui),
 					self.asset_manager.take(),
 				))
 				.map_err(std::io::Error::other)

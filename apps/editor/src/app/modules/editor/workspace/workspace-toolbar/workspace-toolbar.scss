@@ -12,7 +12,8 @@
 }
 
 .workspace-actions {
-  padding: var(--space-1) var(--space-2);
+  flex-wrap: wrap;
+  padding: 0;
 }
 
 .action-group {

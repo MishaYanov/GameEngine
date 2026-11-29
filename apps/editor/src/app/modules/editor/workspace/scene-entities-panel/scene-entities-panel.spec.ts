@@ -231,7 +231,12 @@ describe('SceneEntitiesPanel hierarchy', () => {
     it('builds entity actions for the clicked row independently of the current selection', async () => {
         await open(nested, ['parent']);
         const usages = vi.fn();
+        const askAgent = vi.fn();
         component.usagesRequested.subscribe(usages);
+        component.askAgentRequested.subscribe(askAgent);
+        contextAction(row('child'), 'entity.ask-agent').execute();
+        expect(askAgent).toHaveBeenCalledExactlyOnceWith('child');
+        expect(requested).not.toHaveBeenCalled();
         contextAction(row('child'), 'entity.find-usages').execute();
         expect(usages).toHaveBeenCalledExactlyOnceWith('child');
         expect(requested).not.toHaveBeenCalled();

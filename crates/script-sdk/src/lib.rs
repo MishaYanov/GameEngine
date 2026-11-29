@@ -33,6 +33,10 @@ pub trait Script: Default {
 	fn on_action(&mut self, _context: &mut Context<'_>, _action: InputAction<'_>) {}
 	fn on_hit(&mut self, _context: &mut Context<'_>, _hit: Hit<'_>) {}
 	fn on_destroy(&mut self, _context: &mut Context<'_>) {}
+	fn on_widget_mount(&mut self, _context: &mut Context<'_>) {}
+	fn on_widget_binding_changed(&mut self, _context: &mut Context<'_>) {}
+	fn on_widget_activate(&mut self, _context: &mut Context<'_>) {}
+	fn on_widget_unmount(&mut self, _context: &mut Context<'_>) {}
 	fn read_state(&mut self, _state: &[u8]) -> Result<(), String> {
 		Ok(())
 	}
@@ -107,6 +111,26 @@ impl<'a> Context<'a> {
 		if self.begin_command(0) {
 			self.commands.float(radians);
 		}
+	}
+	/// Set opacity on the widget that owns this attachment, from 0 to 1.
+	pub fn set_widget_opacity(&mut self, opacity: f32) {
+		if self.begin_command(6) {
+			self.commands.float(opacity);
+		}
+	}
+	pub fn set_widget_text(&mut self, text: &str) {
+		if self.begin_command(7) {
+			self.commands.text(text);
+		}
+	}
+	pub fn set_widget_visible(&mut self, visible: bool) {
+		if self.begin_command(8) {
+			self.commands.byte(u8::from(visible));
+		}
+	}
+	/// Invoke the action already declared on this button during its activation hook.
+	pub fn activate_widget_action(&mut self) {
+		self.begin_command(9);
 	}
 	pub fn set_animator_bool(&mut self, parameter: &str, value: bool) {
 		if self.begin_command(1) {
@@ -336,6 +360,10 @@ fn run<S: Script>(input: &[u8]) -> Result<PacketWriter, String> {
 			},
 		),
 		4 => instance.on_destroy(&mut context),
+		5 => instance.on_widget_mount(&mut context),
+		6 => instance.on_widget_binding_changed(&mut context),
+		7 => instance.on_widget_activate(&mut context),
+		8 => instance.on_widget_unmount(&mut context),
 		_ => return Err("Unknown script hook".into()),
 	}
 	let state = instance.write_state();

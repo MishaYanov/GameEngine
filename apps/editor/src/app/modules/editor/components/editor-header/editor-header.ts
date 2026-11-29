@@ -1,4 +1,4 @@
-import {Component, DestroyRef, ElementRef, inject, input, output, viewChild} from '@angular/core';
+import {Component, computed, DestroyRef, ElementRef, inject, input, output, viewChild} from '@angular/core';
 import {EditorFileMenu} from '../editor-file-menu/editor-file-menu';
 import type {ProjectTemplate} from '../../../../core/project/project.service';
 import {EditorService} from "../../../../core/editor/editor.service";
@@ -31,6 +31,8 @@ export class EditorHeader {
     readonly sceneInformationRequested = output<void>();
     readonly newSceneRequested = output<void>();
     readonly sceneFlowRequested = output<void>();
+    readonly canOpenUiEditor = input(false);
+    readonly uiEditorRequested = output<void>();
     readonly controlsRequested = output<void>();
     readonly physicsLayersRequested = output<void>();
     readonly objectActionRequested = output<ObjectMenuAction>();
@@ -38,6 +40,11 @@ export class EditorHeader {
     readonly exitRequested = output<void>();
 
     protected readonly editorService = inject(EditorService);
+    protected readonly activeSceneLabel = computed(() => {
+        const snapshot = this.editorService.snapshot();
+        const path = snapshot?.scenes?.find(scene => scene.id === snapshot.active_scene_id)?.asset_path;
+        return path?.split('/').at(-1)?.replace(/\.json$/i, '') ?? snapshot?.active_scene_id ?? null;
+    });
     protected readonly contextMenu = inject(ContextMenuService);
     private readonly objectsTrigger = viewChild<ElementRef<HTMLButtonElement>>('objectsTrigger');
 

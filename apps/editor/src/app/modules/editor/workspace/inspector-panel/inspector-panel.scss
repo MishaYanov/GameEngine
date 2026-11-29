@@ -176,3 +176,16 @@ dd {
   font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
 }
+
+.object-path {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.object-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}

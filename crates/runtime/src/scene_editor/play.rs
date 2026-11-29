@@ -36,6 +36,21 @@ impl SceneEditor {
 	pub fn play_progress<P: GameProgress>(&self) -> Option<&P> {
 		self.session.as_ref()?.play_progress::<P>()
 	}
+	pub fn owns_play_scene(&self, run_id: &str, generation: u64) -> bool {
+		self.session
+			.as_ref()
+			.is_some_and(|session| session.owns_play_scene(run_id, generation))
+	}
+	pub fn play_ui_value(
+		&self,
+		binding: &engine_core::ui_document::UiBinding,
+	) -> Option<engine_core::ui_document::UiValue> {
+		self.session.as_ref()?.play_ui_value(binding)
+	}
+	pub fn set_play_paused(&mut self, paused: bool) -> Result<(), String> {
+		self.execute_core(Command::SetPaused { paused })?;
+		Ok(())
+	}
 	pub fn play_status(&self) -> Option<engine_core::command::PlayStatusDto> {
 		self.session.as_ref()?.play_status()
 	}

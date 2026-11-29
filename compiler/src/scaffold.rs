@@ -12,6 +12,9 @@ use super::{
 	prepare_project, project_json, write_new,
 };
 
+mod first_playable;
+pub use first_playable::create_first_playable_project;
+
 const BLANK_SCENE_PATH: &str = "scenes/main.json";
 
 pub fn project_path(name: &str, destination: &str) -> Result<PathBuf, String> {

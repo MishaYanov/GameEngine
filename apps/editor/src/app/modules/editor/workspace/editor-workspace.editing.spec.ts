@@ -884,6 +884,26 @@ describe('Workspace live editing flow', () => {
         await vi.waitFor(() => expect(editor.document()?.default_game_camera).toBeNull());
     });
 
+    it('places Create, Play, and Ask Agent together and routes creation to the current scene', async () => {
+        await editor.loadCapabilities();
+        await fixture.whenStable();
+        const root: HTMLElement = fixture.nativeElement;
+        const bar = root.querySelector<HTMLElement>('.workspace-primary')!;
+        const create = bar.querySelector<HTMLButtonElement>('.create-action')!;
+        expect(bar.textContent).toContain('Ask Agent');
+        expect(bar.contains(action('Play'))).toBe(true);
+        create.click();
+        const menu = TestBed.inject(ContextMenuService);
+        expect(menu.request()).toMatchObject({owner: create, label: 'Create'});
+        const item = menu.request()?.items.find(item => item.id === 'workspace.create_cube');
+        if (item?.kind !== 'action') throw new Error('Create Cube is missing');
+        expect(item.disabled).toBe(false);
+        menu.execute(item);
+        await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('editor_ensure_primitive', {
+            kind: 'cube', expectedRevision: expect.any(Number), expectedGeneration: expect.any(Number),
+        }));
+    });
+
     it('opens project actions by right-click and keyboard, and honors build and Play guards', async () => {
         await editor.loadCapabilities();
         await fixture.whenStable();
@@ -1018,6 +1038,32 @@ describe('Workspace live editing flow', () => {
         menu.execute(staleCube);
         await fixture.whenStable();
         expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'editor_import_model')).toHaveLength(1);
+    });
+
+    it('marks a picked point for the Agent without changing the scene', async () => {
+        const root: HTMLElement = fixture.nativeElement;
+        const viewport = fixture.debugElement.injector.get(ViewportEditorService);
+        await viewport.start();
+        await fixture.whenStable();
+        const generation = viewport.state()?.workspace_generation;
+        const snapshot = editor.snapshot()!;
+        const surface = root.querySelector<HTMLElement>('scene-viewport .surface')!;
+        vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 700, 400));
+        const menu = TestBed.inject(ContextMenuService);
+        viewportMenuListener?.({event: 'editor://viewport-context-menu', id: 1, payload: {
+            workspace_generation: generation,
+            revision: snapshot.revision,
+            scene_id: snapshot.active_scene_id,
+            client_x: 151, client_y: 115,
+            position: [6.25, 0, -3],
+        }});
+        const mark = menu.request()?.items.find(item => item.kind === 'action' && item.label === 'Mark Point for Agent');
+        if (mark?.kind !== 'action') throw new Error('Mark Point for Agent is missing');
+        await mark.execute();
+        await vi.waitFor(() => expect(root.querySelector('editor-agent-drawer')?.textContent).toContain('Marked point'));
+        expect(root.querySelector('editor-agent-drawer')?.textContent).toContain('6.25');
+        expect(editor.snapshot()?.revision).toBe(snapshot.revision);
+        expect(commands).toEqual([]);
     });
 
     it('creates a complete Player, routes local input explicitly, and restores prior ownership through Undo', async () => {
@@ -1850,7 +1896,7 @@ describe('Workspace live editing flow', () => {
         expect(drawer()).toBe(inspector);
         expect(drawer().style.getPropertyValue('--drawer-width')).toBe('276px');
         expect(drawer().classList.contains('collapsed')).toBe(false);
-        expect(root.ownerDocument.activeElement).toBe(root.querySelector('[aria-label="Agent guidance"]'));
+        expect(root.ownerDocument.activeElement).toBe(root.querySelector('editor-agent-drawer textarea'));
         expect(editor.selection()).toEqual(['robot']);
         expect(commands).toHaveLength(before);
 

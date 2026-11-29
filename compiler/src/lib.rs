@@ -26,7 +26,7 @@ pub use export::{
 pub use preflight::prepare_project;
 pub use scaffold::{
 	create_authoring_project, create_authoring_project_from_template, create_blank_project,
-	install_project, project_path,
+	create_first_playable_project, install_project, project_path,
 };
 
 use export::{copy_prepared_project, validate_export_snapshot};

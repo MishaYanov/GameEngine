@@ -1,4 +1,11 @@
 <div aria-label="Workspace actions" class="workspace-actions" role="group">
+    <div aria-label="Game preview controls" class="action-group" role="group">
+        <button #playControl (click)="dispatch(playAction())" [disabled]="!canPerform(playAction())"
+                [class.stop-action]="playAction() === 'stop'" class="play-action" type="button">
+            <editor-icon [name]="playAction()"/>
+            {{ playAction() === 'stop' ? 'Stop' : 'Play' }}
+        </button>
+    </div>
     @if (sceneActionsVisible()) {
         @for (group of editGroups; track group.label) {
             <div [attr.aria-label]="group.label" class="action-group" role="group">
@@ -12,13 +19,6 @@
             </div>
         }
     }
-    <div aria-label="Game preview controls" class="action-group" role="group">
-        <button #playControl (click)="dispatch(playAction())" [disabled]="!canPerform(playAction())"
-                [class.stop-action]="playAction() === 'stop'" class="play-action" type="button">
-            <editor-icon [name]="playAction()"/>
-            {{ playAction() === 'stop' ? 'Stop' : 'Play' }}
-        </button>
-    </div>
     <div class="action-group">
         <button (click)="paletteRequested.emit()" [disabled]="!paletteAvailable()" [title]="paletteTitle"
                 aria-label="Commands" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P Meta+Shift+P"

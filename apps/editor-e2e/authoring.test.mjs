@@ -99,6 +99,14 @@ async function createCube(view) {
     return cube.key;
 }
 
+async function showWorkspacePanel(view, label) {
+    const trigger = 'button[popovertarget="editor-workspace-docks"]';
+    await view.click(trigger);
+    await view.click('#editor-workspace-docks:popover-open button[aria-pressed="false"]', {label});
+    await view.click(trigger);
+    await view.waitFor('!document.querySelector("#editor-workspace-docks:popover-open")', 'the Layout menu to close');
+}
+
 async function makeChildOfKnight(view) {
     const opener = 'scene-entities-panel button[aria-label="Make Child Of…"]';
     const dialog = 'dialog[open]:has(.parent-picker)';
@@ -125,8 +133,10 @@ test('Hierarchy and Inspector track selection, creation, rename, Undo and parent
         assert.equal(await view.evaluate('document.querySelector(' + JSON.stringify(cubeRow) + ')?.getAttribute("aria-selected")'), 'true');
 
         const name = 'Acceptance Block with a Longer Name';
+        await showWorkspacePanel(view, 'Details');
         await view.fill('inspector-panel .name-field input', name);
         await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13});
+        await showWorkspacePanel(view, 'Hierarchy');
         await view.waitFor(textAt(cubeRow + ' .entity-name', name), 'the changed name in the Hierarchy');
         const revision = (await view.invoke('editor_snapshot')).revision;
         await view.click('workspace-toolbar button', {label: 'Undo'});

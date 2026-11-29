@@ -94,6 +94,10 @@ pub struct ProjectData {
 	pub physics_layers: Option<PhysicsLayers>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub gameplay_module: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub game_hud: Option<crate::asset_catalog::AssetId>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub game_pause_ui: Option<crate::asset_catalog::AssetId>,
 	/// Native modules own the typed schema. Core bounds the generic payload.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub gameplay_settings: Option<serde_json::Value>,
@@ -149,6 +153,8 @@ impl ProjectData {
 			input_profile: None,
 			physics_layers: None,
 			gameplay_module: None,
+			game_hud: None,
+			game_pause_ui: None,
 			gameplay_settings: None,
 			scene_routes: Vec::new(),
 			sequences: Default::default(),

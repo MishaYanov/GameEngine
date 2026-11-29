@@ -10,6 +10,9 @@ use std::{
 	time::{Duration, Instant},
 };
 
+mod widget;
+pub use widget::{WidgetEvent, WidgetInstance, WidgetProgram, WidgetUpdate};
+
 use bridge::script_assets;
 use engine_core::{
 	asset_catalog::{AssetId, AssetKind},
@@ -285,6 +288,10 @@ impl Instance {
 					)?;
 				}
 				ScriptCommand::DestroyOwner => output.destroy_owner()?,
+				ScriptCommand::SetWidgetOpacity(_) | ScriptCommand::SetWidgetText(_)
+				| ScriptCommand::SetWidgetVisible(_) | ScriptCommand::ActivateWidgetAction => {
+					return Err("Widget commands require a UI attachment".into());
+				}
 			}
 		}
 		Ok(())
