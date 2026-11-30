@@ -44,7 +44,7 @@ impl Control {
 		status
 	}
 	pub(in crate::viewport) fn new(bounds: ViewportBoundsDto, dpi: f64) -> Result<Self, String> {
-		Self::validate_bounds(bounds, dpi)?;
+		Self::validate_bounds(&bounds, dpi)?;
 		Ok(Self {
 			latest: Mutex::new(Latest {
 				bounds,
@@ -120,7 +120,7 @@ impl Control {
 			}
 		}
 	}
-	pub(super) fn validate_bounds(bounds: ViewportBoundsDto, dpi: f64) -> Result<(), String> {
+	pub(super) fn validate_bounds(bounds: &ViewportBoundsDto, dpi: f64) -> Result<(), String> {
 		bounds.validate()?;
 		if !dpi.is_finite() || dpi <= 0.0 || dpi > 16.0 {
 			return Err("Invalid editor display scale factor".into());
@@ -187,7 +187,7 @@ impl Control {
 		bounds: ViewportBoundsDto,
 		dpi: f64,
 	) -> Result<(), String> {
-		Self::validate_bounds(bounds, dpi)?;
+		Self::validate_bounds(&bounds, dpi)?;
 		let mut latest = self
 			.latest
 			.lock()
@@ -195,10 +195,13 @@ impl Control {
 		if latest.stop {
 			return Err("Viewport is shutting down".into());
 		}
+		latest.clear_input |= !bounds.visible
+			|| bounds.width == 0.0
+			|| bounds.height == 0.0
+			|| (bounds.popover.is_some() && latest.bounds.popover.is_none());
 		latest.bounds = bounds;
 		latest.dpi = dpi;
 		latest.invalidated = true;
-		latest.clear_input |= !bounds.visible || bounds.width == 0.0 || bounds.height == 0.0;
 		drop(latest);
 		self.wake();
 		Ok(())

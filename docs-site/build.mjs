@@ -10,7 +10,7 @@ const out = path.join(here, 'dist');
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const guideGroups = [
   ['Start here', ['docs/main.md', 'docs/usage.md', 'docs/windows-editor-quickstart.md']],
-  ['Editor workflows', ['docs/editor-workspace.md', 'docs/authoring-objects.md', 'docs/viewport-implementation.md',
+  ['Editor workflows', ['docs/editor-workspace.md', 'docs/authoring-objects.md', 'docs/game-ui-and-object-ids.md', 'docs/viewport-implementation.md',
     'docs/editor-flow.md', 'docs/scene-editing.md', 'docs/project-lifecycle.md', 'docs/scene-persistence.md']],
   ['Engine development', ['docs/architecture.md', 'docs/pipeline.md', 'docs/graphics-and-assets.md',
     'docs/timing-input-camera.md', 'docs/performance-baseline.md', 'docs/testing.md']],

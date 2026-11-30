@@ -8,13 +8,23 @@
                                       [revealResults]="true"
                                       [disabled]="pending() || changed()" (picked)="select($event)"/>
             } @else {
-                <p>Add a Point Light or Directional Light from Objects.</p>
+                <p>Add a Point Light or a Sun (Directional Light) from Objects.</p>
             }
             @if (draft(); as light) {
                 <label>Name
                     <input #name (input)="updateName(name.value)" [value]="light.name" [title]="light.name"
                            maxlength="1024" type="text">
                 </label>
+                <label>Light type
+                    <select #kind (change)="updateKind(kind.value)" [value]="light.kind">
+                        <option value="point">Point (lamp or torch)</option>
+                        <option value="directional">Sun (directional)</option>
+                    </select>
+                </label>
+                @if (light.kind === 'directional') {
+                    <p class="light-hint">Direction controls the sun angle and shadows. Ambient light fills the whole
+                        scene evenly.</p>
+                }
                 @let field = light.kind === 'point' ? 'position' : 'direction';
                 <fieldset class="vector">
                     <legend>{{ light.kind === 'point' ? 'Position' : 'Direction' }}</legend>

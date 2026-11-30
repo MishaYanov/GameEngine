@@ -13,6 +13,9 @@ pub struct EditorCamera {
 }
 
 impl EditorCamera {
+	// Keep the far frustum plane distinguishable when it is extracted from an f32 matrix.
+	const MAX_PERSPECTIVE_DEPTH_RATIO: f32 = 1_000_000.0;
+
 	pub fn forward(&self) -> Vec3 {
 		Vec3::new(
 			self.yaw.sin() * self.pitch.cos(),
@@ -62,8 +65,7 @@ impl EditorCamera {
 			return Err("Editor camera position exceeds useful floating-point precision".into());
 		}
 		let aspect = extent[0] as f32 / extent[1] as f32;
-		let near = self.near.min(self.distance * 0.1).max(0.00001);
-		let far = self.far.max(self.distance * 20.0).min(1.0e9);
+		let (near, far) = self.clip_planes(projection);
 		let view = glam::camera::rh::view::look_at_mat4(position, self.pivot, self.up());
 		let projection = match projection {
 			ViewportProjection::Perspective => {
@@ -87,6 +89,18 @@ impl EditorCamera {
 			return Err("Editor camera matrix is not invertible".into());
 		}
 		Ok(matrix)
+	}
+
+	fn clip_planes(&self, projection: ViewportProjection) -> (f32, f32) {
+		let close_limit = self.distance * 0.1;
+		let near = self.near.min(close_limit).max(0.00001);
+		let far = self.far.max(self.distance * 20.0).min(1.0e9);
+		if projection == ViewportProjection::Perspective {
+			let near = near.max((far / Self::MAX_PERSPECTIVE_DEPTH_RATIO).min(close_limit));
+			// At very close zoom levels, shorten the far plane to keep the pivot visible.
+			return (near, far.min(near * Self::MAX_PERSPECTIVE_DEPTH_RATIO));
+		}
+		(near, far)
 	}
 
 	#[cfg(test)]
@@ -131,7 +145,7 @@ impl EditorCamera {
 		Ok(Ray {
 			origin: near,
 			direction,
-			max_distance: self.far.max(self.distance * 20.0).min(MAX_DISTANCE),
+			max_distance: self.clip_planes(projection).1.min(MAX_DISTANCE),
 		})
 	}
 

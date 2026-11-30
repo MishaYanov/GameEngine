@@ -96,6 +96,11 @@ impl Ray {
 	}
 }
 
+struct TriangleHit {
+	distance: f64,
+	indices: [u32; 3],
+}
+
 /// Shared CPU representation of a static editor mesh for nearest-triangle picking.
 #[derive(Debug)]
 pub struct EditorPickGeometry {
@@ -157,6 +162,30 @@ impl EditorPickGeometry {
 	/// The returned value is a parameter along the given direction. Leave the
 	/// direction unnormalized after an inverse transform to preserve world distance.
 	pub fn ray_distance(&self, origin: Vec3, direction: Vec3, max_distance: f32) -> Option<f32> {
+		self.nearest_triangle(origin, direction, max_distance)
+			.map(|hit| hit.distance as f32)
+	}
+
+	/// Find a triangle hit and its mesh-local geometric normal.
+	/// Like [Self::ray_distance], keep the inverse-transformed direction unnormalized.
+	pub fn ray_surface(
+		&self,
+		origin: Vec3,
+		direction: Vec3,
+		max_distance: f32,
+	) -> Option<(f32, Vec3)> {
+		let hit = self.nearest_triangle(origin, direction, max_distance)?;
+		let [a, b, c] = points(&self.positions, hit.indices).map(Vec3::as_dvec3);
+		let normal = (b - a).cross(c - a).try_normalize()?.as_vec3();
+		Some((hit.distance as f32, normal))
+	}
+
+	fn nearest_triangle(
+		&self,
+		origin: Vec3,
+		direction: Vec3,
+		max_distance: f32,
+	) -> Option<TriangleHit> {
 		if !origin.is_finite()
 			|| !direction.is_finite()
 			|| direction == Vec3::ZERO
@@ -171,7 +200,7 @@ impl EditorPickGeometry {
 		};
 		let limit = f64::from(max_distance);
 		self.nodes.first()?.bounds.entry(ray, limit)?;
-		self.hit_node(0, ray, limit).map(|distance| distance as f32)
+		self.hit_node(0, ray, limit)
 	}
 
 	fn build(
@@ -222,15 +251,18 @@ impl EditorPickGeometry {
 		index
 	}
 
-	fn hit_node(&self, index: usize, ray: Ray, limit: f64) -> Option<f64> {
+	fn hit_node(&self, index: usize, ray: Ray, limit: f64) -> Option<TriangleHit> {
 		match self.nodes[index].contents {
 			Contents::Leaf { start, end } => {
 				let mut closest = None;
+				let mut limit = limit;
 				for &triangle in &self.triangles[start as usize..end as usize] {
-					if let Some(distance) =
-						ray.triangle(points(&self.positions, triangle), closest.unwrap_or(limit))
-					{
-						closest = Some(distance);
+					if let Some(distance) = ray.triangle(points(&self.positions, triangle), limit) {
+						limit = distance;
+						closest = Some(TriangleHit {
+							distance,
+							indices: triangle,
+						});
 					}
 				}
 				closest
@@ -250,7 +282,7 @@ impl EditorPickGeometry {
 							(right, left, a)
 						};
 						let closest = self.hit_node(first, ray, limit);
-						let limit = closest.unwrap_or(limit);
+						let limit = closest.as_ref().map_or(limit, |hit| hit.distance);
 						if second_entry > limit {
 							return closest;
 						}
@@ -303,6 +335,14 @@ mod tests {
 		assert_eq!(
 			geometry.ray_distance(Vec3::new(0.5, 0.5, 3.5), -Vec3::Z * 0.5, 4.0),
 			Some(1.0)
+		);
+		assert_eq!(
+			geometry.ray_surface(Vec3::new(0.5, 0.5, 3.5), -Vec3::Z * 0.5, 4.0),
+			Some((1.0, Vec3::Z)),
+		);
+		assert_eq!(
+			geometry.ray_surface(Vec3::new(1.5, 1.5, 0.0), Vec3::Z, 4.0),
+			None,
 		);
 	}
 

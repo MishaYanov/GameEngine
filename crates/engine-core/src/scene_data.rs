@@ -21,6 +21,12 @@ pub const MAX_SCENE_ENTITIES: usize = 100_000;
 pub const MAX_SCENE_LIGHTS: usize = 16;
 pub const MAX_SCENE_BYTES: usize = 32 * 1024 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FoliageInstance {
+	pub seed: u32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneData {
 	pub schema_version: u32,
@@ -88,6 +94,7 @@ pub struct EntityData {
 	pub particle_emitter: Option<crate::components::ParticleEmitterComponent>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub linked_prefab: Option<crate::linked_prefab::LinkedPrefabInstance>,
+	pub foliage_instance: Option<FoliageInstance>,
 }
 
 pub(crate) fn default_renderable() -> bool {
@@ -125,6 +132,7 @@ impl EntityData {
 			light: None,
 			particle_emitter: None,
 			linked_prefab: None,
+			foliage_instance: None,
 		}
 	}
 	pub fn with_transform(mut self, transform: TransformData) -> Self {
@@ -220,6 +228,8 @@ struct EntityProjection {
 	particle_emitter: Option<crate::components::ParticleEmitterComponent>,
 	#[serde(default)]
 	linked_prefab: Option<crate::linked_prefab::LinkedPrefabInstance>,
+	#[serde(default)]
+	foliage_instance: Option<FoliageInstance>,
 	/// A read-only transport projection; commands never take this as mutation authority.
 	#[serde(default)]
 	component_views: Option<Vec<crate::components::ComponentRecord>>,
@@ -263,6 +273,7 @@ impl TryFrom<EntityProjection> for EntityData {
 			light: value.light,
 			particle_emitter: value.particle_emitter,
 			linked_prefab: value.linked_prefab,
+			foliage_instance: value.foliage_instance,
 		})
 	}
 }
@@ -338,6 +349,9 @@ impl Serialize for EntityData {
 		}
 		if let Some(value) = &self.linked_prefab {
 			map.serialize_entry("linked_prefab", value)?;
+		}
+		if let Some(value) = &self.foliage_instance {
+			map.serialize_entry("foliage_instance", value)?;
 		}
 		map.serialize_entry("component_views", &self.component_records())?;
 		map.end()

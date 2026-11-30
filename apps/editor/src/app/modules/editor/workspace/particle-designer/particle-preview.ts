@@ -2,6 +2,7 @@ import type {ParticleEmitterSettings} from '../../../../core/editor/editor.model
 
 interface PreviewParticle {
     readonly born: number;
+    readonly origin: readonly [number, number];
     readonly velocity: readonly [number, number, number];
 }
 
@@ -13,6 +14,8 @@ const FULL_TURN = 2 * Math.PI;
 export class ParticlePreview {
     private readonly particles: PreviewParticle[] = [];
     private readonly minimumConeCosine: number;
+    private readonly spawnRadius: number;
+    private readonly launchSign: number;
     private seed: number;
     private tick = 0;
     private birthCredit = 0;
@@ -21,6 +24,8 @@ export class ParticlePreview {
     constructor(readonly settings: ParticleEmitterSettings) {
         this.minimumConeCosine = Math.cos(settings.spread_degrees * Math.PI / 180);
         this.seed = settings.seed;
+        this.spawnRadius = settings.spawn_radius ?? 0;
+        this.launchSign = settings.emission_direction === 'down' ? -1 : 1;
     }
 
     advance(seconds: number): void {
@@ -36,9 +41,9 @@ export class ParticlePreview {
             const age = (this.tick - particle.born) / PREVIEW_HZ;
             const [x, y, z] = particle.velocity;
             yield {
-                x: x * age,
+                x: particle.origin[0] + x * age,
                 y: y * age + this.settings.gravity * age * age / 2,
-                z: z * age,
+                z: particle.origin[1] + z * age,
                 size: this.settings.size * (1 - .75 * age / this.settings.lifetime_seconds),
             };
         }
@@ -60,9 +65,21 @@ export class ParticlePreview {
             const speed = this.settings.speed;
             this.particles.push({
                 born: this.tick,
-                velocity: [Math.cos(azimuth) * radius * speed, cosine * speed, Math.sin(azimuth) * radius * speed],
+                origin: this.spawnOffset(),
+                velocity: [
+                    Math.cos(azimuth) * radius * speed,
+                    this.launchSign * cosine * speed,
+                    Math.sin(azimuth) * radius * speed,
+                ],
             });
         }
+    }
+
+    private spawnOffset(): readonly [number, number] {
+        if (this.spawnRadius === 0) return [0, 0];
+        const azimuth = this.random() * FULL_TURN;
+        const radius = this.spawnRadius * Math.sqrt(this.random());
+        return [Math.cos(azimuth) * radius, Math.sin(azimuth) * radius];
     }
 
     private random(): number {

@@ -300,7 +300,10 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 	let animator_root = asset_root.clone();
 	let mut engine = EngineBuilder::new(parsed.data, project)
 		.with_scenes(documents)
-		.module_resolver(gameplay_catalog::project_resolver(&asset_root, gameplay_catalog::project_scripts::ScriptSource::Auto))
+		.module_resolver(crate::project_gameplay::project_resolver(
+			&asset_root,
+			gameplay_catalog::project_scripts::ScriptSource::Auto,
+		))
 		.animation_resolver(Arc::new(move |scene| {
 			bridge::animation_asset::prepare_scene(&animation_root, scene)
 		}))
@@ -521,7 +524,7 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 	report::finish(
 		&engine,
 		&options,
-		&measures,
+		measures,
 		replay_report,
 		source_schema,
 		started,

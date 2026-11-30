@@ -1,9 +1,25 @@
+<#
+.SYNOPSIS
+Builds the portable Windows Editor and optionally its installer.
+
+.PARAMETER IncludeDemoProject
+Builds the Editor and Player with example gameplay support and includes the
+Cinder Oath template in the New Project picker.
+
+.EXAMPLE
+.\apps\editor-host\build-windows-release.ps1 -PortableOnly -Offline
+
+.EXAMPLE
+.\apps\editor-host\build-windows-release.ps1 -IncludeDemoProject
+#>
+
 [CmdletBinding()]
 param(
     [string]$OutputDirectory,
     [string]$CargoTargetDirectory,
     [switch]$PortableOnly,
-    [switch]$Offline
+    [switch]$Offline,
+    [switch]$IncludeDemoProject
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +66,9 @@ function Assert-EmbeddedFrontend
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $targetTriple = 'x86_64-pc-windows-msvc'
 $editorName = 'game-engine-editor'
+$editorConfigPath = Join-Path $PSScriptRoot 'src-tauri\tauri.conf.json'
+$editorConfig = Get-Content -Raw -LiteralPath $editorConfigPath | ConvertFrom-Json
+$productName = $editorConfig.productName
 if (!$OutputDirectory)
 {
     $run = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -96,7 +115,12 @@ if ($Offline)
 Push-Location -LiteralPath $root
 try
 {
-    Invoke-Checked 'cargo' @('build', '--locked', '--release', '--target', $targetTriple, '-p', 'game', '-p', 'compiler', '-p', 'authoring-agent-worker')
+    $cargoArguments = @('build', '--locked', '--release', '--target', $targetTriple, '-p', 'game', '-p', 'compiler', '-p', 'authoring-agent-worker')
+    if ($IncludeDemoProject)
+    {
+        $cargoArguments += @('--features', 'game/native-examples,compiler/native-examples')
+    }
+    Invoke-Checked 'cargo' $cargoArguments
     $buildDirectory = Join-Path $cargoTarget "$targetTriple\release"
     $player = Join-Path $buildDirectory 'game.exe'
     $agentFiles = [ordered]@{
@@ -108,12 +132,15 @@ try
         'engine-help/project-lifecycle.md' = Join-Path $root 'docs/project-lifecycle.md'
     }
 
-    $sampleManifest = Join-Path $root 'projects\cinder-oath\project.json'
-    $sampleStaging = Join-Path $output 'sample-staging'
-    [IO.Directory]::CreateDirectory($sampleStaging) | Out-Null
-    Invoke-Checked (Join-Path $buildDirectory 'compiler.exe') @('--stage', $sampleManifest, $sampleStaging)
-    $sampleTitle = (Get-Content -Raw -LiteralPath $sampleManifest | ConvertFrom-Json).name
-    $sample = Join-Path $sampleStaging $sampleTitle
+    if ($IncludeDemoProject)
+    {
+        $sampleManifest = Join-Path $root 'projects\cinder-oath\project.json'
+        $sampleStaging = Join-Path $output 'sample-staging'
+        [IO.Directory]::CreateDirectory($sampleStaging) | Out-Null
+        Invoke-Checked (Join-Path $buildDirectory 'compiler.exe') @('--stage', $sampleManifest, $sampleStaging)
+        $sampleTitle = (Get-Content -Raw -LiteralPath $sampleManifest | ConvertFrom-Json).name
+        $sample = Join-Path $sampleStaging $sampleTitle
+    }
 
     $frontendOutput = Join-Path $output 'frontend'
     Push-Location -LiteralPath $frontend
@@ -128,7 +155,10 @@ try
 
     $resources = @{ }
     $resources[$player.Replace('\', '/')] = 'release/player/game.exe'
-    $resources[$sample.Replace('\', '/')] = 'release/samples/cinder-oath'
+    if ($IncludeDemoProject)
+    {
+        $resources[$sample.Replace('\', '/')] = 'release/samples/cinder-oath'
+    }
     foreach ($relative in $agentFiles.Keys)
     {
         $agentFile = $agentFiles[$relative]
@@ -152,8 +182,16 @@ try
         }
     }
 
-    # Enable the Editor feature that selects the bundled Player and sample.
-    $bundleArguments = @('build', '--ci', '--target', $targetTriple, '--config', $overlay, '--features', 'custom-protocol')
+    # Select the bundled Player in both profiles. The demo profile also registers example games.
+    $editorFeatures = 'custom-protocol'
+    if ($IncludeDemoProject)
+    {
+        $editorFeatures += ',native-examples'
+        $productName = 'Game Engine with Demo Projects'
+        $config.productName = $productName
+        $config.identifier = 'com.gameengine2.editor.demo'
+    }
+    $bundleArguments = @('build', '--ci', '--target', $targetTriple, '--config', $overlay, '--features', $editorFeatures)
     if ($PortableOnly)
     {
         $bundleArguments += '--no-bundle'
@@ -212,17 +250,18 @@ try
     {
         Assert-CopiedFile $agentFiles[$relative] (Join-Path $builtResources "agent/$relative")
     }
-    foreach ($file in Get-ChildItem -LiteralPath $sample -File -Recurse)
+    if ($IncludeDemoProject)
     {
-        $relative = $file.FullName.Substring($sample.Length + 1)
-        Assert-CopiedFile $file.FullName (Join-Path $builtResources "samples\cinder-oath\$relative")
+        foreach ($file in Get-ChildItem -LiteralPath $sample -File -Recurse)
+        {
+            $relative = $file.FullName.Substring($sample.Length + 1)
+            Assert-CopiedFile $file.FullName (Join-Path $builtResources "samples\cinder-oath\$relative")
+        }
     }
 
     $portable = Join-Path $output 'Editor'
     $portablePlayer = Join-Path $portable 'release/player'
-    $portableSamples = Join-Path $portable 'release/samples'
     [IO.Directory]::CreateDirectory($portablePlayer) | Out-Null
-    [IO.Directory]::CreateDirectory($portableSamples) | Out-Null
     Copy-Item -LiteralPath $editorExe -Destination $portable
     Copy-Item -LiteralPath $player -Destination $portablePlayer
     foreach ($relative in $agentFiles.Keys)
@@ -232,20 +271,34 @@ try
         Copy-Item -LiteralPath $agentFiles[$relative] -Destination $destination
         Assert-CopiedFile $agentFiles[$relative] $destination
     }
-    Copy-Item -LiteralPath $sample -Destination (Join-Path $portableSamples 'cinder-oath') -Recurse
+    if ($IncludeDemoProject)
+    {
+        $portableSamples = Join-Path $portable 'release/samples'
+        [IO.Directory]::CreateDirectory($portableSamples) | Out-Null
+        Copy-Item -LiteralPath $sample -Destination (Join-Path $portableSamples 'cinder-oath') -Recurse
+    }
+    $profile = if ($IncludeDemoProject)
+    {
+        'with demo project'
+    }
+    else
+    {
+        'engine only'
+    }
+    Write-Output "Windows Editor profile: $profile"
     Write-Output "Windows Editor: $portable"
 
     if (!$PortableOnly)
     {
-        $version = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'src-tauri\tauri.conf.json') | ConvertFrom-Json).version
+        $installerName = "${productName}_$( $editorConfig.version )_x64-setup.exe"
         $installerDirectory = Join-Path $buildDirectory 'bundle\nsis'
-        $installers = @(Get-ChildItem -LiteralPath $installerDirectory -File -Filter "*_${version}_x64-setup.exe")
-        if ($installers.Count -ne 1)
+        $bundledInstaller = Join-Path $installerDirectory $installerName
+        if (!(Test-Path -LiteralPath $bundledInstaller -PathType Leaf))
         {
-            throw 'Expected one x64 Windows Editor installer from the Tauri NSIS build.'
+            throw "The Tauri NSIS build did not produce $installerName."
         }
-        $installer = Join-Path $output $installers[0].Name
-        Copy-Item -LiteralPath $installers[0].FullName -Destination $installer
+        $installer = Join-Path $output $installerName
+        Copy-Item -LiteralPath $bundledInstaller -Destination $installer
         Write-Output "Windows Editor installer: $installer"
     }
 }

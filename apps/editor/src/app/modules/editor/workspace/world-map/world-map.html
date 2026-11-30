@@ -1,0 +1,201 @@
+<div class="world-tools">
+    @if (worlds().length > 1) {
+        <label>World <select #worldSelect (change)="chooseWorld(worldSelect.value)" [disabled]="playing()"
+                             [value]="worldId()">
+            @for (world of worlds(); track world) {
+                <option [value]="world">{{ label(world) }}</option>
+            }
+        </select></label>
+    }
+    @if (projection()) {
+        <div aria-label="Map zoom" class="map-tools" role="group">
+            <button (click)="zoomAt(1 / 1.25)" [disabled]="zoom() <= 1" aria-label="Zoom out" type="button">
+                <editor-icon name="minus"/>
+            </button>
+            <button (click)="fit()" title="Fit the world in the map" type="button">
+                <editor-icon name="locate"/>
+                Fit World
+            </button>
+            <button (click)="zoomAt(1.25)" [disabled]="zoom() >= 16" aria-label="Zoom in" type="button">
+                <editor-icon name="plus"/>
+            </button>
+        </div>
+    }
+    @if (!playing()) {
+        <button (click)="searchOpen() ? searchOpen.set(false) : showSearch()" [attr.aria-expanded]="searchOpen()"
+                [disabled]="!authoringAvailable()"
+                type="button">
+            <editor-icon name="search"/>
+            Find Object in Project
+        </button>
+        <button (click)="openGrid()" [disabled]="!authoringAvailable()" type="button">
+            <editor-icon name="plus"/>
+            Create Grid
+        </button>
+        @if (projection()) {
+            <button (click)="toggleTrails()" [attr.aria-expanded]="trailOpen()" [disabled]="!openAvailable()"
+                    type="button">
+                <editor-icon name="edit"/>
+                Edit Trails
+            </button>
+        }
+        @if (selection()) {
+            <button (click)="canopyOpen.set(!canopyOpen())" [attr.aria-expanded]="canopyOpen()" type="button">
+                <editor-icon name="layers"/>
+                Distant Canopy
+            </button>
+        }
+        <button (click)="configureRequested.emit()" type="button">
+            <editor-icon name="grid"/>
+            Region Settings
+        </button>
+    }
+</div>
+@if (searchOpen() && !playing()) {
+    <editor-world-object-search (revealRequested)="objectRequested.emit($event)" [available]="authoringAvailable()"
+                                [revealError]="revealError()"/>
+}
+@if (creatingGrid() && !playing()) {
+    @if (worldId() ?? activeSceneId(); as gridWorld) {
+        <editor-world-grid (cancelled)="creatingGrid.set(false)" (created)="creatingGrid.set(false)"
+                           [worldId]="gridWorld"/>
+    }
+} @else if (projection(); as map) {
+    <div class="world-layout">
+        <div (lostpointercapture)="panEnd($event)" (pointercancel)="panEnd($event)" (pointerdown)="panStart($event)"
+             (pointermove)="panMove($event)"
+             (pointerup)="panEnd($event)" (wheel)="wheel($event)"
+             [class.drawing-trail]="drawingTrail()" [class.panning]="panning()" class="map-canvas">
+            <div [style.--pan-x]="offset()[0] + 'px'"
+                 [style.--pan-y]="offset()[1] + 'px'"
+                 [style.--world-aspect]="(map.bounds.maxX - map.bounds.minX) / (map.bounds.maxZ - map.bounds.minZ)"
+                 [style.--zoom]="zoom()" class="map-plane">
+                @for (item of map.cells; track item.cell.scene) {
+                    <button (click)="chooseMapPoint($event, item.cell)" (dblclick)="openMapCell(item.cell.scene)"
+                            [attr.aria-label]="label(item.cell.scene) + ', ' + status(item.cell.scene)"
+                            [attr.aria-pressed]="selection()?.scene === item.cell.scene"
+                            [attr.data-cell]="item.cell.scene"
+                            [attr.data-state]="status(item.cell.scene)"
+                            [class.selected]="selection()?.scene === item.cell.scene" [style.height.%]="item.height"
+                            [style.left.%]="item.left"
+                            [style.top.%]="item.top"
+                            [style.width.%]="item.width"
+                            class="map-cell"
+                            tabindex="-1" type="button">
+                        <span>{{ label(item.cell.scene) }}</span>
+                    </button>
+                }
+                @for (mark of foliageMarkers(); track $index) {
+                    <span [class.erase-mark]="mark.erase" [style.left.%]="mark.point[0]" [style.top.%]="mark.point[1]"
+                          aria-hidden="true" class="foliage-marker"></span>
+                }
+                @if (trailGeometry(); as route) {
+                    @for (line of route.lines; track $index) {
+                        <span [class.reviewed]="route.reviewed" [style.--trail-angle]="line.angle + 'deg'"
+                              [style.left.%]="line.x"
+                              [style.top.%]="line.z"
+                              [style.width.%]="line.length" aria-hidden="true"
+                              class="trail-line"></span>
+                    }
+                    @for (point of route.points; track $index) {
+                        <span [class.reviewed]="route.reviewed" [style.left.%]="point[0]" [style.top.%]="point[1]"
+                              aria-hidden="true" class="trail-point"></span>
+                    }
+                }
+                @for (point of clearanceMarkers(); track $index) {
+                    <span [style.left.%]="point[0]" [style.top.%]="point[1]"
+                          aria-hidden="true" class="foliage-marker erase-mark"></span>
+                }
+                @if (marker(); as mark) {
+                    <span [style.left.%]="mark[0]" [style.top.%]="mark[1]" aria-hidden="true" class="map-marker"></span>
+                }
+                @if (playerMarker(); as player) {
+                    <span [style.left.%]="player[0]" [style.top.%]="player[1]" class="map-marker player-marker"
+                          title="Player"></span>
+                }
+            </div>
+            <span aria-label="North is up" class="map-north">N ↑</span>
+            @if (scale(); as measure) {
+                <div [style.--world-aspect]="(map.bounds.maxX - map.bounds.minX) / (map.bounds.maxZ - map.bounds.minZ)"
+                     class="scale-plane">
+                    <span [style.width.%]="measure.width" class="map-scale">{{ measure.metres }} m</span>
+                </div>
+            }
+        </div>
+        <section aria-label="World cells" class="cell-browser">
+            <header>
+                <strong>Cells <span>{{ map.cells.length }}</span></strong>
+                <button (click)="openCell()" [disabled]="!openAvailable() || playing() || !selection()" type="button">
+                    <editor-icon name="openFolder"/>
+                    Open Selected Cell
+                </button>
+            </header>
+            <div aria-label="Choose a world cell" class="cell-list" role="group">
+                @for (item of map.cells; track item.cell.scene) {
+                    <button (click)="chooseCell(item.cell)" (dblclick)="openCell(item.cell.scene)"
+                            [attr.aria-pressed]="selection()?.scene === item.cell.scene"
+                            [attr.data-cell]="item.cell.scene"
+                            class="list-cell" type="button">
+                        <span>{{ label(item.cell.scene) }}</span>
+                        <small [attr.data-state]="status(item.cell.scene)">{{ status(item.cell.scene) }}</small>
+                    </button>
+                }
+            </div>
+            @if (playError(); as error) {
+                <p class="world-error" role="alert">{{ error }}</p>
+            }
+            @if (streaming(); as stream) {
+                @if (playing()) {
+                    <editor-world-streaming-monitor (retryRequested)="retryRegionRequested.emit($event)"
+                                                    [assetBytes]="streamAssetBytes()"
+                                                    [error]="regionRetryError()" [gpuTime]="streamGpuTime()"
+                                                    [residentCount]="residentRegions().length"
+                                                    [retrying]="retryingRegion()"
+                                                    [streaming]="stream"/>
+                }
+            }
+            @if (worldId(); as selectedWorld) {
+                @if (trailOpen() && !playing()) {
+                    <editor-world-trail (closed)="trailOpen.set(false)"
+                                        (openWorldRequested)="openWorldRequested.emit($event)"
+                                        [editable]="activeSceneId() === selectedWorld && authoringAvailable()"
+                                        [openAvailable]="openAvailable()"
+                                        [worldId]="selectedWorld"/>
+                }
+            }
+            @if (canopyOpen() && !playing() && selection(); as cell) {
+                @if (worldId(); as canopyWorld) {
+                    <editor-world-canopy (openWorld)="openWorldRequested.emit($event)" [activeSceneId]="activeSceneId()"
+                                         [canEdit]="authoringAvailable()"
+                                         [canOpen]="openAvailable()" [cellId]="cell.scene"
+                                         [worldId]="canopyWorld"/>
+                }
+            }
+            @if (startPoint(); as brushPoint) {
+                @if (!playing() && !trailOpen() && brushPoint.sceneId === activeSceneId()) {
+                    <editor-foliage-tools (agentReviewRequested)="foliageAgentReviewRequested.emit($event)"
+                                          (previewChanged)="foliagePreview.set($event)"
+                                          [center]="brushPoint.position"
+                                          [sceneId]="brushPoint.sceneId"/>
+                }
+            }
+            @if (startPoint(); as point) {
+                <div class="cell-controls">
+                    <p>X {{ point.position[0].toFixed(1) }} m · Z {{ point.position[2].toFixed(1) }} m</p>
+                    @if (playFromHereAvailable() && !playing()) {
+                        <button (click)="playFromHere()" type="button">
+                            <editor-icon name="play"/>
+                            Play From Here
+                        </button>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+} @else {
+    <div class="empty-map">
+        <editor-icon name="grid"/>
+        <p>This world has no regions yet.</p>
+        <button (click)="openGrid()" [disabled]="!authoringAvailable()" type="button">Create First Grid</button>
+    </div>
+}

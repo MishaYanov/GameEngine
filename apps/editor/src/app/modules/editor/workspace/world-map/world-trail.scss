@@ -1,0 +1,109 @@
+:host {
+  display: block;
+  flex: 0 0 auto;
+  min-inline-size: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+section {
+  padding: var(--space-2);
+}
+
+header, .actions, button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+header {
+  justify-content: space-between;
+  margin-block-end: var(--space-1);
+}
+
+.actions {
+  margin-block: var(--space-2);
+  flex-wrap: wrap;
+}
+
+label {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+input, button, select {
+  min-block-size: 1.875rem;
+  min-inline-size: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-control);
+  font: inherit;
+}
+
+input, select {
+  inline-size: 100%;
+}
+
+button:not(:disabled):hover {
+  background: var(--color-control-hover);
+}
+
+button[aria-pressed='true'] {
+  border-color: var(--color-action);
+}
+
+button:disabled {
+  color: var(--color-text-disabled);
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: -2px;
+}
+
+fieldset {
+  border: 0;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.trail-widths, .trail-points li {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.trail-widths {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block-start: var(--space-2);
+}
+
+.trail-points {
+  max-block-size: 8rem;
+  overflow: auto;
+  padding: 0;
+  margin: var(--space-2) 0;
+  list-style: none;
+}
+
+.trail-points li {
+  grid-template-columns: 1.25rem repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  margin-block-end: var(--space-1);
+}
+
+.point-number {
+  align-self: center;
+  text-align: center;
+}
+
+p {
+  margin: var(--space-2) 0;
+  color: var(--color-text-secondary);
+}
+
+.error {
+  color: var(--color-danger);
+}

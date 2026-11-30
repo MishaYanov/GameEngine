@@ -332,7 +332,8 @@ fn seamless_regions(events: &ActiveEventLoop) {
 	}
 	project.world_lods.push(WorldLod {
 		world: world_id.clone(),
-		detail: key("floor-c"),
+		detail: Some(key("floor-c")),
+		canopy: None,
 		proxy: key("far-c"),
 		anchor: [20., 0., 0.],
 		detail_distance: 6.,

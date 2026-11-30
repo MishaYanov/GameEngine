@@ -1,0 +1,99 @@
+:host {
+  display: block;
+  min-inline-size: 0;
+}
+
+details {
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-2);
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.brush {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: 0;
+  min-inline-size: 0;
+  margin: var(--space-2) 0 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: var(--space-2);
+}
+
+label {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+}
+
+input:not([type='checkbox']), select, button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1);
+  background: var(--color-control);
+  color: var(--color-text);
+  font: inherit;
+}
+
+button {
+  padding-inline: var(--space-2);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .52;
+  cursor: default;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.palette-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-1);
+}
+
+.palette-entry span {
+  flex: 1 0 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+}
+
+.palette-entry input {
+  inline-size: 4rem;
+}
+
+.review button {
+  margin-inline-end: var(--space-1);
+}
+
+p {
+  margin-block: var(--space-2);
+  font-size: var(--font-size-xs);
+}
+
+.error {
+  color: var(--color-danger);
+}
+

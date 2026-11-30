@@ -6,6 +6,8 @@ import {AgentSelectionContextService} from './agent-selection-context';
 import {AgentDrawerService} from './agent-drawer.service';
 import type {AgentAssetTarget} from './agent-task.models';
 
+import type {FoliageReview} from '../../../../core/editor/world-authoring.models';
+
 @Component({
     selector: 'editor-agent-drawer',
     imports: [EditorPane, EditorAgentConversation, McpAccess],
@@ -26,6 +28,10 @@ export class AgentDrawer {
     requestAboutAsset(asset: AgentAssetTarget): void {
         this.session.setAsset(asset);
         this.focus();
+    }
+
+    reviewFoliage(review: FoliageReview): void {
+        void this.conversation()?.reviewFoliage(review);
     }
 
     requestAboutSelection(): void {

@@ -1,5 +1,8 @@
 //! Spawn the actual executable: native unit-test threads have a larger stack
 //! than the Windows executable main thread and missed the startup overflow.
+#[path = "../../../tests/support/project_fixture.rs"]
+mod test_project;
+
 use std::{
 	io::{Read, Write},
 	process::{Command, Stdio},
@@ -72,10 +75,15 @@ fn run_smoke(mut command: Command, mode: &str) {
 #[test]
 #[ignore = "requires Vulkan and a native hidden window; launches the real executable"]
 fn actual_game_main_stack_initializes_and_draws_development_and_player() {
-	run_smoke(Command::new(env!("CARGO_BIN_EXE_game")), "development");
-	let mut player = Command::new(env!("CARGO_BIN_EXE_game"));
-	player.arg("--player");
-	run_smoke(player, "player");
+	let fixture = test_project::ProjectFixture::new("camera-room");
+	for mode in ["development", "player"] {
+		let mut command = Command::new(env!("CARGO_BIN_EXE_game"));
+		command
+			.arg(format!("--{mode}"))
+			.arg("--project")
+			.arg(fixture.manifest_path());
+		run_smoke(command, mode);
+	}
 }
 
 #[cfg(windows)]

@@ -137,6 +137,7 @@ impl EditorWorkspace {
 		let id = self.backend.session().active_scene_id().clone();
 		let path = self.backend.session().project().scene_path(&id)?.to_owned();
 		let document = self.backend.session().authored_document();
+		self.checkpoint_grouped_edit_before_save()?;
 		self.write_save_target(&SaveTarget::Scene { id, path, document })
 			.map_err(|(_, message)| message)?;
 		engine_logger::info!(target: "editor", "Scene saved: generation={}, revision={}", self.generation, self.backend.session().revision());
@@ -190,7 +191,10 @@ impl EditorWorkspace {
 		let saved_files = SavedFiles::new(manifest_fingerprint, documents.fingerprints);
 		let mut candidate = runtime::EngineBuilder::new(data, project)
 			.with_scenes(documents.scenes)
-			.module_resolver(gameplay_catalog::project_resolver(&self.asset_root, gameplay_catalog::project_scripts::ScriptSource::Rust))
+			.module_resolver(project_gameplay::project_resolver(
+				&self.asset_root,
+				ScriptSource::Rust,
+			))
 			.animation_resolver(animation_resolver(&self.asset_root))
 			.input_actions_resolver(input_actions_resolver(&self.asset_root))
 			.animator_resolver(animator_resolver(&self.asset_root))
@@ -519,6 +523,7 @@ impl EditorWorkspace {
 				return self.save_report(files);
 			}
 		}
+		self.checkpoint_grouped_edit_before_save()?;
 		for (target, file) in targets.into_iter().zip(&mut files) {
 			match self.write_save_target(&target) {
 				Ok(()) => file.outcome = SaveOutcome::Written,
@@ -781,10 +786,6 @@ fn replace_project_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
 		return Err(error.to_string());
 	}
 	Ok(())
-}
-
-pub(super) fn read_editor_scene(path: &Path, operation: &'static str) -> Result<SceneData, String> {
-	read_scene_with_fingerprint(path, operation).map(|(scene, _)| scene)
 }
 
 pub(super) fn read_scene_with_fingerprint(

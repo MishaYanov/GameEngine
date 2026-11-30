@@ -41,10 +41,12 @@ use mesh_source::{hydrate_legacy_meshes, signatures};
 pub use migration::{migrate_catalog, migrate_project_catalog};
 pub use particle_sprite::prepare_particle_sprite_import;
 use prefab::prefab_dependencies;
-pub use primitive::{PreparedPrimitive, prepare_primitive};
+pub use primitive::{
+	PreparedPrimitive, prepare_canopy_model, prepare_primitive, prepare_trail_model,
+};
 pub use script::prepare_rust_script;
-pub use ui_document::prepare_ui_document;
 pub use sky_panorama::{prepare_sky_panorama_import, read_sky_panorama};
+pub use ui_document::prepare_ui_document;
 
 const MAX_SOURCE: usize = 64 * 1024 * 1024;
 fn asset_byte_limit(kind: AssetKind) -> usize {
@@ -319,8 +321,27 @@ impl PreparedAssetChange {
 	}
 	fn publish_with(
 		self,
-		mut install: impl FnMut(&Path, &Path) -> Result<(), String>,
+		install: impl FnMut(&Path, &Path) -> Result<(), String>,
 	) -> Result<PersistentAsset, String> {
+		self.install_with(install, |asset| Ok(asset.clone()))
+	}
+
+	/// Roll back the new file and catalog if the associated authoring edit is rejected.
+	pub fn publish_new_with<T>(
+		self,
+		apply: impl FnOnce(&PersistentAsset) -> Result<T, String>,
+	) -> Result<T, String> {
+		if self.original_asset.is_some() || self.reimport {
+			return Err("Only new assets can be published with an authoring edit".into());
+		}
+		self.install_with(install_new, apply)
+	}
+
+	fn install_with<T>(
+		self,
+		mut install: impl FnMut(&Path, &Path) -> Result<(), String>,
+		apply: impl FnOnce(&PersistentAsset) -> Result<T, String>,
+	) -> Result<T, String> {
 		self.validate_current()?;
 		let byte_limit = asset_byte_limit(self.asset.kind);
 		let target = asset_path(&self.root, &self.destination, false)?;
@@ -367,7 +388,7 @@ impl PreparedAssetChange {
 				}
 				fs::remove_file(old).map_err(|e| e.to_string())?;
 			}
-			Ok::<_, String>(())
+			apply(&self.asset)
 		})();
 		if let Err(error) = result {
 			let mut failures = Vec::new();
@@ -398,7 +419,7 @@ impl PreparedAssetChange {
 		let _ = fs::remove_file(&catalog_temp);
 		let _ = fs::remove_file(&catalog_backup);
 		let _ = fs::remove_file(&backup);
-		Ok(self.asset.clone())
+		result
 	}
 }
 impl Drop for PreparedAssetChange {

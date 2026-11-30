@@ -45,11 +45,15 @@ pub fn inspect_scene_dependencies(
 		return Err("Asset root must be a directory without symbolic links".into());
 	}
 	let catalog = super::catalog::read_catalog(&root)?;
-	let mut script_descriptors = gameplay_catalog::script_descriptors();
-	if scene.entities.iter().any(|entity| entity.scripts.iter().any(|script| {
-		engine_core::components::project_script_asset(&script.settings.script_id).is_some()
-	})) {
-		script_descriptors.extend(gameplay_catalog::project_scripts::descriptors(&root)?);
+	let mut script_descriptors = crate::project_gameplay::script_descriptors();
+	if scene.entities.iter().any(|entity| {
+		entity.scripts.iter().any(|script| {
+			engine_core::components::project_script_asset(&script.settings.script_id).is_some()
+		})
+	}) {
+		script_descriptors.extend(crate::project_gameplay::project_scripts::descriptors(
+			&root,
+		)?);
 	}
 	let mut verification = Verification {
 		closure: Closure::new(project, &root, catalog),
@@ -145,6 +149,7 @@ impl Verification<'_> {
 					entity,
 					&script.settings,
 					|key| self.entities.get(key).copied(),
+					&scene.bindings,
 					|_| false,
 				),
 				None => Err(ScriptIssue::MissingRegistration(

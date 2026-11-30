@@ -60,6 +60,22 @@ describe('ColliderInspector', () => {
         expect(committed).toBe(1);
     });
 
+    it('keeps collider radius focused after Enter and displays the accepted value to two decimals', async () => {
+        const field = radius();
+        fixture.componentInstance.colliderChanged.subscribe(value => fixture.componentRef.setInput('collider', value));
+        field.focus();
+        for (const [raw, shown] of [['0.23456', '0.23'], ['1.34567', '1.35']]) {
+            field.value = raw;
+            field.dispatchEvent(new Event('input', {bubbles: true}));
+            await fixture.whenStable();
+            field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+            await fixture.whenStable();
+            expect(field.ownerDocument.activeElement).toBe(field);
+            expect(field.value).toBe(shown);
+            expect(field.title).toBe(raw);
+        }
+    });
+
     it('cancels Escape once and restores authoritative shape after a rejected choice', async () => {
         let cancelled = 0;
         const shapes: string[] = [];

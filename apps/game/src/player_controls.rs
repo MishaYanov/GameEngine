@@ -3,6 +3,7 @@
 mod action_keys;
 mod action_layout;
 mod audio;
+#[cfg(feature = "native-examples")]
 mod checkpoint_menu;
 #[cfg(any(windows, test))]
 mod controller_menu_input;
@@ -31,6 +32,7 @@ use super::{GameApp, feedback_audio::FeedbackAudio, project_sound::ProjectSound}
 use action_keys::ActionKeyOverride;
 pub(crate) use audio::FeedbackMix;
 use audio::{AudioAction, AudioMenu};
+#[cfg(feature = "native-examples")]
 use checkpoint_menu::{CheckpointMenu, MenuAction as CheckpointAction};
 pub(super) use display::DisplaySettings;
 use display::{DisplayAction, DisplayMenu};
@@ -88,6 +90,7 @@ enum Row {
 	Controller,
 	Keyboard,
 	Presets,
+	#[cfg(feature = "native-examples")]
 	Checkpoints,
 	Audio,
 	Display,
@@ -97,7 +100,7 @@ enum Row {
 impl Row {
 	fn available(
 		presets: bool,
-		checkpoints: bool,
+		#[cfg(feature = "native-examples")] checkpoints: bool,
 	) -> impl DoubleEndedIterator<Item = Self> + Clone {
 		[
 			Self::Layout,
@@ -105,6 +108,7 @@ impl Row {
 			Self::Controller,
 			Self::Keyboard,
 			Self::Presets,
+			#[cfg(feature = "native-examples")]
 			Self::Checkpoints,
 			Self::Audio,
 			Self::Display,
@@ -113,13 +117,23 @@ impl Row {
 		.into_iter()
 		.filter(move |row| match row {
 			Self::Presets => presets,
+			#[cfg(feature = "native-examples")]
 			Self::Checkpoints => checkpoints,
 			_ => true,
 		})
 	}
 
-	fn adjacent(self, forward: bool, presets: bool, checkpoints: bool) -> Self {
-		let mut rows = Self::available(presets, checkpoints);
+	fn adjacent(
+		self,
+		forward: bool,
+		presets: bool,
+		#[cfg(feature = "native-examples")] checkpoints: bool,
+	) -> Self {
+		let mut rows = Self::available(
+			presets,
+			#[cfg(feature = "native-examples")]
+			checkpoints,
+		);
 		if forward {
 			let first = rows.clone().next().unwrap_or_default();
 			rows.find(|row| *row == self)
@@ -192,6 +206,7 @@ enum Page {
 	Display(DisplayMenu),
 	Keyboard(KeyboardMenu),
 	Presets(Box<PresetMenu>),
+	#[cfg(feature = "native-examples")]
 	Checkpoints(Box<CheckpointMenu>),
 	Audio(AudioMenu),
 }
@@ -200,6 +215,7 @@ struct Menu {
 	focus: Row,
 	draft: Preset,
 	presets: bool,
+	#[cfg(feature = "native-examples")]
 	checkpoints: bool,
 	page: Page,
 }
@@ -373,6 +389,7 @@ impl PlayerControls {
 			Page::Display(display) => display.rows(),
 			Page::Keyboard(keyboard) => keyboard.rows(columns),
 			Page::Presets(presets) => presets.rows(),
+			#[cfg(feature = "native-examples")]
 			Page::Checkpoints(checkpoints) => checkpoints.rows(),
 			Page::Audio(menu) => menu.rows(
 				audio,
@@ -402,7 +419,11 @@ impl PlayerControls {
 		} else {
 			menu.draft.label()
 		};
-		let available = Row::available(menu.presets, menu.checkpoints);
+		let available = Row::available(
+			menu.presets,
+			#[cfg(feature = "native-examples")]
+			menu.checkpoints,
+		);
 		let rows = available
 			.clone()
 			.map(|row| match row {
@@ -412,6 +433,7 @@ impl PlayerControls {
 				Row::Controller => "Controller".into(),
 				Row::Keyboard => "Keyboard".into(),
 				Row::Presets => "Input presets".into(),
+				#[cfg(feature = "native-examples")]
 				Row::Checkpoints => "Cinder Oath Checkpoints".into(),
 				Row::Display => "Accessibility".into(),
 				Row::Audio => "Feedback Audio".into(),
@@ -548,6 +570,7 @@ impl GameApp {
 				focus: Row::Layout,
 				draft: self.player_controls.applied.movement,
 				presets: self.installed_project && self.project_path.is_some(),
+				#[cfg(feature = "native-examples")]
 				checkpoints: self.supports_checkpoint_transfer(),
 				page: Page::Main,
 			});
@@ -582,6 +605,7 @@ impl GameApp {
 				}
 				false
 			}
+			#[cfg(feature = "native-examples")]
 			Page::Checkpoints(checkpoints) => match checkpoints.key(self, key) {
 				CheckpointAction::Stay => false,
 				CheckpointAction::Back => {
@@ -618,9 +642,12 @@ impl GameApp {
 				return true;
 			}
 			Key::ArrowUp | Key::ArrowDown => {
-				menu.focus =
-					menu.focus
-						.adjacent(key == Key::ArrowDown, menu.presets, menu.checkpoints);
+				menu.focus = menu.focus.adjacent(
+					key == Key::ArrowDown,
+					menu.presets,
+					#[cfg(feature = "native-examples")]
+					menu.checkpoints,
+				);
 			}
 			Key::ArrowLeft | Key::ArrowRight
 				if !self.player_controls.override_active && matches!(menu.focus, Row::Layout) =>
@@ -704,8 +731,8 @@ impl GameApp {
 				}
 				Err(error) => self.player_controls.message = Some(error),
 			},
-			Key::Enter if matches!(menu.focus, Row::Checkpoints) => match CheckpointMenu::new(self)
-			{
+			#[cfg(feature = "native-examples")]
+			Key::Enter if matches!(menu.focus, Row::Checkpoints) => match CheckpointMenu::new(self) {
 				Ok(checkpoints) => {
 					self.player_controls.message = None;
 					menu.page = Page::Checkpoints(Box::new(checkpoints));
@@ -718,9 +745,12 @@ impl GameApp {
 			}
 			Key::Enter if matches!(menu.focus, Row::Audio) => {
 				self.player_controls.message = None;
+				#[cfg(feature = "native-examples")]
 				let cinder = self.project.as_ref().is_some_and(|project| {
 					project.gameplay_module.as_deref() == Some(gameplay_catalog::CINDER_OATH_ID)
 				});
+				#[cfg(not(feature = "native-examples"))]
+				let cinder = false;
 				menu.page =
 					Page::Audio(AudioMenu::new(self.player_controls.feedback_mix(), cinder));
 			}

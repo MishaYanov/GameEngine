@@ -314,6 +314,10 @@ impl ScreenCanvas {
 	pub fn vertices(&self) -> &[Vertex] {
 		&self.vertices
 	}
+	/// Edit the vertices in place without changing their order or count.
+	pub fn vertices_mut(&mut self) -> &mut [Vertex] {
+		&mut self.vertices
+	}
 	pub fn indices(&self) -> &[u32] {
 		&self.indices
 	}
@@ -326,13 +330,27 @@ impl ScreenCanvas {
 		}
 	}
 	pub fn quad(&mut self, r: [f32; 4], uv: [f32; 4], color: [f32; 3]) {
+		self.push_quad(
+			[
+				[r[0], r[1]],
+				[r[0] + r[2], r[1]],
+				[r[0] + r[2], r[1] + r[3]],
+				[r[0], r[1] + r[3]],
+			],
+			[
+				[uv[0], uv[1]],
+				[uv[2], uv[1]],
+				[uv[2], uv[3]],
+				[uv[0], uv[3]],
+			],
+			[color; 4],
+		);
+	}
+
+	/// Add a four-corner shape with independent texture coordinates and colors.
+	pub fn push_quad(&mut self, corners: [[f32; 2]; 4], uvs: [[f32; 2]; 4], colors: [[f32; 3]; 4]) {
 		let base = self.vertices.len() as u32;
-		for [x, y, u, v] in [
-			[r[0], r[1], uv[0], uv[1]],
-			[r[0] + r[2], r[1], uv[2], uv[1]],
-			[r[0] + r[2], r[1] + r[3], uv[2], uv[3]],
-			[r[0], r[1] + r[3], uv[0], uv[3]],
-		] {
+		for (([x, y], uv), color) in corners.into_iter().zip(uvs).zip(colors) {
 			self.vertices.push(
 				Vertex::new(
 					[
@@ -340,7 +358,7 @@ impl ScreenCanvas {
 						y * 2.0 / self.size[1] - 1.0,
 						0.0,
 					],
-					[u, v],
+					uv,
 				)
 				.with_normal(color),
 			);
@@ -348,6 +366,7 @@ impl ScreenCanvas {
 		self.indices
 			.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
 	}
+
 	pub fn rect(&mut self, r: [f32; 4], color: [f32; 3]) {
 		self.quad(r, [0.5 / 128.0, 0.5 / 64.0, 0.5 / 128.0, 0.5 / 64.0], color);
 	}

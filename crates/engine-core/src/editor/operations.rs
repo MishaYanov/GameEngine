@@ -399,16 +399,26 @@ pub(super) fn apply(
 			data.set_authored_game_camera(camera)?;
 		}
 		EditorCommandDto::DollyCamera { distance } => dolly(data, selection, bounds, distance)?,
-		EditorCommandDto::SetSceneBinding { name, target, .. } => match target {
-			SceneBindingTarget::Assign { key } => {
-				let index = entity_index(data, &key)?;
-				let entity_key = data.entities[index].key.clone();
-				data.bindings.insert(name, entity_key);
+		EditorCommandDto::SetSceneBinding { name, target, .. } => {
+			if matches!(target, SceneBindingTarget::AssignNew { .. })
+				&& let Some(existing) = data.bindings.get(&name)
+			{
+				return Err(format!(
+					"Script ID {name:?} is already assigned to {}",
+					existing.as_str()
+				));
 			}
-			SceneBindingTarget::Clear {} => {
-				data.bindings.remove(&name);
+			match target {
+				SceneBindingTarget::Assign { key } | SceneBindingTarget::AssignNew { key } => {
+					let index = entity_index(data, &key)?;
+					let entity_key = data.entities[index].key.clone();
+					data.bindings.insert(name, entity_key);
+				}
+				SceneBindingTarget::Clear {} => {
+					data.bindings.remove(&name);
+				}
 			}
-		},
+		}
 		_ => return Err("This command is a session operation rather than a scene mutation".into()),
 	}
 	data.clear_unavailable_sky();

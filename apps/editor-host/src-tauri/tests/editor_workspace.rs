@@ -317,11 +317,12 @@ fn selected_camera_preview_is_scoped_and_can_see_an_unassigned_follow_camera() {
 	);
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn authored_cinder_oath_opens_and_enters_play_through_the_editor_workspace() {
 	let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 		.join("../../..")
-		.join(gameplay_catalog::BUNDLED_PROJECT_DIRECTORY)
+		.join(native_game_examples::BUNDLED_PROJECT_DIRECTORY)
 		.join("project.json");
 	let mut workspace = EditorWorkspace::open_project_with_notifier(
 		ProjectLocation::from_manifest(&manifest).unwrap(),
@@ -335,7 +336,7 @@ fn authored_cinder_oath_opens_and_enters_play_through_the_editor_workspace() {
 			.project()
 			.gameplay_module
 			.as_deref(),
-		Some(gameplay_catalog::CINDER_OATH_ID)
+		Some(native_game_examples::CINDER_OATH_ID)
 	);
 	run(&mut workspace, Command::StartPlay);
 	assert_eq!(

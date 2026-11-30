@@ -14,8 +14,13 @@ import {
     untracked,
     viewChild
 } from '@angular/core';
-import type {EntityKey, FolderId, FolderRecord} from '../../../../core/editor/editor.models';
-import {allowsFolder, OBJECT_MENU_GROUPS, type ObjectMenuAction, type ObjectMenuEntry} from '../../../../core/editor/editor-object-menu';
+import type {EntityKey, FolderId} from '../../../../core/editor/editor.models';
+import {
+    allowsFolder,
+    OBJECT_MENU_GROUPS,
+    type ObjectMenuAction,
+    type ObjectMenuEntry
+} from '../../../../core/editor/editor-object-menu';
 import {EditorPane} from '../../../../shared/components/pane/pane';
 import {Drawer} from '../../../../shared/components/drawer/drawer';
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
@@ -47,7 +52,10 @@ import {ContextMenuBuilder, type ContextMenuItem} from '../../../../shared/build
 import {EditorContextMenuTrigger} from '../../../../shared/components/context-menu/context-menu-trigger';
 import {ContextMenuService} from '../../../../shared/components/context-menu/context-menu.service';
 import {
-    type FolderDestination, type FolderEdit, type HierarchyFolderCommand, HierarchyFolderEditor,
+    type FolderDestination,
+    type FolderEdit,
+    type HierarchyFolderCommand,
+    HierarchyFolderEditor,
 } from './hierarchy-folder-editor';
 
 export interface HierarchyReparentRequest {
@@ -111,8 +119,11 @@ export class SceneEntitiesPanel {
     readonly actionError = input<string | null>(null);
     readonly creationStatus = input<string | null>(null);
     readonly selectionRequested = output<EntityKey>();
+    readonly frameRequested = output<EntityKey>();
+    readonly selectingForFrame = input<EntityKey | null>(null);
     readonly selectionSetRequested = output<readonly EntityKey[]>();
     readonly usagesRequested = output<EntityKey>();
+    readonly deleteRequested = output<EntityKey>();
     readonly askAgentRequested = output<EntityKey>();
     readonly reparentRequested = output<HierarchyReparentRequest>();
     readonly folderRequested = output<HierarchyFolderCommand>();
@@ -343,7 +354,13 @@ export class SceneEntitiesPanel {
             .when(() => this.foldersEnabled())
             .enabledWhen(context => this.canUseEntityMenu(context) && this.canOrganize(this.dragSelection(context.key)))
             .run(context => this.beginMoveObjects(this.dragSelection(context.key))).build())
-        .submenu('entity.create', 'Create', items => this.creationMenu(items));
+        .submenu('entity.create', 'Create', items => this.creationMenu(items))
+        .separator()
+        .action(ContextActionBuilder.create<EntityMenuContext>('entity.delete', 'Delete')
+            .icon('trash')
+            .destructive()
+            .enabledWhen(context => this.canDeleteEntity(context))
+            .run(context => this.deleteRequested.emit(context.key)).build());
     private linkedSource(key: EntityKey) {
         const link = this.editor?.snapshot()?.document.entities.find(entity => entity.key === key)?.linked_prefab;
         return link ? {asset_id: link.source.source_id, path: link.source.path,
@@ -420,6 +437,28 @@ export class SceneEntitiesPanel {
     private canUseEntityMenu(context: EntityMenuContext): boolean {
         return context.contextKey === this.contextKey() && this.scene().projectOpen &&
             !this.disabled() && this.forest().byKey.has(context.key);
+    }
+
+    protected choose(row: HierarchyRow, event?: MouseEvent | KeyboardEvent): void {
+        // The second click still targets this row while the first selection settles.
+        if (row.item.kind === 'entity' && event instanceof MouseEvent && event.detail === 2 &&
+            !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && !this.parentingChild()) {
+            this.frame(row, event);
+            return;
+        }
+        if (this.disabled() || this.parentPickerOpen()) return;
+        this.focus(row.key);
+        if (row.item.kind === 'folder') {
+            if (!this.parentingChild()) this.setExpanded(row, !row.expanded);
+            return;
+        }
+        const key = row.item.entity.key;
+        const child = this.parentingChild();
+        if (child) this.requestReparent(child, key);
+        else if (event?.shiftKey) this.selectRange(key);
+        else if (event?.ctrlKey || event?.metaKey ||
+            event instanceof KeyboardEvent && event.key === ' ' && this.foldersEnabled()) this.toggleSelection(key);
+        else this.selectSingle(key);
     }
 
     private canUseFolderMenu(context: FolderMenuContext): boolean {
@@ -514,20 +553,23 @@ export class SceneEntitiesPanel {
         this.scrollTop.set((event.currentTarget as HTMLElement).scrollTop);
     }
 
-    protected choose(row: HierarchyRow, event?: MouseEvent | KeyboardEvent): void {
-        if (this.disabled() || this.parentPickerOpen()) return;
-        this.focus(row.key);
-        if (row.item.kind === 'folder') {
-            if (!this.parentingChild()) this.setExpanded(row, !row.expanded);
-            return;
-        }
+    private canDeleteEntity(context: EntityMenuContext): boolean {
+        if (!this.canUseEntityMenu(context)) return false;
+        const forest = this.forest();
+        return !hierarchyAncestors(forest, entityHierarchyKey(context.key)).some(key => {
+            const item = forest.items.get(key);
+            return item?.kind === 'entity' && !!item.entity.linked_prefab;
+        });
+    }
+
+    private frame(row: HierarchyRow, event: MouseEvent): void {
+        if (row.item.kind !== 'entity' || this.parentPickerOpen() || this.parentingChild() || this.dragSession() ||
+            event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
+            (event.target instanceof Element && event.target.closest('.disclosure'))) return;
         const key = row.item.entity.key;
-        const child = this.parentingChild();
-        if (child) this.requestReparent(child, key);
-        else if (event?.shiftKey) this.selectRange(key);
-        else if (event?.ctrlKey || event?.metaKey ||
-            event instanceof KeyboardEvent && event.key === ' ' && this.foldersEnabled()) this.toggleSelection(key);
-        else this.selectSingle(key);
+        if (this.disabled() && key !== this.selectingForFrame()) return;
+        event.stopPropagation();
+        this.frameRequested.emit(key);
     }
 
     protected toggle(event: Event, row: HierarchyRow): void {

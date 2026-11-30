@@ -1,0 +1,107 @@
+<section aria-label="World trail editor">
+    <header>
+        <strong>Trails</strong>
+        <button (click)="closed.emit()" [disabled]="pending() === 'save'" aria-label="Close Trail Editor" type="button">
+            <editor-icon name="close"/>
+        </button>
+    </header>
+    @if (!editable()) {
+        <p>Open the persistent world to edit its trails.</p>
+        <button (click)="openWorldRequested.emit(worldId())" [disabled]="!openAvailable()" type="button">
+            <editor-icon name="openFolder"/>
+            Open World
+        </button>
+    }
+    <label>Trail
+        <select #trail (change)="choose(trail.value)" [disabled]="pending() !== null"
+                [value]="draft().object_key ?? ''">
+            <option value="">New Trail</option>
+            @for (item of trails(); track item.object_key) {
+                <option [value]="item.object_key">{{ item.name }}</option>
+            }
+        </select>
+    </label>
+    <fieldset [disabled]="!editable() || pending() !== null">
+        <label>Name <input #title (input)="name(title.value)" [value]="draft().name" maxlength="128"/></label>
+        <div class="trail-widths">
+            <label>Width (m) <input #width (input)="numbers('width_metres', width.valueAsNumber)"
+                                    [value]="draft().width_metres" min="0.1" step="any"
+                                    type="number"/></label>
+            <label>Foliage clearance (m) <input #clearanceInput
+                                                (input)="numbers('foliage_clearance_metres', clearanceInput.valueAsNumber)"
+                                                [value]="draft().foliage_clearance_metres" min="0"
+                                                step="any"
+                                                type="number"/></label>
+        </div>
+        <div class="actions">
+            <button (click)="adding.set(!adding())" [attr.aria-pressed]="adding()" type="button">
+                <editor-icon name="locate"/>
+                Place on Map
+            </button>
+            <button (click)="append()" [disabled]="draft().points.length >= maxPoints" type="button">
+                <editor-icon name="plus"/>
+                Add Point
+            </button>
+        </div>
+        @if (draft().points.length >= maxPoints) {
+            <p role="status">A trail can have up to {{ maxPoints }} points.</p>
+        } @else if (adding()) {
+            <p role="status">Click a cell to add a trail point.</p>
+        }
+        <ol aria-label="Trail points" class="trail-points">
+            @for (point of draft().points; track $index; let index = $index) {
+                <li>
+                    <span class="point-number">{{ index + 1 }}</span>
+                    <label>X <input #x (input)="coordinate(index, 0, x.valueAsNumber)"
+                                    [attr.aria-label]="'Point ' + (index + 1) + ' X'" [value]="point[0]"
+                                    step="any"
+                                    type="number"/></label>
+                    <label>Z <input #z (input)="coordinate(index, 2, z.valueAsNumber)"
+                                    [attr.aria-label]="'Point ' + (index + 1) + ' Z'" [value]="point[2]"
+                                    step="any"
+                                    type="number"/></label>
+                    <button (click)="remove(index)" [attr.aria-label]="'Remove point ' + (index + 1)" type="button">
+                        <editor-icon name="trash"/>
+                    </button>
+                </li>
+            }
+        </ol>
+    </fieldset>
+    <div class="actions">
+        <button (click)="previewPath()" [disabled]="!canPreview()" type="button">Preview Trail</button>
+        <button (click)="save()" [disabled]="!preview() || !editable() || pending() !== null" type="button">Save Trail
+        </button>
+    </div>
+    @if (pending()) {
+        <p role="status">{{ pending() === 'save' ? 'Saving trail…' : 'Preparing trail…' }}</p>
+    }
+    @if (preview(); as result) {
+        <p role="status">{{ result.length_metres.toFixed(1) }} m · {{ result.foliage_in_clearance }} foliage instances
+            in clearance</p>
+    }
+    <div class="actions">
+        <button (click)="reviewClearance()" [disabled]="!canPreview()" type="button">Review Foliage Clearance</button>
+        @if (clearanceCount()) {
+            <button (click)="applyClearance()" [disabled]="!editable() || pending() !== null" type="button">
+                Clear {{ clearanceCount() }} Plants
+            </button>
+        }
+    </div>
+    @if (clearance(); as review) {
+        <p role="status">{{ clearanceCount() }} marked across {{ review.cells.length }} cells
+            @if (review.protected) {
+                · {{ review.protected }} protected
+            }
+        </p>
+        @if (review.cells.length) {
+            <ul aria-label="Affected cells" class="clearance-counts">
+                @for (cell of review.cells; track cell.scene_id) {
+                    <li>{{ cell.scene_id }} · {{ cell.removals.length }} plants</li>
+                }
+            </ul>
+        }
+    }
+    @if (error(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+    }
+</section>

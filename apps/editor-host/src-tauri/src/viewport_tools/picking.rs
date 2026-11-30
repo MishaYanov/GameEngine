@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use renderer::vulkan::EditorPickGeometry;
 
@@ -66,7 +66,8 @@ impl PickTarget {
 	}
 
 	fn bounds_distance(&self, ray: Ray) -> Option<f32> {
-		self.bounds.ray_distance(ray.origin, ray.direction, ray.max_distance)
+		self.bounds
+			.ray_distance(ray.origin, ray.direction, ray.max_distance)
 	}
 
 	fn surface_distance(&self, ray: Ray) -> Option<f32> {
@@ -86,6 +87,51 @@ impl PickTarget {
 		}
 		closest
 	}
+}
+
+/// Hit the nearest real triangle, facing its geometric normal toward the ray origin.
+pub fn pick_contact(
+	mut ray: Ray,
+	targets: &[PickTarget],
+	excluded: &HashSet<String>,
+) -> Option<(Vec3, Vec3)> {
+	let mut closest = None;
+	for target in targets {
+		let Some(surface) = &target.surface else {
+			continue;
+		};
+		if excluded.contains(&target.key) || target.bounds_distance(ray).is_none() {
+			continue;
+		}
+		let origin = surface.local_from_world.transform_point3(ray.origin);
+		let direction = surface.local_from_world.transform_vector3(ray.direction);
+		for part in surface.parts.iter() {
+			let Some((distance, local_normal)) =
+				part.ray_surface(origin, direction, ray.max_distance)
+			else {
+				continue;
+			};
+			if closest.is_some() && distance >= ray.max_distance {
+				continue;
+			}
+			let Some(normal) = surface
+				.local_from_world
+				.transpose()
+				.transform_vector3(local_normal)
+				.try_normalize()
+			else {
+				continue;
+			};
+			let normal = if normal.dot(ray.direction) > 0.0 {
+				-normal
+			} else {
+				normal
+			};
+			ray.max_distance = distance;
+			closest = Some((ray.origin + ray.direction * distance, normal));
+		}
+	}
+	closest
 }
 
 pub fn pick_nearest(ray: Ray, targets: &[PickTarget]) -> Option<&str> {
@@ -111,25 +157,6 @@ fn closest_target(
 	nearest
 }
 
-fn hit_surface(ray: Ray, bounds: Bounds3, distance: f32) -> (Vec3, Vec3) {
-	let position = ray.origin + ray.direction * distance;
-	let min = Vec3::from_array(bounds.min());
-	let max = Vec3::from_array(bounds.max());
-	let mut normal = -ray.direction;
-	let mut closest = f32::INFINITY;
-	for axis in 0..3 {
-		for (edge, sign) in [(min[axis], -1.0), (max[axis], 1.0)] {
-			let separation = (position[axis] - edge).abs();
-			if separation < closest {
-				closest = separation;
-				normal = Vec3::ZERO;
-				normal[axis] = sign;
-			}
-		}
-	}
-	(position, normal)
-}
-
 pub fn plane_basis(plane: ViewportPlane) -> (Vec3, Vec3, Vec3) {
 	match plane {
 		ViewportPlane::Xz => (Vec3::Y, Vec3::X, -Vec3::Z),
@@ -138,28 +165,28 @@ pub fn plane_basis(plane: ViewportPlane) -> (Vec3, Vec3, Vec3) {
 	}
 }
 
-/// A bounds surface is a placement approximation, not a triangle-accurate mesh hit.
+/// Place on the nearest rendered triangle, or on the construction plane.
 pub fn placement_point(
 	ray: Ray,
 	targets: &[PickTarget],
 	plane: ViewportPlane,
 	snap: Option<f32>,
 ) -> Option<Vec3> {
-	let (mut point, normal) = if let Some((target, distance)) =
-		closest_target(ray, targets, PickTarget::bounds_distance)
-	{
-		hit_surface(ray, target.bounds, distance)
-	} else {
-		let normal = plane_basis(plane).0;
-		(ray.plane(Vec3::ZERO, normal)?, normal)
-	};
-	if let Some(spacing) = snap.filter(|value| value.is_finite() && *value > 0.0) {
-		let locked = normal.abs().max_element();
-		for axis in 0..3 {
-			if normal[axis].abs() < locked - 0.001 {
-				point[axis] = (point[axis] / spacing).round() * spacing;
-			}
+	let (position, normal) = match pick_contact(ray, targets, &HashSet::new()) {
+		Some(contact) => contact,
+		None => {
+			let normal = plane_basis(plane).0;
+			(ray.plane(Vec3::ZERO, normal)?, normal)
 		}
+	};
+	let mut point = position;
+	if let Some(spacing) = snap.filter(|value| value.is_finite() && *value > 0.0) {
+		let normal_axis = normal.abs().max_position();
+		for axis in (0..3).filter(|&axis| axis != normal_axis) {
+			point[axis] = (point[axis] / spacing).round() * spacing;
+		}
+		// Preserve the two grid coordinates and solve the remaining coordinate on the hit plane.
+		point[normal_axis] -= normal.dot(point - position) / normal[normal_axis];
 	}
 	point.is_finite().then_some(point)
 }

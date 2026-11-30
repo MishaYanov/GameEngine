@@ -1,7 +1,7 @@
 //! Bounded pull-based change journal. Slow consumers receive a resync marker.
 use crate::{scene_catalog::SceneId, world::WorldChange};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::{collections::VecDeque, io};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -79,7 +79,9 @@ impl ChangeJournal {
 			scene_revision,
 			event,
 		};
-		let bytes = serde_json::to_vec(&event).map_err(|e| e.to_string())?.len();
+		let mut size = EventSize::default();
+		serde_json::to_writer(&mut size, &event).map_err(|e| e.to_string())?;
+		let bytes = size.0;
 		self.cursor = sequence;
 		if bytes > Self::MAX_BYTES {
 			self.entries.clear();
@@ -110,12 +112,31 @@ impl ChangeJournal {
 			events: if resync_required {
 				Vec::new()
 			} else {
+				let start = self
+					.entries
+					.partition_point(|(event, _)| event.sequence <= cursor);
 				self.entries
-					.iter()
-					.filter(|(e, _)| e.sequence > cursor)
+					.range(start..)
 					.map(|(e, _)| e.clone())
 					.collect()
 			},
 		})
+	}
+}
+
+#[derive(Default)]
+struct EventSize(usize);
+
+impl io::Write for EventSize {
+	fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+		self.0 = self
+			.0
+			.checked_add(bytes.len())
+			.ok_or_else(|| io::Error::other("Backend event size overflow"))?;
+		Ok(bytes.len())
+	}
+
+	fn flush(&mut self) -> io::Result<()> {
+		Ok(())
 	}
 }

@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(feature = "native-examples")]
+use native_game_examples::castle_offense::VisorProgress;
 
 impl Worker {
 	pub(super) fn sync_scene_audio(&mut self) {
@@ -148,7 +150,22 @@ impl Worker {
 					.backend
 					.set_play_visibility_capabilities(gpu.scene.visibility_capabilities())?;
 			}
+			#[cfg(feature = "native-examples")]
+			let before = workspace
+				.backend
+				.session()
+				.play_progress::<VisorProgress>()
+				.copied();
 			let outcome = workspace.backend.tick(elapsed);
+			#[cfg(feature = "native-examples")]
+			{
+				let after = workspace
+					.backend
+					.session()
+					.play_progress::<VisorProgress>()
+					.copied();
+				self.dirty |= before != after;
+			}
 			self.interaction
 				.sync_game_status_after_tick(workspace, &outcome);
 			let outcome = outcome.map_err(|error| error.to_string())?;

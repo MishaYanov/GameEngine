@@ -1,38 +1,51 @@
-import type {AudioEventBinding, AudioGameplaySignal, AudioSourceBus, AudioSourcePlayback, LegacyCombatCue} from '../../../../core/editor/audio-source.models';
+import type {
+	AudioEventBinding,
+	AudioGameplaySignal,
+	AudioSourceBus,
+	AudioSourcePlayback,
+	LegacyCombatCue
+} from '../../../../core/editor/audio-source.models';
 import {
-    validInteractionReach,
-    type ComponentData,
-    type ComponentRecord,
-    type NativeBehaviorSpec,
+	type ComponentData,
+	type ComponentRecord,
+	type NativeBehaviorSpec,
+	validInteractionReach,
 } from '../../../../core/editor/editor-components';
 import {validGameActionId} from '../../../../core/game-input/game-input.models';
-import type { Collider, ModelAsset, Vec3, Vec4 } from '../../../../core/editor/editor.models';
-import { parseF32 } from '../../../../core/editor/authoring-number';
+import type {Collider, ModelAsset, Vec3, Vec4} from '../../../../core/editor/editor.models';
+import {parseF32} from '../../../../core/editor/authoring-number';
 import {
-    DEFAULT_PARTICLE_EMITTER, PARTICLE_NUMBER_FIELDS, validParticleEmitterSettings,
-    type ParticleEmitterSettings, type ParticleNumberKey,
+	DEFAULT_PARTICLE_EMITTER,
+	PARTICLE_NUMBER_FIELDS,
+	PARTICLE_SPAWN_RADIUS_ERROR,
+	type ParticleEmitterSettings,
+	type ParticleMotionDraft,
+	particleMotionDraft,
+	particleMotionSettings,
+	type ParticleNumberKey,
+	particleSpawnDraft,
+	type ParticleSpawnDraft,
+	particleSpawnRadius,
+	validParticleEmitterSettings,
 } from '../../../../core/editor/particle-emitter.models';
-import {cameraComponentDraft, cameraComponentFromDraft, type CameraComponentDraft} from './camera-component-draft';
-import {skyComponentDraft, skyComponentFromDraft, type SkyComponentDraft} from './sky-component-draft';
+import {cameraComponentDraft, type CameraComponentDraft, cameraComponentFromDraft} from './camera-component-draft';
+import {skyComponentDraft, type SkyComponentDraft, skyComponentFromDraft} from './sky-component-draft';
 import type {InputActionsRef, PlayerMovementSpace} from '../../../../core/editor/player-controller.models';
 import {
 	defaultMachine,
+	type MachineDefinition,
 	machineError,
 	machineReferences,
-	type MachineDefinition,
 } from '../../../../core/editor/state-machine.models';
 import {
-	CONTROLLER_FIELDS,
 	type CharacterControllerSettings,
+	CONTROLLER_FIELDS,
 	type ControllerNumberKey,
 } from '../../../../core/editor/character-controller.models';
-import {
-	validAnimationSettings,
-	type AnimationSettings,
-} from '../../../../core/editor/animation.models';
+import {type AnimationSettings, validAnimationSettings,} from '../../../../core/editor/animation.models';
 
 import type {ScriptDescriptor} from '../../../../core/editor/object-scripts.models';
-import {scriptDraft, scriptSettings, type ScriptDraft} from './script-component-draft';
+import {scriptDraft, type ScriptDraft, scriptSettings} from './script-component-draft';
 
 export interface ComponentTarget {
 	readonly key: string;
@@ -61,7 +74,11 @@ export interface ComponentDraft {
 	camera: CameraComponentDraft;
 	sky: SkyComponentDraft;
 	light: {kind: 'directional' | 'point'; color: Record<'red' | 'green' | 'blue', string>; intensity: string; range: string};
-    particle: Record<ParticleNumberKey | 'r' | 'g' | 'b' | 'sprite_asset_id', string> & { linger_on_despawn: boolean };
+	particle: Record<ParticleNumberKey | 'r' | 'g' | 'b' | 'sprite_asset_id', string> & {
+		linger_on_despawn: boolean;
+		spawn: ParticleSpawnDraft;
+		motion: ParticleMotionDraft;
+	};
     audioSource: {
         clipId: string; gain: string; loop: boolean; playback: AudioSourcePlayback; bus: AudioSourceBus;
         spatial: 'two_d' | 'spatial'; near: string; far: string;
@@ -124,7 +141,8 @@ export function componentDraft(
 		camera: cameraComponentDraft(),
 		sky: skyComponentDraft(),
 		light: {kind: 'point', color: {red: '1', green: '1', blue: '1'}, intensity: '0.75', range: '10'},
-        particle: particleDraft(value?.data.kind === 'particle_emitter' ? value.data.settings : DEFAULT_PARTICLE_EMITTER),
+		particle: particleDraft(value?.data.kind === 'particle_emitter'
+			? value.data.settings : {...DEFAULT_PARTICLE_EMITTER, simulation_space: 'world'}),
         audioSource: {clipId: '', gain: '1', loop: false, playback: 'on_scene_enter', bus: 'effects',
             spatial: 'two_d', near: '1', far: '20', eventKind: 'none', signal: 'activated',
             eventClip: '', eventMarker: '', replacesCue: ''},
@@ -267,16 +285,22 @@ function particleDraft(settings: ParticleEmitterSettings): ComponentDraft['parti
         b: String(settings.color[2]),
         sprite_asset_id: settings.sprite_asset_id ?? '',
         linger_on_despawn: settings.linger_on_despawn ?? false,
+		spawn: particleSpawnDraft(settings.spawn_radius),
+		motion: particleMotionDraft(settings),
     };
 }
 
 function particleSettings(draft: ComponentDraft['particle']): ParticleEmitterSettings {
+	const spawnRadius = particleSpawnRadius(draft.spawn);
+	if (spawnRadius === null) throw new Error(PARTICLE_SPAWN_RADIUS_ERROR);
     const value = {
         ...Object.fromEntries(PARTICLE_NUMBER_FIELDS.map(({key, label, min, max}) => [
             key,
             key === 'seed' ? uint(draft[key], label, min, max) : finite(draft[key], label, Math.fround(min), Math.fround(max)),
         ])),
         color: [finite(draft.r, 'Red', 0, 1), finite(draft.g, 'Green', 0, 1), finite(draft.b, 'Blue', 0, 1)],
+		...(spawnRadius ? {spawn_radius: spawnRadius} : {}),
+		...particleMotionSettings(draft.motion),
         ...(draft.sprite_asset_id ? {sprite_asset_id: draft.sprite_asset_id} : {}),
         ...(draft.linger_on_despawn ? {linger_on_despawn: true} : {}),
     };
@@ -330,6 +354,7 @@ export function componentFromDraft(
 	original?: ComponentRecord,
 	scriptTypes: readonly ScriptDescriptor[] = [],
 	scriptSlots: readonly string[] = [],
+	scriptBindings: Readonly<Record<string, string>> = {},
 ): ComponentRecord {
 	const reference = (key: string, label: string): string => {
 		if (!targets.some((target) => target.key === key))
@@ -340,7 +365,10 @@ export function componentFromDraft(
 	let data: ComponentData;
 	if (draft.kind === 'script') {
         const previous = original?.data.kind === 'script' ? original.data.settings : undefined;
-        data = {kind: 'script', settings: scriptSettings(draft.script, scriptTypes, targets, previous, scriptSlots)};
+		data = {
+			kind: 'script',
+			settings: scriptSettings(draft.script, scriptTypes, targets, previous, scriptSlots, scriptBindings)
+		};
     } else if (draft.kind === 'particle_emitter') {
         data = {kind: 'particle_emitter', settings: particleSettings(draft.particle)};
     } else if (draft.kind === 'light') {

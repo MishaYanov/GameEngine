@@ -1,0 +1,12 @@
+[mcp_servers.blender]
+command = 'D:\Tools\BlenderMCP\uvx.exe'
+args = ["mcp-for-blender"]
+startup_timeout_sec = 120
+
+[mcp_servers.blender.env]
+UV_CACHE_DIR = 'D:\Tools\BlenderMCP\cache'
+UV_PYTHON_INSTALL_DIR = 'D:\Tools\BlenderMCP\python'
+TEMP = 'D:\Tools\BlenderMCP\tmp'
+TMP = 'D:\Tools\BlenderMCP\tmp'
+BLENDER_MCP_SAFE_MODE = "1"
+DISABLE_TELEMETRY = "true"

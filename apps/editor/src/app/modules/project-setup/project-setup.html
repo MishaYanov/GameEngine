@@ -38,7 +38,9 @@
                 <select formControlName="template" id="project-template">
                     <option value="blank">Blank project</option>
                     <option value="first_playable">First Playable · Key and Door</option>
-                    <option value="cinder_oath">Cinder Oath sample</option>
+                    @if (demoAvailable()) {
+                        <option value="cinder_oath">Cinder Oath demo</option>
+                    }
                 </select>
                 <label for="project-name">Project name</label>
                 <input
@@ -102,6 +104,6 @@
                 </section>
             }
         </section>
-        <aside app-project-setup-preview aria-label="Starter project preview"></aside>
+        <aside [demoAvailable]="demoAvailable()" app-project-setup-preview aria-label="Starter project preview"></aside>
     </div>
 </main>

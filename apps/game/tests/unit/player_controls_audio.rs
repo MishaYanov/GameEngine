@@ -246,6 +246,7 @@ fn cue_details_show_current_audio_and_caption_settings_independently() {
 	assert_eq!(rows[focus], "Cue Details");
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn cinder_audio_check_uses_authored_cues_and_applied_mix_without_touching_gameplay() {
 	use crate::project_sound::PreviewStatus;

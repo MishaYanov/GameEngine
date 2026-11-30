@@ -30,6 +30,7 @@ const TOOL_ICONS = {
 export class ViewportToolbar {
     readonly opening = input(false);
     readonly maximized = input(false);
+    readonly neighborPreviewAvailable = input(false);
     readonly maximizeRequested = output<void>();
     protected readonly viewport = inject(ViewportEditorService);
     protected readonly editor = inject(EditorService);
@@ -51,6 +52,13 @@ export class ViewportToolbar {
         !this.opening() && this.settings().view === 'scene' && !this.viewport.authoringGesture());
     protected readonly authoringAvailable = computed(() => this.available() && !this.editor.playing());
     protected readonly displayAvailable = computed(() => this.available() && this.viewport.pending() === 0);
+    protected readonly neighborPreview = computed(() => this.viewport.state()?.neighbor_preview ?? null);
+
+    canPerform(action: ViewportAction): boolean {
+        if (action.type === 'cancel') return this.viewport.authoringGesture();
+        if (action.type === 'set_move_snap' || action.type === 'set_surface_snap') return this.authoringAvailable();
+        return this.available() && (!this.shouldCommitEdit(action) || this.authoringAvailable());
+    }
     protected readonly tools = VIEWPORT_TOOL_ACTION_IDS.map(id => ({
         ...EDITOR_ACTIONS[id],
         shortcut: editorShortcutLabel(id),
@@ -73,9 +81,8 @@ export class ViewportToolbar {
         return true;
     }
 
-    canPerform(action: ViewportAction): boolean {
-        if (action.type === 'cancel') return this.viewport.authoringGesture();
-        return this.available() && (!this.shouldCommitEdit(action) || this.authoringAvailable());
+    protected toggleNeighbors(): void {
+        this.dispatch({type: 'set_neighbor_preview', enabled: !this.neighborPreview()?.enabled});
     }
 
     protected space(value: string): void {
@@ -129,17 +136,26 @@ export class ViewportToolbar {
         else input.value = String(this.settings().grid_spacing);
     }
 
-    protected snapIncrements(move: HTMLInputElement, rotate: HTMLInputElement, scale: HTMLInputElement): void {
-        const values = [move.valueAsNumber, rotate.valueAsNumber, scale.valueAsNumber];
+    protected moveIncrement(input: HTMLInputElement): void {
+        const translation = input.valueAsNumber;
+        if (Number.isFinite(translation) && translation >= 0.0001 && translation <= 1_000_000) {
+            if (this.dispatch({type: 'set_move_snap', translation})) return;
+        }
+        input.value = String(this.settings().move_snap);
+    }
+
+    protected snapIncrements(rotate: HTMLInputElement, scale: HTMLInputElement): void {
+        const values = [rotate.valueAsNumber, scale.valueAsNumber];
         if (values.every(value => Number.isFinite(value) && value > 0)) {
             this.dispatch({
                 type: 'set_snap_increments',
-                translation: values[0],
-                rotation_degrees: values[1],
-                scale: values[2]
+                translation: this.settings().move_snap,
+                rotation_degrees: values[0],
+                scale: values[1]
             });
         } else {
-            move.value = String(this.settings().move_snap); rotate.value = String(this.settings().rotation_snap_degrees); scale.value = String(this.settings().scale_snap);
+            rotate.value = String(this.settings().rotation_snap_degrees);
+            scale.value = String(this.settings().scale_snap);
         }
     }
 

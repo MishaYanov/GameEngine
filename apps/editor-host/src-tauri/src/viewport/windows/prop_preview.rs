@@ -8,7 +8,10 @@ use crate::{
 use bridge::viewport::ViewportProjection;
 use glam::Vec2;
 use renderer::{vulkan::Light, EditorGrid, EditorVisuals};
-use runtime::{scene::{EntityId, RenderVisibility}, Bounds3, EntityKey};
+use runtime::{
+	scene::{EntityId, RenderVisibility},
+	Bounds3, EntityKey,
+};
 
 #[path = "prop_preview/translate.rs"]
 mod translate;
@@ -226,8 +229,11 @@ impl Worker {
 			self.gpu = Some(GpuState {
 				scene: Scene::default(),
 				prop_preview: None,
+				edit_regions: None,
 				particle_draw: None,
 				authored_ui: Default::default(),
+				#[cfg(feature = "native-examples")]
+				helmet_overlay: None,
 				assets: ManuallyDrop::new(assets),
 				renderer,
 				asset_root,
@@ -397,12 +403,16 @@ impl Worker {
 		}
 		let shading = display.map(|display| editor_shading_mode(display.shading));
 		let visibility = RenderVisibility::from_camera(&gpu.renderer, &uniform, shading)?;
-		let marked = frame.state.selection.as_ref()
+		let marked = frame
+			.state
+			.selection
+			.as_ref()
 			.filter(|_| display.is_some_and(|display| display.show_vertices))
 			.map_or(&[][..], std::slice::from_ref);
-		let (objects, _) = preview.scene.try_render_view(
-			&visibility, marked, std::iter::empty(), [0.0; 3],
-		)?;
+		let (objects, _) =
+			preview
+				.scene
+				.try_render_view(&visibility, marked, std::iter::empty(), [0.0; 3])?;
 		let status = match display {
 			Some(display) => gpu.renderer.draw_prop_preview_in_rect(
 				&uniform,

@@ -170,6 +170,10 @@ fn particle_emitter_round_trips_in_v8_and_rejects_invalid_or_legacy_payloads() {
 		value["entities"][0]["components"][0]["data"]["kind"],
 		"particle_emitter"
 	);
+	assert_eq!(
+		value["entities"][0]["components"][0]["data"]["settings"]["simulation_space"],
+		"world"
+	);
 	assert!(value["entities"][0].get("particle_emitter").is_none());
 	assert_eq!(
 		SceneData::from_json(&serialized).unwrap().entities[0].component_records(),

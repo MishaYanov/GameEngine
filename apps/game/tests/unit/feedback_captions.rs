@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 
 #[test]
 fn labels_expire_on_monotonic_deadlines_and_repeats_replace_the_old_entry() {
@@ -123,12 +124,12 @@ fn a_hidden_cue_cannot_displace_three_live_visible_captions() {
 	}
 	assert_eq!(
 		captions.rows(now, display).collect::<Vec<_>>(),
-		["Hit by the Warden", "Sword impact", "Sword swing"]
+		[CombatCue::Hurt.caption(), "Sword impact", "Sword swing"]
 	);
 	assert_eq!(
 		captions
 			.rows(now, DisplaySettings::default())
 			.collect::<Vec<_>>(),
-		["Victory", "Hit by the Warden", "Sword impact"]
+		["Victory", CombatCue::Hurt.caption(), "Sword impact"]
 	);
 }

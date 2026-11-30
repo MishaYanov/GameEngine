@@ -3,9 +3,13 @@ name = "engine-headless"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+native-examples = ["dep:native-game-examples", "compiler/native-examples"]
+
 [dependencies]
 bridge = { path = "../../crates/bridge" }
 gameplay-catalog = { path = "../../crates/gameplay-catalog" }
+native-game-examples = { path = "../../examples/native-game-examples", optional = true }
 engine-core = { path = "../../crates/engine-core" }
 engine-logger = { path = "../../crates/logger" }
 serde = { version = "1", features = ["derive"] }

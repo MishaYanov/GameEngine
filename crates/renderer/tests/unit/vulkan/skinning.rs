@@ -1,4 +1,50 @@
 use super::*;
+
+#[test]
+fn shared_palettes_pack_once_and_reset_before_revalidating_the_next_frame() {
+	let mut data = PaletteData::default();
+	let mut palette = [[1.0; 16]; 2];
+	let other = [[2.0; 16]; 1];
+	assert_eq!(data.push(&palette).unwrap(), (0, 2));
+	assert_eq!(data.push(&palette).unwrap(), (0, 2));
+	assert_eq!(data.push(&other).unwrap(), (2, 1));
+	assert_eq!(data.matrices.len(), 3);
+	assert_eq!(data.matrices[2], other[0]);
+
+	data.clear();
+	palette[0][0] = f32::NAN;
+	assert!(data.push(&palette).is_err());
+	assert!(data.matrices.is_empty());
+	palette[0][0] = 3.0;
+	assert_eq!(data.push(&palette).unwrap(), (0, 2));
+	assert_eq!(data.matrices[0][0], 3.0);
+}
+
+#[test]
+fn palette_budget_counts_distinct_slices_and_preserves_validation_errors() {
+	let mut data = PaletteData::default();
+	let palettes = vec![[[1.0; 16]; 128]; MAX_PALETTE_MATRICES / 128];
+	for (index, palette) in palettes.iter().enumerate() {
+		assert_eq!(data.push(palette).unwrap(), ((index * 128) as u32, 128));
+	}
+	assert_eq!(data.push(&palettes[0]).unwrap(), (0, 128));
+	assert_eq!(data.matrices.len(), MAX_PALETTE_MATRICES);
+	assert!(matches!(
+		data.push(&[[2.0; 16]]),
+		Err(VulkanFrameError::Editor(message)) if message == "Frame skin palette budget exceeded"
+	));
+	// Invalid input keeps precedence over capacity errors, even at the limit.
+	for palette in [&[][..], &[[0.0; 16]; 129][..], &[[f32::INFINITY; 16]][..]] {
+		assert!(matches!(
+			data.push(palette),
+			Err(VulkanFrameError::Editor(message))
+				if message == "Invalid skin palette or missing immutable influence buffer"
+		));
+	}
+	data.clear();
+	assert_eq!(data.push(&palettes[0]).unwrap(), (0, 128));
+}
+
 #[test]
 fn palette_offsets_preserve_material_flags_and_packed_vertex_contract() {
 	use std::mem::{offset_of, size_of};

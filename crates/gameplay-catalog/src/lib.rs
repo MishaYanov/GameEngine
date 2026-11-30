@@ -1,8 +1,4 @@
-//! Project gameplay registration shared by the Player, editor, exporter, and replays.
-
-mod maze;
-pub mod project_scripts;
-mod rotation_routine;
+//! Compose generic runtime facilities with gameplay factories supplied by applications.
 
 use std::{path::Path, sync::Arc};
 
@@ -18,68 +14,113 @@ use engine_core::{
 	},
 };
 
-pub use cinder_oath_gameplay::{self as cinder_oath, CINDER_OATH_ID};
+pub mod project_scripts;
+mod rotation_routine;
 
-pub const BUNDLED_PROJECT_DIRECTORY: &str = "projects/cinder-oath";
-const OBJECT_SCRIPTS: [ObjectScriptRegistration; 2] = [
-	cinder_oath_gameplay::object_script_registration(),
-	rotation_routine::registration(),
-];
+const BUILTIN_OBJECT_SCRIPTS: [ObjectScriptRegistration; 1] = [rotation_routine::registration()];
 
+/// The base engine does not register application gameplay modules.
 pub fn descriptors() -> Vec<GameplayModuleDescriptorDto> {
-	vec![cinder_oath_gameplay::descriptor(), maze::descriptor()]
+	Vec::new()
 }
 
 pub fn script_descriptors() -> Vec<engine_core::components::ScriptDescriptor> {
-	OBJECT_SCRIPTS
+	script_descriptors_with(&[])
+}
+
+/// Describe application-registered object scripts together with the engine's built-ins.
+pub fn script_descriptors_with(
+	native_registrations: &[ObjectScriptRegistration],
+) -> Vec<engine_core::components::ScriptDescriptor> {
+	native_registrations
 		.iter()
+		.chain(&BUILTIN_OBJECT_SCRIPTS)
 		.map(|script| (script.descriptor)())
 		.collect()
 }
 
+/// Resolve engine-configured behavior and built-in object scripts.
 pub fn resolve(project: &ProjectData) -> Result<Arc<dyn GameModuleFactory>, String> {
-	resolve_factory(project, None)
+	let module = resolve_default_gameplay(project)?;
+	Ok(Arc::new(RegisteredFactory::new(module, &[], None)))
 }
 
+/// Resolve engine-configured behavior plus scripts catalogued under the supplied project root.
 pub fn project_resolver(root: &Path, source: project_scripts::ScriptSource) -> GameModuleResolver {
-	let root = root.to_path_buf();
+	with_project_scripts(root, source, Arc::new(resolve_default_gameplay), &[])
+}
+
+/// Add the engine's built-in and supplied native registrations to a module resolver.
+pub fn with_native_scripts(
+	resolver: GameModuleResolver,
+	native_registrations: &'static [ObjectScriptRegistration],
+) -> GameModuleResolver {
 	Arc::new(move |project| {
-		resolve_factory(
-			project,
-			Some(project_scripts::ProjectScripts::new(
-				root.clone(),
-				source.clone(),
-			)),
-		)
+		let module = resolver(project)?;
+		Ok(Arc::new(RegisteredFactory::new(
+			module,
+			native_registrations,
+			None,
+		)))
 	})
 }
 
-fn resolve_factory(
-	project: &ProjectData,
-	scripts: Option<project_scripts::ProjectScripts>,
-) -> Result<Arc<dyn GameModuleFactory>, String> {
-	let module = match project.gameplay_module.as_deref() {
-		Some(CINDER_OATH_ID) => cinder_oath_gameplay::resolve(project),
-		Some(maze::ID) => maze::resolve(project),
-		_ => resolve_default_gameplay(project),
-	}?;
-	Ok(Arc::new(RegisteredFactory { module, scripts }))
+/// Add project scripts and native registrations to an application-supplied module resolver.
+pub fn with_project_scripts(
+	root: &Path,
+	source: project_scripts::ScriptSource,
+	resolver: GameModuleResolver,
+	native_registrations: &'static [ObjectScriptRegistration],
+) -> GameModuleResolver {
+	let root = root.to_path_buf();
+	Arc::new(move |project| {
+		let module = resolver(project)?;
+		let scripts = project_scripts::ProjectScripts::new(root.clone(), source.clone());
+		Ok(Arc::new(RegisteredFactory::new(
+			module,
+			native_registrations,
+			Some(scripts),
+		)))
+	})
 }
 
 struct RegisteredFactory {
 	module: Arc<dyn GameModuleFactory>,
+	native_registrations: Vec<ObjectScriptRegistration>,
 	scripts: Option<project_scripts::ProjectScripts>,
+}
+
+impl RegisteredFactory {
+	fn new(
+		module: Arc<dyn GameModuleFactory>,
+		native_registrations: &[ObjectScriptRegistration],
+		scripts: Option<project_scripts::ProjectScripts>,
+	) -> Self {
+		let native_registrations = native_registrations
+			.iter()
+			.chain(&BUILTIN_OBJECT_SCRIPTS)
+			.chain(module.object_scripts())
+			.copied()
+			.collect();
+		Self {
+			module,
+			native_registrations,
+			scripts,
+		}
+	}
 }
 
 impl GameModuleFactory for RegisteredFactory {
 	fn object_scripts(&self) -> &[ObjectScriptRegistration] {
-		&OBJECT_SCRIPTS
+		&self.native_registrations
 	}
 
 	fn project_scripts(&self) -> Result<Vec<ProjectScriptRegistration>, String> {
-		self.scripts
-			.as_ref()
-			.map_or_else(|| Ok(Vec::new()), |scripts| scripts.registrations())
+		let mut registrations = self.module.project_scripts()?;
+		if let Some(scripts) = &self.scripts {
+			registrations.extend(scripts.registrations()?);
+		}
+		Ok(registrations)
 	}
 
 	fn prefab_references(

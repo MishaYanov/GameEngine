@@ -1,10 +1,11 @@
 import {TestBed} from '@angular/core/testing';
-import {ComponentEditor, type ComponentEditIntent} from './component-editor';
+import {type ComponentEditIntent, ComponentEditor} from './component-editor';
 import {
-    validComponentRecord,
     type ComponentRecord,
     type ComponentTypeDescriptor,
+    validComponentRecord,
 } from '../../../../core/editor/editor-components';
+import {DEFAULT_PARTICLE_EMITTER} from '../../../../core/editor/particle-emitter.models';
 
 const interactable: ComponentTypeDescriptor = {
     type_id: 'engine.interactable', kind: 'interactable', label: 'Interactable',
@@ -277,6 +278,66 @@ describe('Interactable Inspector', () => {
         expect(panel.intents).toEqual([{kind: 'replace', expected: JSON.stringify(light), component: {
             ...light, data: {kind: 'light', settings: {kind: 'point', color: [1, 0.75, 0.5], intensity: 2.5, range: 12}},
         }}]);
+    });
+
+    it('saves a disc radius through the compact Particle Emitter inspector', async () => {
+        const panel = await setup();
+        const emitter: ComponentRecord = {
+            id: 'mist', schema_version: 1, enabled: true,
+            data: {kind: 'particle_emitter', settings: DEFAULT_PARTICLE_EMITTER}
+        };
+        panel.fixture.componentRef.setInput('components', [emitter]);
+        await panel.fixture.whenStable();
+        panel.host.querySelector<HTMLButtonElement>('button[aria-label="Edit Particle Emitter"]')!.click();
+        await panel.fixture.whenStable();
+        const shape = [...panel.host.querySelectorAll('select')].find(select =>
+            [...select.options].some(option => option.value === 'disc'))!;
+        expect(shape.value).toBe('point');
+        shape.value = 'disc';
+        shape.dispatchEvent(new Event('input', {bubbles: true}));
+        await panel.fixture.whenStable();
+        await panel.set('Radius (m)', '12.75');
+        panel.button('Apply Component').click();
+        expect(panel.intents).toEqual([{
+            kind: 'replace', expected: JSON.stringify(emitter), component: {
+                ...emitter,
+                data: {kind: 'particle_emitter', settings: {...DEFAULT_PARTICLE_EMITTER, spawn_radius: 12.75}},
+            }
+        }]);
+    });
+
+    it('saves object-space movement and downward emission from the Inspector', async () => {
+        const panel = await setup();
+        const emitter: ComponentRecord = {
+            id: 'mist', schema_version: 1, enabled: true,
+            data: {kind: 'particle_emitter', settings: DEFAULT_PARTICLE_EMITTER},
+        };
+        panel.fixture.componentRef.setInput('components', [emitter]);
+        await panel.fixture.whenStable();
+        panel.host.querySelector<HTMLButtonElement>('button[aria-label="Edit Particle Emitter"]')!.click();
+        await panel.fixture.whenStable();
+
+        const form = panel.host.querySelector('.component-form')!;
+        const choose = async (label: string, value: string) => {
+            const select = [...form.querySelectorAll('label')].find(field =>
+                field.textContent.includes(label))!.querySelector('select')!;
+            select.value = value;
+            select.dispatchEvent(new Event('input', {bubbles: true}));
+            await panel.fixture.whenStable();
+        };
+        await choose('Simulation Space', 'object');
+        await choose('Launch Direction', 'down');
+        expect(form.textContent).toContain('Particles move and rotate with the emitter.');
+        panel.button('Apply Component').click();
+        expect(panel.intents).toEqual([{
+            kind: 'replace', expected: JSON.stringify(emitter), component: {
+                ...emitter, data: {
+                    kind: 'particle_emitter', settings: {
+                        ...DEFAULT_PARTICLE_EMITTER, simulation_space: 'object', emission_direction: 'down',
+                    }
+                },
+            }
+        }]);
     });
 
     it('attaches a Box from the catalog without treating a plane mesh as its collision shape', async () => {

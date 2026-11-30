@@ -1,7 +1,7 @@
 //! Validate a revision of retained authored scenes through the native Play path.
 use super::{
 	animation_resolver, animator_resolver, control_graph_resolver, input_actions_resolver,
-	EditorWorkspace,
+	project_gameplay, EditorWorkspace, ScriptSource,
 };
 use compiler::{inspect_scene_dependencies, DependencyProblem, DependencySeverity};
 use runtime::{
@@ -146,23 +146,23 @@ impl SceneVerificationInput {
 			scenes: Vec::with_capacity(self.scenes.len()),
 			issues: vec![],
 		};
-		let factory = self
-			.project
-			.validate()
-			.and_then(|()| {
-				gameplay_catalog::project_resolver(
-					&self.asset_root,
-					gameplay_catalog::project_scripts::ScriptSource::Rust,
-				)(&self.project)
-			});
+		let factory = self.project.validate().and_then(|()| {
+			project_gameplay::project_resolver(&self.asset_root, ScriptSource::Rust)(&self.project)
+		});
+		#[cfg(feature = "native-examples")]
 		let route = if factory.is_ok() {
-			gameplay_catalog::cinder_oath::intro_route(&self.project)?
+			native_game_examples::cinder_oath::intro_route(&self.project)?
 		} else {
 			None
 		};
+		#[cfg(feature = "native-examples")]
 		let descriptor = route
 			.as_ref()
-			.map(|_| gameplay_catalog::cinder_oath::descriptor());
+			.map(|_| native_game_examples::cinder_oath::descriptor());
+		#[cfg(not(feature = "native-examples"))]
+		let route: Option<(SceneId, SceneId)> = None;
+		#[cfg(not(feature = "native-examples"))]
+		let descriptor: Option<bridge::editor::GameplayModuleDescriptorDto> = None;
 		let project_stamp = content_stamp(&*self.project)?;
 		let resolver = animation_resolver(&self.asset_root);
 

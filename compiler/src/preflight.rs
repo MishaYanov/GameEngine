@@ -1,11 +1,13 @@
 //! Validate scene documents, packaged references, and project behaviors.
 
 use std::{
+	cell::OnceCell,
 	collections::{BTreeMap, HashMap, HashSet},
 	sync::Arc,
 };
 
 use engine_core::{
+	asset_catalog::AssetCatalog,
 	game_session::GameSession,
 	scene_catalog::{SceneDescriptor, SceneId},
 	scene_data::SceneData,
@@ -24,7 +26,7 @@ pub fn prepare_project(
 	asset_root: &Path,
 ) -> Result<PreparedProject, String> {
 	project.validate()?;
-	gameplay_catalog::resolve(project)?;
+	crate::project_gameplay::resolve(project)?;
 	let metadata = fs::symlink_metadata(asset_root).map_err(|e| e.to_string())?;
 	if metadata.file_type().is_symlink() || !metadata.is_dir() {
 		return Err("Asset root must be a directory without symbolic links".into());
@@ -92,11 +94,11 @@ fn validate_catalog_snapshot(
 			.filter(|(path, _)| path.starts_with("script-compiled"))
 			.map(|(path, bytes)| (path.clone(), bytes.clone()))
 			.collect();
-		gameplay_catalog::project_scripts::ScriptSource::Prepared(Arc::new(modules))
+		crate::project_gameplay::project_scripts::ScriptSource::Prepared(Arc::new(modules))
 	} else {
-		gameplay_catalog::project_scripts::ScriptSource::Packaged
+		crate::project_gameplay::project_scripts::ScriptSource::Packaged
 	};
-	let factory = gameplay_catalog::project_resolver(root, source)(project)?;
+	let factory = crate::project_gameplay::project_resolver(root, source)(project)?;
 	let project = Arc::new(project.clone());
 	let mut targets: HashMap<&SceneId, Vec<&engine_core::EntityKey>> = HashMap::new();
 	for behavior in &project.behaviors {
@@ -106,6 +108,7 @@ fn validate_catalog_snapshot(
 			.push(behavior.entity());
 	}
 	let packaged: HashSet<&Path> = files.iter().map(|asset| asset.relative.as_path()).collect();
+	let catalog = OnceCell::new();
 
 	let mut report = String::new();
 	let mut truncated = false;
@@ -118,8 +121,8 @@ fn validate_catalog_snapshot(
 	let region_roots: HashSet<_> = region_worlds.values().copied().collect();
 	let mut entity_owners = HashMap::<_, HashMap<engine_core::EntityKey, &SceneId>>::new();
 	for entry in ordered_scenes(&project) {
-		let scene_targets = targets.get(entry.id()).map_or(&[][..], Vec::as_slice);
-		let result = validate_catalog_scene(scene_targets, root, entry, &packaged, generated)
+		let keys = targets.get(entry.id()).map_or(&[][..], Vec::as_slice);
+		let result = validate_catalog_scene(keys, root, entry, &packaged, generated, &catalog)
 			.and_then(|scene| {
 				project
 					.validate_scene_routes_for(entry.id(), &scene)
@@ -131,7 +134,9 @@ fn validate_catalog_snapshot(
 				project
 					.validate_region_document(entry.id(), &scene)
 					.map_err(|cause| scene_error(entry, cause))?;
-				project.validate_world_lod_proxies(entry.id(), &scene).map_err(|cause| scene_error(entry, cause))?;
+				project
+					.validate_world_lod_proxies(entry.id(), &scene)
+					.map_err(|cause| scene_error(entry, cause))?;
 				let region = region_worlds.get(entry.id()).copied();
 				if let Some(world) =
 					region.or_else(|| region_roots.contains(entry.id()).then_some(entry.id()))
@@ -212,8 +217,20 @@ fn validate_catalog_snapshot(
 	}
 
 	for lod in &project.world_lods {
-		if entity_owners.get(&lod.world).is_none_or(|owners| !owners.contains_key(&lod.detail)) {
-			append_scene_error(&mut report, &format!("World {} has no detail entity {}", lod.world.as_str(), lod.detail.as_str()), &mut truncated);
+		if let Some(detail) = &lod.detail
+			&& entity_owners
+			.get(&lod.world)
+			.is_none_or(|owners| !owners.contains_key(detail))
+		{
+			append_scene_error(
+				&mut report,
+				&format!(
+					"World {} has no detail entity {}",
+					lod.world.as_str(),
+					detail.as_str()
+				),
+				&mut truncated,
+			);
 		}
 	}
 
@@ -228,9 +245,15 @@ fn validate_model_references(
 	scene: &SceneData,
 	root: &Path,
 	packaged: &HashSet<&Path>,
+	catalog: &OnceCell<Result<AssetCatalog, String>>,
 ) -> Result<(), String> {
 	let mut checked = HashSet::new();
-	let catalog = dependencies::read_catalog(root)?;
+	// One immutable catalog view per validation pass, initialized at the same
+	// point in scene validation so earlier scene/behavior errors retain priority.
+	let catalog = catalog
+		.get_or_init(|| dependencies::read_catalog(root))
+		.as_ref()
+		.map_err(Clone::clone)?;
 
 	for entity in scene.entities.iter().filter(|entity| entity.renderable) {
 		let resolved = catalog.resolve_mesh_reference(&entity.model_reference()?)?;
@@ -268,6 +291,7 @@ fn validate_catalog_scene(
 	entry: &SceneDescriptor,
 	packaged: &HashSet<&Path>,
 	generated: Option<&BTreeMap<PathBuf, Vec<u8>>>,
+	catalog: &OnceCell<Result<AssetCatalog, String>>,
 ) -> Result<SceneData, String> {
 	let path = prepared_asset_path(root, Path::new(entry.asset_path()), packaged)
 		.map_err(|cause| scene_error(entry, cause))?;
@@ -298,7 +322,8 @@ fn validate_catalog_scene(
 		}
 	}
 
-	validate_model_references(&scene, root, packaged).map_err(|cause| scene_error(entry, cause))?;
+	validate_model_references(&scene, root, packaged, catalog)
+		.map_err(|cause| scene_error(entry, cause))?;
 
 	Ok(scene)
 }
@@ -374,3 +399,7 @@ pub(super) fn read_scene_file(path: &Path) -> Result<SceneData, String> {
 
 	engine_core::scene_data::parse_json(&json).map(|parsed| parsed.data)
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/tests_preflight_catalog.rs"]
+mod tests;

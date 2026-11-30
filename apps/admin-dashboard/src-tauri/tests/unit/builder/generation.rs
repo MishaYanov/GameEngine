@@ -67,7 +67,13 @@ fn generated_workspace_builds_without_source_and_links_history() {
 	assert!(!generated.staging.exists());
 	assert!(!root.join("output/apps/admin-dashboard").exists());
 	let workspace = fs::read_to_string(root.join("output/Cargo.toml")).unwrap();
-	assert!(workspace.contains("crates/cinder-oath-gameplay"));
+	for (member, _) in EXAMPLE_AND_SCRIPT_PACKAGES {
+		assert!(
+			workspace.contains(&format!("\"{member}\"")),
+			"missing workspace member {member}"
+		);
+	}
+	assert!(!workspace.contains("crates/cinder-oath-gameplay"));
 	assert!(!workspace.contains("courtyard-gameplay"));
 	let manifest: serde_json::Value =
 		serde_json::from_slice(&fs::read(root.join("output/generation-manifest.json")).unwrap())
@@ -211,11 +217,14 @@ fn real_native_template_validation() {
 	assert!(main.contains("gameplay_catalog::BUNDLED_PROJECT_DIRECTORY"));
 	let cargo = fs::read_to_string(root.join("client/Cargo.toml")).unwrap();
 	assert!(!cargo.contains("admin-dashboard"));
-	assert!(cargo.contains("crates/cinder-oath-gameplay"));
-	assert!(
-		root.join("client/crates/cinder-oath-gameplay/src/lib.rs")
-			.is_file()
-	);
+	for (member, _) in EXAMPLE_AND_SCRIPT_PACKAGES {
+		assert!(
+			cargo.contains(&format!("\"{member}\"")),
+			"missing workspace member {member}"
+		);
+		let library = root.join("client").join(member).join("src/lib.rs");
+		assert!(library.is_file(), "missing {}", library.display());
+	}
 	let project = engine_core::project::ProjectData::load(
 		root.join("client/projects/cinder-oath/project.json"),
 	)

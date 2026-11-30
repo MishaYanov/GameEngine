@@ -39,3 +39,54 @@ authored scene document stays unchanged.
 The fixture directory contains its project copy and native logs. Visual cases save selected evidence. Failures also
 attempt to save a WebView screenshot and text snapshot.
 
+## Record and replay a world boundary route
+
+Use the authoring package and isolated output paths above with an external Greatwood manifest.
+
+```powershell
+$env:GAME_ENGINE_WORLD_FIXTURE = 'D:\Builds\games\Greatwood Streamed Forest\project.json'
+node.exe --test --test-concurrency=1 apps/editor-e2e/world-route.test.mjs
+```
+
+This case exports a disposable copy of the project, records native keyboard input in the exported Player, and
+replays the movement segment by fixed-step tick in Editor Play. The test checks that E03 loads before the actor
+crosses into it, F03 retires beyond its release distance, and the actor stays grounded in the original Play run.
+The two native test windows need foreground focus during their respective movement segments. A separate Play
+run temporarily removes the copied E03 file, checks the cell error, and restores the file before retrying.
+If Windows prevents focus from moving between the Player and Editor, set
+`GAME_ENGINE_WORLD_ROUTE_RECORDING` to the absolute path of a previous report with
+a complete Player trace. The run verifies the fixture hash and replays that trace
+in one Editor test window.
+Open `world-route-report.json` for both traces and the failed-cell event.
+
+## Greatwood timings and resource use
+
+Run native qualification with the same external Greatwood project for both Editor builds. The test copies the
+fixture once and opens a fresh isolated Editor process for each trial. Separate first visits from repeated visits
+in that process. Windows filesystem caching remains enabled.
+
+```powershell
+$env:GAME_ENGINE_EDITOR_E2E_PACKAGE = 'D:\Builds\editor\Greatwood World Authoring\Editor'
+$env:GAME_ENGINE_EDITOR_E2E_ROOT = 'D:\Builds\qa\Greatwood World Authoring\qualification'
+$env:GAME_ENGINE_WORLD_FIXTURE = 'D:\Builds\games\Greatwood Streamed Forest\project.json'
+$env:GAME_ENGINE_WORLD_QUALIFICATION_RUNS = '3'
+node.exe --test --test-concurrency=1 apps/editor-e2e/world-load-qualification.test.mjs
+```
+
+Run the same command with the other portable Editor path. For an older Editor without route telemetry, set
+`GAME_ENGINE_WORLD_QUALIFICATION_PHASE=loads` for both comparisons. Clear that variable for the full test.
+The JSON report groups raw measurements and p50/p95 by executable, fixture, and visit type. It identifies the
+Hierarchy highlight timing, first presented native frame, longest sampled WebView animation gap, sampled GPU
+frame duration near the boundary, Editor working set, WebView heap, and retained logical GPU scene bytes.
+Only the default run measures the boundary twice per trial. Native GPU timestamps may be unavailable on some devices.
+
+The report matches native scene-load log timings against the presented request ID. Use the largest repeatable
+native phase to identify whether CPU preparation, waiting for the viewport, GPU preparation, or presentation dominates.
+
+A separate acceptance case creates a small project, authors both cells, goes through the Agent review and Undo,
+replays the crossing, reopens the project, verifies the exported scene and trail files, and starts the packaged Player.
+
+```powershell
+$env:GAME_ENGINE_WORLD_CREATION_QUALIFICATION = '1'
+node.exe --test --test-concurrency=1 apps/editor-e2e/world-creation-qualification.test.mjs
+```

@@ -20,7 +20,10 @@ describe('EditorHeader', () => {
             imports: [EditorHeader],
             providers: [
                 provideRouter([]),
-                {provide: EditorService, useValue: {snapshot, nativeAvailable: true, workspaceGeneration: () => 1}},
+                {
+                    provide: EditorService,
+                    useValue: {snapshot, nativeAvailable: true, capabilities: () => null, workspaceGeneration: () => 1}
+                },
             ],
         }).compileComponents();
 
@@ -72,6 +75,23 @@ describe('EditorHeader', () => {
             .find(button => button.textContent.trim() === 'Scene Information…')!.click();
 
         expect(openSceneInformation).toHaveBeenCalledOnce();
+    });
+
+    it('opens the UI workspace from Game when the authoring tools are available', async () => {
+        const menu = root.querySelector<HTMLElement>('#editor-game-menu')!;
+        const launch = [...menu.querySelectorAll('button')].find(button => button.textContent.trim() === 'UI Editor')!;
+        expect(launch.disabled).toBe(true);
+        const hidePopover = vi.fn();
+        Object.defineProperty(menu, 'hidePopover', {value: hidePopover});
+        const open = vi.fn();
+        component.uiEditorRequested.subscribe(open);
+
+        fixture.componentRef.setInput('canOpenUiEditor', true);
+        await fixture.whenStable();
+        launch.click();
+
+        expect(hidePopover).toHaveBeenCalledOnce();
+        expect(open).toHaveBeenCalledOnce();
     });
 
     it('puts Controls next to Game and focuses the trigger before requesting its modal', async () => {

@@ -8,6 +8,9 @@ use runtime::PrimitiveKind;
 use std::{fs, path::PathBuf};
 use tauri_plugin_dialog::DialogExt;
 
+mod rustrover;
+pub use rustrover::*;
+
 #[derive(Serialize)]
 pub struct AssetOperationDto {
 	operation_id: String,
@@ -87,7 +90,13 @@ pub async fn editor_choose_particle_png(
 	state: State<'_, EditorState>,
 	expected_generation: u64,
 ) -> Result<Option<String>, String> {
-	choose_external_file(window, state, expected_generation, AssetSourceKind::ParticlePng).await
+	choose_external_file(
+		window,
+		state,
+		expected_generation,
+		AssetSourceKind::ParticlePng,
+	)
+		.await
 }
 
 async fn choose_external_file(
@@ -256,7 +265,9 @@ async fn operate(
 					Change::ImportParticleSprite { source, .. } => {
 						Some((AssetSourceKind::ParticlePng, source))
 					}
-					Change::EnsurePrimitive(_) | Change::SaveRustScript { .. } | Change::Move { .. } => None,
+					Change::EnsurePrimitive(_)
+					| Change::SaveRustScript { .. }
+					| Change::Move { .. } => None,
 				};
 				if let Some((kind, source)) = selected {
 					w.asset_sources.require(kind, source)?;
@@ -320,8 +331,17 @@ async fn operate(
 					source,
 					destination,
 				} => project_assets::prepare_particle_sprite_import(&root, &source, &destination)?,
-				Change::SaveRustScript { destination, text, replacement } => project_assets::prepare_rust_script(
-					&root, &destination, &text, replacement.as_ref().map(|(id, digest)| (id, digest.as_str())),
+				Change::SaveRustScript {
+					destination,
+					text,
+					replacement,
+				} => project_assets::prepare_rust_script(
+					&root,
+					&destination,
+					&text,
+					replacement
+						.as_ref()
+						.map(|(id, digest)| (id, digest.as_str())),
 				)?,
 				Change::Reimport {
 					id,
@@ -463,10 +483,17 @@ pub async fn editor_import_particle_sprite(
 	expected_revision: u64,
 	expected_generation: u64,
 ) -> Result<AssetOperationDto, String> {
-	operate(window, state, expected_revision, expected_generation, Change::ImportParticleSprite {
-		source: PathBuf::from(source_path),
-		destination: destination_path,
-	}).await
+	operate(
+		window,
+		state,
+		expected_revision,
+		expected_generation,
+		Change::ImportParticleSprite {
+			source: PathBuf::from(source_path),
+			destination: destination_path,
+		},
+	)
+		.await
 }
 
 #[tauri::command]
@@ -485,8 +512,11 @@ pub async fn editor_particle_sprite(
 		Ok(workspace.asset_root.clone())
 	};
 	let root = workspace(state.clone(), false, None, scope).await?;
-	let (bytes, _) = tauri::async_runtime::spawn_blocking(move || bridge::particle_sprite::read_project(&root, &id))
-		.await.map_err(|error| error.to_string())??;
+	let (bytes, _) = tauri::async_runtime::spawn_blocking(move || {
+		bridge::particle_sprite::read_project(&root, &id)
+	})
+		.await
+		.map_err(|error| error.to_string())??;
 	workspace(state, false, None, scope).await?;
 	Ok(tauri::ipc::Response::new(bytes))
 }
@@ -514,8 +544,13 @@ pub async fn editor_open_rust_script(
 		let catalog = project_assets::load_catalog(&workspace.asset_root)?;
 		let asset = catalog.by_id(&id).ok_or("Rust script is unavailable")?;
 		let source = bridge::script_assets::read_source(&workspace.asset_root, asset)?;
-		Ok(RustScriptDocumentDto { path: asset.path.clone(), fingerprint: project_assets::fingerprint(source.as_bytes()), source })
-	}).await
+		Ok(RustScriptDocumentDto {
+			path: asset.path.clone(),
+			fingerprint: project_assets::fingerprint(source.as_bytes()),
+			source,
+		})
+	})
+		.await
 }
 
 #[tauri::command]
@@ -534,11 +569,18 @@ pub async fn editor_save_rust_script(
 		(None, None) => None,
 		_ => return Err("Reopen the script before replacing it".into()),
 	};
-	operate(window, state, expected_revision, expected_generation, Change::SaveRustScript {
-		destination: destination_path,
-		text: source,
-		replacement,
-	}).await
+	operate(
+		window,
+		state,
+		expected_revision,
+		expected_generation,
+		Change::SaveRustScript {
+			destination: destination_path,
+			text: source,
+			replacement,
+		},
+	)
+		.await
 }
 
 #[derive(Serialize)]

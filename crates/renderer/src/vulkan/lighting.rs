@@ -187,6 +187,41 @@ impl LightingUniform {
 			.map(|(index, light, _)| (index, Vec3::from_slice(&light.direction_range[..3])))
 	}
 
+	/// Approximate scene light entering a narrow aperture directed from eye toward target.
+	pub(crate) fn aperture_light(&self, eye: [f32; 3], target: [f32; 3]) -> [f32; 3] {
+		let eye = Vec3::from_array(eye);
+		let Some(forward) = (Vec3::from_array(target) - eye).try_normalize() else {
+			return [0.0; 3];
+		};
+		let ambient = Vec3::from_slice(&self.ambient_count[..3]);
+		let mut incoming = ambient * 0.10;
+		for light in &self.lights[..self.light_count()] {
+			let (direction, falloff) = if light.position_kind[3] == 0.0 {
+				// Keep the broad outdoor light near the scene's ambient level.
+				// This estimate does not sample the directional shadow map.
+				(
+					-Vec3::from_slice(&light.direction_range[..3]),
+					ambient.max_element() * 0.08,
+				)
+			} else {
+				let offset = Vec3::from_slice(&light.position_kind[..3]) - eye;
+				let distance = offset.length();
+				let range = light.direction_range[3];
+				let falloff = (1.0 - distance / range).max(0.0).powi(2);
+				(offset.try_normalize().unwrap_or(forward), falloff)
+			};
+			// A source behind the aperture contributes much less than one in front.
+			let aperture = 0.18 + 0.82 * forward.dot(direction).clamp(0.0, 1.0);
+			let radiance = Vec3::from_slice(&light.color_intensity[..3]) * light.color_intensity[3];
+			incoming += radiance * (falloff * aperture);
+		}
+		// Compress the sum of the incoming light into a bounded display gain.
+		incoming
+			.min(Vec3::splat(64.0))
+			.map(|channel| channel / (0.9 + channel))
+			.to_array()
+	}
+
 	pub fn light_count(&self) -> usize {
 		self.ambient_count[3] as usize
 	}
@@ -226,6 +261,34 @@ fn fog_camera(matrix: Mat4) -> Option<(Vec3, Vec3)> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn aperture_light_fades_with_distance_and_facing() {
+		let mut scene = LightingUniform::from_lights(&[Light::Point {
+			position: [0.0, 0.0, 0.0],
+			color: [1.0, 0.65, 0.3],
+			intensity: 3.0,
+			range: 8.0,
+		}])
+			.unwrap();
+		scene.set_ambient([0.0; 3]).unwrap();
+
+		let near = scene.aperture_light([0.0, 0.0, 1.0], [0.0; 3]);
+		let far = scene.aperture_light([0.0, 0.0, 6.0], [0.0; 3]);
+		let back = scene.aperture_light([0.0, 0.0, 1.0], [0.0, 0.0, 2.0]);
+		assert!(near[0] > 0.6 && near[0] > near[1] && near[1] > near[2]);
+		assert!(near[0] > back[0] && back[0] > far[0]);
+		assert_eq!(scene.aperture_light([0.0, 0.0, 9.0], [0.0; 3]), [0.0; 3]);
+	}
+
+	#[test]
+	fn aperture_light_has_no_self_illumination() {
+		let mut scene = LightingUniform::from_lights(&[]).unwrap();
+		scene.set_ambient([0.0; 3]).unwrap();
+		assert_eq!(scene.aperture_light([0.0; 3], [0.0, 0.0, -1.0]), [0.0; 3]);
+		scene.set_ambient([0.3; 3]).unwrap();
+		assert!(scene.aperture_light([0.0; 3], [0.0, 0.0, -1.0])[0] < 0.05);
+	}
 
 	#[test]
 	fn fog_camera_distinguishes_perspective_and_parallel_rays() {

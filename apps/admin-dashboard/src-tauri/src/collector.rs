@@ -9,6 +9,9 @@ use std::{
 };
 
 mod query;
+mod retention;
+
+use retention::record_size;
 
 pub use query::{LogFilter, LogPage};
 
@@ -58,6 +61,7 @@ pub struct Collector {
 	id: String,
 	next: u64,
 	entries: VecDeque<CollectedLog>,
+	entry_bytes: VecDeque<usize>,
 	retained_bytes: usize,
 	highwater: BTreeMap<String, u64>,
 	files: BTreeMap<PathBuf, FileCursor>,
@@ -73,6 +77,7 @@ impl Collector {
 			id: format!("collector-{}-{}", std::process::id(), now_ms()),
 			next: 1,
 			entries: VecDeque::new(),
+			entry_bytes: VecDeque::new(),
 			retained_bytes: 0,
 			highwater: BTreeMap::new(),
 			files: BTreeMap::new(),
@@ -94,11 +99,12 @@ impl Collector {
 					collector.next = state.next;
 					collector.entries = state.entries;
 					collector.highwater = state.highwater;
-					collector.retained_bytes = collector
+					collector.entry_bytes = collector
 						.entries
 						.iter()
-						.map(|e| serde_json::to_vec(e).map_or(0, |v| v.len()))
-						.sum();
+						.map(|entry| record_size(entry).unwrap_or(0))
+						.collect();
+					collector.retained_bytes = collector.entry_bytes.iter().sum();
 				}
 				Ok(_) => {
 					collector.health.checkpoint_error =
@@ -254,21 +260,24 @@ impl Collector {
 			cursor: self.next,
 			entry,
 		};
-		let bytes = serde_json::to_vec(&record).map_or(RETAINED_BYTES + 1, |v| v.len());
+		let bytes = record_size(&record).unwrap_or(RETAINED_BYTES + 1);
 		if bytes > RETAINED_BYTES {
 			self.health.oversized_lines += 1;
 			return false;
 		}
 		while self.entries.len() >= CAPACITY || self.retained_bytes + bytes > RETAINED_BYTES {
-			let Some(old) = self.entries.pop_front() else {
+			let Some(_) = self.entries.pop_front() else {
 				break;
 			};
-			self.retained_bytes = self
-				.retained_bytes
-				.saturating_sub(serde_json::to_vec(&old).map_or(0, |v| v.len()));
+			let old_bytes = self
+				.entry_bytes
+				.pop_front()
+				.expect("retained entry has an encoded size");
+			self.retained_bytes = self.retained_bytes.saturating_sub(old_bytes);
 		}
 		self.retained_bytes += bytes;
 		self.entries.push_back(record);
+		self.entry_bytes.push_back(bytes);
 		self.next += 1;
 		self.dirty = true;
 		if self.highwater.len() > 1024

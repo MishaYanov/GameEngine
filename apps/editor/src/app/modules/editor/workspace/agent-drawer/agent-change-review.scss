@@ -70,3 +70,21 @@ dt {
 dd {
     color: var(--color-text);
 }
+
+.scope-list, .removals {
+  max-block-size: 10rem;
+  overflow: auto;
+}
+
+.scope-list {
+  min-inline-size: 0;
+  border: 1px solid var(--color-border);
+}
+
+.scope-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+  overflow-wrap: anywhere;
+}

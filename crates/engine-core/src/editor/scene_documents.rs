@@ -26,6 +26,11 @@ impl EditorSession {
 		}
 		Ok(())
 	}
+	/// Grouped edits require one durable checkpoint before publishing any document.
+	pub fn has_grouped_edits(&self) -> bool {
+		self.history.has_grouped_edits()
+	}
+
 	pub fn active_scene_id(&self) -> &SceneId {
 		&self.active_scene_id
 	}
@@ -334,6 +339,55 @@ impl EditorSession {
 		Ok(())
 	}
 
+	pub(crate) fn apply_world_grid(
+		&mut self,
+		expected_revision: u64,
+		draft: &crate::project::WorldGridDraft,
+	) -> Result<(), String> {
+		self.require_edit()?;
+		self.require_no_transaction()?;
+		if self.revision() != expected_revision {
+			return Err("The project changed before applying the world grid".into());
+		}
+		self.prune_retired_documents();
+		let (preview, project) = self.project.plan_world_grid(draft)?;
+		let mut staged = self.drafts.clone();
+		for cell in preview.cells {
+			let data = Arc::new(cell.blank_scene()?);
+			project.validate_scene_for(&cell.scene_id, &data)?;
+			if staged
+				.insert(
+					cell.scene_id,
+					SceneDraft {
+						data: Arc::clone(&data),
+						saved: data,
+						saved_path: Some(cell.asset_path),
+						selection: Vec::new(),
+					},
+				)
+				.is_some()
+			{
+				return Err("A grid scene ID is retained by document history".into());
+			}
+		}
+		Self::document_budget(
+			&self.active_scene_id,
+			&self.data,
+			&self.saved,
+			&staged,
+			None,
+			&mut self.document_costs,
+		)?;
+		self.commit_project(
+			(*self.data).clone(),
+			project,
+			self.selection.clone(),
+			"Create world grid",
+		)?;
+		self.drafts = staged;
+		Ok(())
+	}
+
 	pub(super) fn remove_scene(&mut self, id: SceneId) -> Result<(), String> {
 		self.require_edit()?;
 		self.require_no_transaction()?;
@@ -404,12 +458,97 @@ impl EditorSession {
 		Ok(())
 	}
 
+	/// Read a cell's current working draft and selection as a mutation candidate.
+	pub(super) fn batch_source(&self, id: &SceneId) -> Result<(SceneData, Vec<EntityKey>), String> {
+		let draft = self.draft(id)?;
+		Ok(((*draft.data).clone(), draft.selection))
+	}
+
+	/// Stage every replacement against the same retained workspace before recording one undo.
+	pub(super) fn commit_scene_batch(
+		&mut self,
+		replacements: Vec<(SceneId, SceneData, Vec<EntityKey>)>,
+		label: &str,
+	) -> Result<(), String> {
+		self.require_edit()?;
+		self.require_no_transaction()?;
+		self.ensure_revision_capacity()?;
+		let id = self.active_scene_id.clone();
+		let mut primary = self.active_draft();
+		let mut inactive = self.drafts.clone();
+		let mut primary_patch = None;
+		let mut related = Vec::with_capacity(replacements.len());
+		let mut unique = HashSet::new();
+		for (scene, mut next, selection) in replacements {
+			if !unique.insert(scene.clone()) {
+				return Err("A grouped edit contains a duplicate scene".into());
+			}
+			let mut draft = self.draft(&scene)?;
+			crate::linked_prefab::capture_overrides(&draft.data, &mut next)?;
+			next.refresh_game_camera_projection()?;
+			self.project.validate_scene_for(&scene, &next)?;
+			validate_selection(&next, &selection)?;
+			if next == *draft.data {
+				continue;
+			}
+			let patch = Patch::between(
+				&draft.data,
+				&next,
+				&self.project,
+				&self.project,
+				&draft.selection,
+				&selection,
+				label.to_owned(),
+			)?
+				.in_scene(scene.clone());
+			draft.data = Arc::new(next);
+			draft.selection = selection;
+			if scene == id {
+				primary = draft;
+				primary_patch = Some(patch);
+			} else {
+				inactive.insert(scene, draft);
+				related.push(patch);
+			}
+		}
+		if primary_patch.is_none() && related.is_empty() {
+			return Ok(());
+		}
+		Self::document_budget(
+			&id,
+			&primary.data,
+			&primary.saved,
+			&inactive,
+			None,
+			&mut self.document_costs,
+		)?;
+		let primary_patch = match primary_patch {
+			Some(patch) => patch,
+			None => Patch::between(
+				&primary.data,
+				&primary.data,
+				&self.project,
+				&self.project,
+				&primary.selection,
+				&primary.selection,
+				label.to_owned(),
+			)?
+				.in_scene(id.clone()),
+		};
+		self.history.record(primary_patch.with_related(related))?;
+		self.drafts = inactive;
+		self.activate(id, primary);
+		self.bump();
+		Ok(())
+	}
+
 	pub(super) fn restore_history(&mut self, redo: bool) -> Result<(), String> {
 		self.require_edit()?;
 		self.require_no_transaction()?;
 		let Some(id) = self.history.target_scene(redo).cloned() else {
 			return Ok(());
 		};
+		self.ensure_revision_capacity()?;
 		let mut draft = self.draft(&id)?;
 		let Some((data, project, selection)) =
 			self.history
@@ -419,10 +558,38 @@ impl EditorSession {
 		};
 		self.validate_project_documents(&project, &id, &data)?;
 		validate_selection(&data, &selection)?;
-		self.check_document_budget(Some((&id, &data)))?;
-		self.history.commit_restore(redo);
+		let related = self.history.preview_related(&project, redo, |scene| {
+			self.draft_data(scene).map(Arc::clone)
+		})?;
 		draft.data = Arc::new(data);
 		draft.selection = selection;
+		if related.is_empty() {
+			self.check_document_budget(Some((&id, &draft.data)))?;
+		} else {
+			let mut inactive = self.drafts.clone();
+			if id != self.active_scene_id {
+				inactive.remove(&id);
+				inactive.insert(self.active_scene_id.clone(), self.active_draft());
+			}
+			for (scene, next, selection) in related {
+				let candidate = inactive
+					.get_mut(&scene)
+					.ok_or("Grouped history scene is missing")?;
+				candidate.data = Arc::new(next);
+				candidate.selection = selection;
+			}
+			Self::document_budget(
+				&id,
+				&draft.data,
+				&draft.saved,
+				&inactive,
+				None,
+				&mut self.document_costs,
+			)?;
+			self.drafts = inactive;
+			self.active_scene_id = id.clone();
+		}
+		self.history.commit_restore(redo);
 		self.activate(id, draft);
 		self.project = Arc::new(project);
 		self.bump();

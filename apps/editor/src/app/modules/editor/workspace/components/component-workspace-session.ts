@@ -3,14 +3,20 @@ import type {AudioAuditionScope} from '../../../../core/editor/audio-source.mode
 import type {ComponentRecord} from '../../../../core/editor/editor-components';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
-import {type InspectorSubject, inspectorAddressKey, linkedInspectorRoot, linkedInspectorSubject, sceneInspectorSubject} from '../inspector-panel/inspector-subject';
+import {
+    inspectorAddressKey,
+    type InspectorSubject,
+    linkedInspectorRoot,
+    linkedInspectorSubject,
+    sceneInspectorSubject
+} from '../inspector-panel/inspector-subject';
 import {PropPreviewService} from '../prop-workspace/prop-preview.service';
 import {PropWorkspaceService} from '../prop-workspace/prop-workspace.service';
 import {SceneEditingService} from '../scene-editing.service';
 import {WorkspaceViewService} from '../scene-viewport/workspace-view.service';
 import {ScopedPaneRequests, type ScopedPaneTarget} from '../scoped-pane-request';
 import {checkedComponentChange, sceneComponentCommand} from './component-actions';
-import type {ComponentEditor, ComponentEditIntent} from './component-editor';
+import type {ComponentEditIntent, ComponentEditor} from './component-editor';
 
 export type ComponentWorkspaceKind = 'audio-workspace' | 'behavior-workspace';
 
@@ -66,6 +72,7 @@ export class ComponentWorkspaceSession {
     readonly objectTargets = computed(() => this.origin() === 'prop'
         ? this.props.document()?.objects ?? [] : this.editor.snapshot()?.document.entities ?? []);
     readonly gameActions = computed(() => this.editor.snapshot()?.project.input_profile?.actions?.map(action => action.id) ?? []);
+    readonly scriptBindings = computed(() => this.origin() === 'scene' ? this.editor.snapshot()?.document.bindings ?? {} : {});
     readonly scriptSlots = computed(() => this.origin() === 'prop' ? Object.keys(this.props.draft()?.prefab.reference_slots ?? {}) : []);
     readonly scriptType = (id: string) => this.scriptTypes().find(type => type.id === id);
     readonly pending = this.applying.asReadonly();

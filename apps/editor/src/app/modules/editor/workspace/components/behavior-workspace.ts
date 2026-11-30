@@ -30,7 +30,8 @@ import {ComponentWorkspaceSession} from './component-workspace-session';
                 [editable]="session.editable()" [pending]="session.pending()" [error]="session.error()"
                 [acknowledged]="session.acknowledged()" [contextKey]="session.context()"
                 [models]="session.models()" [entities]="session.objectTargets()" [gameActions]="session.gameActions()"
-                [scriptTypes]="session.scriptTypes()" [scriptSlots]="session.scriptSlots()"
+                                     [scriptTypes]="session.scriptTypes()" [scriptSlots]="session.scriptSlots()"
+                                     [scriptBindings]="session.scriptBindings()"
                 (actionRequested)="session.apply($event)"/>
         </section>
     `,

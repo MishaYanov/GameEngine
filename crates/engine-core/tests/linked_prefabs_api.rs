@@ -745,3 +745,94 @@ fn removed_leaf_keeps_its_identity_across_scene_reload_source_updates_and_revert
 			.is_empty()
 	);
 }
+
+#[test]
+fn prop_instances_remap_bound_script_targets_without_claiming_scene_aliases() {
+	use engine_core::components::{ScriptComponent, ScriptReference};
+
+	let scene_reference = |name: &str| ScriptReference::SceneBinding {
+		scene_binding: name.into(),
+	};
+	let mut root = entity("lever", [0.; 3]);
+	root.scripts.push(ScriptComponent {
+		id: ComponentId::new("operate").unwrap(),
+		enabled: true,
+		settings: ScriptSettings {
+			script_id: "test.operate".into(),
+			config_version: 1,
+			properties: BTreeMap::new(),
+			references: BTreeMap::from([
+				("hinge".into(), scene_reference("main-hinge")),
+				("gate".into(), scene_reference("castle-gate")),
+			]),
+		},
+	});
+	let mut document = scene(vec![
+		root,
+		entity("hinge", [1., 0., 0.]).with_parent(Some(key("lever"))),
+		entity("gate", [5., 0., 0.]),
+	]);
+	document.bindings = BTreeMap::from([
+		("main-hinge".into(), key("hinge")),
+		("castle-gate".into(), key("gate")),
+	]);
+	let mut session = EditorSession::new(document.clone()).unwrap();
+	execute(
+		&mut session,
+		Command::Select {
+			keys: vec!["lever".into()],
+		},
+	)
+		.unwrap();
+	assert!(
+		session
+			.export_component_prefab_with_slots_at(BTreeMap::new(), None)
+			.is_err()
+	);
+	let prefab = session
+		.export_component_prefab_with_slots_at(
+			BTreeMap::from([("gate-slot".into(), key("gate"))]),
+			None,
+		)
+		.unwrap();
+	assert!(prefab.gameplay.is_none());
+	for x in [2., 4.] {
+		session
+			.instantiate_prefab_command_with_bindings(
+				prefab.clone(),
+				[x, 0., 0.],
+				&BTreeMap::from([("gate-slot".into(), key("gate"))]),
+			)
+			.unwrap();
+	}
+	let placed = session.authored_document();
+	assert_eq!(placed.bindings, document.bindings);
+	let mut handles = Vec::new();
+	for placed_root in placed
+		.entities
+		.iter()
+		.filter(|entity| entity.key != key("lever") && !entity.scripts.is_empty())
+	{
+		let child = placed
+			.entities
+			.iter()
+			.find(|entity| entity.parent.as_ref() == Some(&placed_root.key))
+			.unwrap();
+		let refs = &placed_root.scripts[0].settings.references;
+		assert_eq!(
+			refs["hinge"],
+			ScriptReference::Entity {
+				entity: child.key.clone()
+			}
+		);
+		assert_eq!(
+			refs["gate"],
+			ScriptReference::Entity {
+				entity: key("gate")
+			}
+		);
+		handles.push(child.key.clone());
+	}
+	assert_eq!(handles.len(), 2);
+	assert_ne!(handles[0], handles[1]);
+}

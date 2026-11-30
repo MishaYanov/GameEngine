@@ -67,10 +67,12 @@ impl GameApp {
 
 	pub(super) fn tick_play(&mut self, delta_seconds: f32) -> Result<(), String> {
 		let result = self.advance_play(delta_seconds);
+		#[cfg(feature = "native-examples")]
+		let defeated = self.cinder_phase() == Some(gameplay_catalog::cinder_oath::Phase::Defeat);
+		#[cfg(not(feature = "native-examples"))]
+		let defeated = false;
 		if self.orbit_capture.as_ref().is_some_and(|owner| {
-			!self.editor.owns_camera_input(owner)
-				|| self.game_completed()
-				|| self.cinder_phase() == Some(gameplay_catalog::cinder_oath::Phase::Defeat)
+			!self.editor.owns_camera_input(owner) || self.game_completed() || defeated
 		}) {
 			self.set_mouse_capture(false);
 		}
@@ -98,9 +100,14 @@ impl GameApp {
 		let pad = self.logical_gamepad();
 		let physical = self.physical_gamepad();
 		let was_paused = self.editor.simulation_paused();
+		#[cfg(feature = "native-examples")]
 		let mut prior_combat = self.combat_sound_facts();
+		#[cfg(feature = "native-examples")]
 		let pointer_input = self.pointer_attack_input();
+		#[cfg(feature = "native-examples")]
 		let input = pointer_input.as_ref().unwrap_or(&self.input);
+		#[cfg(not(feature = "native-examples"))]
+		let input = &self.input;
 		let mut outcome = self.editor.update_play_with_draw(
 			&mut self.scene,
 			input,
@@ -112,7 +119,10 @@ impl GameApp {
 		if paused != was_paused {
 			self.reset_gamepad_input();
 		}
+		#[cfg(feature = "native-examples")]
 		let input = pointer_input.as_ref().unwrap_or(&self.input);
+		#[cfg(not(feature = "native-examples"))]
+		let input = &self.input;
 		if let Some(trace) = self.play_trace.as_mut() {
 			trace.record_paused(paused);
 			if let Some(map) = self.editor.play_input_action_map() {
@@ -132,6 +142,7 @@ impl GameApp {
 			}
 		}
 		loop {
+			#[cfg(feature = "native-examples")]
 			if outcome.steps > 0
 				&& let (Some(prior), Some(after)) = (prior_combat, self.combat_sound_facts())
 				&& let Some(cue) = self.project_sound.emit_combat_change(
@@ -161,6 +172,7 @@ impl GameApp {
 			self.scene_audio.settle_sequences(&outcome.sequence_events);
 			if let Some(trace) = self.play_trace.as_mut() {
 				trace.record_steps(outcome.steps);
+				trace.record_route_observation(&self.editor);
 			}
 			if let Some(camera) = self.editor.play_rig_camera() {
 				self.camera = camera;
@@ -184,7 +196,10 @@ impl GameApp {
 			if outcome.pending_steps == 0 {
 				break;
 			}
-			prior_combat = self.combat_sound_facts();
+			#[cfg(feature = "native-examples")]
+			{
+				prior_combat = self.combat_sound_facts();
+			}
 			outcome = self
 				.editor
 				.drain_play_with_draw(&mut self.scene, self.renderer.as_ref())?;
@@ -192,6 +207,7 @@ impl GameApp {
 		Ok(())
 	}
 
+	#[cfg(feature = "native-examples")]
 	fn combat_sound_facts(&self) -> Option<project_sound::CombatSound> {
 		self.editor
 			.play_progress::<gameplay_catalog::cinder_oath::CinderProgress>()
@@ -435,11 +451,14 @@ impl GameApp {
 			.as_ref()
 			.ok_or("Project configuration is unavailable")?;
 		let startup = project.startup_scene_id.clone();
+		#[cfg(feature = "native-examples")]
 		let route = if self.smoke_prefetch_probe {
 			gameplay_catalog::cinder_oath::intro_route(project)?
 		} else {
 			None
 		};
+		#[cfg(not(feature = "native-examples"))]
+		let route: Option<(SceneId, SceneId)> = None;
 		let alternate = route
 			.and_then(|(intro, arena)| (intro == startup).then_some(arena))
 			.or_else(|| {

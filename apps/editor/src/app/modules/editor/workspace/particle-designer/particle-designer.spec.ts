@@ -13,7 +13,7 @@ import type {InspectorSubject} from '../inspector-panel/inspector-subject';
 import {ScopedPaneRequests} from '../scoped-pane-request';
 import {WorkspaceDraftReview} from '../workspace-draft-review';
 import {EditorService} from '../../../../core/editor/editor.service';
-import {DEFAULT_PARTICLE_EMITTER} from '../../../../core/editor/particle-emitter.models';
+import {DEFAULT_PARTICLE_EMITTER, validParticleEmitterSettings} from '../../../../core/editor/particle-emitter.models';
 import {LAYOUT_PREFERENCES_STORAGE} from '../../../../shared/services/layout-preferences-storage';
 import {SceneEditingService} from '../scene-editing.service';
 import {ParticleDesigner} from './particle-designer';
@@ -218,6 +218,86 @@ describe('Particle Designer', () => {
         });
     });
 
+    it('assigns world-space emission and preserves its launch direction across presets', async () => {
+        const p = await setup();
+        const selectField = (label: string) => [...p.root.querySelectorAll('label')].find(field =>
+            field.textContent.includes(label))!.querySelector('select')!;
+        const space = selectField('Simulation Space');
+        expect(space.value).toBe('');
+        expect([...space.options].filter(option => !option.disabled).map(option => option.value))
+            .toEqual(['world', 'object']);
+        space.value = 'world';
+        space.dispatchEvent(new Event('input', {bubbles: true}));
+        const direction = selectField('Launch Direction');
+        direction.value = 'down';
+        direction.dispatchEvent(new Event('input', {bubbles: true}));
+        await p.fixture.whenStable();
+
+        expect(p.root.textContent).toContain('move independently of the emitter');
+        p.session.pickPreset('Fountain');
+        await p.fixture.whenStable();
+        await p.click('Apply');
+        expect(p.execute).toHaveBeenCalledWith(expect.objectContaining({
+            type: 'replace_component',
+            component: expect.objectContaining({
+                data: {
+                    kind: 'particle_emitter', settings: {
+                        ...PARTICLE_PRESETS[1].settings, simulation_space: 'world', emission_direction: 'down',
+                    }
+                }
+            }),
+        }), 2, 8);
+    });
+
+    it('edits a disc radius, preserves it across a preset and reopens it from a saved component', async () => {
+        const p = await setup();
+        const shape = [...p.root.querySelectorAll('select')].find(select =>
+            [...select.options].some(option => option.value === 'disc'))!;
+        const radiusField = () => [...p.root.querySelectorAll('label')]
+            .find(label => label.textContent.includes('Radius (m)'))?.querySelector('input');
+        const selectShape = async (value: string) => {
+            shape.value = value;
+            shape.dispatchEvent(new Event('input', {bubbles: true}));
+            await p.fixture.whenStable();
+        };
+        const setRadius = async (value: string) => {
+            const field = radiusField()!;
+            field.value = value;
+            field.dispatchEvent(new Event('input', {bubbles: true}));
+            await p.fixture.whenStable();
+        };
+        expect(shape.value).toBe('point');
+        expect(radiusField()).toBeUndefined();
+        await selectShape('disc');
+        for (const value of ['0', '-1', '1001', '1e-200']) {
+            await setRadius(value);
+            expect(radiusField()?.getAttribute('aria-invalid')).toBe('true');
+            expect(p.button('Apply').disabled).toBe(true);
+        }
+        await setRadius('16.5');
+        expect(radiusField()?.getAttribute('aria-invalid')).toBeNull();
+        await p.changePreset('Fountain');
+        expect(radiusField()?.value).toBe('16.5');
+        await p.click('Apply');
+        expect(p.snapshot().document.entities[0].particle_emitter?.settings).toEqual({
+            ...PARTICLE_PRESETS[1].settings, spawn_radius: 16.5,
+        });
+        p.session.discardAndClose();
+        await p.fixture.whenStable();
+        expect(await p.session.openSelected(entity.key)).toBe(true);
+        await p.fixture.whenStable();
+        expect(radiusField()?.value).toBe('16.5');
+        const reopenedShape = [...p.root.querySelectorAll('select')].find(select =>
+            [...select.options].some(option => option.value === 'disc'))!;
+        expect(reopenedShape.value).toBe('disc');
+        reopenedShape.value = 'point';
+        reopenedShape.dispatchEvent(new Event('input', {bubbles: true}));
+        await p.fixture.whenStable();
+        expect(radiusField()).toBeUndefined();
+        await p.click('Apply');
+        expect(p.snapshot().document.entities[0].particle_emitter?.settings).toEqual(PARTICLE_PRESETS[1].settings);
+    });
+
     it('protects an unsaved draft on project departure and restores focus when discarded', async () => {
         const {fixture, root, session, changePreset, click, execute, opener, button} = await setup();
         await changePreset('Sparks');
@@ -277,6 +357,39 @@ describe('Particle preview step', () => {
             color: [Math.fround(settings.color[0]), .75, 1]})).toBe('Fountain');
         expect(particlePresetLabel({...settings, size: .22})).toBe('');
     });
+    it('validates legacy point emitters and spreads new particle origins inside the disc', () => {
+        expect(validParticleEmitterSettings(DEFAULT_PARTICLE_EMITTER)).toBe(true);
+        expect(validParticleEmitterSettings({...DEFAULT_PARTICLE_EMITTER, spawn_radius: 0})).toBe(true);
+        expect(validParticleEmitterSettings({...DEFAULT_PARTICLE_EMITTER, spawn_radius: 1000})).toBe(true);
+        expect(validParticleEmitterSettings({...DEFAULT_PARTICLE_EMITTER, spawn_radius: 1001})).toBe(false);
+        expect(validParticleEmitterSettings({...DEFAULT_PARTICLE_EMITTER, spawn_radius: NaN})).toBe(false);
+
+        const still = {...DEFAULT_PARTICLE_EMITTER, speed: 0, gravity: 0, rate_per_second: 120};
+        const point = new ParticlePreview(still);
+        const disc = new ParticlePreview({...still, spawn_radius: 4});
+        for (let index = 0; index < 30; index++) {
+            point.advance(1 / 60);
+            disc.advance(1 / 60);
+        }
+        expect([...point.positions()].every(({x, y, z}) => x === 0 && y === 0 && z === 0)).toBe(true);
+        const positions = [...disc.positions()];
+        expect(positions).toHaveLength(60);
+        expect(positions.every(({x, y, z}) => y === 0 && Math.hypot(x, z) <= 4)).toBe(true);
+        expect(positions.some(({x, z}) => Math.hypot(x, z) > 3)).toBe(true);
+    });
+
+    it('launches preview particles downward while retaining the horizontal disc', () => {
+        const settings = {...DEFAULT_PARTICLE_EMITTER, speed: 9, spread_degrees: 0, gravity: 0, spawn_radius: 2};
+        const preview = new ParticlePreview({...settings, simulation_space: 'world', emission_direction: 'down'});
+        for (let index = 0; index < 30; index++) preview.advance(1 / 60);
+
+        const positions = [...preview.positions()];
+        expect(positions.every(({x, y, z}) => y <= 0 && Math.hypot(x, z) <= 2)).toBe(true);
+        expect(positions.some(({y}) => y < -3)).toBe(true);
+        expect(validParticleEmitterSettings({...settings, simulation_space: 'invalid'})).toBe(false);
+        expect(validParticleEmitterSettings({...settings, emission_direction: 'left'})).toBe(false);
+    });
+
     it('matches fixed-step grouping, uses its seed and caps active particles', () => {
         const settings = {...PARTICLE_PRESETS[1].settings, rate_per_second: 128, lifetime_seconds: 10};
         const individual = new ParticlePreview(settings);

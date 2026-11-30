@@ -406,6 +406,25 @@ impl EditorWorkspace {
 		})
 	}
 
+	pub(super) fn checkpoint_grouped_edit_before_save(&mut self) -> Result<(), String> {
+		let session = self.backend.session();
+		if !session.is_dirty() || !session.has_grouped_edits() {
+			return Ok(());
+		}
+		if self.recovery.awaiting_review {
+			return Err("Review the existing recovery before saving a grouped cell edit.".into());
+		}
+		if session.is_playing() {
+			return Err("Stop Play before saving a grouped cell edit.".into());
+		}
+		if let Some(capture) = self.capture_recovery()? {
+			if !self.publish_recovery(capture.stage()?)? {
+				return Err("Could not checkpoint the grouped cell edit before saving.".into());
+			}
+		}
+		Ok(())
+	}
+
 	pub(super) fn recovery_after_save(&mut self) {
 		self.recovery.write_epoch = self.recovery.write_epoch.wrapping_add(1);
 		if !self.backend.session().is_dirty() {

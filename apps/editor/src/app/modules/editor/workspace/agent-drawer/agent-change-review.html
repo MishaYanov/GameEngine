@@ -1,8 +1,8 @@
 <details #review class="review" (toggle)="closePreview(review.open)">
     <summary>Draft a scene edit</summary>
     <div class="review-body">
-        <p>Move or rename a scene object, or add a point light. Review the change before applying it.</p>
-        @if (operationKind() !== 'create_point_light') {
+        <p>Set up an edit and review the affected objects before applying it.</p>
+        @if (operationKind() !== 'create_point_light' && operationKind() !== 'thin_foliage' && operationKind() !== 'place_foliage') {
         <div class="search">
             <label for="agent-target-query">Find target in this scene</label>
             <input id="agent-target-query" #queryInput type="search" maxlength="120"
@@ -42,7 +42,77 @@
             <option value="move_to">Set local position</option>
             <option value="rename">Rename</option>
             <option value="create_point_light">Create point light</option>
+            <option value="thin_foliage">Thin foliage along a trail</option>
+            @if (operationKind() === 'place_foliage') {
+                <option value="place_foliage">Place reviewed foliage stroke</option>
+            }
         </select>
+        @if (operationKind() === 'place_foliage') {
+            <p>To change positions or palette assets, return to the foliage brush in World Map.</p>
+        } @else if (operationKind() === 'thin_foliage') {
+            @if (!worlds().length) {
+                <p>Register world cells in Scene Flow to thin foliage across them.</p>
+            } @else {
+                <label for="agent-clear-world">World</label>
+                <select #worldPick (change)="chooseWorld(worldPick.value)" [disabled]="pending() || !scope()"
+                        [value]="world()"
+                        id="agent-clear-world">
+                    <option value="">Select a world</option>
+                    @for (id of worlds(); track id) {
+                        <option [value]="id">{{ id }}</option>
+                    }
+                </select>
+            }
+            @if (world()) {
+                <label for="agent-clear-trail">Trail</label>
+                <select #trailPick (change)="chooseTrail(trailPick.value)" [disabled]="pending() || !scope()"
+                        [value]="trail()"
+                        id="agent-clear-trail">
+                    <option value="">{{ trails().length ? 'Select a trail' : 'No saved trails' }}</option>
+                    @for (item of trails(); track item.object_key) {
+                        <option [value]="item.object_key">{{ item.name }} · {{ item.object_key }}</option>
+                    }
+                </select>
+                <fieldset [disabled]="pending() || !scope()" class="scope-list">
+                    <legend>Affected cells ({{ selectedCells().length }})</legend>
+                    @for (cell of cells(); track cell.scene) {
+                        <label><input #cellPick (change)="pickCell(cell.scene, cellPick.checked)"
+                                      [checked]="selectedCells().includes(cell.scene)"
+                                      type="checkbox">{{ cell.scene }}</label>
+                    }
+                </fieldset>
+                <label for="agent-clear-distance">Distance from trail centerline (m)</label>
+                <input #distance (input)="setTrailDistance(distance.value)" [disabled]="pending() || !scope()"
+                       [value]="trailDistance()" id="agent-clear-distance" max="64"
+                       min="0.05" step="any"
+                       type="number">
+                <label for="agent-keep-assets">Find foliage assets to keep</label>
+                <input #keepFilter (input)="keepSearch.set(keepFilter.value)" [disabled]="pending() || !scope()"
+                       [value]="keepSearch()" id="agent-keep-assets"
+                       maxlength="120" placeholder="Name, path, or ID"
+                       type="search">
+                @if (requestedKeep() && !keepAssets().length) {
+                    <p role="status">Select a specific asset to keep for “{{ requestedKeep() }}”.</p>
+                }
+                @if (matchingAssets().length) {
+                    <fieldset [disabled]="pending() || !scope()" class="scope-list">
+                        <legend>Keep assets ({{ keepAssets().length }})</legend>
+                        @for (asset of matchingAssets(); track asset.path) {
+                            @if (asset.asset_id; as id) {
+                                <label>
+                                    <input #keepPick (change)="pickKeepAsset(id, keepPick.checked)"
+                                           [checked]="keepAssets().includes(id)"
+                                           type="checkbox">
+                                    <span>{{ asset.name }}<small>{{ asset.path }}</small></span>
+                                </label>
+                            }
+                        }
+                    </fieldset>
+                } @else if (keepSearch()) {
+                    <p>No model assets match this search.</p>
+                }
+            }
+        } @else {
         @if (operationKind() === 'create_point_light') {
             <label for="agent-light-name">Light name</label>
             <input id="agent-light-name" #name [disabled]="pending() || !scope()"
@@ -58,19 +128,50 @@
         <input id="agent-edit-value" #editValue [disabled]="pending() || !scope()" [value]="value()"
                maxlength="128" (input)="setValue(editValue.value)"
                [placeholder]="operationKind() === 'rename' ? 'New object name' : '1, 0, 0'">
+        }
         <div class="controls">
             @if (operationKind() === 'create_point_light' && markedPoints().length) {
                 <button type="button" [disabled]="pending()" (click)="useMark()">Use Marked Point</button>
             }
-            <button type="button" (click)="preview()" [disabled]="!canPreview()">Preview Changes</button>
+            @if (operationKind() !== 'place_foliage') {
+                <button (click)="preview()" [disabled]="!canPreview()" type="button">Preview Changes</button>
+            }
         </div>
         @if (proposal(); as current) {
             <section class="proposal" aria-label="Proposed scene changes">
                 <h3>Review Changes</h3>
                 @if (constraint().trim()) { <p><strong>Keep</strong> · {{ constraint() }}</p> }
                 @if (!proposalCurrent()) {
-                    <p role="status">The scene changed. Find the objects again to refresh this preview.</p>
+                    <p role="status">The scene changed. Preview the current selection again.</p>
                 }
+                @if (current.foliage_placement; as foliage) {
+                    <p>{{ foliage.placements.length }} to place in {{ current.scene_id }} · {{ foliage.rejected }}
+                        rejected</p>
+                    <ul aria-label="Foliage placements" class="removals">
+                        @for (placement of foliage.placements; track $index) {
+                            <li>{{ foliageAssetName(placement.asset_id) }}
+                                <small>{{ position(placement.position) }}</small></li>
+                        }
+                    </ul>
+                } @else if (current.world_clear; as clear) {
+                    <p>{{ clear.cells.length }} affected {{ clear.cells.length === 1 ? 'cell' : 'cells' }}
+                        · {{ clear.protected }} protected</p>
+                    <ul aria-label="Foliage removals by cell" class="changes">
+                        @for (cell of clear.cells; track cell.scene_id) {
+                            <li>
+                                <details>
+                                    <summary>{{ cell.scene_id }} · {{ cell.removals.length }} to remove</summary>
+                                    <ul class="removals">
+                                        @for (removal of cell.removals; track removal.object_key) {
+                                            <li>{{ removal.display_name }}<small>{{ position(removal.position) }}
+                                                · {{ removal.object_key }}</small></li>
+                                        }
+                                    </ul>
+                                </details>
+                            </li>
+                        }
+                    </ul>
+                } @else {
                 <ul class="changes">
                     @for (change of current.changes; track change.key) {
                         <li>
@@ -87,6 +188,7 @@
                         </li>
                     }
                 </ul>
+                }
                 <div class="controls">
                     <button type="button" (click)="apply()" [disabled]="pending() || !proposalCurrent()">Apply Changes</button>
                     <button type="button" (click)="resetReview()" [disabled]="pending()">Discard Preview</button>

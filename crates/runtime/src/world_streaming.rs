@@ -113,6 +113,14 @@ impl WorldStreaming {
 		self.pending.is_some() || !self.deferred_detaches.is_empty()
 	}
 
+	pub fn pending_region(&self) -> Option<&SceneId> {
+		self.pending.as_ref().map(|pending| &pending.scene)
+	}
+
+	pub fn retry_region(&mut self, region: &SceneId) -> bool {
+		self.failed.remove(region) | self.deferred_detaches.remove(region).is_some()
+	}
+
 	pub fn retry_failed(&mut self) {
 		self.failed.clear();
 		self.deferred_detaches.clear();
@@ -229,10 +237,24 @@ impl WorldStreaming {
 		focus: [f32; 3],
 		resident: &[SceneId],
 	) -> bool {
-		project.regions_for(world).any(|region| {
-			!resident.contains(&region.scene)
-				&& region.bounds.distance_to(focus) <= (region.preload_distance * 0.25).min(1.0)
-		})
+		self.blocking_region(project, world, focus, resident)
+			.is_some()
+	}
+
+	pub fn blocking_region<'a>(
+		&self,
+		project: &'a ProjectData,
+		world: &SceneId,
+		focus: [f32; 3],
+		resident: &[SceneId],
+	) -> Option<&'a SceneId> {
+		project
+			.regions_for(world)
+			.find(|region| {
+				!resident.contains(&region.scene)
+					&& region.bounds.distance_to(focus) <= (region.preload_distance * 0.25).min(1.0)
+			})
+			.map(|region| &region.scene)
 	}
 
 	fn distance(region: &WorldRegion, focus: [f32; 3], arrival: Option<[f32; 3]>) -> f32 {
@@ -275,6 +297,26 @@ fn next_region<'a>(
 mod tests {
 	use super::*;
 	use crate::project::RegionBounds;
+
+	#[test]
+	fn retry_is_limited_to_one_cell_and_the_current_world_scope() {
+		let mut stream = WorldStreaming::new(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+		let first = SceneId::new("first").unwrap();
+		let second = SceneId::new("second").unwrap();
+
+		stream.enter_world("run-one", 1);
+		stream.reject(first.clone());
+		stream.reject(second.clone());
+		assert!(stream.retry_region(&first));
+		assert!(!stream.retry_region(&first));
+		assert!(stream.retry_region(&second));
+
+		stream.defer_detach(first.clone());
+		assert!(stream.retry_region(&first));
+		stream.reject(first.clone());
+		stream.enter_world("run-two", 2);
+		assert!(!stream.retry_region(&first));
+	}
 
 	#[test]
 	fn chooses_nearest_region_and_explicit_arrival_takes_priority() {

@@ -18,36 +18,49 @@ fn tracker(device: &Device) -> Option<ResourceMetrics> {
 		.cloned()
 }
 
-pub(crate) fn enabled(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TrackingMode {
+	Disabled,
+	Summary,
+	Inventory,
+}
+
+fn tracking_mode(
+	has_surface: bool,
 	debug_build: bool,
 	log_mode: Option<&str>,
 	override_mode: Option<&str>,
-) -> Result<bool, &'static str> {
+) -> Result<TrackingMode, &'static str> {
 	match override_mode {
-		Some("1") => Ok(true),
-		Some("0") => Ok(false),
-		None => Ok(debug_build || log_mode == Some("debug")),
+		Some("1") => Ok(TrackingMode::Inventory),
+		Some("0") => Ok(TrackingMode::Disabled),
+		None if debug_build || log_mode == Some("debug") => Ok(TrackingMode::Inventory),
+		None if has_surface => Ok(TrackingMode::Summary),
+		None => Ok(TrackingMode::Disabled),
 		_ => Err("ENGINE_METRICS must be '0' or '1'; resource metrics disabled"),
 	}
 }
 
-pub(crate) fn register(device: &Device, gpu_name: &str) -> ResourceGuard {
+pub(crate) fn register(device: &Device, gpu_name: &str, has_surface: bool) -> ResourceGuard {
 	use vk::Handle;
-	let enabled = match enabled(
+	let mode = match tracking_mode(
+		has_surface,
 		cfg!(debug_assertions),
 		std::env::var("ENGINE_LOG_MODE").ok().as_deref(),
 		std::env::var("ENGINE_METRICS").ok().as_deref(),
 	) {
-		Ok(value) => value,
+		Ok(mode) => mode,
 		Err(message) => {
 			engine_logger::warn!(target: "vulkan_metrics", "{message}");
-			false
+			return ResourceGuard::disabled();
 		}
 	};
-	if !enabled {
-		return ResourceGuard::disabled();
-	}
-	let Some(metrics) = ResourceMetrics::new(gpu_name) else {
+	let metrics = match mode {
+		TrackingMode::Disabled => return ResourceGuard::disabled(),
+		TrackingMode::Summary => ResourceMetrics::summary(gpu_name),
+		TrackingMode::Inventory => ResourceMetrics::new(gpu_name),
+	};
+	let Some(metrics) = metrics else {
 		engine_logger::warn!(target: "vulkan_metrics", "Resource metrics device limit reached; this device will not be recorded");
 		return ResourceGuard::disabled();
 	};
@@ -56,7 +69,10 @@ pub(crate) fn register(device: &Device, gpu_name: &str) -> ResourceGuard {
 		.lock()
 		.unwrap_or_else(|e| e.into_inner())
 		.insert(device.handle().as_raw(), metrics);
-	engine_logger::info!(target: "vulkan_metrics", "Vulkan resource tracking enabled; snapshots are written beside session logs");
+	engine_logger::info!(
+		target: "vulkan_metrics",
+		"Vulkan metrics enabled ({mode:?}). Snapshots are written beside session logs"
+	);
 	object(
 		device,
 		"device",

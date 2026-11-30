@@ -4,7 +4,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub use engine_script_sdk::ObjectTransform;
 use engine_script_sdk::{
-	ABI_VERSION, MAX_COMMANDS, MAX_PACKET_BYTES, MAX_STATE_BYTES, PacketReader, PacketWriter,
+	ABI_VERSION, EXCLUDE_PARTICLES_IN_BOX_COMMAND, MAX_COMMANDS, MAX_PACKET_BYTES, MAX_STATE_BYTES,
+	PacketReader, PacketWriter, SET_LOCAL_POSITION_COMMAND,
 };
 use wasmi::{
 	Caller, Config, Engine, Extern, Instance, Linker, Module, Store, StoreLimits,
@@ -54,13 +55,24 @@ pub struct ScriptContext<'a> {
 #[derive(Debug, PartialEq)]
 pub enum ScriptCommand {
 	SetLocalYaw(f32),
-	SetAnimatorBool { parameter: String, value: bool },
-	EmitParticleBurst { effect: String, position: [f32; 3] },
+	SetAnimatorBool {
+		parameter: String,
+		value: bool,
+	},
+	EmitParticleBurst {
+		effect: String,
+		position: [f32; 3],
+	},
 	DestroyOwner,
+	SetLocalPosition([f32; 3]),
 	SetWidgetOpacity(f32),
 	SetWidgetText(String),
 	SetWidgetVisible(bool),
 	ActivateWidgetAction,
+	ExcludeParticlesInBox {
+		center: [f32; 3],
+		half_extents: [f32; 3],
+	},
 }
 
 #[derive(Clone, Default)]
@@ -196,14 +208,14 @@ fn write_output(mut caller: Caller<'_, Exchange>, source: i32, length: i32) -> i
 	if length > MAX_PACKET_BYTES || caller.data().output.is_some() {
 		return -1;
 	}
-	let mut output = vec![0; length];
-	if memory
-		.read(&caller, source as u32 as usize, &mut output)
-		.is_err()
-	{
+	let start = source as u32 as usize;
+	let Some(end) = start.checked_add(length) else {
 		return -1;
-	}
-	caller.data_mut().output = Some(output);
+	};
+	let Some(output) = memory.data(&caller).get(start..end) else {
+		return -1;
+	};
+	caller.data_mut().output = Some(output.to_vec());
 	0
 }
 
@@ -302,6 +314,11 @@ fn response(state: &mut ScriptState, output: &[u8]) -> Result<Vec<ScriptCommand>
 				position: output.vector()?,
 			},
 			3 => ScriptCommand::DestroyOwner,
+			SET_LOCAL_POSITION_COMMAND => ScriptCommand::SetLocalPosition(output.vector()?),
+			EXCLUDE_PARTICLES_IN_BOX_COMMAND => ScriptCommand::ExcludeParticlesInBox {
+				center: output.vector()?,
+				half_extents: output.vector()?,
+			},
 			6 => ScriptCommand::SetWidgetOpacity(output.float()?),
 			7 => ScriptCommand::SetWidgetText(output.text(512)?.to_owned()),
 			8 => ScriptCommand::SetWidgetVisible(output.boolean()?),
@@ -319,4 +336,43 @@ fn response(state: &mut ScriptState, output: &[u8]) -> Result<Vec<ScriptCommand>
 
 fn message(error: impl std::fmt::Display) -> String {
 	format!("WebAssembly script: {error}")
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn local_position_command_decodes_all_three_axes() {
+		let mut packet = PacketWriter::default();
+		packet.byte(0);
+		packet.bytes(&[42]);
+		packet.integer(1);
+		packet.byte(SET_LOCAL_POSITION_COMMAND);
+		packet.vector([-2.5, 18.0, 0.75]);
+
+		let mut state = ScriptState::default();
+		assert_eq!(
+			response(&mut state, &packet.0).unwrap(),
+			[ScriptCommand::SetLocalPosition([-2.5, 18.0, 0.75])]
+		);
+		assert_eq!(state.0, [42]);
+	}
+
+	#[test]
+	fn nonfinite_local_position_leaves_previous_script_state_unchanged() {
+		let mut packet = PacketWriter::default();
+		packet.byte(0);
+		packet.bytes(&[42]);
+		packet.integer(1);
+		packet.byte(SET_LOCAL_POSITION_COMMAND);
+		packet.vector([4.0, f32::INFINITY, -5.0]);
+
+		let mut state = ScriptState(vec![7]);
+		assert_eq!(
+			response(&mut state, &packet.0).unwrap_err(),
+			"Script requires a finite number"
+		);
+		assert_eq!(state.0, [7]);
+	}
 }

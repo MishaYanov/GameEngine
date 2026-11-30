@@ -236,8 +236,7 @@ mod tests {
 		)));
 		fs::create_dir(&fixture.0).unwrap();
 		let project =
-			compiler::create_authoring_project("Audition test", fixture.0.to_str().unwrap())
-				.unwrap();
+			compiler::create_blank_project("Audition test", fixture.0.to_str().unwrap()).unwrap();
 		let wave = fixture.0.join("bell.wav");
 		fs::write(
 			&wave,

@@ -295,6 +295,7 @@ fn practice_yard_player_moves_jumps_orbits_and_restarts() {
 	});
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 #[ignore = "requires native Windows Vulkan"]
 fn cinder_checkpoint_native_controls_import_review_audit_and_continue() {
@@ -466,6 +467,7 @@ fn with_native_window(work: impl FnOnce(&ActiveEventLoop)) {
 	assert!(check.0.is_none());
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 #[ignore = "requires native Windows Vulkan and the Vulkan SDK screenshot layer"]
 fn cinder_oath_native_player_completes_intro_and_sword_duel() {
@@ -606,6 +608,7 @@ fn cinder_oath_native_player_completes_intro_and_sword_duel() {
 	println!("Cinder Oath screenshots: {}", directory.display());
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 #[ignore = "requires native Vulkan and the Vulkan SDK screenshot layer"]
 fn game_content_rect_native_images() {
@@ -711,6 +714,7 @@ fn game_content_rect_native_images() {
 	);
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 #[ignore = "requires native Vulkan and the Vulkan SDK screenshot layer"]
 fn accessible_player_overlay_renders_with_a_persisted_high_contrast_profile() {
@@ -817,6 +821,7 @@ fn particle_batch_is_submitted_as_one_world_draw_and_can_be_cleared() {
 			size: 0.6,
 			color: [1.0, 0.3, 0.1],
 			sprite_asset_id: None,
+			sprite_down: None,
 		};
 		ParticleDraw::prepare(
 			&mut draw,
@@ -908,12 +913,14 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 				size: 1.5,
 				color: [0., 1., 0.],
 				sprite_asset_id: None,
+				sprite_down: None,
 			};
 			let sprite = ParticleSample {
 				position: [0., 0., 0.5],
 				size: 1.2,
 				color: [1., 0., 0.],
 				sprite_asset_id: Some(Arc::new(texture.id)),
+				sprite_down: None,
 			};
 			let second = ParticleSample {
 				position: [1.8, 0., 0.5],

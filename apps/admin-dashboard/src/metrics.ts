@@ -52,7 +52,9 @@ export class ResourceMetrics {
             const result = await this.api.call<MetricsPage>('resource_metrics', {selectedId: this.selectedId() || null});
             if (this.destroyed || generation !== this.generation) return;
             this.result.set(result);
-            if (result.selected) this.selectedId.set(`${result.selected.session_id}:${result.selected.device_id}`);
+            if (this.selectedId() && !result.devices.some(device => device.id === this.selectedId())) {
+                this.selectedId.set('');
+            }
             this.now.set(Date.now());
             if (this.page() * 100 >= this.rows().length) this.page.set(0);
             this.error.set('');

@@ -7,6 +7,12 @@ fieldset {
   padding: 0;
 }
 
+.light-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 .vector {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

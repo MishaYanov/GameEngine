@@ -1,6 +1,6 @@
 use crate::project_location::ProjectLocation;
 use crate::{
-	editor::{EditorWorkspace, ReloadPolicy},
+	editor::{project_gameplay, EditorWorkspace, ReloadPolicy},
 	state::EditorState,
 };
 use bridge::editor::{
@@ -72,10 +72,26 @@ mod documents;
 pub use documents::*;
 mod document_recovery;
 pub use document_recovery::*;
+mod world_grid;
+pub use world_grid::*;
+mod project_object_index;
+pub use project_object_index::*;
+mod foliage;
+pub use foliage::*;
+mod world_trail;
+pub use world_trail::*;
+mod world_edit;
+pub use world_edit::*;
+mod world_canopy;
+pub use world_canopy::*;
 mod scene_verification;
 pub use scene_verification::*;
 mod viewport;
 pub use viewport::*;
+mod viewport_menu;
+pub use viewport_menu::*;
+mod play_from_here;
+pub use play_from_here::*;
 
 pub(super) fn trusted_window(window: &WebviewWindow) -> Result<(), String> {
 	let url = window.url().map_err(|e| e.to_string())?;
@@ -143,20 +159,23 @@ async fn workspace_with_error<T: Send + 'static, E: From<String> + Send + 'stati
 #[tauri::command]
 pub fn editor_capabilities(window: WebviewWindow) -> Result<EditorCapabilitiesDto, String> {
 	trusted_window(&window)?;
-	Ok(capabilities())
+	let demo_project = crate::release_resources::EditorResources::for_window(&window)
+		.is_ok_and(|resources| resources.demo_project_available());
+	Ok(capabilities(demo_project))
 }
 
-fn capabilities() -> EditorCapabilitiesDto {
+fn capabilities(demo_project: bool) -> EditorCapabilitiesDto {
 	EditorCapabilitiesDto {
+		demo_project,
 		state_machines: Some(runtime::state_machine::descriptor()),
 		component_types: runtime::components::descriptors(),
-		object_scripts: gameplay_catalog::script_descriptors(),
+		object_scripts: project_gameplay::script_descriptors(),
 		incremental_commands: true,
 		resumable_changes: true,
 		protocol_version: 2,
 		scene_schema_version: runtime::scene_data::CURRENT_SCHEMA_VERSION,
 		commands: CommandFactory::capabilities(),
-		gameplay_modules: gameplay_catalog::descriptors(),
+		gameplay_modules: project_gameplay::descriptors(),
 		max_selection: 4096,
 		max_history_entries: 128,
 		history_budget_bytes: 16 * 1024 * 1024,
@@ -396,7 +415,8 @@ fn editor_asset_catalog(
 		.map(|asset| {
 			let mut entry = ModelAssetDto::from_asset(asset);
 			if asset.kind == AssetKind::RustScript {
-				entry.script_descriptor = bridge::script_assets::read_source(asset_root, asset).ok()
+				entry.script_descriptor = bridge::script_assets::read_source(asset_root, asset)
+					.ok()
 					.and_then(|source| bridge::script_assets::descriptor(asset, &source).ok());
 			}
 			entry
@@ -406,11 +426,16 @@ fn editor_asset_catalog(
 	match bridge::project_audio::load(asset_root) {
 		Ok(Some(soundtrack)) => {
 			assets.extend(soundtrack.files().filter_map(|(path, _)| {
-				catalog.by_path(path).is_none().then(|| ModelAssetDto::soundtrack_file(path))
+				catalog
+					.by_path(path)
+					.is_none()
+					.then(|| ModelAssetDto::soundtrack_file(path))
 			}));
 		}
 		Ok(None) => {}
-		Err(error) => engine_logger::warn!(target: "editor_assets", "Could not list game audio: {error}"),
+		Err(error) => {
+			engine_logger::warn!(target: "editor_assets", "Could not list game audio: {error}")
+		}
 	}
 	assets.sort_by(|a, b| a.path.cmp(&b.path));
 	Ok(assets)

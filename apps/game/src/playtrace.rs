@@ -31,6 +31,7 @@ pub(super) struct PlayTrace {
 	actions: Vec<TraceAction>,
 	reserved_bytes: usize,
 	steps: u32,
+	last_route_sample: Option<runtime::play_route_replay::RouteFocus>,
 	full: bool,
 }
 
@@ -98,6 +99,7 @@ impl PlayTrace {
 			actions: Vec::new(),
 			reserved_bytes: 64,
 			steps: 0,
+			last_route_sample: None,
 			full: false,
 		};
 		trace.append(vec![TraceAction::Command {
@@ -164,14 +166,19 @@ impl PlayTrace {
 			self.full = true;
 			return;
 		}
+		let keys_changed = keys != self.named_keys;
+		let physical_changed = physical != self.physical;
+		if !keys_changed && !physical_changed {
+			return;
+		}
 		let mut actions = Vec::with_capacity(2);
-		if keys != self.named_keys {
+		if keys_changed {
 			actions.push(TraceAction::KeyboardInput { keys: keys.clone() });
 		}
-		if physical != self.physical {
+		if physical_changed {
 			actions.push(TraceAction::physical_controller(physical));
 		}
-		if !actions.is_empty() && self.append(actions) {
+		if self.append(actions) {
 			self.named_keys = keys;
 			self.physical = physical;
 			self.typed_recorded = true;
@@ -191,6 +198,34 @@ impl PlayTrace {
 		}
 		self.steps += steps;
 		self.full |= self.steps == MAX_TRACE_STEPS;
+	}
+
+	/// Sample every 12 steps and include committed ground-contact changes immediately.
+	pub(super) fn record_route_observation(&mut self, editor: &runtime::SceneEditor) {
+		if self.full {
+			return;
+		}
+		let Some(focus) = editor.play_route_focus() else {
+			return;
+		};
+		if self.last_route_sample.is_some_and(|previous| {
+			previous.grounded == focus.grounded
+				&& focus.tick >= previous.tick
+				&& focus.tick - previous.tick < 12
+		}) {
+			return;
+		}
+		let Some(status) = editor.play_status() else {
+			return;
+		};
+		self.last_route_sample = Some(focus);
+		engine_logger::debug!(target: "world_route_replay", "{}", serde_json::json!({
+			"focus": focus,
+			"run_id": status.run_id,
+			"scene_id": status.scene_id,
+			"scene_generation": status.scene_generation,
+			"resident_regions": status.resident_regions,
+		}));
 	}
 
 	/// Replay a real pause change before the next accepted input or tick.

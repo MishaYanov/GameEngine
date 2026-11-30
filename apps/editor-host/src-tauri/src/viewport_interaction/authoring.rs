@@ -69,7 +69,18 @@ impl ViewportInteraction {
 			return Ok(());
 		};
 		let (edits, space) = if drag.tool() == ViewportTool::Move {
-			let delta = drag.translation_delta(point)?;
+			let delta = match &self.surface_drag {
+				Some(surface) => surface
+					.delta(
+						&self.camera,
+						self.last_extent,
+						self.settings.projection,
+						point,
+						&self.targets,
+					)
+					.map_or_else(|| drag.translation_delta(point), Ok)?,
+				None => drag.translation_delta(point)?,
+			};
 			if delta == self.drag_delta {
 				return Ok(());
 			}
@@ -119,6 +130,7 @@ impl ViewportInteraction {
 		self.drag_visual = None;
 		self.drag_generation = None;
 		self.move_targets.clear();
+		self.surface_drag = None;
 		self.preview = None;
 		Ok(())
 	}

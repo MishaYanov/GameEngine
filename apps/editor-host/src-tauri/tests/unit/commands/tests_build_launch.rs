@@ -53,7 +53,7 @@ fn launch_uses_the_exported_executable_and_its_asset_working_directory() {
 		.join("../../../target")
 		.join(format!("qa-build-launch-{}", std::process::id()));
 	std::fs::create_dir(&root).unwrap();
-	let source = compiler::create_authoring_project("Launch Demo", root.to_str().unwrap()).unwrap();
+	let source = compiler::create_blank_project("Launch Demo", root.to_str().unwrap()).unwrap();
 	let project = runtime::project::ProjectData::load(source.join("project.json")).unwrap();
 	let prepared = compiler::prepare_project(&project, &source.join("assets")).unwrap();
 	let exports = root.join("exports");

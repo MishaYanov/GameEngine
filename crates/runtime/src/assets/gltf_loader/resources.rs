@@ -1,4 +1,4 @@
-use std::{collections::HashSet, path::Path};
+use std::path::Path;
 
 use super::{
 	GltfLoaderError, IMPORT_LIMIT, ImportedPrimitive, charge,
@@ -126,7 +126,7 @@ impl Resources {
 			)?;
 			warm.reserve_product(self.document.meshes().len(), size_of::<bool>())?;
 		}
-		let required: HashSet<_> = mesh
+		let mut required: Vec<_> = mesh
 			.primitives()
 			.flat_map(|primitive| {
 				let material = primitive.material();
@@ -143,11 +143,16 @@ impl Resources {
 					.flatten()
 			})
 			.collect();
+		required.sort_unstable();
+		required.dedup();
 		let mut budget = self.budget;
 		let mut prepared = Vec::new();
 		// Visit image indices in source order, preserving deterministic failures.
-		for (index, image) in self.images.iter().enumerate() {
-			if !required.contains(&index) || matches!(image, ImageResource::Decoded(_)) {
+		for index in required {
+			let Some(image) = self.images.get(index) else {
+				continue;
+			};
+			if matches!(image, ImageResource::Decoded(_)) {
 				continue;
 			}
 			let encoded = match image {

@@ -1,0 +1,12 @@
+.workspace-content.world-running {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 1fr);
+  min-inline-size: 0;
+}
+
+@media (max-width: 900px) {
+  .workspace-content.world-running {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(12rem, 1fr) minmax(12rem, 1fr);
+  }
+}

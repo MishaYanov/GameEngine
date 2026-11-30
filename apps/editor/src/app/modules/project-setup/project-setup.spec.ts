@@ -15,6 +15,7 @@ describe('Project setup', () => {
     const current = signal<SessionState | null>(null);
     const editorBusy = signal(false);
     const workspaceGeneration = signal(7);
+    const demoAvailable = signal(false);
     const chooseManifest = vi.fn<() => Promise<string | null>>();
     const confirmDiscard = vi.fn<() => Promise<boolean>>();
     const openProject = vi.fn();
@@ -22,6 +23,7 @@ describe('Project setup', () => {
 
     beforeEach(async () => {
         current.set(null);
+        demoAvailable.set(false);
         editorBusy.set(false);
         workspaceGeneration.set(7);
         chooseManifest.mockReset().mockResolvedValue(null);
@@ -36,6 +38,8 @@ describe('Project setup', () => {
                 provide: EditorService,
                 useValue: {
                     snapshot: current, busy: editorBusy, workspaceGeneration,
+                    capabilities: () => ({demo_project: demoAvailable()}),
+                    loadCapabilities: async () => ({demo_project: demoAvailable()}),
                     chooseProjectManifest: chooseManifest, confirmProjectDiscard: confirmDiscard, openProject,
                 },
             }]
@@ -68,6 +72,7 @@ describe('Project setup', () => {
         expect(root.querySelector('.open-existing')?.textContent).toContain('Open Existing Project');
         expect(root.querySelectorAll('input').length).toBe(2);
         expect(root.querySelector<HTMLSelectElement>('#project-template')?.value).toBe('blank');
+        expect(root.querySelector('#project-template option[value="cinder_oath"]')).toBeNull();
     });
 
     it('opens a selected manifest from startup without creating a project', async () => {
@@ -149,7 +154,8 @@ describe('Project setup', () => {
         expect(root.querySelector('[role="status"]')?.textContent).toContain('Opening canceled');
     });
 
-    it('preselects Cinder Oath from Open Sample and asks the host for an editable copy', async () => {
+    it('preselects Cinder Oath from Open Demo Project and asks the host for an editable copy', async () => {
+        demoAvailable.set(true);
         const snapshot = TestBed.inject(ActivatedRoute).snapshot;
         vi.spyOn(snapshot, 'queryParamMap', 'get').mockReturnValue(convertToParamMap({
             from: 'editor', template: 'cinder_oath',

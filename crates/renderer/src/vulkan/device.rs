@@ -132,7 +132,7 @@ impl VulkanDevice {
 		let gpu_name = unsafe { CStr::from_ptr(gpu_properties.device_name.as_ptr()) }
 			.to_string_lossy()
 			.into_owned();
-		let metrics = crate::metrics::register(&device, &gpu_name);
+		let metrics = crate::metrics::register(&device, &gpu_name, false);
 		Ok(Self {
 			upload_retirements: Mutex::new(Vec::new()),
 			_metrics: metrics,
@@ -210,7 +210,7 @@ impl VulkanDevice {
 		let gpu_name = unsafe { CStr::from_ptr(gpu_properties.device_name.as_ptr()) }
 			.to_string_lossy()
 			.into_owned();
-		let metrics = crate::metrics::register(&device, &gpu_name);
+		let metrics = crate::metrics::register(&device, &gpu_name, true);
 		Ok(Self {
 			upload_retirements: Mutex::new(Vec::new()),
 			_metrics: metrics,

@@ -1,6 +1,6 @@
 //! Discover runtime prefab documents and rewrite packaged prefab references.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use engine_core::{
 	asset_catalog::{AssetKind, CATALOG_FILE},
@@ -86,8 +86,8 @@ impl Closure<'_> {
 				let mut module_project = self.project.clone();
 				module_project.gameplay_module = gameplay.module.clone();
 				module_project.gameplay_settings = None;
-				let references =
-					gameplay_catalog::resolve(&module_project)?.prefab_references(settings)?;
+				let references = crate::project_gameplay::resolve(&module_project)?
+					.prefab_references(settings)?;
 				if references.entities != gameplay.entity_references
 					|| references.scenes != gameplay.scene_references
 				{
@@ -114,11 +114,14 @@ fn validate_scripts(prefab: &PrefabData, root: &Path) -> Result<(), String> {
 		.map(|entity| (&entity.key, entity))
 		.collect();
 	let slots: HashSet<_> = prefab.reference_slots.values().collect();
-	let mut descriptors = gameplay_catalog::script_descriptors();
-	if prefab.entities.iter().any(|entity| entity.scripts.iter().any(|script| {
-		engine_core::components::project_script_asset(&script.settings.script_id).is_some()
-	})) {
-		descriptors.extend(gameplay_catalog::project_scripts::descriptors(root)?);
+	let scene_bindings = BTreeMap::new();
+	let mut descriptors = crate::project_gameplay::script_descriptors();
+	if prefab.entities.iter().any(|entity| {
+		entity.scripts.iter().any(|script| {
+			engine_core::components::project_script_asset(&script.settings.script_id).is_some()
+		})
+	}) {
+		descriptors.extend(crate::project_gameplay::project_scripts::descriptors(root)?);
 	}
 	for entity in &prefab.entities {
 		for script in entity.scripts.iter().filter(|script| script.enabled) {
@@ -131,11 +134,13 @@ fn validate_scripts(prefab: &PrefabData, root: &Path) -> Result<(), String> {
 						entity,
 						&script.settings,
 						|key| entities.get(key).copied(),
+						&scene_bindings,
 						|reference| match reference {
 							ScriptReference::Entity { entity } => slots.contains(entity),
 							ScriptReference::Slot { slot } => {
 								prefab.reference_slots.contains_key(slot)
 							}
+							ScriptReference::SceneBinding { .. } => false,
 						},
 					)
 				});

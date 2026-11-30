@@ -5,6 +5,7 @@ use std::{
 	time::Duration,
 };
 
+#[cfg(feature = "native-examples")]
 use gameplay_catalog::cinder_oath::intro_route;
 use runtime::{
 	project::{ProjectData, SceneRoute, SceneRouteId},
@@ -29,13 +30,16 @@ impl PlayerPrefetch {
 	pub fn new(
 		project: &ProjectData,
 		root: &Path,
-		legacy_enabled: bool,
+		#[cfg(feature = "native-examples")] legacy_enabled: bool,
 	) -> Result<Option<Self>, String> {
+		#[cfg(feature = "native-examples")]
 		let legacy_route = if legacy_enabled {
 			intro_route(project)?
 		} else {
 			None
 		};
+		#[cfg(not(feature = "native-examples"))]
+		let legacy_route = None;
 		if legacy_route.is_none() && project.scene_routes.is_empty() {
 			return Ok(None);
 		}

@@ -16,7 +16,7 @@ pipeline {
                 powershell encoding: 'UTF-8', script: '''
                     $ErrorActionPreference = 'Stop'
                     $candidate = Join-Path 'target/release-qualification' "build-$env:BUILD_NUMBER"
-                    python -B scripts/qualify_release.py --require-clean projects/cinder-oath/project.json $candidate
+                    python -B scripts/qualify_release.py --require-clean --native-examples projects/cinder-oath/project.json $candidate
                     $qualificationExit = $LASTEXITCODE
                     if (Test-Path -LiteralPath $candidate -PathType Container) {
                         @(

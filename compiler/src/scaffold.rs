@@ -89,6 +89,7 @@ pub fn create_blank_project(name: &str, destination: &str) -> Result<PathBuf, St
 
 /// Create an editable copy of the Cinder Oath starter from the developer checkout.
 pub fn create_authoring_project(name: &str, destination: &str) -> Result<PathBuf, String> {
+	project_path(name, destination)?;
 	create_authoring_project_from_template(name, destination, &source_template_manifest()?)
 }
 
@@ -115,12 +116,18 @@ pub fn install_project(name: &str, destination: &str) -> Result<PathBuf, String>
 	install_authored_project(&project, &root, destination)
 }
 
+#[cfg(not(feature = "native-examples"))]
+fn source_template_manifest() -> Result<PathBuf, String> {
+	Err("The Cinder Oath starter requires a compiler built with the native-examples feature".into())
+}
+
+#[cfg(feature = "native-examples")]
 fn source_template_manifest() -> Result<PathBuf, String> {
 	let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
 		.parent()
 		.ok_or("Missing engine workspace")?;
 	Ok(workspace
-		.join(gameplay_catalog::BUNDLED_PROJECT_DIRECTORY)
+		.join(native_game_examples::BUNDLED_PROJECT_DIRECTORY)
 		.join("project.json"))
 }
 

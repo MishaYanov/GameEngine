@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {mkdir, mkdtemp, readFile, readdir, realpath, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, realpath, writeFile} from 'node:fs/promises';
 import {isAbsolute, join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
@@ -127,8 +127,6 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
     timeout: 100_000,
 }, () => withEditor('native-scene-context', async ({view, root, pid}) => {
     const statusCall = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_status")';
-    const rootMenu = '[role="menu"][aria-label="Workspace actions"]';
-    const creationMenu = '[role="menu"][aria-label="Create Object"]';
     await view.resize(1120, 780);
     const fixture = await createCubeFixture(view);
     await editScene(view, {type: 'select', keys: [fixture.front]});
@@ -154,6 +152,7 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
         ' const handler = bridge.transformCallback(event => window.nativeContextFixtures.push(event.payload));' +
         ' return bridge.invoke("plugin:event|listen", {event: "editor://viewport-context-menu", target: {kind: "Any"}, handler});' +
         ' })()');
+    await pointer(pid, 'menu-focus');
     await pointer(pid, 'right-click', x, y);
     const menuContext = await view.waitFor('window.nativeContextFixtures[0]', 'the native right-click context');
     assert.equal(menuContext.scene_id, before.active_scene_id);
@@ -166,21 +165,31 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
     assert.ok(Math.abs(point[1]) < 0.001 && Math.hypot(point[0], point[2]) >= 0.25);
     assert.ok(point.every(value => Math.abs(value * 4 - Math.round(value * 4)) < 0.001));
 
-    await view.click(rootMenu + ' [role="menuitem"]', {label: 'Create Object'});
-    await view.click(creationMenu + ' [role="menuitem"]', {label: 'Cube'});
+    const popup = await pointer(pid, 'menu-info');
+    assert.equal(popup.menus.length, 1, 'Right-click should open a real Win32 popup');
+    assert.equal(popup.viewport_visible, true, 'Keep the Vulkan child visible underneath the menu');
+    const whileMenuOpen = await view.invoke('editor_viewport_status');
+    assert.equal(whileMenuOpen.visible, true, 'Keep the Scene viewport visible underneath the menu');
+    assert.equal(await view.evaluate('!!document.querySelector("[role=menu]")'), false,
+        'The native menu does not require a WebView overlay');
+    await pointer(pid, 'menu-open-create');
+    const submenu = await pointer(pid, 'menu-info');
+    assert.equal(submenu.menus.length, 2, 'Create Object opens a second native menu');
+    assert.equal(submenu.viewport_visible, true, 'Keep the Vulkan child visible underneath the submenu');
+    await pointer(pid, 'menu-pick-cube');
     const after = await view.waitFor(snapshotCall + '.then(scene => scene.document.entities.length === ' +
         (before.document.entities.length + 1) + ' && scene)', 'the new primitive placed by the native menu');
     const placed = after.document.entities.find(entity => !before.document.entities.some(previous => previous.key === entity.key));
     assert.equal(placed.name, 'Cube');
     assert.deepEqual(placed.transform.position, point);
-    await view.waitFor('!document.querySelector("[role=menu]")', 'the closed native context menu');
+    assert.deepEqual((await pointer(pid, 'menu-info')).menus, [], 'The popup closes after choosing Cube');
     await view.waitFor(statusCall + '.then(status => status.visible && status.width > 0)', 'the Scene viewport restored');
 
     const beforeDrag = await view.invoke('editor_viewport_editor_state');
     await pointer(pid, 'right-drag', x, y, x + Math.round(native.width * 0.15), y + 4);
     await delay(250);
     assert.equal(await view.evaluate('window.nativeContextFixtures.length'), 1, 'right-drag must not request another context menu');
-    assert.equal(await view.evaluate('!!document.querySelector(' + JSON.stringify(rootMenu) + ')'), false);
+    assert.deepEqual((await pointer(pid, 'menu-info')).menus, [], 'Right-drag must not open a popup');
     const afterDrag = await view.invoke('editor_viewport_editor_state');
     assert.equal(afterDrag.gesture, null);
     assert.equal(afterDrag.settings.view, beforeDrag.settings.view);
@@ -189,8 +198,119 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
         status,
         expected,
         menuContext,
+        popup,
+        submenu,
+        whileMenuOpen,
         placed
     }, null, 2));
+}));
+
+test('Native Scene flight adopts keys held before right-click and accelerates with sustained Shift', {
+    skip: desktop && process.env.GAME_ENGINE_EDITOR_E2E_PHYSICAL_INPUT === '1' ?
+        false : 'Set GAME_ENGINE_EDITOR_E2E_PHYSICAL_INPUT=1 on a dedicated Windows desktop',
+    timeout: 100_000,
+}, () => withEditor('native-scene-flight', async ({view, root, pid}) => {
+    const stateCall = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state")';
+    const readState = () => view.invoke('editor_viewport_editor_state');
+    const distance = (a, b) => Math.hypot(...a.map((value, axis) => value - b[axis]));
+    await view.resize(1120, 780);
+    const fixture = await createCubeFixture(view);
+    await editScene(view, {type: 'select', keys: [fixture.front]});
+    await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(status =>' +
+        ' status.visible && status.draw_calls >= 2 && status.scene_load?.stage === "presented")', 'the Scene flight fixture');
+    await viewportAction(view, {type: 'frame_selection'});
+    await viewportAction(view, {type: 'orient', orientation: 'front'});
+    const native = await pointer(pid, 'info');
+    const authored = await view.invoke('editor_snapshot');
+    const initial = await readState();
+    assert.equal(initial.focused, false, 'Start with the WebView holding keyboard focus');
+    let firstPosition;
+    let earlySpeed;
+    let sustainedSpeed;
+    const measure = async period => {
+        const start = await readState();
+        const time = performance.now();
+        await delay(period);
+        const end = await readState();
+        return distance(start.camera_position, end.camera_position) / ((performance.now() - time) / 1000);
+    };
+    await Promise.all([
+        pointer(pid, 'flight-held-keys', Math.round(native.width / 2), Math.round(native.height / 2)),
+        (async () => {
+            const initialFlight = await view.waitFor(stateCall + '.then(s => s.gesture === "fly" && s.focused && s)', 'right-button flight capture');
+            firstPosition = initialFlight.camera_position;
+            earlySpeed = await measure(200);
+            await delay(870);
+            sustainedSpeed = await measure(230);
+        })(),
+    ]);
+    assert.ok(earlySpeed > 5, 'W and Shift already held before RMB must move the camera promptly');
+    assert.ok(sustainedSpeed > earlySpeed * 1.25, 'Holding Shift while moving should reach the second boost');
+    const released = await view.waitFor(stateCall + '.then(s => s.gesture === null && s)', 'flight released');
+    await delay(160);
+    assert.deepEqual((await readState()).camera_position, released.camera_position, 'Releasing RMB stops flight');
+    assert.equal(await view.evaluate('!!document.querySelector("[role=menu]")'), false, 'Flight suppresses the context click');
+    assert.deepEqual((await view.invoke('editor_snapshot')).document, authored.document, 'Flight never edits the scene');
+    await writeFile(join(root, 'scene-flight.json'), JSON.stringify({
+        start: initial.camera_position, firstPosition, end: released.camera_position, earlySpeed, sustainedSpeed,
+    }, null, 2));
+}));
+
+test('Native Surface Snap seats the moved cube and the magnet uses the toolbar step', {
+    skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
+    timeout: 100_000,
+}, () => withEditor('native-surface-snap', async ({view, root, pid}) => {
+    await view.resize(1280, 920);
+    const {front, rear} = await createCubeFixture(view);
+    await setTransform(view, rear, [1.5, 0, -2], [1, 1, 1]);
+    await editScene(view, {type: 'select', keys: [front]});
+    const ready = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_status")';
+    const surface = await view.waitFor(ready +
+        '.then(s=>s.visible && s.draw_calls>=2 && s.scene_load?.stage==="presented" && s)',
+        'the two native snap candidates');
+    await viewportAction(view, {type: 'set_tool', tool: 'move'});
+    await viewportAction(view, {type: 'set_projection', projection: 'orthographic'});
+    await viewportAction(view, {type: 'orient', orientation: 'front'});
+    await viewportAction(view, {type: 'frame_selection'});
+    await viewportAction(view, {type: 'zoom', factor: 2});
+
+    const toolbar = 'editor-viewport-toolbar';
+    const magnet = toolbar + ' button[aria-label="Snap"]';
+    const contact = toolbar + ' button[aria-label="Surface Snap"]';
+    const step = toolbar + ' .move-step input';
+    await view.fill(step, '0.25');
+    await view.key('Tab', {code: 'Tab', windowsVirtualKeyCode: 9});
+    const settings = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state").then(s=>s.settings)';
+    await view.waitFor(settings + '.then(s=>s.move_snap===0.25)', 'the independent 0.25 move step');
+    await view.click(magnet);
+    await view.waitFor(settings + '.then(s=>s.snap && !s.surface_snap)', 'grid snap enabled');
+    const native = await pointer(pid, 'info');
+    const centerX = Math.round(native.width / 2);
+    const centerY = Math.round(native.height / 2);
+    const orthoHeight = 4 * Math.sqrt(3) / 2 * 1.35 / Math.min(1, surface.width / surface.height);
+    const targetX = Math.round(centerX + 1.5 * native.height / orthoHeight);
+    const original = (await view.invoke('editor_snapshot')).document.entities.find(entity => entity.key === front).transform;
+    const move = async (expectedZ, label) => {
+        await pointer(pid, 'drag', centerX, centerY, targetX, centerY);
+        const entity = 's.document.entities.find(e=>e.key===' + JSON.stringify(front) + ')';
+        return view.waitFor(snapshotCall + '.then(s=>{const transform=' + entity + '.transform;' +
+            ' return Math.abs(transform.position[0]-1.5)<.065 && Math.abs(transform.position[2]-' +
+            '(' + expectedZ + '))<.015 && transform;})', label);
+    };
+    const grid = await move(original.position[2], 'the grid-snapped center drag');
+    assert.equal(grid.position[0], 1.5);
+    await view.click('workspace-toolbar button', {label: 'Undo'});
+    await view.waitFor(snapshotCall + '.then(s=>s.document.entities.find(e=>e.key===' + JSON.stringify(front) +
+        ').transform.position[0]===0)', 'grid move undone');
+    await view.click(contact);
+    await view.waitFor(settings + '.then(s=>s.snap && s.surface_snap)', 'surface snap independently enabled');
+    const snapped = await move(-1.0, 'the cube touching the other cube face');
+    assert.deepEqual(snapped.rotation, original.rotation);
+    assert.deepEqual(snapped.scale, original.scale);
+    await view.click('workspace-toolbar button', {label: 'Undo'});
+    const restored = (await view.invoke('editor_snapshot')).document.entities.find(entity => entity.key === front).transform;
+    assert.deepEqual(restored, original);
+    await writeFile(join(root, 'surface-snap.json'), JSON.stringify({grid, snapped, restored}, null, 2));
 }));
 
 test('Native Play renders normal UVs, mirrored tangents, and reflected instances', {
@@ -298,7 +418,9 @@ async function pointer(pid, action, ...positions) {
     ], {timeout: 5000, windowsHide: true});
     const target = JSON.parse(stdout);
     assert.equal(target.pid, pid);
-    assert.equal(target.foreground_unchanged, true, 'Test pointer must not change desktop focus');
+    if (action !== 'menu-focus') {
+        assert.equal(target.foreground_unchanged, true, 'Test pointer must not change desktop focus');
+    }
     return target;
 }
 

@@ -3,7 +3,7 @@ import {TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import {invoke} from '@tauri-apps/api/core';
 import {vi} from 'vitest';
-import type {EditorSnapshot, ModelAsset} from '../../../../core/editor/editor.models';
+import type {EditorSnapshot, ModelAsset, ProjectAssetFile} from '../../../../core/editor/editor.models';
 import type {AudioClipDetails} from '../../../../core/editor/audio-clip.models';
 import type {AnimatorAsset} from '../../../../core/editor/animator.models';
 import type {ControlGraphAsset} from '../../../../core/editor/controls-graph.models';
@@ -16,8 +16,7 @@ import {AnimatorAssets} from '../animator/animator-assets.service';
 import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
 import {ControlGraphWorkspaceService} from '../control-graph/control-graph-workspace.service';
 import {AnimationWorkspaceService} from '../animation/animation-workspace.service';
-import type {ProjectAssetFile} from '../../../../core/editor/editor.models';
-import {AssetsPanel, type AssetsFolderNavigation} from './assets-panel';
+import {type AssetsFolderNavigation, AssetsPanel} from './assets-panel';
 import {PropAssetSelection} from '../prefabs/prop-asset-selection';
 import {EditorContextMenuTrigger} from '../../../../shared/components/context-menu/context-menu-trigger';
 import type {ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
@@ -95,6 +94,8 @@ async function createPanel(options: PanelOptions = {}) {
     const openAnimator = vi.fn(async () => true);
     const openControls = vi.fn(async () => true);
     const openAuthoredAsset = vi.fn(async (_id: string) => true);
+    const openRustScriptInRustRover = vi.fn(async (_id: string, _generation: number) => {
+    });
     TestBed.configureTestingModule({providers: [
         PropAssetSelection,
         {provide: LAYOUT_PREFERENCES_STORAGE, useValue: {load: async () => null, save: async () => undefined}},
@@ -103,6 +104,7 @@ async function createPanel(options: PanelOptions = {}) {
             capabilities: () => ({}),
             snapshot: current, busy, playing: computed(() => current().mode === 'play'),
                 modelAssets, catalogueFiles, assets, importModel, loadPrefab, workspaceGeneration, audioClipDetails,
+                openRustScriptInRustRover,
         }},
             {provide: SceneSwitchService, useValue: {request, canSwitch: () => true}},
             {provide: ViewportAssetDragService, useValue: drag},
@@ -169,6 +171,7 @@ async function createPanel(options: PanelOptions = {}) {
         openAnimator,
         openControls,
         openAuthoredAsset,
+        openRustScriptInRustRover,
         search,
         filterBy,
         drag
@@ -220,6 +223,32 @@ describe('AssetsPanel', () => {
         panel.button('Missing references (1)').click();
         await panel.fixture.whenStable();
         expect(panel.fixture.nativeElement.textContent).toContain('Broken object');
+    });
+
+    it('opens only the clicked Rust script in RustRover and reports a missing IDE', async () => {
+        const script: ProjectAssetFile = {
+            kind: 'rust_script', asset_id: 'rust-source',
+            path: 'scripts/follow rain.rs', name: 'follow rain.rs'
+        };
+        const panel = await createPanel({files: [script]});
+        await panel.search('follow rain');
+        const action = panel.contextAction(script.path, 'asset.open-in-rustrover');
+        expect(action.label).toBe('Open in RustRover');
+        await action.execute();
+        await panel.fixture.whenStable();
+        expect(panel.openRustScriptInRustRover).toHaveBeenCalledExactlyOnceWith('rust-source', 1);
+        expect(panel.root.textContent).toContain('Script sent to RustRover.');
+
+        panel.file(script.path).click();
+        await panel.fixture.whenStable();
+        panel.openRustScriptInRustRover.mockRejectedValueOnce(new Error('RustRover was not found.'));
+        panel.button('Open in RustRover').click();
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelector('[role="alert"]')?.textContent).toContain('RustRover was not found.');
+
+        panel.workspaceGeneration.set(2);
+        await action.execute();
+        expect(panel.openRustScriptInRustRover).toHaveBeenCalledTimes(2);
     });
 
     it('searches the full catalog by display name or path and restores the current folder when cleared', async () => {

@@ -1,12 +1,17 @@
 //! CPU document application service. Transport/UI and GPU ownership stay outside.
 mod play;
 mod play_review;
+mod play_spawn;
 mod selection;
 mod transaction;
 use selection::validate_selection;
 mod factory;
+pub mod foliage;
 mod history;
 mod scene_documents;
+pub mod trail;
+mod world_canopy;
+pub mod world_edit;
 pub use factory::{CommandFactory, CommandRequestBuilder};
 use scene_documents::{DocumentCostCache, SceneDraft};
 mod linked_prefab;

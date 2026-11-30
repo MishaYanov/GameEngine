@@ -11,7 +11,9 @@ import {
     linkedSignal,
     output,
     signal,
-    untracked, viewChild, viewChildren,
+    untracked,
+    viewChild,
+    viewChildren,
 } from '@angular/core';
 import {NgTemplateOutlet} from '@angular/common';
 import type {ModelAsset, ProjectAssetFile, SceneId} from '../../../../core/editor/editor.models';
@@ -36,7 +38,7 @@ import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
 import {ControlGraphWorkspaceService} from '../control-graph/control-graph-workspace.service';
 import {ContextActionBuilder} from '../../../../shared/actions/context-action';
 import {ContextMenuBuilder, type ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
-import {sceneAssetUses, type SceneAssetUse} from './scene-asset-uses';
+import {type SceneAssetUse, sceneAssetUses} from './scene-asset-uses';
 import {EditorContextMenuTrigger} from '../../../../shared/components/context-menu/context-menu-trigger';
 
 interface AssetFile {
@@ -48,7 +50,7 @@ type SceneAsset = AssetFile & { readonly kind: 'scene'; readonly sceneId: SceneI
 type PlaceableAsset = ModelAsset & { readonly kind: 'model' | 'prefab' };
 type CataloguedAudio = ModelAsset & { readonly kind: 'audio_clip' };
 type AssetEntry = SceneAsset | PlaceableAsset | CataloguedAudio | ProjectAssetFile;
-type AssetAction = 'models' | 'add';
+type AssetAction = 'models' | 'add' | 'rustrover';
 type BrowseScope = 'folder' | 'project' | 'used';
 
 function isPlaceable(asset: AssetEntry): asset is PlaceableAsset {
@@ -426,6 +428,14 @@ export class AssetsPanel {
                 const file = this.menuFile(context);
                 if (file) await this.openFile(file);
             }).build())
+        .action(ContextActionBuilder.create<AssetMenuContext>('asset.open-in-rustrover', 'Open in RustRover')
+            .icon('script')
+            .when(({file}) => file.kind === 'rust_script' && !!file.asset_id)
+            .enabledWhen(context => this.menuFile(context) !== null && this.canRunAction())
+            .run(async context => {
+                const file = this.menuFile(context);
+                if (file) await this.openInRustRover(file);
+            }).build())
         .action(ContextActionBuilder.create<AssetMenuContext>('asset.add-model', 'Add to Scene')
             .icon('plus')
             .when(context => context.file.kind === 'model')
@@ -783,6 +793,22 @@ export class AssetsPanel {
                     });
                     break;
             }
+        }
+    }
+
+    protected async openInRustRover(file: AssetEntry): Promise<void> {
+        if (file.kind !== 'rust_script' || !file.asset_id || !this.canRunAction()) return;
+        const generation = this.editor.workspaceGeneration();
+        this.pendingAction.set('rustrover');
+        this.error.set(null);
+        this.status.set(null);
+        try {
+            await this.editor.openRustScriptInRustRover(file.asset_id, generation);
+            if (generation === this.editor.workspaceGeneration()) this.status.set('Script sent to RustRover.');
+        } catch (error) {
+            if (generation === this.editor.workspaceGeneration()) this.error.set(error instanceof Error ? error.message : String(error));
+        } finally {
+            this.pendingAction.set(null);
         }
     }
 

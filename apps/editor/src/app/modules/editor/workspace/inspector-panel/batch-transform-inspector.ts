@@ -1,5 +1,5 @@
 import {Component, computed, input, output, signal} from '@angular/core';
-import {MAX_AUTHORING_NUMBER_LENGTH, parseF32} from '../../../../core/editor/authoring-number';
+import {formatInspectorNumber, MAX_AUTHORING_NUMBER_LENGTH, parseF32} from '../../../../core/editor/authoring-number';
 import type {SceneEntity} from '../../../../core/editor/editor.models';
 import type {TransformField, TransformFieldEdit} from '../scene-editing.service';
 
@@ -30,9 +30,12 @@ export class BatchTransformInspector {
                 const value = first?.transform[property.key][index];
                 const mixed = value !== undefined &&
                     remaining.some(object => object.transform[property.key][index] !== value);
-                return {index, label: AXES[index], mixed,
-                    display: value === undefined || mixed ? '' :
-                        String(property.key === 'rotation' ? value * DEGREES_PER_RADIAN : value)};
+                const precise = value === undefined || mixed ? null :
+                    property.key === 'rotation' ? value * DEGREES_PER_RADIAN : value;
+                return {
+                    index, label: AXES[index], mixed, precise,
+                    display: precise === null ? '' : formatInspectorNumber(precise)
+                };
             }),
         }));
     });
@@ -50,7 +53,16 @@ export class BatchTransformInspector {
         this.edited.emit({field, axis, value});
     }
 
-    protected reset(element: HTMLInputElement, display: string): void {
+    protected keydown(event: KeyboardEvent, field: TransformField, axis: 0 | 1 | 2,
+                      element: HTMLInputElement, display: string): void {
+        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Enter') this.apply(field, axis, element, display);
+        else this.reset(element, display);
+    }
+
+    private reset(element: HTMLInputElement, display: string): void {
         element.value = display;
         this.error.set(null);
     }

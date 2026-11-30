@@ -54,13 +54,13 @@ class LauncherTests(unittest.TestCase):
 		self.assertIn("admin-dashboard", commands[0][1])
 		directory, commands = launcher.launch_plan("client")
 		self.assertEqual(directory, self.root / "apps/editor-host")
-		self.assertEqual(commands[0][-1], "dev")
+		self.assertEqual(commands[0][-3:], ["dev", "--features", "native-examples"])
 		self.assertEqual(Path(commands[0][1]), self.root / "apps/editor/node_modules/@tauri-apps/cli/tauri.js")
 
 	def test_engine_and_rust_checks_target_the_workspace(self):
 		directory, commands = launcher.launch_plan("engine")
 		self.assertEqual(directory, self.root)
-		self.assertEqual(commands, [[self.tools["cargo"], "run", "-p", "game", "--", "--player"]])
+		self.assertEqual(commands, [[self.tools["cargo"], "run", "-p", "game", "--features", "native-examples", "--", "--player"]])
 		_, commands = launcher.launch_plan("check")
 		self.assertEqual(commands, [[self.tools["cargo"], "check", "--workspace", "--all-targets"],
 									[self.tools["cargo"], "clippy", "--workspace", "--all-targets"]])

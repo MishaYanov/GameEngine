@@ -10,8 +10,8 @@ use std::{
 use crate::entity_key::EntityKey;
 use crate::model_instance::ModelInstance;
 use crate::scene_data::{
-	CURRENT_SCHEMA_VERSION, CameraData, ColliderData, EntityData, FolderId, LightData,
-	MaterialOverrideData, SceneEnvironment, SceneOrganization, TransformData,
+	CURRENT_SCHEMA_VERSION, CameraData, ColliderData, EntityData, FolderId, FoliageInstance,
+	LightData, MaterialOverrideData, SceneEnvironment, SceneOrganization, TransformData,
 	resolve_world_matrices,
 };
 use crate::{Camera, SceneData};
@@ -46,6 +46,7 @@ struct SceneEntry {
 	native_behaviors: Vec<engine_core::components::NativeBehaviorComponent>,
 	scripts: Vec<engine_core::components::ScriptComponent>,
 	linked_prefab: Option<engine_core::linked_prefab::LinkedPrefabInstance>,
+	foliage_instance: Option<FoliageInstance>,
 	animation: Option<engine_core::animation::AnimationComponent>,
 	animator: Option<Box<engine_core::animation::AnimatorComponent>>,
 	interactable: Option<engine_core::components::InteractableComponent>,
@@ -92,6 +93,7 @@ impl SceneEntry {
 		self.native_behaviors.clone_from(&entity.native_behaviors);
 		self.scripts.clone_from(&entity.scripts);
 		self.linked_prefab.clone_from(&entity.linked_prefab);
+		self.foliage_instance = entity.foliage_instance;
 		self.animation.clone_from(&entity.animation);
 		self.animator.clone_from(&entity.animator);
 		self.interactable.clone_from(&entity.interactable);
@@ -318,6 +320,7 @@ impl Scene {
 						&& entry.native_behaviors == saved.native_behaviors
 						&& entry.scripts == saved.scripts
 						&& entry.linked_prefab == saved.linked_prefab
+						&& entry.foliage_instance == saved.foliage_instance
 						&& entry.animation == saved.animation
 						&& entry.animator == saved.animator
 						&& entry.character_controller == saved.character_controller
@@ -607,6 +610,7 @@ impl Scene {
 			native_behaviors: Vec::new(),
 			scripts: Vec::new(),
 			linked_prefab: None,
+			foliage_instance: None,
 			animation: None,
 			animator: None,
 			interactable: None,
@@ -732,6 +736,7 @@ impl Scene {
 				native_behaviors: entry.native_behaviors.clone(),
 				scripts: entry.scripts.clone(),
 				linked_prefab: entry.linked_prefab.clone(),
+				foliage_instance: entry.foliage_instance,
 				animation: entry.animation.clone(),
 				animator: entry.animator.clone(),
 				interactable: entry.interactable.clone(),
@@ -894,6 +899,7 @@ impl Scene {
 			}
 		}
 		entry.linked_prefab = source_metadata.linked_prefab;
+		entry.foliage_instance = source_metadata.foliage_instance;
 		entry.animation = source_metadata.animation;
 		entry.animator = source_metadata.animator;
 		entry.character_controller = source_metadata.character_controller;

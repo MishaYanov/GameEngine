@@ -11,8 +11,12 @@ mod assets;
 pub(crate) mod audio_audition;
 #[path = "editor/documents.rs"]
 pub(crate) mod documents;
+#[path = "editor/foliage.rs"]
+pub(crate) mod foliage;
 #[path = "prefab_sources.rs"]
 pub(crate) mod prefab_sources;
+#[path = "editor/project_object_index.rs"]
+pub(crate) mod project_object_index;
 #[path = "prop_preview.rs"]
 pub(crate) mod prop_preview;
 #[path = "editor/recovery.rs"]
@@ -21,15 +25,28 @@ pub(crate) mod recovery;
 pub(crate) mod scene_verification;
 #[path = "editor/scene_warming.rs"]
 pub(crate) mod scene_warming;
+#[path = "editor/world_canopy.rs"]
+pub(crate) mod world_canopy;
+#[path = "editor/world_edit.rs"]
+pub(crate) mod world_edit;
+#[path = "editor/world_grid.rs"]
+pub(crate) mod world_grid;
+#[path = "editor/world_trail.rs"]
+pub(crate) mod world_trail;
 
 use crate::project_location::ProjectLocation;
 use assets::PendingAsset;
 pub use assets::{AssetCompletion, AssetTicket};
 use bridge::editor::{EditorCommandDto as Command, EditorCommandRequest, EditorSnapshotDto};
 use documents::{
-	load_project_documents, read_bounded, read_editor_scene, read_project_with_fingerprint,
+	load_project_documents, read_bounded, read_project_with_fingerprint,
 	read_scene_with_fingerprint, resolve_existing, SavedFiles,
 };
+#[cfg(not(feature = "native-examples"))]
+pub(crate) use gameplay_catalog as project_gameplay;
+use gameplay_catalog::project_scripts::ScriptSource;
+#[cfg(feature = "native-examples")]
+pub(crate) use native_game_examples as project_gameplay;
 use runtime::scene_catalog::SceneId;
 use runtime::{
 	asset_jobs::{AssetJobError, AssetJobId, AssetJobLimits},
@@ -66,6 +83,7 @@ pub struct EditorWorkspace {
 	// A pause and resume may both finish before the native worker next wakes.
 	pub(crate) camera_capture_epoch: u64,
 	agent_proposals: agent_proposals::AgentProposals,
+	project_object_index: Arc<std::sync::Mutex<project_object_index::ProjectObjectIndex>>,
 	pub(crate) animation_preview: Option<crate::animation_preview::AnimationPreview>,
 	pub(crate) animation_preview_request: u64,
 	pub(crate) clip_timeline_drafts: crate::animation_preview::timeline::ClipTimelineDrafts,
@@ -156,7 +174,10 @@ impl EditorWorkspace {
 		let saved_files = SavedFiles::new(manifest_fingerprint, documents.fingerprints);
 		let backend = runtime::EngineBuilder::new(scene, project)
 			.with_scenes(documents.scenes)
-			.module_resolver(gameplay_catalog::project_resolver(&asset_root, gameplay_catalog::project_scripts::ScriptSource::Rust))
+			.module_resolver(project_gameplay::project_resolver(
+				&asset_root,
+				ScriptSource::Rust,
+			))
 			.animation_resolver(animation_resolver(&asset_root))
 			.input_actions_resolver(input_actions_resolver(&asset_root))
 			.control_graph_resolver(control_graph_resolver(&asset_root))
@@ -204,7 +225,10 @@ impl EditorWorkspace {
 		let saved_files = SavedFiles::new(manifest_fingerprint, documents.fingerprints);
 		let backend = runtime::EngineBuilder::new(scene, project)
 			.with_scenes(documents.scenes)
-			.module_resolver(gameplay_catalog::project_resolver(&asset_root, gameplay_catalog::project_scripts::ScriptSource::Rust))
+			.module_resolver(project_gameplay::project_resolver(
+				&asset_root,
+				ScriptSource::Rust,
+			))
 			.animation_resolver(animation_resolver(&asset_root))
 			.input_actions_resolver(input_actions_resolver(&asset_root))
 			.control_graph_resolver(control_graph_resolver(&asset_root))
@@ -457,19 +481,14 @@ impl EditorWorkspace {
 					.into(),
 			);
 		}
-		let disk = ProjectData::load(&self.project_path)?;
-		if disk != *session.project() {
-			return Err("Project settings changed on disk; reload before building".into());
+		let (project, fingerprint) =
+			read_project_with_fingerprint(&self.project_path, "prepare_build_project")?;
+		if Some(fingerprint) != self.saved_files.manifest {
+			return Err("Project settings changed on disk. Reload before building.".into());
 		}
-		for entry in disk.scenes.iter() {
-			let scene = resolve_existing(&self.asset_root, entry.asset_path())?;
-			let document = self.backend.session().scene_document(entry.id())?;
-			let disk_scene = read_editor_scene(&scene, "prepare_build_scene")?;
-			if disk_scene != *document {
-				return Err("Project scene changed on disk; reload before building".into());
-			}
-		}
-		compiler::prepare_project(&disk, &self.asset_root)
+		let prepared = compiler::prepare_project(&project, &self.asset_root)?;
+		prepared.verify_saved_scenes(|path| self.saved_files.scene(path))?;
+		Ok(prepared)
 	}
 
 	pub fn check_revision(&self, revision: u64) -> Result<(), String> {
@@ -504,6 +523,7 @@ impl EditorWorkspace {
 			prefab_source_drafts: Default::default(),
 			asset_sources: Default::default(),
 			agent_proposals: Default::default(),
+			project_object_index: Default::default(),
 			generation: NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed),
 			scene_verification_gate: Default::default(),
 			camera_capture_epoch: 0,

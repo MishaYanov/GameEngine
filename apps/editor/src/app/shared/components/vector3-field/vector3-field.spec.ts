@@ -74,7 +74,7 @@ describe('Vector3Field', () => {
         expect(x().value).toBe('9');
     });
 
-    it('shows concise resting values while editing and emitting full precision', async () => {
+    it('shows at most two decimals and submits only explicit edits at full precision', async () => {
         const value = 180.00000265910896;
         const edited = -179.123456789;
         fixture.componentRef.setInput('compactNumbers', true);
@@ -84,15 +84,19 @@ describe('Vector3Field', () => {
         expect(field.value).toBe('180');
         expect(field.title).toBe(String(value));
         const display = [...(fixture.nativeElement as HTMLElement).querySelectorAll('input')].map(input => input.value);
-        expect(display.every(number => number.length <= 8)).toBe(true);
-        expect(Number(display[1])).not.toBe(0);
+        expect(display).toEqual(['180', '-3.12e-17', '6.01e20']);
 
         const values: Vector3Change[] = [];
         fixture.componentInstance.valueChanged.subscribe(change => values.push(change));
         field.focus();
         await fixture.whenStable();
-        expect(field.value).toBe(String(value));
+        expect(field.value).toBe('180');
+        field.blur();
+        await fixture.whenStable();
         expect(values).toEqual([]);
+        expect(field.title).toBe(String(value));
+
+        field.focus();
 
         field.value = String(edited);
         field.dispatchEvent(new Event('input'));
@@ -102,8 +106,53 @@ describe('Vector3Field', () => {
         expect(field.value).toBe(String(edited));
         field.blur();
         await fixture.whenStable();
-        expect(field.value).toBe('-179.123');
+        expect(field.value).toBe('-179.12');
         expect(field.title).toBe(String(edited));
+    });
+
+    it('keeps the focused number read-only during a temporary edit lock', async () => {
+        const field = x();
+        field.focus();
+        fixture.componentRef.setInput('disabled', true);
+        await fixture.whenStable();
+        expect(document.activeElement).toBe(field);
+        expect(field.readOnly).toBe(true);
+        expect(field.matches(':disabled')).toBe(false);
+        const siblings = [...(fixture.nativeElement as HTMLElement).querySelectorAll('input')].slice(1);
+        expect(siblings.every(input => input.matches(':disabled'))).toBe(true);
+
+        fixture.componentRef.setInput('disabled', false);
+        await fixture.whenStable();
+        expect(document.activeElement).toBe(field);
+        expect(field.readOnly).toBe(false);
+    });
+
+    it('keeps the input focused for repeated keyboard commits', async () => {
+        const changes: Vector3Change[] = [];
+        const committed = vi.fn();
+        fixture.componentInstance.valueChanged.subscribe(value => {
+            changes.push(value);
+            fixture.componentRef.setInput('value', [value.value, 2, 3]);
+        });
+        fixture.componentInstance.editCommitted.subscribe(committed);
+        fixture.componentRef.setInput('compactNumbers', true);
+        await fixture.whenStable();
+
+        const field = x();
+        field.focus();
+        for (const [typed, shown] of [['2.3456', '2.35'], ['-6.7852', '-6.79']]) {
+            field.value = typed;
+            field.dispatchEvent(new Event('input', {bubbles: true}));
+            await fixture.whenStable();
+            expect(document.activeElement).toBe(field);
+            field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+            await fixture.whenStable();
+            expect(document.activeElement).toBe(field);
+            expect(field.value).toBe(shown);
+        }
+        field.blur();
+        expect(changes).toEqual([{axis: 0, value: 2.3456}, {axis: 0, value: -6.7852}]);
+        expect(committed).toHaveBeenCalledTimes(2);
     });
 
     it('opts into an accessible link toggle and keeps it disabled with the field', async () => {

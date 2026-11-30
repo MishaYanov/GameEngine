@@ -233,14 +233,14 @@ impl Engine {
 		})
 	}
 
-
 	/// Resolve and validate a proposed property edit without installing it.
 	pub fn preview_scene_property_batch(
 		&self,
 		expected_revision: u64,
 		commands: Vec<crate::command::EditorCommandDto>,
 	) -> Result<SceneData, String> {
-		self.session.prepare_scene_property_batch(expected_revision, commands)
+		self.session
+			.prepare_scene_property_batch(expected_revision, commands)
 	}
 
 	/// Install a reviewed scene-local edit batch as one journal event and Undo.
@@ -249,7 +249,57 @@ impl Engine {
 		expected_revision: u64,
 		commands: Vec<crate::command::EditorCommandDto>,
 	) -> Result<CommandReceipt, BackendError> {
-		self.mutate_session(|session| session.apply_scene_property_batch(expected_revision, commands))
+		self.mutate_session(|session| {
+			session.apply_scene_property_batch(expected_revision, commands)
+		})
+	}
+
+	/// Apply a native-reviewed foliage preview as one authoring history entry.
+	pub fn apply_world_canopy(
+		&mut self,
+		expected_revision: u64,
+		world: &crate::scene_catalog::SceneId,
+		source: crate::project::WorldCanopySource,
+		asset: Option<&crate::asset_catalog::PersistentAsset>,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| {
+			session.apply_world_canopy(expected_revision, world, source, asset)
+		})
+	}
+
+	pub fn apply_world_clear(
+		&mut self,
+		expected_revision: u64,
+		draft: &crate::editor::world_edit::WorldClearDraft,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.apply_world_clear(expected_revision, draft))
+	}
+
+	pub fn apply_foliage(
+		&mut self,
+		expected_revision: u64,
+		plan: crate::editor::foliage::FoliagePlan,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.apply_foliage(expected_revision, plan))
+	}
+
+	/// Add or regenerate a trail as one authoring history entry.
+	pub fn apply_world_trail(
+		&mut self,
+		expected_revision: u64,
+		draft: &crate::editor::trail::TrailDraft,
+		asset: &crate::asset_catalog::PersistentAsset,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.apply_world_trail(expected_revision, draft, asset))
+	}
+
+	/// Register checked grid files as one authoring history entry.
+	pub fn apply_world_grid(
+		&mut self,
+		expected_revision: u64,
+		draft: &crate::project::WorldGridDraft,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.apply_world_grid(expected_revision, draft))
 	}
 
 	pub fn replace_document(&mut self, data: SceneData) -> Result<CommandReceipt, BackendError> {

@@ -1,0 +1,90 @@
+<details #panel (keydown.escape)="cancel()" (toggle)="loadAssets(panel.open)">
+    <summary>Foliage</summary>
+    <fieldset [disabled]="!!pending()" class="brush">
+        <legend>Brush at the marked point</legend>
+        <label>Tool
+            <select #tool (change)="mode.set(tool.value === 'erase' ? 'erase' : 'paint')" [value]="mode()">
+                <option value="paint">Paint</option>
+                <option value="erase">Erase</option>
+            </select>
+        </label>
+        <label>Radius (m)<input #radius (input)="setNumber('radius', radius.valueAsNumber)" [value]="brush().radius"
+                                max="250" min="1"
+                                type="number"></label>
+        @if (mode() === 'paint') {
+            <label>Count<input #count (input)="setNumber('count', count.valueAsNumber)" [value]="brush().count"
+                               max="500" min="1"
+                               type="number"></label>
+            <label>Spacing (m)<input #spacing (input)="setNumber('spacing', spacing.valueAsNumber)"
+                                     [value]="brush().spacing" min="0.1" step="0.1"
+                                     type="number"></label>
+            <label>Seed<input #seed (input)="setNumber('seed', seed.valueAsNumber)" [value]="brush().seed"
+                              max="4294967295" min="0"
+                              type="number"></label>
+            <label class="checkbox"><input #trunk (change)="setTrunkCollider(trunk.checked)"
+                                           [checked]="brush().trunkCollider"
+                                           type="checkbox"> Trunk collider</label>
+            <label>Min scale<input #minScale (input)="setNumber('minScale', minScale.valueAsNumber)"
+                                   [value]="brush().minScale" min="0.05" step="0.05"
+                                   type="number"></label>
+            <label>Max scale<input #maxScale (input)="setNumber('maxScale', maxScale.valueAsNumber)"
+                                   [value]="brush().maxScale" min="0.05" step="0.05"
+                                   type="number"></label>
+            <label>Min yaw (°)<input #minYaw (input)="setNumber('minYaw', minYaw.valueAsNumber)"
+                                     [value]="brush().minYaw" max="360" min="-360"
+                                     type="number"></label>
+            <label>Max yaw (°)<input #maxYaw (input)="setNumber('maxYaw', maxYaw.valueAsNumber)"
+                                     [value]="brush().maxYaw" max="360" min="-360"
+                                     type="number"></label>
+            <label class="wide">Model
+                <select #model (change)="modelToAdd.set(model.value)" [value]="modelToAdd()">
+                    <option value="">Choose a model…</option>
+                    @for (asset of models(); track getAssetIndex(asset)) {
+                        <option [value]="getAssetIndex(asset)">{{ asset.label }}</option>
+                    }
+                </select>
+            </label>
+            <button (click)="addModel()" [disabled]="!modelToAdd()" class="wide" type="button">Add to Palette</button>
+            @for (entry of palette(); track $index; let index = $index) {
+                <div class="wide palette-entry">
+                    <span [title]="label(entry)">{{ label(entry) }}</span>
+                    <label>Weight<input #value (input)="weight(index, value.valueAsNumber)" [value]="entry.weight"
+                                        max="100" min="1"
+                                        type="number"></label>
+                    <button (click)="removeModel(index)" [attr.aria-label]="'Remove ' + label(entry)" type="button">
+                        Remove
+                    </button>
+                </div>
+            }
+        }
+        <button (click)="preview()" [disabled]="mode() === 'paint' && !palette().length" class="wide" type="button">
+            Preview Stroke
+        </button>
+    </fieldset>
+    @if (pending(); as task) {
+        <p role="status">{{ task === 'catalog' ? 'Loading models…' : task === 'preview' ? 'Preparing preview…' : 'Applying stroke…' }}</p>
+    }
+    @if (review(); as selected) {
+        <div class="review">
+            <p role="status">{{ selected.preview.placements.length }} to place · {{ selected.preview.removals.length }}
+                to erase ·
+                {{ selected.preview.rejected }} rejected</p>
+            <button (click)="apply()" [disabled]="!!pending() ||
+                (!selected.preview.placements.length && !selected.preview.removals.length)" type="button">Apply Stroke
+            </button>
+            @if (selected.preview.placements.length) {
+                <button (click)="agentReviewRequested.emit(selected)" [disabled]="!!pending()" type="button">Review with
+                    Agent
+                </button>
+            }
+            <button (click)="cancel()" [disabled]="pending() === 'apply'" type="button">Discard Preview</button>
+        </div>
+    }
+    @if (error(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+    }
+    @if (result(); as message) {
+        <p role="status">{{ message }}</p>
+    }
+</details>
+

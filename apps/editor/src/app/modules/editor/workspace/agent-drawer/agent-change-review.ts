@@ -1,13 +1,29 @@
-import {Component, computed, DestroyRef, inject, input, output, signal, viewChild, type ElementRef} from '@angular/core';
+import {
+    Component,
+    computed,
+    DestroyRef,
+    type ElementRef,
+    inject,
+    input,
+    output,
+    signal,
+    viewChild
+} from '@angular/core';
 import {invoke} from '@tauri-apps/api/core';
 import type {Vec3} from '../../../../core/editor/editor.models';
+import type {FoliageReview, WorldTrail} from '../../../../core/editor/world-authoring.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {sceneInspectorSubject} from '../inspector-panel/inspector-subject';
 import {AgentAnswerActions} from './agent-answer-actions';
 import type {AgentSelectionContext} from './agent-selection-context';
 import {
-    interpretSceneEdit, parsePosition, type AgentOperation, type AgentProposal, type AgentTarget,
+    type AgentOperation,
+    type AgentProposal,
+    type AgentTarget,
+    interpretFoliageClearance,
+    interpretSceneEdit,
+    parsePosition,
 } from './agent-task.models';
 
 interface Scope {
@@ -50,6 +66,39 @@ export class AgentChangeReview {
     protected readonly operationKind = signal<AgentOperation['kind']>('move_by');
     protected readonly value = signal('');
     protected readonly lightName = signal('Point Light');
+    protected readonly world = signal('');
+    protected readonly trail = signal('');
+    protected readonly trailDistance = signal('10');
+    protected readonly selectedCells = signal<readonly string[]>([]);
+    protected readonly keepAssets = signal<readonly string[]>([]);
+    protected readonly keepSearch = signal('');
+    protected readonly requestedKeep = signal('');
+    protected readonly matchingAssets = computed(() => {
+        const query = this.keepSearch().trim().toLocaleLowerCase();
+        const nameQuery = query.length > 3 && query.endsWith('s') ? query.slice(0, -1) : query;
+        const selected = new Set(this.keepAssets());
+        if (!query && !selected.size) return [];
+        const models = (this.editor.modelAssets() ?? []).flatMap(model => model.asset_id && (!model.kind || model.kind === 'model')
+            ? [{...model, asset_id: model.asset_id}] : []);
+        return [
+            ...models.filter(model => selected.has(model.asset_id)),
+            ...models.filter(model => query && !selected.has(model.asset_id) &&
+                (model.name.toLocaleLowerCase().includes(nameQuery) || model.path.toLocaleLowerCase().includes(nameQuery) ||
+                    model.asset_id.toLocaleLowerCase() === query)).slice(0, 12),
+        ];
+    });
+    protected readonly canPreview = computed(() => {
+        const operation = this.operation();
+        return !!this.scope() && !this.pending() && !!operation && (operation.kind === 'create_point_light' || operation.kind === 'thin_foliage' ||
+            this.selection().some(key => this.matches().some(target => target.key === key && target.editable)));
+    });
+    private readonly trailsLoad = signal<{ scope: Scope; world: string; items: readonly WorldTrail[] } | null>(null);
+    protected readonly trails = computed(() => {
+        const load = this.trailsLoad();
+        return load && load.world === this.world() && this.inWorkspace(load.scope) ? load.items : [];
+    });
+    private readonly regions = computed(() => this.editor.snapshot()?.project?.world_regions ?? []);
+    protected readonly worlds = computed(() => [...new Set(this.regions().map(region => region.world))]);
     protected readonly pending = signal(false);
     protected readonly notice = signal<string | null>(null);
     protected readonly error = signal<string | null>(null);
@@ -79,8 +128,22 @@ export class AgentChangeReview {
             proposal.workspace_generation === scope.workspace_generation && proposal.revision === scope.revision &&
             proposal.scene_id === scope.scene_id;
     });
+    protected readonly cells = computed(() => this.regions().filter(region => region.world === this.world()));
     protected readonly operation = computed<AgentOperation | null>(() => {
         const kind = this.operationKind(), value = this.value().trim();
+        if (kind === 'place_foliage') return null;
+        if (kind === 'thin_foliage') {
+            const distance = Number(this.trailDistance());
+            const cellIds = this.selectedCells().filter(id => this.cells().some(cell => cell.scene === id));
+            const trail = this.trail();
+            return this.world() && cellIds.length && this.trails().some(item => item.object_key === trail)
+            && Number.isFinite(distance) && distance >= 0.05 && distance <= 64
+            && (!this.requestedKeep() || this.keepAssets().length)
+                ? {
+                    kind, world: this.world(), cell_ids: cellIds, trail_key: trail,
+                    within_metres: distance, keep_asset_ids: this.keepAssets()
+                } : null;
+        }
         if (kind === 'rename') {
             return value && [...value].length <= 128 && !/\p{Cc}/u.test(value)
                 ? {kind, name: value} : null;
@@ -92,11 +155,6 @@ export class AgentChangeReview {
         const name = this.lightName().trim();
         return name && [...name].length <= 128 && !/\p{Cc}/u.test(name) ? {kind, name, position: vector} : null;
     });
-    protected readonly canPreview = computed(() => {
-        const operation = this.operation();
-        return !!this.scope() && !this.pending() && !!operation && (operation.kind === 'create_point_light' ||
-            this.selection().some(key => this.matches().some(target => target.key === key && target.editable)));
-    });
 
     constructor() {
         this.destroy.onDestroy(() => this.discard(this.proposal()));
@@ -106,6 +164,18 @@ export class AgentChangeReview {
         if (!this.scope() || this.pending()) return;
         const panel = this.drawer()?.nativeElement;
         if (panel) panel.open = true;
+        const clearance = interpretFoliageClearance(prompt);
+        if (clearance) {
+            this.operationKind.set('thin_foliage');
+            this.resetReview();
+            this.trailDistance.set(String(clearance.distance));
+            this.requestedKeep.set(clearance.keep);
+            this.keepSearch.set(clearance.keep);
+            this.keepAssets.set([]);
+            await this.openFoliageScope();
+            this.notice.set('Choose the exact trail and affected cells before previewing.');
+            return;
+        }
         const draft = interpretSceneEdit(prompt, this.markedPoints());
         if (!draft) {
             this.notice.set('Choose an edit below or say “move this by 1, 0, 0” or “place a point light here”.');
@@ -135,11 +205,80 @@ export class AgentChangeReview {
         this.resetReview();
     }
 
+    async prepareFoliageReview(review: FoliageReview): Promise<void> {
+        const panel = this.drawer()?.nativeElement;
+        if (panel) panel.open = true;
+        const scope = this.scope();
+        const {expected_generation, expected_revision, ...draft} = review.request;
+        if (this.pending()) return;
+        if (!scope || scope.local !== review.workspaceGeneration || expected_revision !== scope.revision ||
+            expected_generation !== scope.workspace_generation || draft.scene_id !== scope.scene_id ||
+            draft.operation.kind !== 'paint' || !review.preview.placements.length) {
+            this.error.set('The brush preview is out of date. Preview the stroke again in World Map.');
+            return;
+        }
+        this.operationKind.set('place_foliage');
+        await this.previewOperation(scope, {
+            kind: 'place_foliage',
+            draft,
+            preview_hash: review.preview.preview_hash
+        }, []);
+        if (!this.destroy.destroyed && panel?.open) panel.querySelector('summary')?.focus();
+    }
+
     protected setKind(value: string): void {
-        if (value === 'rename' || value === 'move_by' || value === 'move_to' || value === 'create_point_light') {
+        if (value === 'thin_foliage') {
+            this.operationKind.set(value);
+            this.resetReview();
+            this.requestedKeep.set('');
+            void this.openFoliageScope();
+        } else if (value === 'rename' || value === 'move_by' || value === 'move_to' || value === 'create_point_light') {
             this.operationKind.set(value);
             this.resetReview();
         }
+    }
+
+    protected async chooseWorld(world: string): Promise<void> {
+        const scope = this.scope();
+        if (!scope || this.pending()) return;
+        this.resetReview();
+        this.world.set(world);
+        this.trail.set('');
+        this.selectedCells.set([]);
+        this.keepAssets.set([]);
+        this.trailsLoad.set(null);
+        if (!world) return;
+        await this.perform(async () => {
+            const [trails, assets] = await Promise.allSettled([
+                this.editor.listWorldTrails(world),
+                this.editor.assets(),
+            ]);
+            if (!this.current(scope) || this.world() !== world) return;
+            if (trails.status === 'rejected') throw trails.reason;
+            this.trailsLoad.set({scope, world, items: trails.value});
+            if (assets.status === 'rejected') throw assets.reason;
+        });
+    }
+
+    protected chooseTrail(key: string): void {
+        this.trail.set(key);
+        this.resetReview();
+    }
+
+    protected setTrailDistance(value: string): void {
+        this.trailDistance.set(value);
+        this.resetReview();
+    }
+
+    protected pickCell(id: string, checked: boolean): void {
+        this.selectedCells.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(value => value !== id));
+        this.resetReview();
+    }
+
+    protected pickKeepAsset(id: string, checked: boolean): void {
+        if (checked && this.keepAssets().length === 32) return;
+        this.keepAssets.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(value => value !== id));
+        this.resetReview();
     }
 
     protected setValue(value: string): void {
@@ -204,12 +343,26 @@ export class AgentChangeReview {
         if (opened) await this.find(target.key);
     }
 
+    protected foliageAssetName(id: string): string {
+        return this.editor.modelAssets()?.find(asset => asset.asset_id === id)?.name ?? id;
+    }
+
     protected async preview(): Promise<void> {
         const scope = this.scope(), operation = this.operation();
         if (!scope || !operation || !this.canPreview()) return;
+        const targets = operation.kind === 'create_point_light' || operation.kind === 'thin_foliage' ? [] : this.selection();
+        await this.previewOperation(scope, operation, targets);
+    }
+
+    private async openFoliageScope(): Promise<void> {
+        const active = this.scope()?.scene_id;
+        const currentWorld = this.regions().find(region => region.scene === active || region.world === active)?.world;
+        await this.chooseWorld(currentWorld ?? (this.worlds().length === 1 ? this.worlds()[0] : ''));
+    }
+
+    private async previewOperation(scope: Scope, operation: AgentOperation, targets: readonly string[]): Promise<void> {
         this.resetReview();
         const request_id = crypto.randomUUID();
-        const targets = operation.kind === 'create_point_light' ? [] : this.selection();
         await this.perform(async () => {
             const proposal = await invoke<AgentProposal>('editor_agent_preview_proposal', {request: {
                 workspace_generation: scope.workspace_generation, revision: scope.revision, request_id, targets, operation,

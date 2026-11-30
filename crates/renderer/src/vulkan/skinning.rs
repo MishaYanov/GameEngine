@@ -2,6 +2,7 @@
 //! fence is observed. Host-coherent writes occur only after that wait.
 use super::{RenderObject, VulkanBuffer, VulkanDevice, VulkanFrameError};
 use ash::{Device, vk};
+use std::collections::HashMap;
 
 pub(crate) const MAX_PALETTE_MATRICES: usize = 64 * 128;
 
@@ -42,9 +43,16 @@ pub(crate) struct PaletteStorage {
 	pub set: vk::DescriptorSet,
 	buffer: VulkanBuffer,
 	_layout: PaletteLayout,
-	data: Vec<[f32; 16]>,
+	data: PaletteData,
 	pub ranges: Vec<Option<(u32, u32)>>,
 }
+
+#[derive(Default)]
+struct PaletteData {
+	matrices: Vec<[f32; 16]>,
+	shared: HashMap<(usize, usize), (u32, u32)>,
+}
+
 impl PaletteStorage {
 	pub fn new(device: &VulkanDevice) -> Result<Self, VulkanFrameError> {
 		let buffer = VulkanBuffer::host_storage(device, (MAX_PALETTE_MATRICES * 64) as u64)?;
@@ -97,49 +105,31 @@ impl PaletteStorage {
 			set,
 			buffer,
 			_layout: layout,
-			data: Vec::new(),
+			data: PaletteData::default(),
 			ranges: Vec::new(),
 		})
 	}
 	pub fn matrix_count(&self) -> usize {
-		self.data.len()
+		self.data.matrices.len()
 	}
 	pub fn prepare(&mut self, objects: &[RenderObject<'_>]) -> Result<(), VulkanFrameError> {
 		self.data.clear();
 		self.ranges.clear();
-		let mut shared = std::collections::HashMap::new();
 		for object in objects {
 			let Some(palette) = object.skin_palette() else {
 				self.ranges.push(None);
 				continue;
 			};
-			if object.mesh().skin_buffer().is_none()
-				|| palette.is_empty()
-				|| palette.len() > 128
-				|| palette.iter().flatten().any(|v| !v.is_finite())
-			{
+			if object.mesh().skin_buffer().is_none() {
 				return Err(VulkanFrameError::Editor(
 					"Invalid skin palette or missing immutable influence buffer".into(),
 				));
 			}
-			let key = (palette.as_ptr() as usize, palette.len());
-			let range = if let Some(range) = shared.get(&key) {
-				*range
-			} else {
-				if self.data.len() + palette.len() > MAX_PALETTE_MATRICES {
-					return Err(VulkanFrameError::Editor(
-						"Frame skin palette budget exceeded".into(),
-					));
-				}
-				let range = (self.data.len() as u32, palette.len() as u32);
-				self.data.extend_from_slice(palette);
-				shared.insert(key, range);
-				range
-			};
+			let range = self.data.push(palette)?;
 			self.ranges.push(Some(range));
 		}
-		if !self.data.is_empty() {
-			self.buffer.write(&self.data)?;
+		if !self.data.matrices.is_empty() {
+			self.buffer.write(&self.data.matrices)?;
 		}
 		Ok(())
 	}
@@ -149,6 +139,43 @@ impl Drop for PaletteStorage {
 		unsafe {
 			self.device.destroy_descriptor_pool(self.pool, None);
 		}
+	}
+}
+
+impl PaletteData {
+	fn clear(&mut self) {
+		self.matrices.clear();
+		// Pointer identities are valid only within this preparation. The next
+		// frame may change or replace a palette at the same address.
+		self.shared.clear();
+	}
+
+	fn push(&mut self, palette: &[[f32; 16]]) -> Result<(u32, u32), VulkanFrameError> {
+		if palette.is_empty() || palette.len() > 128 {
+			return Err(VulkanFrameError::Editor(
+				"Invalid skin palette or missing immutable influence buffer".into(),
+			));
+		}
+		let key = (palette.as_ptr() as usize, palette.len());
+		if let Some(&range) = self.shared.get(&key) {
+			return Ok(range);
+		}
+		// Render objects borrow immutable palettes throughout preparation, so
+		// parts sharing this slice also share its validation and packed data.
+		if palette.iter().flatten().any(|value| !value.is_finite()) {
+			return Err(VulkanFrameError::Editor(
+				"Invalid skin palette or missing immutable influence buffer".into(),
+			));
+		}
+		if self.matrices.len() + palette.len() > MAX_PALETTE_MATRICES {
+			return Err(VulkanFrameError::Editor(
+				"Frame skin palette budget exceeded".into(),
+			));
+		}
+		let range = (self.matrices.len() as u32, palette.len() as u32);
+		self.matrices.extend_from_slice(palette);
+		self.shared.insert(key, range);
+		Ok(range)
 	}
 }
 

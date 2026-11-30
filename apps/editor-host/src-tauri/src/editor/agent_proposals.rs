@@ -1,9 +1,14 @@
 //! Prepare scoped authored changes from a small set of explicit Agent actions.
 
-use super::EditorWorkspace;
+use super::{foliage::FoliageRequest, EditorWorkspace};
 use bridge::editor::{EditorCommandDto as Command, TransformDto, TransformEditDto, TransformSpace};
 use glam::Vec3;
 use runtime::{
+	asset_catalog::AssetId,
+	editor::{
+		foliage::{FoliageDraft, FoliageOperation, FoliagePlacement},
+		world_edit::{WorldClearDraft, WorldClearPlan},
+	},
 	scene_catalog::SceneId,
 	scene_data::{EntityData, LightData, LightKind, SceneData},
 	EntityKey,
@@ -63,10 +68,30 @@ pub struct AgentProposalRequest {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum AgentSceneOperation {
-	MoveBy { delta: [f32; 3] },
-	MoveTo { position: [f32; 3] },
-	Rename { name: String },
-	CreatePointLight { name: String, position: [f32; 3] },
+	MoveBy {
+		delta: [f32; 3],
+	},
+	MoveTo {
+		position: [f32; 3],
+	},
+	Rename {
+		name: String,
+	},
+	CreatePointLight {
+		name: String,
+		position: [f32; 3],
+	},
+	PlaceFoliage {
+		draft: FoliageDraft,
+		preview_hash: String,
+	},
+	ThinFoliage {
+		world: SceneId,
+		cell_ids: Vec<SceneId>,
+		trail_key: EntityKey,
+		within_metres: f32,
+		keep_asset_ids: Vec<AssetId>,
+	},
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -76,6 +101,23 @@ pub struct AgentProposalPreview {
 	scene_id: SceneId,
 	request_id: String,
 	changes: Vec<AgentSceneChange>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	world_clear: Option<AgentWorldClearPreview>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	foliage_placement: Option<AgentFoliagePlacement>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct AgentFoliagePlacement {
+	placements: Vec<FoliagePlacement>,
+	rejected: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct AgentWorldClearPreview {
+	trail_key: EntityKey,
+	#[serde(flatten)]
+	plan: WorldClearPlan,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -125,8 +167,14 @@ pub(crate) struct AgentPreviewMovement {
 struct PreparedProposal {
 	movements: Vec<AgentPreviewMovement>,
 	request: AgentProposalRequest,
-	commands: Vec<Command>,
+	edit: PreparedEdit,
 	preview: AgentProposalPreview,
+}
+
+enum PreparedEdit {
+	SceneProperties(Vec<Command>),
+	ClearFoliage(WorldClearDraft),
+	PlaceFoliage(FoliageRequest, String),
 }
 
 enum FinishedProposal {
@@ -227,6 +275,85 @@ impl EditorWorkspace {
 		}
 
 		let session = self.backend.session();
+		if let AgentSceneOperation::PlaceFoliage {
+			draft,
+			preview_hash,
+		} = &request.operation
+		{
+			if !request.targets.is_empty()
+				|| !matches!(draft.operation, FoliageOperation::Paint { .. })
+			{
+				return Err(
+					"Review a paint stroke with approved palette assets to place foliage".into(),
+				);
+			}
+			let foliage_request = FoliageRequest {
+				draft: draft.clone(),
+				expected_revision: request.revision,
+				expected_generation: request.workspace_generation,
+			};
+			let reviewed = self.review_foliage(&foliage_request, preview_hash)?;
+			if reviewed.plan.placements.is_empty() {
+				return Err("This stroke has no reviewed placements".into());
+			}
+			let preview = AgentProposalPreview {
+				workspace_generation: self.generation,
+				revision: request.revision,
+				scene_id: session.active_scene_id().clone(),
+				request_id: request.request_id.clone(),
+				changes: Vec::new(),
+				world_clear: None,
+				foliage_placement: Some(AgentFoliagePlacement {
+					placements: reviewed.plan.placements,
+					rejected: reviewed.plan.rejected,
+				}),
+			};
+			let edit = PreparedEdit::PlaceFoliage(foliage_request, preview_hash.clone());
+			return Ok(self.remember_agent_preview(request, preview, Vec::new(), edit));
+		}
+		if let AgentSceneOperation::ThinFoliage { trail_key, .. } = &request.operation {
+			if !request.targets.is_empty() {
+				return Err("Choose exact world cells and one trail to thin foliage".into());
+			}
+			let draft = self.agent_foliage_clearance(&request.operation)?;
+			let plan = session.preview_world_clear(request.revision, &draft)?;
+			if plan.cells.is_empty() {
+				return Err(
+					"The chosen cells contain no removable foliage along this trail".into(),
+				);
+			}
+			let movements = plan
+				.cells
+				.iter()
+				.filter(|cell| &cell.scene_id == session.active_scene_id())
+				.flat_map(|cell| &cell.removals)
+				.take(128)
+				.map(|removal| AgentPreviewMovement {
+					key: removal.object_key.clone(),
+					start: None,
+					end: Vec3::from_array(removal.position),
+				})
+				.collect();
+			let preview = AgentProposalPreview {
+				workspace_generation: self.generation,
+				revision: request.revision,
+				scene_id: session.active_scene_id().clone(),
+				request_id: request.request_id.clone(),
+				changes: Vec::new(),
+				world_clear: Some(AgentWorldClearPreview {
+					trail_key: trail_key.clone(),
+					plan,
+				}),
+				foliage_placement: None,
+			};
+			return Ok(self.remember_agent_preview(
+				request,
+				preview,
+				movements,
+				PreparedEdit::ClearFoliage(draft),
+			));
+		}
+
 		let document = session.authored_document();
 		let targets = SceneTargets::new(&document);
 		let creating = matches!(
@@ -286,17 +413,66 @@ impl EditorWorkspace {
 			scene_id: session.active_scene_id().clone(),
 			request_id: request.request_id.clone(),
 			changes,
+			world_clear: None,
+			foliage_placement: None,
 		};
+		Ok(self.remember_agent_preview(
+			request,
+			preview,
+			movements,
+			PreparedEdit::SceneProperties(commands),
+		))
+	}
+
+	fn agent_foliage_clearance(
+		&self,
+		operation: &AgentSceneOperation,
+	) -> Result<WorldClearDraft, String> {
+		let AgentSceneOperation::ThinFoliage {
+			world,
+			cell_ids,
+			trail_key,
+			within_metres,
+			keep_asset_ids,
+		} = operation
+		else {
+			return Err("This Agent operation requires an explicit trail and cells".into());
+		};
+		if !(0.05..=64.).contains(within_metres) {
+			return Err("Use a distance of 0.05–64 m from the trail centerline".into());
+		}
+		let (_, trail) = self
+			.world_trail_recipes(world)?
+			.into_iter()
+			.find(|(key, _)| key == trail_key)
+			.ok_or("Choose an existing trail from this world")?;
+		trail.validate()?;
+		Ok(WorldClearDraft {
+			world: world.clone(),
+			points_xz: trail.points.into_iter().map(|[x, _, z]| [x, z]).collect(),
+			width_metres: within_metres * 2.,
+			cell_ids: Some(cell_ids.clone()),
+			keep_asset_ids: keep_asset_ids.clone(),
+		})
+	}
+
+	fn remember_agent_preview(
+		&mut self,
+		request: AgentProposalRequest,
+		preview: AgentProposalPreview,
+		movements: Vec<AgentPreviewMovement>,
+		edit: PreparedEdit,
+	) -> AgentProposalPreview {
 		let cache = &mut self.agent_proposals;
 		if let Some(replaced) = cache.prepared.replace(PreparedProposal {
 			movements,
 			request,
-			commands,
+			edit,
 			preview: preview.clone(),
 		}) {
 			cache.finish(FinishedProposal::Discarded(replaced.request.request_id));
 		}
-		Ok(preview)
+		preview
 	}
 
 	pub(crate) fn agent_preview_movements(&self) -> &[AgentPreviewMovement] {
@@ -363,15 +539,53 @@ impl EditorWorkspace {
 		if session.active_scene_id() != &prepared.preview.scene_id {
 			return Err("The active scene changed. Preview the new scene before applying".into());
 		}
-		let receipt = self
-			.backend
-			.apply_scene_property_batch(prepared.request.revision, prepared.commands.clone())
-			.map_err(|error| error.to_string())?;
+		let changed = prepared.preview.foliage_placement.as_ref().map_or_else(
+			|| {
+				prepared.preview.world_clear.as_ref().map_or_else(
+					|| prepared.preview.changes.len(),
+					|clearance| {
+						clearance
+							.plan
+							.cells
+							.iter()
+							.map(|cell| cell.removals.len())
+							.sum()
+					},
+				)
+			},
+			|placement| placement.placements.len(),
+		);
+		let revision = prepared.request.revision;
+		let receipt = match &prepared.edit {
+			PreparedEdit::SceneProperties(commands) => self
+				.backend
+				.apply_scene_property_batch(revision, commands.clone())
+				.map_err(|error| error.to_string())?,
+			PreparedEdit::PlaceFoliage(request, hash) => {
+				let request = request.clone();
+				let hash = hash.clone();
+				self.apply_foliage_receipt(&request, &hash)?
+			}
+			PreparedEdit::ClearFoliage(draft) => {
+				let current = self.agent_foliage_clearance(&prepared.request.operation)?;
+				if draft != &current {
+					return Err(
+						"The trail changed. Start a new foliage preview before applying".into(),
+					);
+				}
+				self.backend
+					.apply_world_clear(revision, &current)
+					.map_err(|error| error.to_string())?
+			}
+		};
 		let applied = AgentProposalReceipt {
 			request_id: approval.request_id,
 			revision: receipt.revision,
-			changed: prepared.preview.changes.len(),
+			changed,
 		};
+		if receipt.changes.topology_changed || receipt.changes.full_resync {
+			self.cache_bounds();
+		}
 		let cache = &mut self.agent_proposals;
 		cache.prepared = None;
 		cache.finish(FinishedProposal::Applied(applied.clone()));
@@ -417,6 +631,9 @@ impl AgentSceneOperation {
 				light.position = *position;
 				Ok(vec![Command::UpsertLight { light }])
 			}
+			Self::ThinFoliage { .. } | Self::PlaceFoliage { .. } => {
+				Err("Preview this operation through the world clearance planner".into())
+			}
 			Self::Rename { name } => {
 				if targets.len() != 1 {
 					return Err("Choose exactly one object to rename".into());
@@ -436,7 +653,10 @@ impl AgentSceneOperation {
 								std::array::from_fn(|i| authored.position[i] + delta[i])
 							}
 							Self::MoveTo { position } => *position,
-							Self::Rename { .. } | Self::CreatePointLight { .. } => {
+							Self::Rename { .. }
+							| Self::CreatePointLight { .. }
+							| Self::ThinFoliage { .. }
+							| Self::PlaceFoliage { .. } => {
 								unreachable!("non-movement operations are handled above")
 							}
 						};
@@ -461,7 +681,7 @@ impl AgentSceneOperation {
 	}
 }
 
-struct SceneTargets<'a> {
+pub(super) struct SceneTargets<'a> {
 	scene: &'a SceneData,
 	entities: HashMap<&'a str, &'a EntityData>,
 	folders: HashMap<&'a str, &'a runtime::scene_data::FolderRecord>,
@@ -469,7 +689,7 @@ struct SceneTargets<'a> {
 }
 
 impl<'a> SceneTargets<'a> {
-	fn new(scene: &'a SceneData) -> Self {
+	pub(super) fn new(scene: &'a SceneData) -> Self {
 		let entities = scene
 			.entities
 			.iter()
@@ -595,7 +815,7 @@ impl<'a> SceneTargets<'a> {
 		})
 	}
 
-	fn path(&self, mut entity: &'a EntityData) -> String {
+	pub(super) fn path(&self, mut entity: &'a EntityData) -> String {
 		let mut segments = vec![entity.name.as_str()];
 		while let Some(parent) = entity.parent.as_ref() {
 			if segments.len() >= MAX_RESULT_PATH_SEGMENTS {

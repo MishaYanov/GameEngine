@@ -249,6 +249,11 @@ impl WindowRenderer {
 		self.lighting.set_ambient(ambient)
 	}
 
+	/// Estimate linear RGB light reaching a forward-facing aperture at the given eye position.
+	pub fn aperture_light(&self, eye: [f32; 3], target: [f32; 3]) -> [f32; 3] {
+		self.lighting.aperture_light(eye, target)
+	}
+
 	/// Configure height and distance fog for the active scene.
 	pub fn set_fog(&mut self, fog: Option<Fog>) -> Result<(), String> {
 		self.lighting.set_fog(fog)

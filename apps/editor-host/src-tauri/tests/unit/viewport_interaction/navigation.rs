@@ -235,6 +235,99 @@ fn scene_right_drag_and_fly_keys_continue_to_control_the_camera() {
 }
 
 #[test]
+fn scene_fly_accepts_keys_already_held_when_right_button_takes_focus() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut controller = controller(&mut workspace);
+	let point = [320.0, 260.0];
+	let initial = controller.camera.position();
+	let direction = controller.camera.forward();
+
+	controller.seed_fly_keys(["KeyW".into()]);
+	assert!(!controller.needs_camera_tick());
+	focus_keyboard(&mut controller, &mut workspace);
+	send(
+		&mut controller,
+		&mut workspace,
+		event("pointer_down", point, Some("right")),
+	);
+	controller.seed_fly_keys(["KeyW".into()]);
+
+	assert!(!controller.tracking_context_press());
+	assert!(controller.needs_camera_tick());
+	controller.camera_tick(0.05);
+	let traveled = controller.camera.position() - initial;
+	assert!(traveled.abs_diff_eq(direction * 0.25, 1.0e-5));
+
+	let mut up = key("KeyW");
+	up.kind = "key_up".into();
+	send(&mut controller, &mut workspace, up);
+	assert!(!controller.needs_camera_tick());
+	send(
+		&mut controller,
+		&mut workspace,
+		event("pointer_up", point, Some("right")),
+	);
+	assert!(controller.take_context_click().is_none());
+	assert!(!controller.captured());
+
+	send(
+		&mut controller,
+		&mut workspace,
+		event("pointer_down", point, Some("right")),
+	);
+	controller.seed_fly_keys(["KeyD".into()]);
+	controller
+		.set_keyboard_focus(false, &mut workspace)
+		.unwrap();
+	assert!(!controller.needs_camera_tick());
+	assert!(!controller.captured());
+}
+
+#[test]
+fn scene_fly_shift_accelerates_after_a_continuous_hold_and_resets_at_idle() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut controller = controller(&mut workspace);
+	focus_keyboard(&mut controller, &mut workspace);
+	send(
+		&mut controller,
+		&mut workspace,
+		event("pointer_down", [320.0, 260.0], Some("right")),
+	);
+	controller.seed_fly_keys(["KeyW".into(), "ShiftLeft".into()]);
+
+	let displacement = |controller: &mut ViewportInteraction| {
+		let before = controller.camera.position();
+		controller.camera_tick(0.05);
+		controller.camera.position().distance(before)
+	};
+	let initial_boost = displacement(&mut controller);
+	assert!((initial_boost - 0.75).abs() < 1.0e-5);
+	for _ in 0..17 {
+		controller.camera_tick(0.05);
+	}
+	let ramp = displacement(&mut controller);
+	assert!(ramp > 0.75 && ramp < 1.5);
+	for _ in 0..6 {
+		controller.camera_tick(0.05);
+	}
+	assert!((displacement(&mut controller) - 1.5).abs() < 1.0e-5);
+
+	let mut stationary = key("KeyW");
+	stationary.kind = "key_up".into();
+	send(&mut controller, &mut workspace, stationary);
+	assert!(!controller.needs_camera_tick());
+	send(&mut controller, &mut workspace, key("KeyW"));
+	assert!((displacement(&mut controller) - 0.75).abs() < 1.0e-5);
+
+	let mut release = key("ShiftLeft");
+	release.kind = "key_up".into();
+	send(&mut controller, &mut workspace, release);
+	assert!((displacement(&mut controller) - 0.25).abs() < 1.0e-5);
+}
+
+#[test]
 fn scene_context_menu_discards_long_outside_modified_stale_and_play_input() {
 	let fixture = Fixture::new(1);
 	let mut workspace = fixture.open();

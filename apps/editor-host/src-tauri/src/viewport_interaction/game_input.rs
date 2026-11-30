@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 
 use super::*;
-use gameplay_catalog::cinder_oath::{CinderProgress, Phase};
+#[cfg(feature = "native-examples")]
+use native_game_examples::cinder_oath::{CinderProgress, Phase};
 use runtime::MouseButton;
 
 /// Identity established by a successful native grab. Every sample retains it until release.
@@ -99,12 +100,18 @@ impl GameCameraCapture {
 	}
 }
 
+#[cfg(feature = "native-examples")]
 fn cinder_finished(workspace: &EditorWorkspace) -> bool {
 	workspace
 		.backend
 		.session()
 		.play_progress::<CinderProgress>()
 		.is_some_and(|progress| matches!(progress.phase(), Phase::Victory | Phase::Defeat))
+}
+
+#[cfg(not(feature = "native-examples"))]
+fn cinder_finished(_workspace: &EditorWorkspace) -> bool {
+	false
 }
 
 impl ViewportInteraction {
@@ -114,8 +121,13 @@ impl ViewportInteraction {
 		self.game_status_revision =
 			Some((workspace.generation, workspace.backend.session().revision()));
 		let status = workspace.backend.play_status();
-		if self.game_status != status {
+		if status.is_none() {
+			self.update_region_streaming(None);
+		}
+		let focus_position = workspace.backend.session().streaming_focus();
+		if self.game_status != status || self.focus_position != focus_position {
 			self.game_status = status;
+			self.focus_position = focus_position;
 			self.changed();
 		}
 	}
@@ -275,6 +287,7 @@ impl ViewportInteraction {
 
 	/// Cinder Oath's legacy profile gives captured left-click the same
 	/// attack action as its keyboard binding, matching the standalone Player.
+	#[cfg(feature = "native-examples")]
 	fn cinder_attack_key(&self, workspace: &EditorWorkspace) -> Option<runtime::Key> {
 		let session = workspace.backend.session();
 		if !self.captured_primary_held
@@ -292,6 +305,11 @@ impl ViewportInteraction {
 			.iter()
 			.find(|binding| binding.id == "attack")
 			.map(|binding| binding.key)
+	}
+
+	#[cfg(not(feature = "native-examples"))]
+	fn cinder_attack_key(&self, _workspace: &EditorWorkspace) -> Option<runtime::Key> {
+		None
 	}
 
 	#[cfg(windows)]

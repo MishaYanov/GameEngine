@@ -1,0 +1,84 @@
+:host {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.search, .matches li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.search {
+  flex-wrap: wrap;
+}
+
+.search input {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+}
+
+button, input {
+  min-block-size: 1.875rem;
+  border: 1px solid var(--color-border);
+  border-radius: .25rem;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text);
+  background: var(--color-control);
+  font: inherit;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:not(:disabled):hover {
+  background: var(--color-control-hover);
+}
+
+button:disabled {
+  color: var(--color-text-disabled);
+}
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: -2px;
+}
+
+p {
+  margin: var(--space-2) 0 0;
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+.matches {
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+  max-block-size: 10rem;
+  overflow: auto;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+}
+
+.matches .result {
+  display: grid;
+  justify-items: start;
+  flex: 1;
+  min-inline-size: 0;
+  text-align: start;
+}
+
+.result small {
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+}

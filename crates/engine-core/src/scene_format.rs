@@ -61,6 +61,8 @@ struct StoredEntity {
 	components: Vec<ComponentRecord>,
 	#[serde(default)]
 	linked_prefab: Option<crate::linked_prefab::LinkedPrefabInstance>,
+	#[serde(default)]
+	foliage_instance: Option<crate::scene_data::FoliageInstance>,
 }
 impl StoredEntity {
 	fn into_entity(self) -> Result<EntityData, String> {
@@ -78,6 +80,7 @@ impl StoredEntity {
 		entity.active = self.active;
 		entity.component_ids = ids;
 		entity.linked_prefab = self.linked_prefab;
+		entity.foliage_instance = self.foliage_instance;
 		Ok(entity)
 	}
 }
@@ -279,6 +282,9 @@ impl Serialize for StoredEntityRef<'_> {
 		}
 		if let Some(link) = &entity.linked_prefab {
 			map.serialize_entry("linked_prefab", link)?;
+		}
+		if let Some(marker) = &entity.foliage_instance {
+			map.serialize_entry("foliage_instance", marker)?;
 		}
 		map.serialize_entry("components", &entity.component_records())?;
 		map.end()

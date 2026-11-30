@@ -79,7 +79,9 @@ export class SceneLightsDialog {
     protected readonly dialogConfig = {width: '32rem'};
     protected readonly lights = computed(() => this.editor.document()?.lights ?? []);
     protected readonly lightOptions = computed<readonly SearchPickerOption[]>(() => this.lights().map(light => ({
-        id: light.key, label: light.name, description: light.kind === 'point' ? 'Point light' : 'Directional light',
+        id: light.key,
+        label: light.name,
+        description: light.kind === 'point' ? 'Point light' : 'Sun (directional light)',
     })));
     private readonly parsed = computed<Light | null>(() => {
         const draft = this.draft();
@@ -132,6 +134,12 @@ export class SceneLightsDialog {
 
     protected updateScalar(field: ScalarField, value: string): void {
         this.draft.update(light => light && {...light, [field]: value});
+    }
+
+    protected updateKind(kind: string): void {
+        if (kind === 'point' || kind === 'directional') {
+            this.draft.update(light => light && {...light, kind});
+        }
     }
 
     protected updateName(name: string): void {

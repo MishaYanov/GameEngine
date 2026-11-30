@@ -1,0 +1,33 @@
+section {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.status {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.stale {
+  color: var(--color-info);
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+button {
+  justify-self: start;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1);
+  color: var(--color-text);
+  background: var(--color-control);
+  font: inherit;
+}
+
+button:disabled {
+  color: var(--color-text-disabled);
+}

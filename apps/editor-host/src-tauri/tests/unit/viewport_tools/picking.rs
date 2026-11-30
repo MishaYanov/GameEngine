@@ -13,26 +13,34 @@ fn world_bounds_picking_chooses_the_nearest_and_has_stable_ties() {
 		PickTarget::new("tie".into(), bounds([-1.0, -1.0, 1.0], [1.0, 1.0, 2.0])),
 	];
 	assert_eq!(pick_nearest(ray, &targets), Some("near"));
-	approx(
-		placement_point(ray, &targets, ViewportPlane::Xz, None).unwrap(),
-		Vec3::new(0.0, 0.0, 2.0),
-	);
 }
 
 #[test]
-fn placement_uses_surface_height_and_snaps_only_its_tangent_coordinates() {
+fn placement_skips_an_enclosing_pick_box_and_uses_the_snapped_construction_plane() {
 	let ray = Ray {
 		origin: Vec3::new(0.37, 5.0, 0.61),
 		direction: -Vec3::Y,
 		max_distance: 100.0,
 	};
-	let targets = [PickTarget::new("platform".into(), bounds([-2.0, 0.0, -2.0], [2.0, 1.2, 2.0]))];
-	let point = placement_point(ray, &targets, ViewportPlane::Xz, Some(1.0)).unwrap();
-	approx(point, Vec3::new(0.0, 1.2, 1.0));
+	let targets = [PickTarget::new(
+		"terrain proxy".into(),
+		bounds([-20.0, 0.0, -20.0], [20.0, 12.0, 20.0]),
+	)];
+	// The selection hit is zero distance inside the box; it must not become a drop point.
+	assert_eq!(pick_nearest(ray, &targets), Some("terrain proxy"));
 	approx(
-		placement_point(ray, &[], ViewportPlane::Xz, None).unwrap(),
+		placement_point(ray, &targets, ViewportPlane::Xz, None).unwrap(),
 		Vec3::new(0.37, 0.0, 0.61),
 	);
+	approx(
+		placement_point(ray, &targets, ViewportPlane::Xz, Some(1.0)).unwrap(),
+		Vec3::new(0.0, 0.0, 1.0),
+	);
+	let upward = Ray {
+		direction: Vec3::Y,
+		..ray
+	};
+	assert!(placement_point(upward, &targets, ViewportPlane::Xz, None).is_none());
 }
 
 #[test]

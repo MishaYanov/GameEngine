@@ -1,7 +1,8 @@
 @if (menu.request()) {
-    <div #surface (contextmenu)="$event.preventDefault()" class="menu-layer" popover="manual">
+    <div #surface (contextmenu)="$event.preventDefault()" class="menu-layer" data-viewport-clip-panels popover="manual">
         @for (level of levels(); track $index; let depth = $index) {
             <div (keydown)="navigate($event, depth)" [attr.aria-label]="level.label" class="menu-panel"
+                 data-viewport-clip-panel
                  role="menu">
                 @for (item of level.items; track item.id; let index = $index) {
                     @if (item.kind === 'separator') {

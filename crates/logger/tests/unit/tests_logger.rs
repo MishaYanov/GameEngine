@@ -241,3 +241,53 @@ fn redaction_handles_truncation_and_does_not_rewrite_replacements() {
 		.message;
 	assert_eq!(message, "123456789[RE");
 }
+
+#[test]
+fn thread_labels_preserve_formatting_redaction_and_unicode_bounds() {
+	let mut config = Config::new("thread-labels");
+	config.console = false;
+	config.error_backtraces = false;
+	config.max_message_bytes = 24;
+	config.redact = vec!["".into(), "secret".into(), "secret-long".into()];
+	let logger = Arc::new(Logger::new(config).unwrap());
+	let worker = Arc::clone(&logger);
+	std::thread::Builder::new()
+		.name("worker-secret-long-éééééééééé".into())
+		.spawn(move || emit(&worker, "ready"))
+		.unwrap()
+		.join()
+		.unwrap();
+	let entry = logger.snapshot(Default::default()).entries.remove(0);
+	assert_eq!(entry.thread, "worker-[REDACTED]-ééé");
+	assert!(entry.thread.len() <= 24);
+	let worker = Arc::clone(&logger);
+	let id = std::thread::Builder::new()
+		.name("short".into())
+		.spawn(move || {
+			emit(&worker, "ready");
+			std::thread::current().id()
+		})
+		.unwrap()
+		.join()
+		.unwrap();
+	assert_eq!(
+		logger.snapshot(Default::default()).entries[1].thread,
+		format!("short:{id:?}")
+	);
+}
+
+#[test]
+fn a_thread_name_truncated_inside_unicode_never_appends_the_id() {
+	let mut config = Config::new("thread-labels");
+	config.console = false;
+	config.max_message_bytes = 4;
+	let logger = Arc::new(Logger::new(config).unwrap());
+	let worker = Arc::clone(&logger);
+	std::thread::Builder::new()
+		.name("abcé".into())
+		.spawn(move || emit(&worker, "ready"))
+		.unwrap()
+		.join()
+		.unwrap();
+	assert_eq!(logger.snapshot(Default::default()).entries[0].thread, "abc");
+}

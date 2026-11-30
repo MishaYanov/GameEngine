@@ -590,6 +590,22 @@ describe('SceneEntitiesPanel hierarchy', () => {
         expect(reparented).not.toHaveBeenCalled();
     });
 
+    it('frames an object on double-click even while its first click selection is pending', async () => {
+        await open(nested, ['child']);
+        const frame = vi.fn();
+        component.frameRequested.subscribe(frame);
+        fixture.componentRef.setInput('selectingForFrame', 'child');
+        fixture.componentRef.setInput('disabled', true);
+        await fixture.whenStable();
+        expect(row('child').disabled).toBe(false);
+        expect(row('other').disabled).toBe(true);
+        row('child').querySelector('.disclosure')!.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 2}));
+        row('child').dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 2, ctrlKey: true}));
+        expect(frame).not.toHaveBeenCalled();
+        row('child').dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 2}));
+        expect(frame).toHaveBeenCalledExactlyOnceWith('child');
+    });
+
     it('blocks selection and parent changes during disabled authoring states', async () => {
         await open(nested, ['child']); fixture.componentRef.setInput('disabled', true); await fixture.whenStable();
         expect(row('child').disabled).toBe(true);
@@ -724,6 +740,40 @@ describe('SceneEntitiesPanel hierarchy', () => {
         expect(row('other').getAttribute('aria-expanded')).toBe('false');
         expect(requested).not.toHaveBeenCalled();
         expect(selectedSet).not.toHaveBeenCalled();
+    });
+
+    it('deletes the clicked object without redirecting the command to the current selection', async () => {
+        await open(nested, ['parent', 'other']);
+        const deleted = vi.fn();
+        component.deleteRequested.subscribe(deleted);
+        const item = contextAction(row('child'), 'entity.delete');
+
+        expect(item.destructive).toBe(true);
+        expect(item.disabled).toBe(false);
+        item.execute();
+        expect(deleted).toHaveBeenCalledExactlyOnceWith('child');
+        expect(requested).not.toHaveBeenCalled();
+        expect(selectedSet).not.toHaveBeenCalled();
+
+        fixture.componentRef.setInput('contextKey', 'another scene');
+        await fixture.whenStable();
+        item.execute();
+        expect(deleted).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers Delete for a linked Prop root while preserving its pinned children', async () => {
+        const prefab = {source: {source_id: 'arch', path: 'arch.prefab.json'}, bindings: {}};
+        await open(nested.map(object => object.key === 'parent' ? {...object, linked_prefab: prefab} : object));
+        const deleted = vi.fn();
+        component.deleteRequested.subscribe(deleted);
+
+        const inherited = contextAction(row('grandchild'), 'entity.delete');
+        expect(inherited.disabled).toBe(true);
+        inherited.execute();
+        const linkedRoot = contextAction(row('parent'), 'entity.delete');
+        expect(linkedRoot.disabled).toBe(false);
+        linkedRoot.execute();
+        expect(deleted).toHaveBeenCalledExactlyOnceWith('parent');
     });
 
     it('shows Collapse All above the tree and restores a collapsed tree from a search with no matches', async () => {

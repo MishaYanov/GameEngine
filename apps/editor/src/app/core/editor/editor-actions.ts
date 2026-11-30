@@ -32,6 +32,11 @@ export const EDITOR_ACTIONS = {
     'workspace.ask-agent': {target: 'editor', label: 'Ask Agent', aliases: 'ai help assistant'},
     'workspace.find-object': {target: 'editor', label: 'Find Object', aliases: 'find scene entity search hierarchy'},
     'workspace.find-asset': {target: 'editor', label: 'Find Asset', aliases: 'find file search catalog models props'},
+    'workspace.find-project-object': {
+        target: 'editor',
+        label: 'Find Object in Project',
+        aliases: 'search all scenes world cells'
+    },
     'scene.new': {target: 'editor', label: 'New Scene…', aliases: 'create level add scene'},
     'scene.tool.hand': {target: 'viewport', label: 'Hand', command: {type: 'set_tool', tool: 'hand'}},
     'scene.tool.move': {target: 'viewport', label: 'Move', command: {type: 'set_tool', tool: 'move'}},

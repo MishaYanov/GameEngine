@@ -51,6 +51,42 @@ fn allocation_totals_include_alignment_and_shared_owners_count_once() {
 }
 
 #[test]
+fn summary_preserves_frame_and_allocation_totals_without_inventory() {
+	let metrics = ResourceMetrics::summary("test GPU").unwrap();
+	let guard = metrics.track(resource(512));
+	guard.set_label("unused");
+	metrics.frame(17, 23, 75, Some(2.25));
+	let live = metrics.snapshot();
+	assert!(!live.inventory_available);
+	assert!(!live.inventory_truncated);
+	assert!(live.resources.is_empty());
+	assert_eq!(live.totals.allocation_bytes, 512);
+	assert_eq!(live.totals.by_kind["buffer"], 1);
+	assert_eq!(live.frame.draw_calls, 17);
+	assert_eq!(live.frame.gpu_time_ms, Some(2.25));
+	drop(guard);
+	metrics.close();
+	let closed = metrics.snapshot();
+	assert!(closed.closed);
+	assert!(closed.recent_released.is_empty());
+	assert_eq!(closed.totals.allocation_bytes, 0);
+	assert_eq!(closed.totals.peak_allocation_bytes, 512);
+}
+
+#[test]
+fn snapshots_without_the_inventory_flag_remain_readable() {
+	let metrics = ResourceMetrics::new("test GPU").unwrap();
+	let mut legacy = serde_json::to_value(metrics.snapshot()).unwrap();
+	legacy
+		.as_object_mut()
+		.unwrap()
+		.remove("inventory_available");
+	let snapshot: MetricsSnapshot = serde_json::from_value(legacy).unwrap();
+	assert!(snapshot.inventory_available);
+	metrics.close();
+}
+
+#[test]
 fn detail_limits_do_not_change_exact_aggregate_accounting() {
 	let metrics = ResourceMetrics::new("test GPU").unwrap();
 	let guards: Vec<_> = (0..MAX_RESOURCES + 7)

@@ -7,6 +7,8 @@ checkout, follow [setup and usage](usage.md).
 ## Work in the Editor
 
 - [Editor workspace](editor-workspace.md) explains where to edit objects, assets, controls, and scene settings.
+- [Game HUD, pause menus, and object IDs](game-ui-and-object-ids.md) shows how to author screens, bind values, and
+  attach widget scripts.
 - [Objects, components, and Props](authoring-objects.md) shows how to assemble a scene and reuse objects.
 - [Native scene viewport](viewport-implementation.md) covers camera navigation, transform handles, picking, and rendering ownership.
 - [Editor command flow](editor-flow.md) follows requests from Angular through the native host to saved projects and game export.

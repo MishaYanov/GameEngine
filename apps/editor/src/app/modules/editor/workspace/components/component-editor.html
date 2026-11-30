@@ -155,6 +155,38 @@
                                                    (picked)="fields.particle.sprite_asset_id().value.set($event)"/>
                     <label class="check"><input [formField]="fields.particle.linger_on_despawn" type="checkbox"/>Keep
                         trail after despawn</label>
+                    <label>
+                        Simulation Space
+                        <select [attr.aria-describedby]="particleSpaceHintId"
+                                [formField]="fields.particle.motion.simulation_space">
+                            @if (draft().particle.motion.simulation_space === '') {
+                                <option disabled value="">World (existing)</option>
+                            }
+                            <option value="world">World</option>
+                            <option value="object">Object</option>
+                        </select>
+                    </label>
+                    <p [id]="particleSpaceHintId"
+                       class="particle-hint">{{ particleSpaceHint(draft().particle.motion.simulation_space) }}</p>
+                    <label>
+                        Launch Direction
+                        <select [formField]="fields.particle.motion.emission_direction">
+                            <option value="up">Up (+Y)</option>
+                            <option value="down">Down (−Y)</option>
+                        </select>
+                    </label>
+                    <label>
+                        Spawn Shape
+                        <select [formField]="fields.particle.spawn.shape">
+                            <option value="point">Point</option>
+                            <option value="disc">Disc</option>
+                        </select>
+                    </label>
+                    @if (draft().particle.spawn.shape === 'disc') {
+                        <label>Radius (m)
+                            <input [formField]="fields.particle.spawn.radius" inputmode="decimal" type="text"/>
+                        </label>
+                    }
                     @for (field of particleFields; track field.key) {
                         <label>{{ field.label }}
                             <input [attr.inputmode]="field.key === 'seed' ? 'numeric' : 'decimal'" [formField]="fields.particle[field.key]"
@@ -252,7 +284,7 @@
                     <label>Light type
                         <select [formField]="fields.light.kind">
                             <option value="point">Point</option>
-                            <option value="directional">Directional</option>
+                            <option value="directional">Sun (directional)</option>
                         </select>
                     </label>
                     <div class="vector">
@@ -266,7 +298,7 @@
                     @if (draft().light.kind === 'point') {
                         <label>Range (metres)<input inputmode="decimal" [formField]="fields.light.range"/></label>
                     } @else {
-                        <p>Rotate the object to aim the light.</p>
+                        <p>Rotate this light to aim the sun and its shadows.</p>
                     }
                 }
 				@case ('sky') {
@@ -352,7 +384,9 @@
                             </label>
                         }
                         @for (field of type.references; track field.key) {
-                            <editor-search-picker [label]="field.label" placeholder="Find an object or Prop slot…"
+                            <editor-search-picker [clearable]="field.optional === true"
+                                                  [label]="field.label"
+                                                  placeholder="Find an object, binding, or Prop slot…"
                                                   [attr.data-component-reference-field]="field.key"
                                                   [options]="scriptTargetOptions(field)"
                                                   [value]="scriptTarget(field.key) || null" [resultLimit]="80"

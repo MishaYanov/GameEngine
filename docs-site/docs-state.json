@@ -1,6 +1,6 @@
 {
-  "last_checked_commit": "cc0e6b9bedadbd9c17dbeef4c207dc9dbed27046",
-  "last_checked_date": "2026-11-24",
+  "last_checked_commit": "0c872cabd74c2a5c0a6e7142fa54a3806139360d",
+  "last_checked_date": "2026-11-29",
   "last_documentation_update_commit": "cc0e6b9bedadbd9c17dbeef4c207dc9dbed27046",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
   "baseline_note": "The object authoring roadmap uses the inspected editor and engine working tree. Older entries retain their original verification evidence.",
@@ -17,6 +17,21 @@
     "verification_limits": [
       "The design was checked against the current source. Game-loop behavior and editor workflows described by the proposal are future implementation acceptance checks."
     ]
+  },
+  "game_ui_and_object_ids_guide": {
+    "inspected_head": "0c872cabd74c2a5c0a6e7142fa54a3806139360d",
+    "date": "2026-11-29",
+    "path": "docs/game-ui-and-object-ids.md",
+    "scope": "Working-tree Game UI Editor and object identity authoring guide.",
+    "verification": [
+      "Checked Editor labels, screen assignment and manifest saving, binding sources, reference schema, and runtime script hooks against the integrated working tree.",
+      "Recompiled the exact Rust widget example to wasm32-unknown-unknown with the current script SDK.",
+      "The Windows documentation-site build generated and link-checked 29 pages. All eight site tests passed."
+    ],
+    "verification_limits": [
+      "This documentation pass did not exercise the authored HUD and pause menu with a native desktop Editor or exported Player."
+    ],
+    "pending_documentation_changes": []
   },
   "windows_editor_quickstart": {
     "inspected_head": "f1ecb3680030c3d2f247d0bf9038696ae724c09b",

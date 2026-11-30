@@ -29,6 +29,26 @@ fn explicit_mode_overrides_installed_project_discovery() {
 }
 
 #[test]
+fn explicit_project_paths_are_available_only_in_source_runs() {
+	let args = ["--project", "sample game/project.json", "--player"];
+	let options = LaunchOptions::parse(args, false).unwrap();
+	assert_eq!(options.mode, LaunchMode::Player);
+	assert_eq!(
+		options.project_path.as_deref(),
+		Some(std::path::Path::new("sample game/project.json"))
+	);
+	assert!(LaunchOptions::parse(args, true).is_err());
+	assert!(LaunchOptions::parse(["--project"], false).is_err());
+	assert!(
+		LaunchOptions::parse(
+			["--project", "first.json", "--project", "second.json"],
+			false
+		)
+			.is_err()
+	);
+}
+
+#[test]
 fn unknown_duplicate_and_conflicting_launch_flags_are_rejected() {
 	for arguments in [
 		vec!["--unknown"],

@@ -46,7 +46,11 @@ fn installed_resources_use_only_the_fixed_bundle_paths() {
 	let missing_sample = installed
 		.create_sample("My Sample", destination)
 		.unwrap_err();
+	#[cfg(feature = "native-examples")]
 	assert!(missing_sample.contains("bundled Cinder Oath sample"));
+	#[cfg(not(feature = "native-examples"))]
+	assert!(missing_sample.contains("Editor with Demo Projects"));
+	assert!(!installed.demo_project_available());
 	assert!(!exports.join("My Sample").exists());
 
 	let player = root.0.join(BUNDLED_PLAYER);
@@ -58,6 +62,7 @@ fn installed_resources_use_only_the_fixed_bundle_paths() {
 	);
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn installed_sample_opens_an_editable_copy_outside_the_bundle() {
 	let root = TestDirectory::new();
@@ -70,6 +75,12 @@ fn installed_sample_opens_an_editable_copy_outside_the_bundle() {
 
 	let projects = root.directory("projects");
 	let installed = EditorResources::Installed(root.0.clone());
+	assert!(!installed.demo_project_available());
+	let player = root.0.join(BUNDLED_PLAYER);
+	fs::create_dir_all(player.parent().unwrap()).unwrap();
+	fs::write(player, b"bundled player fixture").unwrap();
+	assert!(installed.demo_project_available());
+
 	let created = installed
 		.create_sample("My Sample", projects.to_str().unwrap())
 		.unwrap();

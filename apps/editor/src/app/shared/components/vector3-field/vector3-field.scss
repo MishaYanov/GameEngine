@@ -127,7 +127,7 @@ input:enabled[aria-invalid='true'] {
   border-color: var(--color-danger);
 }
 
-input:disabled {
+input:disabled, input[readonly] {
   background: var(--color-control-disabled);
   color: var(--color-text-disabled);
 }

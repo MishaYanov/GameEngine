@@ -98,6 +98,8 @@ pub struct ViewportSettingsDto {
 	pub colliders: bool,
 	pub grid_spacing: f32,
 	pub snap: bool,
+	#[serde(default)]
+	pub surface_snap: bool,
 	pub move_snap: f32,
 	pub rotation_snap_degrees: f32,
 	pub scale_snap: f32,
@@ -119,6 +121,7 @@ impl Default for ViewportSettingsDto {
 			colliders: false,
 			grid_spacing: 1.0,
 			snap: false,
+			surface_snap: false,
 			move_snap: 1.0,
 			rotation_snap_degrees: 15.0,
 			scale_snap: 0.1,
@@ -233,6 +236,11 @@ pub struct ViewportEditorStateDto {
 	pub transform_preview: Option<ViewportTransformPreviewDto>,
 	#[serde(default)]
 	pub game_status: Option<crate::editor::PlayStatusDto>,
+	/// World-space position of the runtime player (or legacy streaming focus).
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub focus_position: Option<[f32; 3]>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub region_streaming: Option<RegionStreamingStateDto>,
 	/// Aggregate logical GPU scene-asset bytes for the active streaming world.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub world_gpu_asset_bytes: Option<u64>,
@@ -240,6 +248,45 @@ pub struct ViewportEditorStateDto {
 	pub orbit_status: Option<OrbitStatusDto>,
 	#[serde(default)]
 	pub scene_warming_result: Option<SceneWarmingResultDto>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub neighbor_preview: Option<NeighborPreviewStateDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegionStreamingStateDto {
+	pub run_id: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub waiting_at: Option<engine_core::scene_catalog::SceneId>,
+	pub events: Vec<RegionStreamingEventDto>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub route_focus: Option<engine_core::play_route_replay::RouteFocus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionStreamingEventDto {
+	pub scene_id: engine_core::scene_catalog::SceneId,
+	pub phase: RegionStreamingPhase,
+	pub elapsed_ms: u64,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionStreamingPhase {
+	Queued,
+	Loading,
+	Loaded,
+	Unloaded,
+	Failed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeighborPreviewStateDto {
+	pub enabled: bool,
+	pub loading: Vec<String>,
+	pub loaded: Vec<String>,
+	pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,9 +311,12 @@ impl Default for ViewportEditorStateDto {
 			collider_error: None,
 			transform_preview: None,
 			game_status: None,
+			focus_position: None,
+			region_streaming: None,
 			world_gpu_asset_bytes: None,
 			orbit_status: None,
 			scene_warming_result: None,
+			neighbor_preview: None,
 		}
 	}
 }
@@ -284,6 +334,10 @@ pub enum ViewportActionDto {
 		run_id: String,
 		expected_revision: u64,
 	},
+	RetryWorldRegion {
+		run_id: String,
+		scene_id: engine_core::scene_catalog::SceneId,
+	},
 	SetTool {
 		tool: ViewportTool,
 	},
@@ -296,6 +350,9 @@ pub enum ViewportActionDto {
 	SetGrid {
 		visible: bool,
 	},
+	SetNeighborPreview {
+		enabled: bool,
+	},
 	SetColliders {
 		visible: bool,
 	},
@@ -304,6 +361,12 @@ pub enum ViewportActionDto {
 	},
 	SetSnap {
 		enabled: bool,
+	},
+	SetSurfaceSnap {
+		enabled: bool,
+	},
+	SetMoveSnap {
+		translation: f32,
 	},
 	SetSnapIncrements {
 		translation: f32,
@@ -370,8 +433,17 @@ impl ViewportActionDto {
 			{
 				Err("Restart requires a valid run identity".into())
 			}
+			Self::RetryWorldRegion { run_id, scene_id } => {
+				if run_id.is_empty() || run_id.len() > 64 || !run_id.is_ascii() {
+					return Err("Retry requires a valid Play run identity".into());
+				}
+				engine_core::scene_catalog::SceneId::new(scene_id.as_str()).map(|_| ())
+			}
 			Self::SetGridSpacing { spacing } if !positive(*spacing) => {
 				Err("Grid spacing must be finite and positive".into())
+			}
+			Self::SetMoveSnap { translation } if !positive(*translation) => {
+				Err("Move step must be between 0.0001 and 1000000".into())
 			}
 			Self::SetSnapIncrements {
 				translation,

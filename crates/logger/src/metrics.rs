@@ -1,5 +1,5 @@
-//! Debug resource accounting. Producers never perform file I/O; the existing
-//! log writer publishes complete, bounded snapshots beside the session logs.
+//! Vulkan resource accounting. Producers never perform file I/O. The existing
+//! log writer publishes bounded snapshots beside the session logs.
 use serde::{Deserialize, Serialize};
 use std::{
 	collections::{BTreeMap, VecDeque},
@@ -89,12 +89,19 @@ pub struct MetricsSnapshot {
 	pub started_ms: u64,
 	pub updated_ms: u64,
 	pub closed: bool,
+	/// Older snapshots contain the inventory by default.
+	#[serde(default = "inventory_available_by_default")]
+	pub inventory_available: bool,
 	/// Aggregates include all instrumented resources even if the detail cap is reached.
 	pub inventory_truncated: bool,
 	pub totals: ResourceTotals,
 	pub frame: FrameMetrics,
 	pub resources: Vec<ResourceRecord>,
 	pub recent_released: Vec<ResourceRecord>,
+}
+
+fn inventory_available_by_default() -> bool {
+	true
 }
 
 struct State {
@@ -109,6 +116,7 @@ struct Inner {
 	id: u64,
 	name: String,
 	started_ms: u64,
+	include_inventory: bool,
 	closed: AtomicBool,
 	dirty: AtomicBool,
 	state: Mutex<State>,
@@ -127,7 +135,7 @@ pub struct ResourceGuard {
 }
 impl ResourceGuard {
 	pub fn set_label(&self, label: &str) {
-		let Some(owner) = &self.owner else {
+		let Some(owner) = self.owner.as_ref().filter(|owner| owner.include_inventory) else {
 			return;
 		};
 		let label = compact(label, 256);
@@ -183,7 +191,17 @@ impl Drop for ResourceGuard {
 }
 
 impl ResourceMetrics {
+	/// Track totals, frame metrics, and a bounded resource inventory.
 	pub fn new(gpu_name: &str) -> Option<Self> {
+		Self::with_inventory(gpu_name, true)
+	}
+
+	/// Track totals and frame metrics without retaining individual resource records.
+	pub fn summary(gpu_name: &str) -> Option<Self> {
+		Self::with_inventory(gpu_name, false)
+	}
+
+	fn with_inventory(gpu_name: &str, include_inventory: bool) -> Option<Self> {
 		let devices = DEVICES.get_or_init(|| Mutex::new(Vec::new()));
 		let mut devices = devices.lock().unwrap_or_else(|e| e.into_inner());
 		if devices.len() == MAX_DEVICES {
@@ -193,6 +211,7 @@ impl ResourceMetrics {
 			id: NEXT_DEVICE.fetch_add(1, Ordering::Relaxed),
 			name: compact(gpu_name, 256),
 			started_ms: now_ms(),
+			include_inventory,
 			closed: AtomicBool::new(false),
 			dirty: AtomicBool::new(true),
 			state: Mutex::new(State {
@@ -210,15 +229,19 @@ impl ResourceMetrics {
 
 	pub fn track(&self, mut record: ResourceRecord) -> ResourceGuard {
 		record.kind = compact(&record.kind, 48);
-		record.handle = compact(&record.handle, 32);
-		record.label = compact(&record.label, 256);
-		record.details = compact(&record.details, 512);
+		if self.0.include_inventory {
+			record.handle = compact(&record.handle, 32);
+			record.label = compact(&record.label, 256);
+			record.details = compact(&record.details, 512);
+		}
 		let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
 		let id = state.next_id;
 		state.next_id += 1;
 		record.id = id;
-		record.created_ms = now_ms();
-		record.released_ms = None;
+		if self.0.include_inventory {
+			record.created_ms = now_ms();
+			record.released_ms = None;
+		}
 		let guard = ResourceGuard {
 			owner: Some(Arc::clone(&self.0)),
 			id,
@@ -243,10 +266,12 @@ impl ResourceMetrics {
 			totals.host_visible_bytes += record.allocation_bytes;
 		}
 		*totals.by_kind.entry(record.kind.clone()).or_default() += 1;
-		if state.live.len() < MAX_RESOURCES {
-			state.live.insert(id, record);
-		} else {
-			state.truncated = true;
+		if self.0.include_inventory {
+			if state.live.len() < MAX_RESOURCES {
+				state.live.insert(id, record);
+			} else {
+				state.truncated = true;
+			}
 		}
 		self.0.dirty.store(true, Ordering::Release);
 		guard
@@ -304,6 +329,7 @@ impl Inner {
 			started_ms: self.started_ms,
 			updated_ms: now_ms(),
 			closed: self.closed.load(Ordering::Acquire),
+			inventory_available: self.include_inventory,
 			inventory_truncated: state.truncated,
 			totals,
 			frame: state.frame.clone(),

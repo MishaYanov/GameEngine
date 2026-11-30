@@ -1,13 +1,20 @@
-import {Component, computed, inject, signal, viewChild, type ElementRef} from '@angular/core';
+import {Component, computed, type ElementRef, inject, signal, viewChild} from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
-import {AgentAnswerActions, type AgentAnswerAction} from './agent-answer-actions';
-import {AgentDrawerService, type AgentAnswer} from './agent-drawer.service';
+import {type AgentAnswerAction, AgentAnswerActions} from './agent-answer-actions';
+import {type AgentAnswer, AgentDrawerService} from './agent-drawer.service';
 import {AgentChangeReview} from './agent-change-review';
 import {
-    compileAgentPrompt, formatScenePoint, MAX_AGENT_PROMPT, MAX_BRIEF_FIELD, readSuggestedSceneEdit, type AgentIntent,
+    type AgentIntent,
+    compileAgentPrompt,
+    formatScenePoint,
+    MAX_AGENT_PROMPT,
+    MAX_BRIEF_FIELD,
+    readSuggestedSceneEdit,
 } from './agent-task.models';
 import {AgentSelectionContextService} from './agent-selection-context';
+
+import type {FoliageReview} from '../../../../core/editor/world-authoring.models';
 
 @Component({
     selector: 'editor-agent-conversation',
@@ -78,6 +85,10 @@ export class EditorAgentConversation {
 
     protected async reviewSuggestion(answer: AgentAnswer, proposal: string): Promise<void> {
         if (this.suggestionIsCurrent(answer)) await this.changeReview()?.prepareRequest(proposal, answer.selection);
+    }
+
+    async reviewFoliage(review: FoliageReview): Promise<void> {
+        await this.changeReview()?.prepareFoliageReview(review);
     }
 
     protected async draft(): Promise<void> {

@@ -9,10 +9,16 @@ use std::{
 use engine_core::project::{MAX_PROJECT_BYTES, ProjectData};
 use sha2::{Digest, Sha256};
 
+#[cfg(not(feature = "native-examples"))]
+use gameplay_catalog as project_gameplay;
+#[cfg(feature = "native-examples")]
+use native_game_examples as project_gameplay;
+
 mod dependencies;
 mod export;
 mod preflight;
 mod scaffold;
+pub mod world_canopy;
 
 pub use dependencies::verification::{
 	DependencyOpen, DependencyOwner, DependencyProblem, DependencySeverity, DependencyTarget,
@@ -67,6 +73,35 @@ impl PreparedProject {
 	}
 	pub fn total_bytes(&self) -> u64 {
 		self.total_bytes
+	}
+	/// Ensure the source files captured for this export match the Editor's saved bytes.
+	/// Scene value comparisons can differ after deserializing authored floating-point transforms.
+	pub fn verify_saved_scenes(
+		&self,
+		mut saved_fingerprint: impl FnMut(&str) -> Option<[u8; 32]>,
+	) -> Result<(), String> {
+		let captured: std::collections::HashMap<_, _> = self
+			.source_files
+			.iter()
+			.map(|file| (file.relative.as_path(), file.fingerprint))
+			.collect();
+		for scene in self.project.scenes.iter() {
+			let path = scene.asset_path();
+			let relative = Path::new(path);
+			let actual = captured.get(relative).copied().or_else(|| {
+				let canonical = checked_asset_path(&self.asset_root, relative).ok()?;
+				captured
+					.get(canonical.strip_prefix(&self.asset_root).ok()?)
+					.copied()
+			});
+			if actual.is_none() || actual != saved_fingerprint(path) {
+				return Err(format!(
+					"Scene '{}' changed on disk. Reload before building.",
+					scene.id().as_str()
+				));
+			}
+		}
+		Ok(())
 	}
 	fn validate_inputs(&self) -> Result<(), String> {
 		for asset in &self.source_files {

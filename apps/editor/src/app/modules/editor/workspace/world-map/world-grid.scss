@@ -1,0 +1,122 @@
+:host {
+  display: block;
+  overflow: auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  block-size: 100%;
+  padding: var(--space-3);
+}
+
+.grid-heading, .grid-actions, button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.grid-heading {
+  justify-content: space-between;
+}
+
+h3, p {
+  margin: 0 0 var(--space-2);
+}
+
+p {
+  color: var(--color-text-secondary);
+}
+
+button, input {
+  min-block-size: 1.875rem;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text);
+  background: var(--color-control);
+  border: 1px solid var(--color-border);
+  border-radius: .25rem;
+  font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:not(:disabled):hover {
+  background: var(--color-control-hover);
+}
+
+button:disabled {
+  color: var(--color-text-disabled);
+}
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: -2px;
+}
+
+.grid-content, .form-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.form-fields label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.form-fields input {
+  inline-size: 100%;
+}
+
+.grid-actions {
+  margin: var(--space-3) 0 var(--space-2);
+  flex-wrap: wrap;
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+.grid-preview {
+  max-block-size: 7rem;
+  overflow: auto;
+  margin: 0;
+  padding-inline-start: 1.5rem;
+  columns: 2;
+}
+
+.grid-plan {
+  position: relative;
+  aspect-ratio: 1;
+  max-inline-size: 28rem;
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-stage, var(--color-surface));
+  background-image: radial-gradient(var(--color-border-strong) .75px, transparent .75px);
+  background-size: 1rem 1rem;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.grid-outline {
+  position: absolute;
+  pointer-events: none;
+  outline: 1px solid var(--color-action);
+  background-color: color-mix(in srgb, var(--color-action) 20%, transparent);
+  background-image: linear-gradient(to right, var(--color-border-strong) 1px, transparent 1px),
+  linear-gradient(to bottom, var(--color-border-strong) 1px, transparent 1px);
+  background-size: calc(100% / var(--columns)) calc(100% / var(--rows));
+}
+
+.grid-north {
+  position: absolute;
+  inset: var(--space-1) var(--space-2) auto auto;
+  pointer-events: none;
+  background: var(--color-surface);
+}
+
+@container (max-width: 32rem) {
+  .grid-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

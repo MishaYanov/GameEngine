@@ -39,7 +39,7 @@ export type BehaviorSettings =
     | { readonly kind: 'accept_action'; readonly action: string };
 
 export type SceneBindingTarget =
-    | { readonly kind: 'assign'; readonly key: EntityKey }
+    | { readonly kind: 'assign' | 'assign_new'; readonly key: EntityKey }
     | { readonly kind: 'clear' };
 
 export interface ProjectData {
@@ -54,12 +54,12 @@ export interface ProjectData {
     readonly input_profile?: GameInputProfile | null;
     readonly physics_layers?: PhysicsLayers | null;
     readonly gameplay_module?: string | null;
+    readonly game_hud?: string | null;
+    readonly game_pause_ui?: string | null;
     readonly gameplay_settings?: unknown;
     readonly scene_routes?: readonly SceneRoute[];
     readonly sequences?: SequenceLibrary;
     readonly world_regions?: readonly WorldRegion[];
-    readonly game_hud?: string | null;
-    readonly game_pause_ui?: string | null;
 }
 
 export interface SceneState extends SceneDescriptor {
@@ -451,6 +451,7 @@ export interface CommandDescriptor {
 }
 
 export interface EditorCapabilities {
+    readonly demo_project?: boolean;
     readonly input_action_assets?: boolean;
     readonly sky_panorama_assets?: boolean;
     readonly primitive_assets?: boolean;
@@ -568,12 +569,17 @@ export interface CollisionSnapshot {
 }
 
 /** CSS logical pixels relative to the Tauri webview's client area. */
-export interface ViewportBounds {
+export interface ViewportBounds extends ViewportRectangle {
+    readonly visible: boolean;
+    /** Viewport-local CSS pixels for clipping around WebView popovers. */
+    readonly popover?: { readonly rectangles: readonly ViewportRectangle[] };
+}
+
+export interface ViewportRectangle {
     readonly x: number;
     readonly y: number;
     readonly width: number;
     readonly height: number;
-    readonly visible: boolean;
 }
 
 export interface ViewportSceneLoad {
@@ -617,7 +623,8 @@ export type ViewportInputKind =
     | 'key_down'
     | 'key_up'
     | 'focused'
-    | 'blurred';
+    | 'blurred'
+    | 'dismiss_popover';
 
 /** Raw native input; position and extent are physical pixels, not CSS pixels. */
 export interface ViewportInput {

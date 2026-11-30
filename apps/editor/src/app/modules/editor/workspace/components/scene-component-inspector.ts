@@ -4,16 +4,16 @@ import type {InspectorSubject} from '../inspector-panel/inspector-subject';
 import {checkedComponentChange, sceneComponentCommand} from './component-actions';
 import {Component, computed, effect, inject, input, signal, viewChild} from '@angular/core';
 import type {AudioAuditionScope} from '../../../../core/editor/audio-source.models';
-import type { Collider, SceneEntity } from '../../../../core/editor/editor.models';
-import { EditorService } from '../../../../core/editor/editor.service';
-import { ViewportEditorService } from '../../../../core/editor/viewport-editor.service';
-import { SceneEditingService } from '../scene-editing.service';
-import { WorkspaceViewService } from '../scene-viewport/workspace-view.service';
-import { SelectedCameraPreviewService } from '../game-settings/selected-camera-preview.service';
-import { InputActionsCatalog } from '../game-input/input-actions-catalog.service';
-import { AnimatorInspector } from '../animator/animator-inspector';
+import type {Collider, SceneEntity} from '../../../../core/editor/editor.models';
+import {EditorService} from '../../../../core/editor/editor.service';
+import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
+import {SceneEditingService} from '../scene-editing.service';
+import {WorkspaceViewService} from '../scene-viewport/workspace-view.service';
+import {SelectedCameraPreviewService} from '../game-settings/selected-camera-preview.service';
+import {InputActionsCatalog} from '../game-input/input-actions-catalog.service';
+import {AnimatorInspector} from '../animator/animator-inspector';
 import {ControlGraphInspector} from '../control-graph/control-graph-inspector';
-import { ComponentEditor, type ComponentEditIntent } from './component-editor';
+import {type ComponentEditIntent, ComponentEditor} from './component-editor';
 import type {SpecialistAttachment, SpecialistAttachmentChoice} from './add-component-catalog';
 import {ComponentWorkspaceSession} from './component-workspace-session';
 import {ParticleDesignerSession} from '../particle-designer/particle-designer-session';
@@ -29,6 +29,7 @@ import {MaterialGraphDialog} from '../material-graph/material-graph-dialog';
         [specialistAttachments]="specialistAttachments()"
         (specialistAttachmentRequested)="focusSpecialistAttachment($event)"
 		[scriptTypes]="scriptTypes()"
+		[scriptBindings]="scriptBindings()"
 		[ownerKey]="entity()?.key ?? ''"
         [initialCollider]="initialCollider()"
 		[contextKey]="context()"
@@ -171,6 +172,7 @@ export class SceneComponentInspector {
         return choices;
     });
 	protected readonly targets = computed(() => this.editor.snapshot()?.document.entities ?? []);
+	protected readonly scriptBindings = computed(() => this.editor.snapshot()?.document.bindings ?? {});
 	protected readonly models = computed(() => this.editor.modelAssets() ?? []);
 	protected readonly generation = this.editor.workspaceGeneration;
 	protected readonly audioScope = computed<AudioAuditionScope | null>(() => {

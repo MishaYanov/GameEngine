@@ -253,6 +253,7 @@ fn game_camera_capture_requires_focused_orbit_and_expires_across_pause_or_replac
 	workspace.execute_receipt(correct).unwrap();
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn cinder_captured_primary_click_swings_and_blur_cancels_the_next_press() {
 	let fixture = Fixture::new(0);
@@ -297,9 +298,10 @@ fn cinder_captured_primary_click_swings_and_blur_cancels_the_next_press() {
 	assert!(!controller.captured_primary_held);
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn cinder_defeat_releases_a_held_game_capture_and_prevents_recapture() {
-	use gameplay_catalog::cinder_oath::Phase;
+	use native_game_examples::cinder_oath::Phase;
 
 	let fixture = Fixture::new(0);
 	let (mut workspace, mut controller, seconds) = cinder_duel(&fixture, None);
@@ -341,6 +343,7 @@ fn cinder_defeat_releases_a_held_game_capture_and_prevents_recapture() {
 	);
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn an_authored_game_mouse_button_routes_both_edges_without_camera_capture() {
 	let fixture = Fixture::new(0);
@@ -399,11 +402,12 @@ fn an_authored_game_mouse_button_routes_both_edges_without_camera_capture() {
 	assert_eq!(cinder_progress(&workspace).swings(), 1);
 }
 
+#[cfg(feature = "native-examples")]
 fn cinder_duel(
 	fixture: &Fixture,
 	mouse_button: Option<runtime::MouseButton>,
 ) -> (EditorWorkspace, ViewportInteraction, f64) {
-	use gameplay_catalog::cinder_oath::Phase;
+	use native_game_examples::cinder_oath::Phase;
 
 	let project =
 		compiler::create_authoring_project("cinder-pointer", fixture.directory.to_str().unwrap())
@@ -437,7 +441,10 @@ fn cinder_duel(
 	(workspace, controller, seconds)
 }
 
-fn cinder_progress(workspace: &EditorWorkspace) -> gameplay_catalog::cinder_oath::CinderProgress {
+#[cfg(feature = "native-examples")]
+fn cinder_progress(
+	workspace: &EditorWorkspace,
+) -> native_game_examples::cinder_oath::CinderProgress {
 	*workspace.backend.session().play_progress().unwrap()
 }
 

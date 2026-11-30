@@ -36,30 +36,30 @@ export class SceneViewport {
     readonly viewportError = output<EditorClientError>();
     protected readonly nativeAvailable = inject(EditorService).nativeAvailable;
     protected readonly error = signal<string | null>(null);
-    private readonly domOverlayOpen = signal(false);
+    protected readonly popovers = signal<readonly HTMLElement[]>([]);
+    private readonly document = inject(DOCUMENT);
+    private readonly popoversSupported = this.document.defaultView?.CSS?.supports('selector(:popover-open)') === true;
     private readonly contextMenu = inject(ContextMenuService);
-    protected readonly active = computed(() => this.enabled() && !this.domOverlayOpen() && !this.contextMenu.request());
+    private readonly modalOpen = signal(false);
+    protected readonly active = computed(() =>
+        this.enabled() && !this.modalOpen() && this.popovers().length <= 8 &&
+        (this.popoversSupported || !this.contextMenu.request()),
+    );
     private readonly viewport = viewChild<EngineViewportDirective>('viewport');
     private readonly surface = viewChild<ElementRef<HTMLElement>>('surface');
     private readonly viewTools = inject(ViewportEditorService, {optional: true});
     private releaseSurface: (() => void) | null = null;
-    private readonly document = inject(DOCUMENT);
     private observer: MutationObserver | undefined;
-    private readonly updateDomOverlays = (): void => {
-        const popoversSupported = this.document.defaultView?.CSS?.supports('selector(:popover-open)');
-        this.domOverlayOpen.set(!!this.document.querySelector('dialog:modal') ||
-            (popoversSupported === true && !!this.document.querySelector(':popover-open')));
-    };
 
     constructor() {
         afterNextRender(() => {
             if (!this.nativeAvailable) return;
             const surface = this.surface();
             if (surface) this.releaseSurface = this.viewTools?.registerSurface(surface.nativeElement) ?? null;
-            // Native child surfaces sit above WebView dialogs and popovers.
+            // Modal backdrops cover the viewport. Ordinary popovers only clip its overlapping pixels.
             this.updateDomOverlays();
             this.document.addEventListener('toggle', this.updateDomOverlays, true);
-            const overlaySelector = 'dialog, [popover]';
+            const overlaySelector = 'dialog, [popover], [data-viewport-clip-panel]';
             this.observer = new MutationObserver((records) => {
                 if (
                     records.some(
@@ -95,10 +95,30 @@ export class SceneViewport {
 
     protected inputReceived(input: ViewportInput): void {
         if (!this.active()) return;
+        if (input.kind === 'dismiss_popover') {
+            // The native child owns this outside click, so the browser's automatic dismissal cannot see it.
+            this.contextMenu.close(false);
+            if (this.popoversSupported) {
+                for (const popover of this.document.querySelectorAll<HTMLElement>(':popover-open')) {
+                    if (popover.getAttribute('popover') !== 'manual') popover.hidePopover?.();
+                }
+            }
+            return;
+        }
+        if (this.popovers().length || this.contextMenu.request()) return;
         this.viewportInput.emit(input);
         const action = resolveNativeEditorShortcut(input);
         if (action) this.editorActionRequested.emit(action);
     }
+
+    private readonly updateDomOverlays = (): void => {
+        this.modalOpen.set(!!this.document.querySelector('dialog:modal'));
+        const surfaces = this.popoversSupported
+            ? Array.from(this.document.querySelectorAll<HTMLElement>(':popover-open'))
+            : [];
+        this.popovers.set(surfaces.flatMap(surface => surface.hasAttribute('data-viewport-clip-panels')
+            ? Array.from(surface.querySelectorAll<HTMLElement>('[data-viewport-clip-panel]')) : [surface]));
+    };
 
     protected statusChanged(status: ViewportStatus): void {
         this.error.set(status.error);

@@ -11,13 +11,14 @@ import {
     output,
 } from '@angular/core';
 import type {UnlistenFn} from '@tauri-apps/api/event';
-import type {ViewportBounds, ViewportInput, ViewportStatus} from './editor.models';
+import type {ViewportBounds, ViewportInput, ViewportRectangle, ViewportStatus} from './editor.models';
 import {EditorClientError, EditorService} from './editor.service';
 
 /** Attach the native child to an existing Angular pane.scss; supplies no layout or shortcuts. */
 @Directive({selector: '[engineViewport]', exportAs: 'engineViewport'})
 export class EngineViewportDirective {
     readonly engineViewport = input(true, {transform: booleanAttribute});
+    readonly engineViewportPopovers = input<readonly HTMLElement[]>([]);
     readonly engineViewportInput = output<ViewportInput>();
     readonly engineViewportStatus = output<ViewportStatus>();
     readonly engineViewportError = output<EditorClientError>();
@@ -27,6 +28,7 @@ export class EngineViewportDirective {
     private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     private readonly view = this.document.defaultView;
     private resizeObserver: ResizeObserver | null = null;
+    private observedPopovers = new Set<HTMLElement>();
     private intersectionObserver: IntersectionObserver | null = null;
     private stopInput: UnlistenFn | null = null;
     private releaseViewport: (() => void) | null = null;
@@ -45,6 +47,7 @@ export class EngineViewportDirective {
     constructor() {
         effect(() => {
             this.engineViewport();
+            this.observePopovers(this.engineViewportPopovers());
             this.schedule();
         });
         effect(() => {
@@ -77,6 +80,7 @@ export class EngineViewportDirective {
             this.releaseViewport = this.editor.reserveViewport();
             this.resizeObserver = new ResizeObserver(() => this.schedule());
             this.resizeObserver.observe(this.element);
+            this.observePopovers(this.engineViewportPopovers());
             this.intersectionObserver = new IntersectionObserver((entries) => {
                 this.intersecting = entries.some(
                     (entry) => entry.target === this.element && entry.isIntersecting,
@@ -103,6 +107,19 @@ export class EngineViewportDirective {
             this.report(cause);
             this.stop();
         }
+    }
+
+    private observePopovers(elements: readonly HTMLElement[]): void {
+        const observer = this.resizeObserver;
+        if (!observer) return;
+        const next = new Set(elements);
+        for (const previous of this.observedPopovers) {
+            if (!next.has(previous)) observer.unobserve(previous);
+        }
+        for (const element of next) {
+            if (!this.observedPopovers.has(element)) observer.observe(element);
+        }
+        this.observedPopovers = next;
     }
 
     private readonly onGeometryChange = (): void => this.schedule();
@@ -183,11 +200,23 @@ export class EngineViewportDirective {
         const y = Math.max(0, Math.min(top, this.document.documentElement.clientHeight));
         const width = Math.max(0, Math.min(right, this.document.documentElement.clientWidth) - x);
         const height = Math.max(0, Math.min(bottom, this.document.documentElement.clientHeight) - y);
+        const popovers = this.engineViewportPopovers();
+        const rectangles = popovers.flatMap(element => {
+            const popup = element.getBoundingClientRect();
+            const clipLeft = Math.max(0, popup.left - x);
+            const clipTop = Math.max(0, popup.top - y);
+            const clipRight = Math.min(width, popup.right - x);
+            const clipBottom = Math.min(height, popup.bottom - y);
+            return clipRight > clipLeft && clipBottom > clipTop
+                ? [{x: clipLeft, y: clipTop, width: clipRight - clipLeft, height: clipBottom - clipTop}]
+                : [];
+        });
         return {
             x,
             y,
             width,
             height,
+            ...(popovers.length > 0 && {popover: {rectangles}}),
             visible:
                 this.engineViewport() &&
                 this.intersecting &&
@@ -273,14 +302,16 @@ export class EngineViewportDirective {
     }
 }
 
+function sameRectangle(a: ViewportRectangle, b: ViewportRectangle): boolean {
+    return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
 function sameBounds(a: ViewportBounds, b: ViewportBounds): boolean {
-    return (
-        a.x === b.x &&
-        a.y === b.y &&
-        a.width === b.width &&
-        a.height === b.height &&
-        a.visible === b.visible
-    );
+    if (a.visible !== b.visible || !sameRectangle(a, b)) return false;
+    const first = a.popover?.rectangles;
+    const second = b.popover?.rectangles;
+    if (!first || !second) return first === second;
+    return first.length === second.length && first.every((rect, index) => sameRectangle(rect, second[index]));
 }
 
 function clips(overflow: string | undefined): boolean {

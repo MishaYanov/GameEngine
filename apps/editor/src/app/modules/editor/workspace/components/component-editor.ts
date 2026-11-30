@@ -1,4 +1,9 @@
-import {addComponentCatalog, type AddComponentChoice, type SpecialistAttachment, type SpecialistAttachmentChoice} from './add-component-catalog';
+import {
+    addComponentCatalog,
+    type AddComponentChoice,
+    type SpecialistAttachment,
+    type SpecialistAttachmentChoice
+} from './add-component-catalog';
 import {
     afterNextRender,
     Component,
@@ -13,35 +18,31 @@ import {
     untracked,
     viewChild,
 } from '@angular/core';
-import { form, FormField } from '@angular/forms/signals';
-import type {
-	ComponentData,
-	ComponentRecord,
-	ComponentTypeDescriptor,
-} from '../../../../core/editor/editor-components';
-import type { Collider, ModelAsset } from '../../../../core/editor/editor.models';
-import { ColliderInspector } from '../collider/collider-inspector';
+import {form, FormField} from '@angular/forms/signals';
+import type {ComponentData, ComponentRecord, ComponentTypeDescriptor,} from '../../../../core/editor/editor-components';
+import type {Collider, ModelAsset} from '../../../../core/editor/editor.models';
+import {ColliderInspector} from '../collider/collider-inspector';
 import {
-	changeColliderInteraction,
-	defaultCollider,
-	type ColliderInteractionChange,
-	type ColliderKind,
+    changeColliderInteraction,
+    type ColliderInteractionChange,
+    type ColliderKind,
+    defaultCollider,
 } from '../collider/collider';
-import { componentDraft, componentFromDraft, selectedModelAsset, type ComponentTarget } from './component-draft';
+import {componentDraft, componentFromDraft, type ComponentTarget, selectedModelAsset} from './component-draft';
 import type {ScriptDescriptor, ScriptField, ScriptReferenceField} from '../../../../core/editor/object-scripts.models';
 import {scriptDraft, servesScriptReference} from './script-component-draft';
-import { MachineEditor } from './machine-editor';
-import { CONTROLLER_FIELDS } from '../../../../core/editor/character-controller.models';
-import type { MachineDefinition } from '../../../../core/editor/state-machine.models';
-import type { AnimationSettings } from '../../../../core/editor/animation.models';
-import { AnimationEditor } from './animation-editor';
+import {MachineEditor} from './machine-editor';
+import {CONTROLLER_FIELDS} from '../../../../core/editor/character-controller.models';
+import type {MachineDefinition} from '../../../../core/editor/state-machine.models';
+import type {AnimationSettings} from '../../../../core/editor/animation.models';
+import {AnimationEditor} from './animation-editor';
 import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
 import {sceneReferenceOptions} from '../scene-reference-options';
 import {CameraRigFields} from '../game-settings/camera-rig-fields';
 import {skyColorChannels} from './sky-component-draft';
 import {SkyPanoramaPicker} from './sky-panorama-picker';
 import {particlePresetLabel} from '../particle-designer/particle-designer.models';
-import {PARTICLE_NUMBER_FIELDS} from '../../../../core/editor/particle-emitter.models';
+import {PARTICLE_NUMBER_FIELDS, particleSpaceHint} from '../../../../core/editor/particle-emitter.models';
 import {EditorParticleSpritePicker} from '../particle-designer/particle-sprite-picker';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {PHYSICS_LAYER_COUNT} from '../../../../core/editor/physics-layers.models';
@@ -49,7 +50,11 @@ import {validateCameraLens} from './camera-component-draft';
 import type {InputActionsAsset} from '../../../../core/game-input/input-actions.models';
 import type {InputActionsRef} from '../../../../core/editor/player-controller.models';
 import {AudioSourceInspector} from '../audio-source/audio-source-inspector';
-import {audioGameplaySignals, legacyCombatCues, type AudioAuditionScope} from '../../../../core/editor/audio-source.models';
+import {
+    type AudioAuditionScope,
+    audioGameplaySignals,
+    legacyCombatCues
+} from '../../../../core/editor/audio-source.models';
 import {AudioMarkerFields} from '../audio-source/audio-marker-fields';
 import {audioClipDragType, readAudioClipDrag} from '../audio-source/audio-clip-drag';
 
@@ -62,6 +67,8 @@ export type ComponentEditIntent =
 	  }
 	| { readonly kind: 'remove'; readonly component_id: string; readonly expected: string }
 	| { readonly kind: 'enabled'; readonly component_id: string; readonly enabled: boolean; readonly expected?: string };
+
+let nextComponentEditorId = 0;
 
 @Component({
 	selector: 'editor-component-editor',
@@ -80,6 +87,7 @@ export class ComponentEditor {
     readonly specialistAttachmentRequested = output<SpecialistAttachment>();
 	readonly scriptTypes = input<readonly ScriptDescriptor[]>([]);
 	readonly scriptSlots = input<readonly string[]>([]);
+    readonly scriptBindings = input<Readonly<Record<string, string>>>({});
 	readonly entities = input<readonly ComponentTarget[]>([]);
 	readonly models = input<readonly ModelAsset[]>([]);
     readonly gameActions = input<readonly string[]>([]);
@@ -147,6 +155,8 @@ export class ComponentEditor {
 		);
 	});
     protected readonly particleFields = PARTICLE_NUMBER_FIELDS;
+    protected readonly particleSpaceHint = particleSpaceHint;
+    protected readonly particleSpaceHintId = `component-editor-${nextComponentEditorId++}-particle-space-hint`;
     protected readonly particleChannels = [{key: 'r', label: 'Red'}, {key: 'g', label: 'Green'}, {
         key: 'b',
         label: 'Blue'
@@ -223,6 +233,7 @@ export class ComponentEditor {
 					this.original(),
 					this.scriptTypes(),
 					this.scriptSlots(),
+                    this.scriptBindings(),
 				),
 				error: null,
 			};
@@ -237,11 +248,28 @@ export class ComponentEditor {
     private readonly scriptObjectOptions = computed(() => {
         const sensors = new Set(this.entities().filter(entity => servesScriptReference(entity, 'trigger_collider'))
             .map(entity => 'entity:' + entity.key));
-        const objects = this.entityOptions().map(option => ({...option, id: 'entity:' + option.id}));
+        const labels = new Map(this.entities().map(entity => [entity.key, entity.name]));
+        const byKey = new Map<string, string[]>();
+        const roles = Object.entries(this.scriptBindings()).map(([name, key]) => {
+            const names = byKey.get(key) ?? [];
+            names.push(name);
+            byKey.set(key, names);
+            return {
+                id: 'binding:' + name,
+                label: name,
+                description: 'Scene binding · ' + (labels.get(key) ?? key),
+                keywords: key,
+                key
+            };
+        });
+        const objects = this.entityOptions().map(option => ({
+            ...option, id: 'entity:' + option.id, keywords: [option.id, ...(byKey.get(option.id) ?? [])].join(' '),
+        }));
         const slots = this.scriptSlots().map(slot => ({id: 'slot:' + slot, label: slot, description: 'Prop slot'}));
         return {
-            entity: [...objects, ...slots],
-            trigger_collider: [...objects.filter(option => sensors.has(option.id)), ...slots],
+            entity: [...objects, ...roles, ...slots],
+            trigger_collider: [...objects.filter(option => sensors.has(option.id)),
+                ...roles.filter(role => sensors.has('entity:' + role.key)), ...slots],
         };
     });
     protected readonly scriptCanReset = computed(() => {
@@ -263,10 +291,12 @@ export class ComponentEditor {
         }));
     }
     protected scriptValue(field: ScriptField): string | boolean {
-        return this.draft().script.properties[field.key] ?? String(field.default);
+        const properties = this.draft().script.properties;
+        return Object.hasOwn(properties, field.key) ? properties[field.key] : String(field.default);
     }
     protected scriptChecked(field: ScriptField & {kind: 'boolean'}): boolean {
-        return (this.draft().script.properties[field.key] ?? field.default) === true;
+        const properties = this.draft().script.properties;
+        return (Object.hasOwn(properties, field.key) ? properties[field.key] : field.default) === true;
     }
     protected setScriptValue(key: string, next: string | boolean): void {
         this.draft.update(value => ({...value, script: {...value.script, properties: {...value.script.properties, [key]: next}}}));
@@ -276,18 +306,25 @@ export class ComponentEditor {
         return this.scriptObjectOptions()[field.requires];
     }
     protected scriptTarget(key: string): string {
-        const reference = this.draft().script.references[key];
+        const references = this.draft().script.references;
+        const reference = Object.hasOwn(references, key) ? references[key] : undefined;
         if (!reference) return '';
-        return 'entity' in reference ? 'entity:' + reference.entity : 'slot:' + reference.slot;
+        if ('entity' in reference) return 'entity:' + reference.entity;
+        return 'scene_binding' in reference ? 'binding:' + reference.scene_binding : 'slot:' + reference.slot;
     }
 
     protected setScriptTarget(field: ScriptReferenceField, option: string): void {
-        if (!this.available() || !this.open() || !this.scriptType()?.references.includes(field) ||
-            !this.scriptTargetOptions(field).some(candidate => candidate.id === option)) return;
-        const reference = option.startsWith('slot:') ? {slot: option.slice(5)} : {entity: option.slice(7)};
-        this.draft.update(value => ({
-            ...value, script: {...value.script, references: {...value.script.references, [field.key]: reference}},
-        }));
+        if (!this.available() || !this.open() || !this.scriptType()?.references.includes(field)) return;
+        if (option ? !this.scriptTargetOptions(field).some(candidate => candidate.id === option) : !field.optional) return;
+        this.draft.update(value => {
+            const references = Object.fromEntries(Object.entries(value.script.references).filter(([key]) => key !== field.key));
+            if (option) {
+                const selected = option.startsWith('binding:') ? {scene_binding: option.slice(8)} :
+                    option.startsWith('slot:') ? {slot: option.slice(5)} : {entity: option.slice(7)};
+                return {...value, script: {...value.script, references: {...references, [field.key]: selected}}};
+            }
+            return {...value, script: {...value.script, references}};
+        });
     }
 	protected readonly references = computed<
 		readonly {

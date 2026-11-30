@@ -18,6 +18,25 @@ impl EditorSession {
 		reference_slots: BTreeMap<String, EntityKey>,
 		pivot: Option<&EntityKey>,
 	) -> Result<PrefabData, String> {
+		self.export_prefab_selection(reference_slots, pivot, true)
+	}
+
+	/// Export a reusable component Prop. Scene names belong to the source scene.
+	pub fn export_component_prefab_with_slots_at(
+		&self,
+		reference_slots: BTreeMap<String, EntityKey>,
+		pivot: Option<&EntityKey>,
+	) -> Result<PrefabData, String> {
+		self.export_prefab_selection(reference_slots, pivot, false)?
+			.into_component_source()
+	}
+
+	fn export_prefab_selection(
+		&self,
+		reference_slots: BTreeMap<String, EntityKey>,
+		pivot: Option<&EntityKey>,
+		include_scene_bindings: bool,
+	) -> Result<PrefabData, String> {
 		self.require_edit()?;
 		self.require_no_transaction()?;
 		for target in reference_slots.values() {
@@ -101,6 +120,16 @@ impl EditorSession {
 			for component in &mut entity.scripts {
 				use crate::components::ScriptReference;
 				for reference in component.settings.references.values_mut() {
+					if let ScriptReference::SceneBinding { scene_binding } = reference {
+						let key = data.bindings.get(scene_binding).ok_or_else(|| {
+							format!(
+								"Bind script scene ID {scene_binding:?} before saving this Prop"
+							)
+						})?;
+						*reference = ScriptReference::Entity {
+							entity: key.clone(),
+						};
+					}
 					if let ScriptReference::Entity { entity } = reference
 						&& let Some((slot, _)) =
 							reference_slots.iter().find(|(_, key)| *key == entity)
@@ -176,7 +205,7 @@ impl EditorSession {
 			bindings: data
 				.bindings
 				.iter()
-				.filter(|(_, key)| included.contains(*key))
+				.filter(|(_, key)| include_scene_bindings && included.contains(*key))
 				.map(|(role, key)| (role.clone(), key.clone()))
 				.collect(),
 			behaviors,

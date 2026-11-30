@@ -5,7 +5,8 @@ use engine_core::{
 	command::{EditorCommandDto, EditorCommandRequest},
 	components::{
 		ComponentId, NO_MESH_PATH, NativeBehaviorComponent, NativeBehaviorSpec,
-		ParticleEmitterComponent, ParticleEmitterSettings,
+		ParticleEmissionDirection, ParticleEmitterComponent, ParticleEmitterSettings,
+		ParticleSimulationSpace,
 	},
 	editor::{EditorSession, PrefabData},
 	particles::MAX_PARTICLES,
@@ -121,6 +122,134 @@ fn particle_cone_uses_parent_and_local_rotation_without_scale() {
 		assert_eq!(uniform, samples([2., 1., 4.], [0., 0., 0.], spread));
 		assert!(uniform[0].position[0] < 3.);
 		assert!(uniform[0].position[2] > 5.);
+	}
+}
+
+#[test]
+fn a_rotated_spawn_disc_fills_its_area_deterministically_without_scaling() {
+	let parent = EntityData::new(key("parent"), "Parent", NO_MESH_PATH)
+		.with_renderable(false)
+		.with_transform(TransformData {
+			position: [3.0, 4.0, 5.0],
+			rotation: [0.0, 0.0, std::f32::consts::FRAC_PI_2],
+			scale: [2.0, 1.0, 7.0],
+		});
+	let disc = emitter(
+		"disc",
+		[0.0; 3],
+		ParticleEmitterSettings {
+			rate_per_second: 60.0,
+			lifetime_seconds: 10.0,
+			speed: 0.0,
+			gravity: 0.0,
+			spawn_radius: 8.0,
+			..Default::default()
+		},
+	)
+		.with_parent(Some(parent.key.clone()));
+	let entities = vec![parent, disc];
+	let mut per_step = simulator(entities.clone());
+	let mut grouped = simulator(entities);
+	for _ in 0..192 {
+		per_step.tick(STEP).unwrap();
+	}
+	for _ in 0..48 {
+		grouped.tick(4.0 * STEP).unwrap();
+	}
+	let samples = per_step.particles().collect::<Vec<_>>();
+	assert_eq!(samples.len(), 192);
+	assert_eq!(samples, grouped.particles().collect::<Vec<_>>());
+	let mut inner = 0;
+	let mut outer = 0;
+	for sample in samples {
+		let [x, y, z] = sample.position;
+		assert!(
+			(x - 3.0).abs() < 0.0001,
+			"disc plane must rotate with the emitter"
+		);
+		let distance = (y - 4.0).hypot(z - 5.0);
+		assert!(distance <= 8.001);
+		inner += usize::from(distance < 4.0);
+		outer += usize::from(distance > 7.0);
+	}
+	assert!(
+		(31..=66).contains(&inner),
+		"{inner} births in the inner quarter of the area"
+	);
+	assert!(
+		(27..=67).contains(&outer),
+		"{outer} births in the outer quarter of the area"
+	);
+}
+
+#[test]
+fn world_rain_ignores_emitter_rotation_and_falls_from_a_horizontal_disc() {
+	let parent = EntityData::new(key("parent"), "Parent", NO_MESH_PATH)
+		.with_renderable(false)
+		.with_transform(TransformData {
+			position: [3.0, 4.0, 5.0],
+			rotation: [0.0, 0.0, std::f32::consts::FRAC_PI_2],
+			..Default::default()
+		});
+	let rain = emitter(
+		"rain",
+		[0.; 3],
+		ParticleEmitterSettings {
+			rate_per_second: 60.0,
+			spread_degrees: 0.0,
+			spawn_radius: 8.0,
+			speed: 6.0,
+			gravity: 0.0,
+			emission_direction: ParticleEmissionDirection::Down,
+			simulation_space: Some(ParticleSimulationSpace::World),
+			..Default::default()
+		},
+	)
+		.with_parent(Some(parent.key.clone()));
+	let mut run = simulator(vec![parent, rain]);
+	run.tick(STEP).unwrap();
+	let birth = run.particles().next().unwrap();
+	let [x, y, z] = birth.position;
+	assert_eq!(y, 4.0);
+	let radius = (x - 3.0).hypot(z - 5.0);
+	assert!(radius > 0.1 && radius <= 8.0);
+	assert_eq!(birth.sprite_down, Some([0., -1., 0.]));
+
+	run.tick(STEP).unwrap();
+	let aged = run.particles().next().unwrap();
+	assert_eq!(aged.position, [x, 3.9, z]);
+}
+
+#[test]
+fn spawn_radius_defaults_to_point_and_round_trips_only_when_nonzero() {
+	let original = ParticleEmitterSettings::default();
+	let point = serde_json::to_value(&original).unwrap();
+	assert!(point.get("spawn_radius").is_none());
+	assert!(point.get("simulation_space").is_none());
+	assert!(point.get("emission_direction").is_none());
+	assert_eq!(
+		serde_json::from_value::<ParticleEmitterSettings>(point).unwrap(),
+		original
+	);
+	let mut disc = ParticleEmitterSettings {
+		spawn_radius: 12.5,
+		simulation_space: Some(ParticleSimulationSpace::Object),
+		emission_direction: ParticleEmissionDirection::Down,
+		..original
+	};
+	let serialized = serde_json::to_value(&disc).unwrap();
+	assert_eq!(serialized["spawn_radius"], 12.5);
+	assert_eq!(serialized["simulation_space"], "object");
+	assert_eq!(serialized["emission_direction"], "down");
+	assert_eq!(
+		serde_json::from_value::<ParticleEmitterSettings>(serde_json::to_value(&disc).unwrap())
+			.unwrap(),
+		disc
+	);
+	assert!(disc.validate().is_ok());
+	for value in [-0.01, 1000.01, f32::NAN, f32::INFINITY] {
+		disc.spawn_radius = value;
+		assert!(disc.validate().is_err());
 	}
 }
 

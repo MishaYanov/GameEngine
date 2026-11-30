@@ -1,0 +1,158 @@
+.map-canvas {
+  position: relative;
+  min-block-size: 12rem;
+  overflow: hidden;
+  container-type: size;
+  touch-action: none;
+  background: var(--color-stage, var(--color-surface));
+  background-image: radial-gradient(var(--color-border-strong) .75px, transparent .75px);
+  background-size: 1rem 1rem;
+  cursor: grab;
+}
+
+.drawing-trail .map-cell {
+  cursor: crosshair;
+}
+
+.map-canvas.panning {
+  cursor: grabbing;
+}
+
+.map-plane, .scale-plane {
+  inline-size: max(1px, min(100cqw - 2rem, (100cqh - 2rem) * var(--world-aspect, 1)));
+}
+
+.map-plane {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  aspect-ratio: var(--world-aspect, 1);
+  transform: translate(-50%, -50%) translate(var(--pan-x, 0px), var(--pan-y, 0px)) scale(var(--zoom, 1));
+}
+
+.map-cell {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-block-size: 0;
+  padding: 0;
+  border-radius: 0;
+  background: var(--color-surface);
+  opacity: .92;
+}
+
+.map-cell span {
+  overflow: hidden;
+  max-inline-size: 90%;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-cell[data-state='Loaded'], .map-cell[data-state='Editing'] {
+  background: color-mix(in srgb, var(--color-action) 24%, var(--color-surface));
+}
+
+.map-cell[data-state='Failed'] {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 16%, var(--color-surface));
+}
+
+.map-cell[data-state='Queued'], .map-cell[data-state='Loading'] {
+  border-color: var(--color-info);
+  background: color-mix(in srgb, var(--color-info) 16%, var(--color-surface));
+}
+
+.map-cell[data-state='Unsaved'] {
+  border-color: var(--color-info);
+}
+
+.map-cell.selected {
+  outline: 2px solid var(--color-action);
+  outline-offset: -2px;
+  z-index: 1;
+}
+
+.map-marker, .map-north, .scale-plane {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.map-marker {
+  inline-size: .65rem;
+  block-size: .65rem;
+  border: 2px solid var(--color-text);
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--zoom, 1)));
+  background: var(--color-surface);
+}
+
+.player-marker {
+  background: var(--color-action);
+}
+
+.map-north, .map-scale {
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-north {
+  inset-block-start: var(--space-2);
+  inset-inline-start: var(--space-3);
+}
+
+.scale-plane {
+  inset-block-end: var(--space-2);
+  inset-inline-end: var(--space-3);
+  text-align: end;
+}
+
+.map-scale {
+  display: inline-block;
+  padding-top: .125rem;
+  border-top: 2px solid var(--color-text);
+  text-align: center;
+}
+
+.foliage-marker {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  inline-size: 4px;
+  block-size: 4px;
+  border-radius: 50%;
+  background: var(--color-action);
+  transform: translate(-50%, -50%) scale(calc(1 / var(--zoom, 1)));
+}
+
+.foliage-marker.erase-mark {
+  background: var(--color-danger);
+}
+
+.trail-line, .trail-point {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  background: var(--color-info);
+}
+
+.trail-line {
+  block-size: calc(2px / var(--zoom, 1));
+  transform-origin: left center;
+  transform: translateY(-50%) rotate(var(--trail-angle));
+}
+
+.trail-point {
+  inline-size: calc(7px / var(--zoom, 1));
+  block-size: calc(7px / var(--zoom, 1));
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.trail-line.reviewed, .trail-point.reviewed {
+  background: var(--color-action);
+}

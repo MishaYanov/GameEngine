@@ -3,10 +3,11 @@ import {TestBed} from '@angular/core/testing';
 import {invoke} from '@tauri-apps/api/core';
 import {vi} from 'vitest';
 import {EditorService} from '../../../../core/editor/editor.service';
+import type {FoliageReview} from '../../../../core/editor/world-authoring.models';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {AgentAnswerActions} from './agent-answer-actions';
 import {AgentChangeReview} from './agent-change-review';
-import {interpretSceneEdit, readSuggestedSceneEdit} from './agent-task.models';
+import {interpretFoliageClearance, interpretSceneEdit, readSuggestedSceneEdit} from './agent-task.models';
 
 vi.mock('@tauri-apps/api/core', () => ({invoke: vi.fn()}));
 
@@ -15,20 +16,59 @@ const gates = [
     {key: 'gate-b', name: 'Gate', path: 'Second Ward / Gate', position: [1, 2, 3], component_kinds: ['collider'], editable: true},
 ];
 
+const worldRegions = [
+    {world: 'room', scene: 'west'},
+    {world: 'room', scene: 'east'},
+];
+
+const stroke: FoliageReview = {
+    workspaceGeneration: 3,
+    request: {
+        expected_generation: 12, expected_revision: 7, scene_id: 'room', center_xz: [10, 20], radius_metres: 8,
+        operation: {
+            kind: 'paint', seed: 9, count: 1, minimum_spacing_metres: 2, scale_range: [1, 1],
+            yaw_range_degrees: [0, 0], palette: [{asset_id: 'catalog-oak', weight: 1}], trunk_collider: false
+        },
+    },
+    preview: {
+        scene_id: 'room', removals: [], rejected: 0, preview_hash: 'a'.repeat(64),
+        placements: [{position: [10, 0, 20], asset_id: 'catalog-oak'}],
+    },
+};
+
 describe('Agent scene change review', () => {
-    const snapshot = signal({mode: 'edit', transaction: null, revision: 7, active_scene_id: 'room'});
+    const initialSnapshot = {
+        mode: 'edit', transaction: null, revision: 7, active_scene_id: 'room',
+        project: {world_regions: worldRegions}
+    };
+    const snapshot = signal(initialSnapshot);
     const refresh = vi.fn(async () => undefined);
     const invokeMock = vi.mocked(invoke);
-    let previousRequest: {request_id: string} | null;
+    let previousRequest: { request_id: string; operation: { kind: string } } | null;
 
     beforeEach(() => {
         vi.clearAllMocks();
         previousRequest = null;
-        snapshot.set({mode: 'edit', transaction: null, revision: 7, active_scene_id: 'room'});
+        snapshot.set(initialSnapshot);
         invokeMock.mockImplementation(async (method, args) => {
             if (method === 'editor_agent_find_targets') return {scene_id: 'room', targets: gates, truncated: false};
             if (method === 'editor_agent_preview_proposal') {
-                previousRequest = (args as {request: {request_id: string}}).request;
+                previousRequest = (args as { request: NonNullable<typeof previousRequest> }).request;
+                if (previousRequest.operation.kind === 'place_foliage') return {
+                    scene_id: 'room', revision: 7, workspace_generation: 12, request_id: previousRequest.request_id,
+                    changes: [], foliage_placement: {placements: stroke.preview.placements, rejected: 0},
+                };
+                if (previousRequest.operation.kind === 'thin_foliage') return {
+                    scene_id: 'room', revision: 7, workspace_generation: 12, request_id: previousRequest.request_id,
+                    changes: [], world_clear: {
+                        trail_key: 'crossing', protected: 1, cells: [
+                            {
+                                scene_id: 'west',
+                                removals: [{object_key: 'birch', display_name: 'Birch', position: [0, 0, 0]}]
+                            },
+                        ]
+                    },
+                };
                 return {scene_id: 'room', revision: 7, workspace_generation: 12, request_id: previousRequest.request_id,
                     changes: [{...gates[1], before: {name: 'Gate', position: [1, 2, 3]},
                         after: {name: 'North Gate', position: [1, 2, 3]}}]};
@@ -39,7 +79,14 @@ describe('Agent scene change review', () => {
         TestBed.configureTestingModule({
             imports: [AgentChangeReview],
             providers: [
-                {provide: EditorService, useValue: {snapshot, workspaceGeneration: () => 3, refresh}},
+                {
+                    provide: EditorService, useValue: {
+                        snapshot, workspaceGeneration: () => 3, refresh,
+                        assets: async () => [],
+                        listWorldTrails: async () => [{name: 'Crossing', object_key: 'crossing'}],
+                        modelAssets: () => [{name: 'Oak', path: 'models/oak.glb', asset_id: 'catalog-oak'}],
+                    }
+                },
                 {provide: ViewportEditorService, useValue: {state: () => ({workspace_generation: 12})}},
                 {provide: AgentAnswerActions, useValue: {}},
             ],
@@ -100,6 +147,62 @@ describe('Agent scene change review', () => {
             workspace_generation: 12, revision: 7, request_id: expect.any(String), targets: [],
             operation: {kind: 'create_point_light', name: 'Point Light', position: [4, 1, 8]},
         }});
+    });
+
+    it('transfers exact reviewed placements to the Agent and requires separate approval', async () => {
+        const fixture = TestBed.createComponent(AgentChangeReview);
+        fixture.detectChanges();
+        await fixture.componentInstance.prepareFoliageReview(stroke);
+        fixture.detectChanges();
+        const root = fixture.nativeElement as HTMLElement;
+        const {expected_generation: _generation, expected_revision: _revision, ...draft} = stroke.request;
+        expect(invokeMock).toHaveBeenCalledWith('editor_agent_preview_proposal', {
+            request: {
+                workspace_generation: 12, revision: 7, request_id: expect.any(String), targets: [],
+                operation: {kind: 'place_foliage', draft, preview_hash: stroke.preview.preview_hash},
+            }
+        });
+        expect(root.textContent).toContain('1 to place in room');
+        expect(root.textContent).toContain('10, 0, 20');
+        expect(invokeMock.mock.calls.some(([name]) => name === 'editor_agent_apply_proposal')).toBe(false);
+        [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Apply Changes')!.click();
+        await fixture.whenStable();
+        expect(invokeMock).toHaveBeenCalledWith('editor_agent_apply_proposal', {
+            request: {workspace_generation: 12, request_id: previousRequest?.request_id},
+        });
+    });
+
+    it('asks for exact trail, cells, and keep assets before a foliage preview', async () => {
+        const fixture = TestBed.createComponent(AgentChangeReview);
+        fixture.detectChanges();
+        const prompt = 'Thin the trees within 10 metres of this trail. Keep the oaks.';
+        expect(interpretFoliageClearance(prompt)).toEqual({distance: 10, keep: 'oaks'});
+        await fixture.componentInstance.prepareRequest(prompt);
+        fixture.detectChanges();
+        const root = fixture.nativeElement as HTMLElement;
+        const pick = root.querySelector<HTMLSelectElement>('#agent-clear-trail')!;
+        const preview = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Preview Changes')!;
+        expect(preview.disabled).toBe(true);
+        pick.value = 'crossing';
+        pick.dispatchEvent(new Event('change', {bubbles: true}));
+        root.querySelector<HTMLInputElement>('fieldset input[type="checkbox"]')!.click();
+        fixture.detectChanges();
+        expect(preview.disabled).toBe(true);
+        [...root.querySelectorAll<HTMLInputElement>('fieldset input[type="checkbox"]')].at(-1)!.click();
+        fixture.detectChanges();
+        expect(preview.disabled).toBe(false);
+        preview.click();
+        await fixture.whenStable();
+        expect(root.textContent).toContain('west · 1 to remove');
+        expect(invokeMock).toHaveBeenCalledWith('editor_agent_preview_proposal', {
+            request: {
+                workspace_generation: 12, revision: 7, request_id: expect.any(String), targets: [],
+                operation: {
+                    kind: 'thin_foliage', world: 'room', trail_key: 'crossing', cell_ids: ['west'],
+                    within_metres: 10, keep_asset_ids: ['catalog-oak']
+                },
+            }
+        });
     });
 
     it('accepts only one fenced supported draft from model output', () => {

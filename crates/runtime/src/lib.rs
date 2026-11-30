@@ -1,8 +1,8 @@
 pub mod assets;
 pub use engine_core::{
 	animation, asset_catalog, asset_jobs, asset_registry, audio_clip, camera_input,
-	character_controller, events, game_camera, game_progress, game_session, material_graph, project,
-	scene_catalog, sequence, simulation_session, world,
+	character_controller, events, game_camera, game_progress, game_session, material_graph,
+	project, scene_catalog, sequence, simulation_session, world,
 };
 pub mod bounds;
 pub mod camera;
@@ -43,6 +43,7 @@ pub use engine_core::camera_replay;
 pub use engine_core::components;
 pub use engine_core::game_camera::{GameCameraController, required_probe_radius};
 pub use engine_core::linked_prefab;
+pub use engine_core::play_route_replay;
 pub use engine_core::state_machine;
 pub use engine_core::{BackendError, BackendErrorCode, CommandReceipt, Engine, EngineBuilder};
 pub use entity_key::EntityKey;

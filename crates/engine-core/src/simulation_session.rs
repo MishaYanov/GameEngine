@@ -29,13 +29,13 @@ mod possession;
 mod scene_flow;
 mod sequence;
 mod world_regions;
-pub(crate) use world_regions::RegionMovementGuard;
-pub use world_regions::{PreparedRegionChange, WorldRegionState};
+pub use crate::projectile::{ProjectileHit, ProjectileHookStep};
 pub use crate::world::RuntimeReparentMode;
 pub use control_graph::ControlGraphResolver;
 pub use player_control::InputActionsResolver;
 pub use possession::LocalInputScope;
-pub use crate::projectile::{ProjectileHit, ProjectileHookStep};
+pub(crate) use world_regions::RegionMovementGuard;
+pub use world_regions::{PreparedRegionChange, WorldRegionState};
 
 pub use gameplay::{
 	ActionWriter, ConfiguredBehaviorFactory, GameModule, GameModuleFactory, GameModuleResolver,
@@ -186,7 +186,9 @@ impl SimulationSession {
 		if project.physics_layers.is_some() {
 			crate::project::validate_required_physics_contacts(&runtime_document, &matrix)?;
 		}
-		project.sequences.validate_scene(&scene_id, &runtime_document)?;
+		project
+			.sequences
+			.validate_scene(&scene_id, &runtime_document)?;
 		let world = RuntimeWorld::new(runtime_document)?;
 		behaviors.retain(|behavior| {
 			world
@@ -238,7 +240,10 @@ impl SimulationSession {
 		let clock = FixedStepper::new(project.fixed_hz, project.max_catchup_steps)?;
 		let triggers = TriggerTracker::new(&world);
 		let object_scripts = object_scripts::ObjectScripts::prepare(
-			&world, &lifecycle, factory.object_scripts(), &factory.project_scripts()?,
+			&world,
+			&lifecycle,
+			factory.object_scripts(),
+			&factory.project_scripts()?,
 		)?;
 		let mut camera_exclusions = None;
 		let mut preparation_budget = Self::MAX_COLLISION_CANDIDATES_PER_TICK;
@@ -495,16 +500,27 @@ impl SimulationSession {
 	pub fn pending_runtime_spawns(&self) -> Vec<crate::runtime_lifecycle::RuntimeSpawnRequest> {
 		self.lifecycle.requests()
 	}
-	pub(crate) fn ui_motion(&self, key: &EntityKey, field: crate::ui_document::UiField) -> Option<crate::ui_document::UiValue> {
+	pub(crate) fn ui_motion(
+		&self,
+		key: &EntityKey,
+		field: crate::ui_document::UiField,
+	) -> Option<crate::ui_document::UiValue> {
 		use crate::ui_document::{UiField, UiValue};
 		let state = self.characters.state(key)?;
 		let grounded = state.committed_grounded()?;
 		match field {
 			UiField::Grounded => Some(UiValue::Boolean(grounded)),
-			UiField::Speed => Some(UiValue::Number(state.motion(self.lifecycle.handle(key)?).planar_speed)),
+			UiField::Speed => Some(UiValue::Number(
+				state.motion(self.lifecycle.handle(key)?).planar_speed,
+			)),
 			UiField::Health => None,
 		}
 	}
+	pub(crate) fn local_player_grounded(&self) -> Option<bool> {
+		let local = self.local_player()?;
+		self.characters.state(&local.key)?.committed_grounded()
+	}
+
 	pub fn character_motion(&self) -> Vec<crate::character_controller::CommittedMotion> {
 		self.characters
 			.keys()
@@ -779,7 +795,8 @@ impl SimulationSession {
 		let mut collision_candidates_remaining = Self::MAX_COLLISION_CANDIDATES_PER_TICK;
 		let mut progress_transaction = progress.transaction();
 		let mut view_attachments = Vec::new();
-		let region_movement = RegionMovementGuard::new(&self.project, &self.scene_id, &self.regions);
+		let region_movement =
+			RegionMovementGuard::new(&self.project, &self.scene_id, &self.regions);
 		let result = (|| -> Result<(), String> {
 			for _ in 0..report.steps {
 				let mut requested_possession = host_possession.take();
@@ -859,7 +876,9 @@ impl SimulationSession {
 					camera_delta = CameraIntent::default();
 					Some(sequence::neutral_gameplay_input(&self.inputs))
 				} else {
-					controls.as_ref().map(|(graph, _)| self.inputs.with_control_output(graph.intent))
+					controls
+						.as_ref()
+						.map(|(graph, _)| self.inputs.with_control_output(graph.intent))
 				};
 				let step_input = routed.as_ref().unwrap_or(&self.inputs);
 				if let Some((route, _)) = &controls {
@@ -890,13 +909,26 @@ impl SimulationSession {
 					&lifecycle,
 					projectile_step,
 					&mut collision_candidates_remaining,
-					&mut ActionWriter { actions: &mut self.actions },
+					&mut ActionWriter {
+						actions: &mut self.actions,
+					},
 				)?;
 				for hit in projectile_hits {
-					let mut output = ActionWriter { actions: &mut self.actions };
-					let impact = object_scripts.plan_hit(&self.world, &lifecycle, projectile_step, &hit.event, &mut output)?;
+					let mut output = ActionWriter {
+						actions: &mut self.actions,
+					};
+					let impact = object_scripts.plan_hit(
+						&self.world,
+						&lifecycle,
+						projectile_step,
+						&hit.event,
+						&mut output,
+					)?;
 					if let Some(settings) = impact.or_else(|| hit.impact.cloned()) {
-						output.push(SimulationAction::EmitParticleBurst { position: hit.event.position, settings })?;
+						output.push(SimulationAction::EmitParticleBurst {
+							position: hit.event.position,
+							settings,
+						})?;
 					}
 				}
 				object_scripts.stage_triggers(&lifecycle, &trigger_events[event_start..])?;
@@ -975,15 +1007,18 @@ impl SimulationSession {
 							actions.insert("jump".into());
 						}
 					}
-					animations.prepare_root_motion(&crate::animation::AnimatorTick {
-						motions: &previous_motion,
-						jumped: &previous_jumps,
-						local_player,
-						accepted_actions: &actions,
-						cosmetic: cosmetics,
-						fixed_hz: self.project.fixed_hz,
-						tick,
-					}, |key| sequences.owns_actor(key))?
+					animations.prepare_root_motion(
+						&crate::animation::AnimatorTick {
+							motions: &previous_motion,
+							jumped: &previous_jumps,
+							local_player,
+							accepted_actions: &actions,
+							cosmetic: cosmetics,
+							fixed_hz: self.project.fixed_hz,
+							tick,
+						},
+						|key| sequences.owns_actor(key),
+					)?
 				} else {
 					std::collections::BTreeMap::new()
 				};
@@ -1042,6 +1077,7 @@ impl SimulationSession {
 					let forbidden = match &action {
 						SimulationAction::Move { entity, .. }
 						| SimulationAction::Rotate { entity, .. }
+						| SimulationAction::SetLocalPosition { entity, .. }
 						| SimulationAction::SetLocalYaw { entity, .. }
 						| SimulationAction::SetTransform { entity, .. } => characters.contains(entity),
 						SimulationAction::SetCollisionEnabled { entity, enabled } => {
@@ -1074,7 +1110,12 @@ impl SimulationSession {
 								continue;
 							}
 							let keys = lifecycle.removal(&handle)?;
-							object_scripts.plan_destroy(&self.world, &lifecycle, projectile_step, &keys)?;
+							object_scripts.plan_destroy(
+								&self.world,
+								&lifecycle,
+								projectile_step,
+								&keys,
+							)?;
 							structural_work =
 								structural_work.saturating_add(self.world.data().entities.len());
 							if structural_work > Self::MAX_STRUCTURAL_WORK_PER_TICK {
@@ -1148,6 +1189,17 @@ impl SimulationSession {
 							});
 							continue;
 						}
+						SimulationAction::ExcludeParticlesInBox {
+							target,
+							center,
+							half_extents,
+						} => {
+							lifecycle.validate_handle(&target)?;
+							let particles =
+								staged_particles.get_or_insert_with(|| self.particles.clone());
+							particles.exclude_in_box(&target.key, center, half_extents)?;
+							continue;
+						}
 						SimulationAction::SetParticleEmitterEnabled {
 							target,
 							component_id,
@@ -1188,7 +1240,11 @@ impl SimulationSession {
 							particle_bursts.push((position, settings));
 							continue;
 						}
-						SimulationAction::SetAnimatorBool { entity, parameter, value } => {
+						SimulationAction::SetAnimatorBool {
+							entity,
+							parameter,
+							value,
+						} => {
 							animations.set_script_bool(&entity, parameter, value)?;
 							continue;
 						}
@@ -1277,6 +1333,7 @@ impl SimulationSession {
 						| SimulationAction::DriveCharacter { .. }
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
+						| SimulationAction::ExcludeParticlesInBox { .. }
 						| SimulationAction::EmitParticleBurst { .. }
 						| SimulationAction::SetAnimatorBool { .. }
 						| SimulationAction::Despawn { .. } => {
@@ -1287,6 +1344,7 @@ impl SimulationSession {
 						| SimulationAction::SetVisible { entity, .. }
 						| SimulationAction::SetCollisionEnabled { entity, .. }
 						| SimulationAction::SetMaterial { entity, .. }
+						| SimulationAction::SetLocalPosition { entity, .. }
 						| SimulationAction::SetLocalYaw { entity, .. }
 						| SimulationAction::SetTransform { entity, .. } => entity,
 					};
@@ -1312,6 +1370,7 @@ impl SimulationSession {
 						| SimulationAction::DriveCharacter { .. }
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
+						| SimulationAction::ExcludeParticlesInBox { .. }
 						| SimulationAction::EmitParticleBurst { .. }
 						| SimulationAction::SetAnimatorBool { .. }
 						| SimulationAction::Despawn { .. } => {
@@ -1333,7 +1392,11 @@ impl SimulationSession {
 									&entity,
 									world_delta,
 									&mut collision_candidates_remaining,
-									|delta| body.map_or(delta, |body| region_movement.clamp(body, delta).delta),
+									|delta| {
+										body.map_or(delta, |body| {
+											region_movement.clamp(body, delta).delta
+										})
+									},
 								)?
 								.changes
 						}
@@ -1347,6 +1410,13 @@ impl SimulationSession {
 							changes
 						}
 						SimulationAction::SetTransform { entity, transform } => {
+							let changes = self.world.set_transform(&entity, transform)?;
+							self.collisions.synchronize(&self.world, &changes)?;
+							changes
+						}
+						SimulationAction::SetLocalPosition { entity, position } => {
+							let mut transform = self.world.data().entities[index].transform.clone();
+							transform.position = position;
 							let changes = self.world.set_transform(&entity, transform)?;
 							self.collisions.synchronize(&self.world, &changes)?;
 							changes
@@ -1544,9 +1614,15 @@ impl SimulationSession {
 						},
 						&mut audio_onsets,
 						|key| sequences.owns_actor(key),
-						|key, sole, reach| self.collisions.foot_support(
-							&self.world, key, sole, reach, &mut collision_candidates_remaining,
-						),
+						|key, sole, reach| {
+							self.collisions.foot_support(
+								&self.world,
+								key,
+								sole,
+								reach,
+								&mut collision_candidates_remaining,
+							)
+						},
 					)?;
 					changes.merge(WorldChange {
 						changed_entities: animated,
@@ -1554,7 +1630,8 @@ impl SimulationSession {
 					});
 				}
 				changes.merge(WorldChange {
-					changed_entities: animations.set_sequence_poses(&self.world, sequences.sampled_clips())?,
+					changed_entities: animations
+						.set_sequence_poses(&self.world, sequences.sampled_clips())?,
 					..WorldChange::default()
 				});
 				if sequence_gates_input && !sequences.needs_tick() {
@@ -1605,7 +1682,8 @@ impl SimulationSession {
 					}
 				}
 				steps += 1;
-				if !scene_request_pending && requested_scene.is_none()
+				if !scene_request_pending
+					&& requested_scene.is_none()
 					&& let Some(route) = scene_flow::select_route(scene_flow::RouteStep {
 					project: &self.project,
 					scene_id: &self.scene_id,
@@ -1617,8 +1695,7 @@ impl SimulationSession {
 					sequence_events: &sequence_events,
 					module: self.module.as_ref(),
 					progress: progress_transaction.view(),
-				})
-				{
+				}) {
 					requested_scene = Some(route.to.clone());
 					requested_route = Some(route.id.clone());
 				}

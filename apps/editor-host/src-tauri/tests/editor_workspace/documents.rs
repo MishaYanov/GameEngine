@@ -1187,6 +1187,14 @@ fn authored_project_and_scene_save_independently_and_prepare_build_requires_both
 	let prepared = w.prepare_build(w.backend.session().revision()).unwrap();
 	assert_eq!(prepared.project(), &project);
 	assert!(prepared.asset_count() >= 2);
+	// Even a well-formed external rewrite belongs to a newer disk version.
+	let saved_scene = fs::read(&w.scene_path).unwrap();
+	let mut rewritten = saved_scene.clone();
+	rewritten.push(b' ');
+	fs::write(&w.scene_path, rewritten).unwrap();
+	let rejected = w.prepare_build(w.backend.session().revision());
+	assert!(matches!(rejected, Err(error) if error.contains("changed on disk")));
+	fs::write(&w.scene_path, saved_scene).unwrap();
 	let mut external = project;
 	external.name = "External edits".into();
 	fs::write(&w.project_path, external.to_json().unwrap()).unwrap();
@@ -1195,6 +1203,21 @@ fn authored_project_and_scene_save_independently_and_prepare_build_requires_both
 		.unwrap();
 	assert_eq!(w.backend.session().project().name, "External edits");
 	assert!(!w.backend.session().is_dirty());
+}
+
+#[cfg(windows)]
+#[test]
+fn prepare_build_accepts_the_catalog_spelling_of_a_windows_scene_path() {
+	let fixture = Fixture::new();
+	fixture.write_project("Scenes/Main.json");
+	let workspace = fixture.open();
+	let prepared = workspace
+		.prepare_build(workspace.backend.session().revision())
+		.unwrap();
+	assert_eq!(
+		prepared.project().startup_scene_path().unwrap(),
+		"Scenes/Main.json"
+	);
 }
 
 #[test]

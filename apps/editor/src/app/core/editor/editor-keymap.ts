@@ -104,6 +104,7 @@ export const NATIVE_SCENE_NAVIGATION: readonly EditorShortcutHelp[] = [
     {id: 'walk-look', label: 'Look around in Walk or Fly', keys: 'Mouse movement'},
     {id: 'walk-move', label: 'Move in Walk or Fly', keys: 'W / A / S / D'},
     {id: 'walk-height', label: 'Move down / up in Walk or Fly', keys: 'Q / E'},
+    {id: 'fly-boost', label: 'Move faster in Walk or Fly', keys: 'Shift (hold while moving for a second boost)'},
     {id: 'walk-confirm', label: 'Keep the Walk view', keys: 'Enter / Left click'},
     {id: 'walk-cancel', label: 'Restore the starting Walk view', keys: 'Esc / Right click'},
     {id: 'fly', label: 'Fly while held', keys: 'Right mouse button'},

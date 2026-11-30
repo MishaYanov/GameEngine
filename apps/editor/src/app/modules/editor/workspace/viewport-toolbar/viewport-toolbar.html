@@ -14,16 +14,49 @@
             type="button">
         <editor-icon name="grid"/>
     </button>
-    <button class="tool-icon" (click)="dispatch({type: 'set_snap', enabled: !settings().snap})"
-            [attr.aria-pressed]="settings().snap" [disabled]="!authoringAvailable()" aria-label="Snap"
-            title="Toggle snapping" type="button">
-        <editor-icon name="snap"/>
-    </button>
+    <div aria-label="Snapping tools" class="snap-controls" role="group">
+        <button (click)="dispatch({type: 'set_snap', enabled: !settings().snap})" [attr.aria-pressed]="settings().snap"
+                [disabled]="!authoringAvailable()" aria-label="Snap" class="tool-icon"
+                title="Toggle grid and transform increment snapping" type="button">
+            <editor-icon name="snap"/>
+        </button>
+        <label class="move-step" title="Distance moved per step when the magnet is on">
+            <span>Move step</span>
+            <input #moveSnap (change)="moveIncrement(moveSnap)" [disabled]="!authoringAvailable()"
+                   [value]="settings().move_snap" max="1000000"
+                   min="0.0001" step="any"
+                   type="number"/>
+        </label>
+        <button (click)="dispatch({type: 'set_surface_snap', enabled: !settings().surface_snap})"
+                [attr.aria-pressed]="settings().surface_snap"
+                [disabled]="!authoringAvailable()" aria-label="Surface Snap"
+                class="tool-icon"
+                title="Surface Snap. Drag the center Move handle to touch another mesh." type="button">
+            <editor-icon name="surfaceSnap"/>
+        </button>
+    </div>
     <button class="tool-icon frame-selection" (click)="dispatch(frame)" [disabled]="!available()"
             aria-label="Frame Selection"
             [title]="'Frame Selection (' + frameKey + ')'" type="button">
         <editor-icon name="locate"/>
     </button>
+    @if (neighborPreviewAvailable() && authoringAvailable()) {
+        <button (click)="toggleNeighbors()" [attr.aria-pressed]="neighborPreview()?.enabled ?? false"
+                [disabled]="viewport.pending() > 0"
+                title="Preview edge-adjacent cells without making them editable" type="button">
+            <editor-icon name="layers"/>
+            Show Neighbors
+        </button>
+        @if (neighborPreview(); as preview) {
+            @if (preview.error) {
+                <span class="tool-error" role="alert">{{ preview.error }}</span>
+            } @else if (preview.enabled) {
+                <span class="neighbor-status" role="status">
+                    {{ preview.loading.length ? 'Loading neighbors…' : preview.loaded.length + ' neighbors visible' }}
+                </span>
+            }
+        }
+    }
     <button class="options-toggle" type="button" aria-controls="scene-viewport-options"
             [attr.aria-label]="'View options, ' + shadingLabel()" title="Scene view options"
             [attr.aria-expanded]="optionsOpen()" (click)="optionsOpen.set(!optionsOpen())">
@@ -74,6 +107,7 @@
 @if (optionsOpen() && help()) {
     <div class="viewport-help">
         <p>Click the Scene viewport to give its keyboard shortcuts focus.</p>
+        <p>With Surface Snap on, drag the center Move handle onto a mesh. Use the arrows for axis moves.</p>
         <dl aria-label="Scene and editing shortcuts" class="shortcut-legend">
             @for (shortcut of shortcuts; track shortcut.id) {
                 <div>
@@ -83,9 +117,14 @@
             }
         </dl>
         <div class="snap-settings" role="group" aria-label="Snap increments">
-            <label>Move <input #moveSnap type="number" min="0.0001" step="any" [value]="settings().move_snap" [disabled]="!authoringAvailable()" (change)="snapIncrements(moveSnap, rotateSnap, scaleSnap)"/></label>
-            <label>Rotate (degrees) <input #rotateSnap type="number" min="0.0001" step="any" [value]="settings().rotation_snap_degrees" [disabled]="!authoringAvailable()" (change)="snapIncrements(moveSnap, rotateSnap, scaleSnap)"/></label>
-            <label>Scale <input #scaleSnap type="number" min="0.0001" step="any" [value]="settings().scale_snap" [disabled]="!authoringAvailable()" (change)="snapIncrements(moveSnap, rotateSnap, scaleSnap)"/></label>
+            <label>Rotate (degrees) <input #rotateSnap (change)="snapIncrements(rotateSnap, scaleSnap)"
+                                           [disabled]="!authoringAvailable()" [value]="settings().rotation_snap_degrees"
+                                           min="0.0001" step="any"
+                                           type="number"/></label>
+            <label>Scale <input #scaleSnap (change)="snapIncrements(rotateSnap, scaleSnap)"
+                                [disabled]="!authoringAvailable()" [value]="settings().scale_snap" min="0.0001"
+                                step="any"
+                                type="number"/></label>
         </div>
     </div>
 }

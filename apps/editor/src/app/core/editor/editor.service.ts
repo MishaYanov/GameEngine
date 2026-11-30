@@ -1,23 +1,49 @@
-import {type UiDocument, type UiDocumentAsset, type UiDocumentRecord, type UiSlot, type UiWidgetPreview,
-    readUiCatalog, readUiRecord, readUiPreview} from './ui-document.models';
+import {
+    readUiCatalog,
+    readUiPreview,
+    readUiRecord,
+    type UiDocument,
+    type UiDocumentAsset,
+    type UiDocumentRecord,
+    type UiSlot,
+    type UiWidgetPreview
+} from './ui-document.models';
 import {type AudioClipDetails, readAudioClipDetails} from './audio-clip.models';
 import {readSkyPanoramas, type SkyPanoramaAsset, type SkyPanoramaScope} from './sky.models';
 import {
-    type ControlActionSample, type ControlGraph, type ControlGraphAsset, type ControlGraphCapture, type ControlGraphDocument,
-    type ControlGraphProbe, readControlGraphCatalog, readControlGraphDocument, readControlGraphProbe,
+    type ControlActionSample,
+    type ControlGraph,
+    type ControlGraphAsset,
+    type ControlGraphCapture,
+    type ControlGraphDocument,
+    type ControlGraphProbe,
+    readControlGraphCatalog,
+    readControlGraphDocument,
+    readControlGraphProbe,
 } from './controls-graph.models';
 import {computed, DestroyRef, inject, linkedSignal, Service, signal} from '@angular/core';
 import {EDITOR_TRANSPORT} from './editor-transport';
 import type {UnlistenFn} from '@tauri-apps/api/event';
 import {
-    type AnimatorActorValidation, type AnimatorAsset, type AnimatorAssetCapture, type AnimatorDocument, type AnimatorGraph,
-    readAnimatorCatalog, readAnimatorDocument, readAnimatorValidation,
+    type AnimatorActorValidation,
+    type AnimatorAsset,
+    type AnimatorAssetCapture,
+    type AnimatorDocument,
+    type AnimatorGraph,
+    readAnimatorCatalog,
+    readAnimatorDocument,
+    readAnimatorValidation,
 } from './animator.models';
 import {EditorClientError} from './editor-client-error';
 import type {RecoveryReview, SaveFileReport} from './document-persistence.models';
 import {
-    type InputActionMap, type InputActionsAsset, type InputActionsCapture, type InputActionsDocument,
-    readInputActionsAsset, readInputActionsCatalog, readInputActionsDocument,
+    type InputActionMap,
+    type InputActionsAsset,
+    type InputActionsCapture,
+    type InputActionsDocument,
+    readInputActionsAsset,
+    readInputActionsCatalog,
+    readInputActionsDocument,
 } from '../game-input/input-actions.models';
 import {applyEditorUpdate} from './editor-updates';
 import {editorReceiptCursor, readEditorChangePage} from './editor-change-feed';
@@ -42,31 +68,46 @@ import {
     readAnimationReview
 } from './animation.models';
 import {
-    readScopedAnimationPreview, type AnimationWorkspaceTarget, type ImportedKeyPage, type ScopedAnimationPreview,
+    type AnimationWorkspaceTarget,
+    type ImportedKeyPage,
+    readScopedAnimationPreview,
+    type ScopedAnimationPreview,
 } from './animation-workspace.models';
 import {
-    type AuthoredClip, type AuthoredClipPreviewRequest, type ClipAssetDocument, type ClipAssetIndex,
-    type ClipAssetSave, type ClipAssetVersion, readAuthoredClipPreview, type VisualClipPreview,
-    type ClipDraftOperation, type ClipTimelineDraft, type ClipTimelinePreviewRequest, type SavedClipTimeline, type TimelineKeyMove,
+    type AuthoredClip,
+    type AuthoredClipPreviewRequest,
+    type ClipAssetDocument,
+    type ClipAssetIndex,
+    type ClipAssetSave,
+    type ClipAssetVersion,
+    type ClipDraftOperation,
+    type ClipTimelineDraft,
+    type ClipTimelinePreviewRequest,
+    readAuthoredClipPreview,
+    type SavedClipTimeline,
+    type TimelineKeyMove,
+    type VisualClipPreview,
 } from './authored-clip.models';
 import {readRuntimeInspection, type RuntimeInspection} from './runtime-inspection';
-import {isSceneSchemaVersion} from './editor.models';
-import {readLinkedPropAddress, type LinkedPropAddress} from './linked-prefabs.models';
 import type {
-    LinkedPrefabOverrideResolution,
-    LinkedPrefabOverrideReview,
-    LinkedPrefabProperty,
-    LinkedPrefabStatus,
-    LinkedPrefabRecoveryReview,
-    PropAddress,
-    PrefabSourceDocument,
-    PrefabSourceDraft,
-    PrefabSourceSave,
-    PrefabSourceValidation
-} from './linked-prefabs.models';
+    FoliageDraft,
+    FoliagePreview,
+    FoliageReview,
+    ProjectObjectSearch,
+    WorldCanopyStatus,
+    WorldClearPreview,
+    WorldClearRequest,
+    WorldClearReview,
+    WorldGridDraft,
+    WorldGridPreview,
+    WorldGridReview,
+    WorldTrail,
+    WorldTrailDraft,
+    WorldTrailPreview,
+    WorldTrailReview
+} from './world-authoring.models';
 import type {
     AssetOperation,
-    PrimitiveKind,
     BuildLaunchResult,
     CollisionSnapshot,
     EditorCapabilities,
@@ -75,17 +116,32 @@ import type {
     EditorSnapshot,
     EntityKey,
     ModelAsset,
-    Prefab,
     PlayTransformReviewDto,
+    Prefab,
+    PrimitiveKind,
+    ProjectAssetFile,
     ProjectBuildPreparation,
     ProjectBuildResult,
-    ProjectAssetFile,
     SceneId,
     Vec3,
     ViewportBounds,
     ViewportInput,
     ViewportStatus,
 } from './editor.models';
+import {isSceneSchemaVersion} from './editor.models';
+import type {
+    LinkedPrefabOverrideResolution,
+    LinkedPrefabOverrideReview,
+    LinkedPrefabProperty,
+    LinkedPrefabRecoveryReview,
+    LinkedPrefabStatus,
+    PrefabSourceDocument,
+    PrefabSourceDraft,
+    PrefabSourceSave,
+    PrefabSourceValidation,
+    PropAddress
+} from './linked-prefabs.models';
+import {type LinkedPropAddress, readLinkedPropAddress} from './linked-prefabs.models';
 
 export {EditorClientError, type EditorErrorKind} from './editor-client-error';
 
@@ -327,6 +383,127 @@ export class EditorService {
 
     switchScene(sceneId: SceneId, expectedGeneration?: number, expectedRevision?: number): Promise<EditorSnapshot> {
         return this.execute({type: 'switch_scene', scene_id: sceneId}, expectedGeneration, expectedRevision);
+    }
+
+    async playFromHere(
+        worldId: SceneId, position: Vec3, headingRadians?: number,
+        guard?: { readonly nativeGeneration: number; readonly expectedRevision: number },
+    ): Promise<EditorSnapshot> {
+        const generation = this.workspaceGeneration();
+        const sceneId = this.snapshotState()?.active_scene_id;
+        if (!sceneId) throw new Error('Open a scene before starting Play.');
+        const scope = await this.authoringScope(generation);
+        if (this.snapshotState()?.active_scene_id !== sceneId ||
+            (guard && (guard.nativeGeneration !== scope.nativeGeneration || guard.expectedRevision !== scope.revision))) {
+            throw new Error('The scene changed. Choose a new start point.');
+        }
+        return this.snapshotOperation('editor_play_from_here', {
+            expectedGeneration: scope.nativeGeneration, sceneId, worldId, position, headingRadians,
+        }, false, {expectedGeneration: generation, expectedRevision: scope.revision});
+    }
+
+    async previewWorldGrid(draft: WorldGridDraft): Promise<WorldGridReview> {
+        const scope = await this.authoringScope(this.workspaceGeneration());
+        const request = {...draft, expected_generation: scope.nativeGeneration, expected_revision: scope.revision};
+        const preview = await this.native<WorldGridPreview>('editor_preview_world_grid', {request});
+        this.requireGeneration(scope.workspaceGeneration);
+        return {request, preview, workspaceGeneration: scope.workspaceGeneration};
+    }
+
+    createWorldGrid(review: WorldGridReview): Promise<EditorSnapshot> {
+        return this.snapshotOperation('editor_create_world_grid', {request: review.request}, false, {
+            expectedGeneration: review.workspaceGeneration, expectedRevision: review.request.expected_revision,
+        });
+    }
+
+    async worldCanopies(worldId: SceneId): Promise<readonly WorldCanopyStatus[]> {
+        const scope = await this.authoringScope(this.workspaceGeneration());
+        const statuses = await this.native<readonly WorldCanopyStatus[]>('editor_world_canopy_status', {
+            worldId, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        });
+        this.requireGeneration(scope.workspaceGeneration);
+        return statuses;
+    }
+
+    async rebuildWorldCanopy(world: SceneId, cell: SceneId): Promise<EditorSnapshot> {
+        const scope = await this.authoringScope(this.workspaceGeneration());
+        const request = {world, cell, expected_revision: scope.revision, expected_generation: scope.nativeGeneration};
+        return this.snapshotOperation('editor_rebuild_world_canopy', {request}, false, {
+            expectedGeneration: scope.workspaceGeneration,
+            expectedRevision: scope.revision,
+        });
+    }
+
+    async previewWorldClear(draft: WorldTrailDraft): Promise<WorldClearReview> {
+        const scope = await this.authoringScope(this.workspaceGeneration());
+        const request: WorldClearRequest = {
+            world: draft.world_id,
+            points_xz: draft.points.map(([x, , z]) => [x, z]),
+            width_metres: draft.width_metres + 2 * draft.foliage_clearance_metres,
+            expected_generation: scope.nativeGeneration,
+            expected_revision: scope.revision,
+        };
+        const preview = await this.native<WorldClearPreview>('editor_preview_world_clear', {request});
+        this.requireGeneration(scope.workspaceGeneration);
+        return {request, preview, workspaceGeneration: scope.workspaceGeneration};
+    }
+
+    applyWorldClear(review: WorldClearReview): Promise<EditorSnapshot> {
+        return this.snapshotOperation('editor_apply_world_clear', {
+            request: review.request, previewHash: review.preview.preview_hash,
+        }, false, {
+            expectedGeneration: review.workspaceGeneration,
+            expectedRevision: review.request.expected_revision,
+        });
+    }
+
+    async listWorldTrails(worldId: SceneId): Promise<readonly WorldTrail[]> {
+        const scope = await this.authoringScope(this.workspaceGeneration());
+        const result = await this.native<readonly WorldTrail[]>('editor_list_world_trails', {
+            worldId, expectedGeneration: scope.nativeGeneration,
+        });
+        this.requireGeneration(scope.workspaceGeneration);
+        return result;
+    }
+
+    async previewWorldTrail(draft: WorldTrailDraft): Promise<WorldTrailReview> {
+        const scope = await this.authoringScope(this.workspaceGeneration());
+        const request = {...draft, expected_generation: scope.nativeGeneration, expected_revision: scope.revision};
+        const preview = await this.native<WorldTrailPreview>('editor_preview_world_trail', {request});
+        this.requireGeneration(scope.workspaceGeneration);
+        return {request, preview, workspaceGeneration: scope.workspaceGeneration};
+    }
+
+    applyWorldTrail(review: WorldTrailReview): Promise<EditorSnapshot> {
+        return this.snapshotOperation('editor_apply_world_trail', {
+            request: review.request, previewHash: review.preview.preview_hash,
+        }, false, {
+            expectedGeneration: review.workspaceGeneration,
+            expectedRevision: review.request.expected_revision,
+        });
+    }
+
+    async previewFoliage(draft: FoliageDraft): Promise<FoliageReview> {
+        const scope = await this.authoringScope(this.workspaceGeneration());
+        const request = {...draft, expected_generation: scope.nativeGeneration, expected_revision: scope.revision};
+        const preview = await this.native<FoliagePreview>('editor_preview_foliage', {request});
+        this.requireGeneration(scope.workspaceGeneration);
+        return {request, preview, workspaceGeneration: scope.workspaceGeneration};
+    }
+
+    applyFoliage(review: FoliageReview): Promise<EditorSnapshot> {
+        return this.snapshotOperation('editor_apply_foliage', {
+            request: review.request, previewHash: review.preview.preview_hash,
+        }, false, {expectedGeneration: review.workspaceGeneration, expectedRevision: review.request.expected_revision});
+    }
+
+    async searchProjectObjects(query: string): Promise<ProjectObjectSearch> {
+        const scope = await this.authoringScope(this.workspaceGeneration());
+        const result = await this.native<ProjectObjectSearch>('editor_search_project_objects', {
+            query, expectedGeneration: scope.nativeGeneration,
+        });
+        this.requireGeneration(scope.workspaceGeneration);
+        return result;
     }
 
     authoringScope(workspaceGeneration: number): Promise<WorkspaceAssetScope> {
@@ -923,6 +1100,14 @@ export class EditorService {
         });
         this.requireGeneration(scope.workspaceGeneration);
         return document;
+    }
+
+    async openRustScriptInRustRover(assetId: string, generation: number): Promise<void> {
+        const scope = await this.authoringScope(generation);
+        await this.native<void>('editor_open_rust_script_in_rustrover', {
+            assetId, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        });
+        this.requireGeneration(generation);
     }
 
     saveRustScript(destinationPath: string, source: string, replacement: { id: string; fingerprint: string } | null,

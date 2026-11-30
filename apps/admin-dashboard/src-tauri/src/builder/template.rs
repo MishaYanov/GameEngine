@@ -72,8 +72,14 @@ impl Builder {
 			"crates/engine-core/src",
 			"crates/gameplay-catalog/Cargo.toml",
 			"crates/gameplay-catalog/src",
-			"crates/cinder-oath-gameplay/Cargo.toml",
-			"crates/cinder-oath-gameplay/src",
+			"crates/script-runtime/Cargo.toml",
+			"crates/script-runtime/src",
+			"crates/script-sdk/Cargo.toml",
+			"crates/script-sdk/src",
+			"examples/native-game-examples/Cargo.toml",
+			"examples/native-game-examples/src",
+			"examples/native-game-examples/cinder-oath-gameplay/Cargo.toml",
+			"examples/native-game-examples/cinder-oath-gameplay/src",
 		] {
 			let path = source.join(path);
 			walk(&source, &path, &mut files, &mut total)?;
@@ -140,12 +146,12 @@ impl Builder {
 			}
 			fs::write(
 				staging.join("Cargo.toml"),
-				"[workspace]\nresolver=\"2\"\nmembers=[\"apps/game\",\"crates/logger\",\"crates/renderer\",\"crates/runtime\",\"crates/bridge\",\"crates/engine-core\",\"crates/gameplay-catalog\",\"crates/cinder-oath-gameplay\"]\n",
+				"[workspace]\nresolver=\"2\"\nmembers=[\"apps/game\",\"crates/logger\",\"crates/renderer\",\"crates/runtime\",\"crates/bridge\",\"crates/engine-core\",\"crates/gameplay-catalog\",\"crates/script-runtime\",\"crates/script-sdk\",\"examples/native-game-examples\",\"examples/native-game-examples/cinder-oath-gameplay\"]\n",
 			)?;
 			fs::write(
 				staging.join("README.md"),
 				format!(
-					"# {}\n\nNative game template v1. Requires Rust 1.89+ and Vulkan SDK (glslc).\n\nRun from this workspace with `cargo run -p game -- --player`.\nKeep the project manifest and its assets together under projects/cinder-oath.\nRuntime logging works independently of Engine Admin.\n",
+					"# {}\n\nNative game template v1. Requires Rust 1.89+ and Vulkan SDK (glslc).\n\nRun from this workspace with `cargo run -p game --features native-examples -- --player`.\nKeep the project manifest and its assets together under projects/cinder-oath.\nRuntime logging works independently of Engine Admin.\n",
 					plan.input.name,
 				),
 			)?;

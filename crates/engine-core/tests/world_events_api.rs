@@ -153,6 +153,13 @@ fn journal_cursors_are_monotonic_reject_future_cursors_and_do_not_replay_consume
 	assert_eq!(page.cursor, 2);
 	assert!(!page.resync_required);
 	assert_eq!(
+		journal.retained_bytes(),
+		page.events
+			.iter()
+			.map(|event| serde_json::to_vec(event).unwrap().len())
+			.sum::<usize>()
+	);
+	assert_eq!(
 		page.events
 			.iter()
 			.map(|e| (e.sequence, e.revision, e.scene_revision))

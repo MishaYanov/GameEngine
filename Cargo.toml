@@ -9,7 +9,6 @@ members = [
     "compiler",
     "crates/authoring-agent",
     "crates/bridge",
-    "crates/cinder-oath-gameplay",
     "crates/engine-core",
     "crates/gameplay-catalog",
     "crates/logger",
@@ -18,4 +17,6 @@ members = [
     "crates/script-runtime",
     "crates/script-sdk",
     "apps/headless",
+    "examples/native-game-examples",
+    "examples/native-game-examples/cinder-oath-gameplay",
 ]

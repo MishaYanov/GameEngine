@@ -16,7 +16,7 @@ test('New Scene creates, opens and saves a blank scene', desktop, () =>
         await view.resize(1080, 720);
         const original = await view.invoke('editor_snapshot');
         await view.click('button[popovertarget="editor-game-menu"]');
-        await view.click('#editor-game-menu button', {label: 'New Scene…'});
+            await view.click('#editor-game-menu button', {label: 'New SceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
         await view.click('#new-scene-name');
         await view.type('Acceptance Scene');
         const path = await view.waitFor('document.querySelector("#new-scene-path strong")?.innerText', 'an accepted scene name');
@@ -89,7 +89,7 @@ async function chooseKnight(view) {
 async function createCube(view) {
     await view.click(newObjectButton);
     await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(status =>' +
-        ' !status.visible && !!document.querySelector(\'.menu-layer:popover-open [aria-label="Create scene object"]\'))',
+        ' status.visible && !!document.querySelector(\'.menu-layer:popover-open [aria-label="Create scene object"]\'))',
         'the Create Object menu above the native viewport');
     await view.click('[role="menuitem"]', {label: 'Cube'});
     await view.waitFor(textAt('inspector-panel .object-identity h3', 'Cube'), 'Cube in the Inspector');
@@ -108,12 +108,39 @@ async function showWorkspacePanel(view, label) {
 }
 
 async function makeChildOfKnight(view) {
-    const opener = 'scene-entities-panel button[aria-label="Make Child Of…"]';
+        const opener = 'scene-entities-panel button[aria-label="Make Child Of\u2026"]';
     const dialog = 'dialog[open]:has(.parent-picker)';
     const picker = dialog + ' input[role="combobox"]';
+        const results = dialog + ' [role="listbox"]';
     await view.click(opener);
     await view.waitFor('document.activeElement === document.querySelector(' + JSON.stringify(picker) + ')',
         'focus in Parent object');
+        const rowLayout = await view.evaluate(`(() => {
+        const list = document.querySelector(${JSON.stringify(results)});
+        const rows = [...list.querySelectorAll('[role="option"]')];
+        const issues = [];
+        let previousBottom = -Infinity;
+        for (const row of rows) {
+            const bounds = row.getBoundingClientRect();
+            const label = row.querySelector('span')?.getBoundingClientRect();
+            const detail = row.querySelector('small')?.getBoundingClientRect();
+            if (!label?.height || !detail?.height || label.top < bounds.top - 1 ||
+                detail.top < label.bottom - 1 || detail.bottom > bounds.bottom + 1 ||
+                bounds.top < previousBottom - 1) issues.push(row.textContent.trim());
+            previousBottom = bounds.bottom;
+        }
+        return {count: rows.length, scrollable: list.scrollHeight > list.clientHeight, issues};
+    })()`);
+        assert.ok(rowLayout.count >= 2, 'Parenting fixture must render multiple two-line options');
+        assert.deepEqual(rowLayout.issues, [], 'Each parent name and context must fit in its own row');
+        assert.ok(rowLayout.scrollable, 'Parenting fixture must overflow the result list');
+        await view.key('ArrowUp', {code: 'ArrowUp', windowsVirtualKeyCode: 38});
+        await view.waitFor(`(() => {
+        const list = document.querySelector(${JSON.stringify(results)});
+        const active = list.querySelector('[aria-selected="true"]');
+        return active === list.lastElementChild && list.scrollTop > 0 &&
+            active.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1;
+    })()`, 'the last parent option scrolled into view');
     await view.type(knightName);
     await view.waitFor(textAt(dialog + ' [role="option"][aria-selected="true"] > span', knightName),
         'the offscreen parent in search results');
@@ -150,6 +177,57 @@ test('Hierarchy and Inspector track selection, creation, rename, Undo and parent
             JSON.stringify(cube) + ' && entity.parent === ' + JSON.stringify(knight) + ')'), 'Cube parented to Knight');
         await view.waitFor(textAt('inspector-panel .object-identity h3', 'Cube'), 'the same selected object after parenting');
         await view.capture(join(root, 'parented-cube.png'));
+
+            await view.click(hierarchy + '[data-key=' + JSON.stringify(knight) + ']');
+            await view.waitFor(predicate('scene', 'scene.selection[0] === ' + JSON.stringify(knight)), 'Knight selected');
+            const menu = '[role="menu"][aria-label="Cube actions"]';
+            await view.click(cubeRow, {button: 'right'});
+            await view.click(menu + ' [role="menuitem"]', {label: 'Delete'});
+            const alive = key => 'scene.document.entities.some(entity => entity.key === ' + JSON.stringify(key) + ')';
+            await view.waitFor(predicate('scene', alive(knight) + ' && !' + alive(cube) + ' && scene.transaction === null'),
+                'the clicked Cube deleted while Knight survives');
+            await view.click('workspace-toolbar button', {label: 'Undo'});
+            await view.waitFor(predicate('scene', alive(cube) + ' && scene.selection[0] === ' + JSON.stringify(knight)),
+                'the clicked Cube and previous selection restored by one Undo');
+    }));
+
+test('Inspector numeric edits keep focus across native preview and commit', desktop, () =>
+    withEditor('inspector-numeric', async ({view, root}) => {
+            await view.resize(1080, 720);
+            const cube = await createCube(view);
+            const positionX = 'inspector-panel input[aria-label="Position X"]';
+            const field = 'document.querySelector(' + JSON.stringify(positionX) + ')';
+            const controls = {code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65};
+            const enter = {code: 'Enter', windowsVirtualKeyCode: 13};
+            const backendValue = value => 'Math.abs(scene.document.entities.find(object => object.key === ' +
+                JSON.stringify(cube) + ').transform.position[0] - ' + value + ') < 0.000001';
+
+            await view.click(positionX);
+            const typeNumber = async value => {
+                    await view.key('a', controls);
+                    await view.type(String(value));
+                    assert.equal(await view.evaluate(field + '?.value'), String(value),
+                        'typed value must reach the Inspector input');
+                    await view.waitFor(predicate('scene', backendValue(value) + ' && !!scene.transaction'),
+                        'the numeric preview at ' + value);
+                    assert.equal(await view.evaluate('document.activeElement === ' + field), true,
+                        'the preview must retain keyboard focus');
+            };
+            const commitNumber = async (value, shown) => {
+                    await view.key('Enter', enter);
+                    await view.waitFor(predicate('scene', backendValue(value) + ' && scene.transaction === null'),
+                        'the numeric commit at ' + value);
+                    await view.waitFor(field + '?.value === ' + JSON.stringify(shown), 'a short decimal display');
+                    assert.equal(await view.evaluate('document.activeElement === ' + field), true,
+                        'Enter must leave focus in the numeric control');
+            };
+
+            await typeNumber(2.3);
+            await typeNumber(2.34567);
+            await commitNumber(2.34567, '2.35');
+            await typeNumber(4.56789);
+            await commitNumber(4.56789, '4.57');
+            await view.capture(join(root, 'inspector-numeric.png'));
     }));
 
 test('Project assets expose the game soundtrack during Edit and Play', desktop, () =>
@@ -204,13 +282,13 @@ test('An existing visual clip reopens by identity from Animation and Assets', de
         await view.click('workspace-tabs [role="tab"]', {label: 'Animation'});
         const animationHeading = '[aria-label="Clip timeline"] h3';
         const heading = clipName + ' Timeline';
-        const picker = 'editor-search-picker:has(label) input[placeholder="Find a saved clip…"]';
+            const picker = 'editor-search-picker:has(label) input[placeholder="Find a saved clip\u2026"]';
         await view.click(picker);
         await view.waitFor(textAt('[role="option"][aria-selected="true"] > span', path), 'the original clip result');
         await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13});
         await view.waitFor(textAt(animationHeading, heading), 'existing Clip Timeline');
         assert.equal(await view.evaluate(textAt('.clip-file', path)), true);
-        assert.equal(await view.evaluate('!!document.querySelector(\'input[placeholder="Find a visible child object…"]\')'), false);
+            assert.equal(await view.evaluate('!!document.querySelector(\'input[placeholder="Find a visible child objectÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"]\')'), false);
         assert.equal(await readFile(clipFile, 'utf8'), contents);
         const openClip = await view.invoke('editor_animation_clips');
         const original = openClip.find(asset => asset.path === path);
@@ -253,7 +331,7 @@ test('Long scene names remain readable and selectable with the keyboard', deskto
         await view.resize(640, 500);
         const original = await view.invoke('editor_snapshot');
         await view.click('button[popovertarget="editor-game-menu"]');
-        await view.click('#editor-game-menu button', {label: 'New Scene…'});
+            await view.click('#editor-game-menu button', {label: 'New SceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
         await view.fill('#new-scene-name', 'Western Approach Observatory Above the Valley of the Burning Citadel');
         const path = await view.waitFor('document.querySelector("#new-scene-path strong")?.innerText', 'the long scene path');
         assert.ok(path.length > 68);
@@ -263,15 +341,15 @@ test('Long scene names remain readable and selectable with the keyboard', deskto
         await view.click('workspace-toolbar button', {label: 'Save All'});
         await view.waitFor(predicate('scene', '!scene.dirty && !scene.project_dirty'), 'a saved scene catalog');
         await view.click('button[popovertarget="editor-game-menu"]');
-        await view.click('#editor-game-menu button', {label: 'Scene Information…'});
-        const picker = 'dialog[open] input[placeholder="Find a scene…"]';
+            await view.click('#editor-game-menu button', {label: 'Scene InformationÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
+            const picker = 'dialog[open] input[placeholder="Find a sceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"]';
         await view.fill(picker, 'oath.json');
         await view.waitFor(textAt('[aria-label="Scene results"] [aria-selected="true"] > span', 'scenes/oath.json'), 'the startup scene result');
         await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13});
         await view.waitFor(predicate('scene', 'scene.active_scene_id === ' + JSON.stringify(original.active_scene_id)), 'original scene restored');
-        if (!await view.evaluate('!!document.querySelector(\'dialog[open] input[placeholder="Find a scene…"]\')')) {
+            if (!await view.evaluate('!!document.querySelector(\'dialog[open] input[placeholder="Find a sceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"]\')')) {
             await view.click('button[popovertarget="editor-game-menu"]');
-            await view.click('#editor-game-menu button', {label: 'Scene Information…'});
+                    await view.click('#editor-game-menu button', {label: 'Scene InformationÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
         }
         await view.fill(picker, path.slice(-24));
         const listed = '[aria-label="Scene results"] [aria-selected="true"] > span';
@@ -435,7 +513,7 @@ test('Cold startup creates a project without leaving the setup screen in Back hi
         assert.equal((await view.invoke('editor_snapshot')).revision, before.revision);
 
         await view.click('editor-file-menu button[popovertarget]');
-        await view.click('editor-file-menu button', {label: 'New Project…'});
+            await view.click('editor-file-menu button', {label: 'New ProjectÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
         await view.waitFor('location.pathname === "/setup" && document.querySelector(".back-to-editor")',
             'the explicit New Project screen');
         await view.click('app-project-setup .back-to-editor');
@@ -467,7 +545,7 @@ test('Right-clicking empty workspace chrome offers creation and project actions'
         await view.waitFor('!!document.querySelector(' + JSON.stringify(menu) + ')', 'workspace context menu');
         const list = await view.evaluate('[...document.querySelectorAll(' + JSON.stringify(menu + ' [role="menuitem"]') +
             ')].map(button => button.textContent.trim())');
-        for (const action of ['Create Object', 'Build Game…', 'New Scene…', 'Play']) {
+            for (const action of ['Create Object', 'Build GameÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦', 'New SceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦', 'Play']) {
             assert.ok(list.includes(action), 'Missing workspace action ' + action + ' in ' + JSON.stringify(list));
         }
         await view.click(menu + ' [role="menuitem"]', {label: 'Create Object'});

@@ -144,10 +144,21 @@ describe('Scene Lights', () => {
 
             button(root, 'Revert Draft').click();
             await fixture.whenStable();
+            const kind = root.querySelector<HTMLSelectElement>('select')!;
+            kind.value = 'directional';
+            kind.dispatchEvent(new Event('change', {bubbles: true}));
+            await fixture.whenStable();
+            expect(root.querySelector('.vector legend')?.textContent).toBe('Direction');
+            expect(root.textContent).toContain('Direction controls the sun angle and shadows');
+            button(root, 'Apply').click();
+            await fixture.whenStable();
+            expect(execute).toHaveBeenLastCalledWith({
+                type: 'upsert_light', light: {...applied, intensity: 3, kind: 'directional'}
+            }, 2, 9);
             button(root, 'Remove Light').click();
             await fixture.whenStable();
-            expect(execute).toHaveBeenLastCalledWith({type: 'remove_light', key: 'lamp'}, 2, 9);
-            expect(root.textContent).toContain('Add a Point Light or Directional Light');
+            expect(execute).toHaveBeenLastCalledWith({type: 'remove_light', key: 'lamp'}, 2, 10);
+            expect(root.textContent).toContain('Add a Point Light or a Sun (Directional Light)');
             expect(fixture.componentInstance.canLeaveProject()).toBe(true);
             await fixture.whenStable();
         } finally {

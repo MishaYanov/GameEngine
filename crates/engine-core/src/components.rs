@@ -13,9 +13,9 @@ mod script;
 mod sky;
 
 use crate::{
-	EntityKey,
 	asset_catalog::AssetId,
-	scene_data::{ColliderData, EntityData, MaterialOverrideData, SceneData, validate_model_path},
+	scene_data::{validate_model_path, ColliderData, EntityData, MaterialOverrideData, SceneData},
+	EntityKey,
 };
 pub use audio_source::{
 	AudioEventBinding, AudioSourceBus, AudioSourceComponent, AudioSourcePlayback,
@@ -23,30 +23,30 @@ pub use audio_source::{
 };
 pub use fog::SceneFog;
 pub use interactable::{
-	InteractableComponent, InteractableSettings, MAX_INTERACTION_REACH, interaction_reachable,
+	interaction_reachable, InteractableComponent, InteractableSettings, MAX_INTERACTION_REACH,
 };
 pub use light::{LightComponent, LightSettings};
 pub use native_behavior::{NativeBehaviorComponent, NativeBehaviorSpec};
-pub use particle_emitter::{
-	MAX_ENABLED_PARTICLE_EMITTERS, ParticleBurstSettings, ParticleEmitterComponent,
-	ParticleEmitterSettings,
-};
 pub(crate) use particle_emitter::MAX_PARTICLES_PER_EMITTER;
+pub use particle_emitter::{
+	ParticleBurstSettings, ParticleEmissionDirection, ParticleEmitterComponent,
+	ParticleEmitterSettings, ParticleSimulationSpace, MAX_ENABLED_PARTICLE_EMITTERS,
+};
 pub use player_controller::{
 	InputActionsRef, PlayerControllerComponent, PlayerControllerSettings, PlayerMovementSpace,
 };
 pub use projectile::{ProjectileLauncherSettings, ProjectileSettings};
 pub use scene_validation::{validate_scene_components, validate_scene_components_with_slots};
 pub use script::{
-	MAX_RUST_SCRIPT_BYTES, MAX_SCRIPTS_PER_OBJECT, ScriptComponent, ScriptDescriptor, ScriptField,
+	project_script_asset, project_script_id, ScriptComponent, ScriptDescriptor, ScriptField,
 	ScriptIssue, ScriptProperty, ScriptReference, ScriptReferenceField, ScriptReferenceKind,
-	ScriptSettings, project_script_asset, project_script_id,
+	ScriptSettings, MAX_RUST_SCRIPT_BYTES, MAX_SCRIPTS_PER_OBJECT,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 pub use sky::{
-	DEFAULT_AMBIENT_LINEAR, MAX_SKY_EXPOSURE_EV, MAX_SKY_PANORAMA_FILE_BYTES,
-	MAX_SKY_PANORAMA_HEIGHT, MAX_SKY_PANORAMA_WIDTH, SceneEnvironment, SkyBackground, SkyComponent,
-	SkySettings,
+	SceneEnvironment, SkyBackground, SkyComponent,
+	SkySettings, DEFAULT_AMBIENT_LINEAR, MAX_SKY_EXPOSURE_EV, MAX_SKY_PANORAMA_FILE_BYTES, MAX_SKY_PANORAMA_HEIGHT,
+	MAX_SKY_PANORAMA_WIDTH,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 

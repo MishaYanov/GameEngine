@@ -41,8 +41,6 @@ button:disabled {
 }
 
 .results {
-  display: grid;
-  align-content: start;
   min-inline-size: 0;
   max-block-size: min(14rem, 42dvh);
   margin: 0;

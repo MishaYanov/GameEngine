@@ -1,5 +1,8 @@
 use crate::{
-	components::{ComponentData, ComponentId, ComponentRecord, NO_MESH_PATH},
+	components::{
+		ComponentData, ComponentId, ComponentRecord, NO_MESH_PATH, ParticleEmitterSettings,
+		ParticleSimulationSpace,
+	},
 	scene_data::{LightData, LightKind, MAX_SCENE_LIGHTS},
 };
 
@@ -23,7 +26,10 @@ pub(super) fn create_object(data: &mut SceneData, emitter: bool) -> Result<Entit
 				schema_version: 1,
 				enabled: true,
 				data: ComponentData::ParticleEmitter {
-					settings: Default::default(),
+					settings: ParticleEmitterSettings {
+						simulation_space: Some(ParticleSimulationSpace::World),
+						..Default::default()
+					},
 				},
 			},
 			false,

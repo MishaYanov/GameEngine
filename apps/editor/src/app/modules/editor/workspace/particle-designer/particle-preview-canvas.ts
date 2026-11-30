@@ -168,28 +168,48 @@ export class ParticlePreviewCanvas {
         context.clearRect(0, 0, width, height);
         const preview = this.preview;
         if (!preview) return;
-        const {color, gravity, lifetime_seconds: life, size, speed, spread_degrees: spread} = preview.settings;
+        const {
+            color, gravity, lifetime_seconds: life, size, speed, spread_degrees: spread,
+            spawn_radius: spawnRadius = 0, emission_direction: direction = 'up'
+        } = preview.settings;
         const launch = speed * Math.cos(spread * Math.PI / 180);
-        const apex = gravity < 0 ? Math.min(life, -speed / gravity) : life;
-        const top = Math.max(size * 2, speed * apex + gravity * apex * apex / 2);
-        const bottom = Math.min(0, launch * life + gravity * life * life / 2);
-        const radius = size + speed * life * Math.sin(spread * Math.PI / 180) * 1.12;
-        const scale = Math.min(width * .4 / radius, height * .76 / (top - bottom));
+        const gravityAlongLaunch = direction === 'down' ? -gravity : gravity;
+        const apex = gravityAlongLaunch < 0 ? Math.min(life, -speed / gravityAlongLaunch) : life;
+        const furthestAlong = Math.max(size * 2, speed * apex + gravityAlongLaunch * apex * apex / 2);
+        const furthestAgainst = Math.min(0, launch * life + gravityAlongLaunch * life * life / 2);
+        const top = direction === 'down' ? -furthestAgainst : furthestAlong;
+        const bottom = direction === 'down' ? -furthestAlong : furthestAgainst;
+        const radius = size + (spawnRadius + speed * life * Math.sin(spread * Math.PI / 180)) * 1.12;
+        // Show the horizontal spawn plane from a slightly elevated view so a
+        // wide disc is visible even before any preview particles have spawned.
+        const disc = spawnRadius > 0;
+        const depthTilt = disc ? .26 : 0;
+        const verticalDepth = radius * depthTilt;
+        const scale = Math.min(width * .4 / radius, height * .76 / (top - bottom + 2 * verticalDepth));
         const center = width / 2;
         const origin = (height + scale * (top + bottom)) / 2;
         context.strokeStyle = '#68809c';
         context.lineWidth = Math.max(1, width / 490);
+        if (disc) {
+            context.fillStyle = 'rgba(104, 128, 156, .12)';
+            context.beginPath();
+            context.ellipse(center, origin, spawnRadius * scale, spawnRadius * depthTilt * scale, 0, 0, 2 * Math.PI);
+            context.fill();
+            context.stroke();
+        }
         context.beginPath();
-        context.moveTo(width * .12, origin);
-        context.lineTo(width * .88, origin);
+        if (!disc) {
+            context.moveTo(width * .12, origin);
+            context.lineTo(width * .88, origin);
+        }
         context.moveTo(center, origin - 5 * context.lineWidth);
         context.lineTo(center, origin + 5 * context.lineWidth);
         context.stroke();
 
         context.fillStyle = `rgb(${color.map(channel => Math.round(channel * 255)).join(' ')})`;
         for (const particle of preview.positions()) {
-            const y = origin - particle.y * scale;
-            const x = center + (particle.x + particle.z * .48) * scale;
+            const y = origin - (particle.y - particle.z * depthTilt) * scale;
+            const x = center + (particle.x + (disc ? 0 : particle.z * .48)) * scale;
             const side = Math.max(1, particle.size * scale);
             const radius = side / 2;
             if (this.spritePreview) {

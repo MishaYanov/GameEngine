@@ -1,6 +1,7 @@
 use super::*;
 
 mod draw;
+mod edit_region_preview;
 mod game_ui;
 mod mailbox;
 mod native_window;
@@ -221,8 +222,11 @@ pub(super) fn spawn(
 struct GpuState {
 	scene: Scene,
 	prop_preview: Option<prop_preview::PropGpuPreview>,
+	edit_regions: Option<edit_region_preview::EditRegionPreview>,
 	particle_draw: Option<runtime::particle_draw::ParticleDraw>,
 	authored_ui: runtime::game_ui::GameUi,
+	#[cfg(feature = "native-examples")]
+	helmet_overlay: Option<native_game_examples::presentation::HelmetOverlay>,
 	assets: ManuallyDrop<AssetManager>,
 	renderer: WindowRenderer,
 	asset_root: PathBuf,
@@ -241,6 +245,8 @@ struct RenderPacket {
 	document: Option<Arc<runtime::SceneData>>,
 	game_camera: Option<Camera>,
 	authored_ui: Option<game_ui::UiFrame>,
+	#[cfg(feature = "native-examples")]
+	visor_amount: Option<f32>,
 	editor_shading: Option<EditorShadingMode>,
 	marked_entities: Vec<runtime::EntityKey>,
 	revision: u64,
@@ -308,8 +314,11 @@ impl Drop for GpuState {
 			.retire_resources((
 				std::mem::take(&mut self.scene),
 				self.prop_preview.take(),
+				self.edit_regions.take(),
 				self.particle_draw.take(),
 				std::mem::take(&mut self.authored_ui),
+				#[cfg(feature = "native-examples")]
+				self.helmet_overlay.take(),
 				assets,
 			))
 			.is_err()
@@ -359,9 +368,11 @@ struct Worker {
 	last_authored_present: Option<(u64, SceneId)>,
 	play_load: Option<(u64, String, u64, SceneLoadTiming)>,
 	world_streaming: Option<(u64, runtime::world_streaming::WorldStreaming)>,
+	region_telemetry: Option<world_regions::RegionTelemetry>,
 	gpu: Option<GpuState>,
 	prop_navigation: Option<prop_preview::PropNavigation>,
 	focus_hook: Option<KeyboardFocusHook>,
+	popover_clip_applied: bool,
 	window: Option<Arc<Window>>,
 	hwnd: isize,
 	parent: tauri::WebviewWindow,
@@ -415,9 +426,11 @@ impl Worker {
 			last_authored_present: None,
 			play_load: None,
 			world_streaming: None,
+			region_telemetry: None,
 			gpu: None,
 			prop_navigation: None,
 			focus_hook: None,
+			popover_clip_applied: false,
 			window: None,
 			hwnd,
 			parent,
@@ -696,6 +709,9 @@ impl Worker {
 			let extent = self.prepared_extent.unwrap_or_else(|| self.extent());
 			let result = if matches!(&request.action, ViewportActionDto::RestartRun { .. }) {
 				self.restart_run(&request)
+			} else if let ViewportActionDto::RetryWorldRegion { run_id, scene_id } = &request.action
+			{
+				self.retry_world_region(&request, run_id, scene_id)
 			} else {
 				self.shared
 					.lock()
@@ -866,6 +882,10 @@ impl Worker {
 		{
 			return;
 		}
+		let starts_scene_fly = kind == "pointer_down"
+			&& button.as_deref() == Some("right")
+			&& position.is_some()
+			&& !self.interaction.captured();
 		let primary_button = match (kind, button.as_deref()) {
 			("pointer_down", Some("left")) => Some(true),
 			("pointer_up", Some("left")) => Some(false),
@@ -907,6 +927,9 @@ impl Worker {
 				}
 			}
 		}
+		if starts_scene_fly {
+			self.seed_scene_fly_keys();
+		}
 		self.dirty |= before != self.interaction.revision()
 			|| kind == "pointer_move" && self.interaction.captured()
 			|| matches!(kind, "key_down" | "key_up" | "pointer_down" | "pointer_up")
@@ -927,6 +950,7 @@ impl Worker {
 				client_x: self.bounds.x + self.bounds.width * x,
 				client_y: self.bounds.y + self.bounds.height * y,
 				position: click.position,
+				play_position: click.play_position,
 			};
 			let _ = self.parent.emit("editor://viewport-context-menu", event);
 		}
@@ -945,7 +969,7 @@ impl Worker {
 			.lock()
 			.map(|mut latest| {
 				let values = (
-					latest.bounds,
+					latest.bounds.clone(),
 					latest.dpi,
 					latest.invalidated,
 					latest.attached,
@@ -979,14 +1003,16 @@ impl Worker {
 			event_loop.exit();
 			return;
 		}
-		let changed = self.attached != attached
-			|| self.parent_visible != parent_visible
-			|| self.bounds.x != bounds.x
+		let geometry_changed = self.bounds.x != bounds.x
 			|| self.bounds.y != bounds.y
 			|| self.bounds.width != bounds.width
 			|| self.bounds.height != bounds.height
-			|| self.bounds.visible != bounds.visible
 			|| self.dpi != dpi;
+		let changed = geometry_changed
+			|| self.attached != attached
+			|| self.parent_visible != parent_visible
+			|| self.bounds.visible != bounds.visible
+			|| self.bounds.popover != bounds.popover;
 		let retrying = self.failed && (invalidated || changed);
 		if self.attached != attached || retrying {
 			self.failed = false;
@@ -1003,7 +1029,7 @@ impl Worker {
 			self.clear_play_input();
 			self.cancel_editor();
 		}
-		if changed {
+		if geometry_changed {
 			let extent = self.extent();
 			if let Ok(mut workspace) = self.shared.lock() {
 				if let Some(workspace) = workspace.as_mut() {
@@ -1014,12 +1040,12 @@ impl Worker {
 			}
 			self.update_capture();
 		}
-		if changed {
+		if geometry_changed {
 			if let Some(window) = &self.window {
 				let [width, height] = self.extent();
 				window.set_outer_position(PhysicalPosition::new(
-					(bounds.x * dpi).round() as i32,
-					(bounds.y * dpi).round() as i32,
+					(self.bounds.x * dpi).round() as i32,
+					(self.bounds.y * dpi).round() as i32,
 				));
 				let _ = window.request_inner_size(PhysicalSize::new(width.max(1), height.max(1)));
 				if let Some(gpu) = self.gpu.as_mut() {
@@ -1083,7 +1109,9 @@ impl Worker {
 		if self.prop_navigation.is_some() {
 			return;
 		}
-		if self.interaction.preview_active() && !matches!(kind, "focused" | "blurred") {
+		if self.interaction.preview_active()
+			&& !matches!(kind, "focused" | "blurred" | "dismiss_popover")
+		{
 			return;
 		}
 		let (position, extent) = self.input_surface();
@@ -1202,7 +1230,7 @@ impl ApplicationHandler<Wake> for Worker {
 				self.dirty = true;
 			}
 			WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-				if let Err(error) = Control::validate_bounds(self.bounds, scale_factor) {
+				if let Err(error) = Control::validate_bounds(&self.bounds, scale_factor) {
 					self.fail("display_scale", error);
 					if let Some(window) = self.window.as_ref() {
 						window.set_visible(false);
@@ -1249,6 +1277,13 @@ impl ApplicationHandler<Wake> for Worker {
 				self.pending_motion = None;
 				self.process_input("pointer_leave", None, None, false, None);
 				self.emit_input("pointer_leave", None, None, false, None);
+			}
+			WindowEvent::MouseInput { state, .. } if self.bounds.popover.is_some() => {
+				// Outside clicks land on the native child, beyond the clipped hole. Close the
+				// menu without passing this click through to Game or Scene tools.
+				if state == ElementState::Pressed {
+					self.emit_input("dismiss_popover", None, None, false, None);
+				}
 			}
 			WindowEvent::MouseInput { state, button, .. } => {
 				// An editor IPC command can open preview between two native events.
@@ -1309,7 +1344,7 @@ impl ApplicationHandler<Wake> for Worker {
 					None,
 				);
 			}
-			WindowEvent::MouseWheel { delta, .. } => {
+			WindowEvent::MouseWheel { delta, .. } if self.bounds.popover.is_none() => {
 				if self.game_camera_capture.is_some() {
 					let sample = match delta {
 						MouseScrollDelta::LineDelta(_, y) => WheelSample::Lines(y as f64),
@@ -1383,6 +1418,7 @@ impl ApplicationHandler<Wake> for Worker {
 		self.sync_workspace_interaction(true);
 		self.refresh_game_keyboard_focus();
 		self.refresh_game_camera();
+		let edit_regions_loading = self.poll_edit_region_preview();
 		let gamepad_deadline = self.poll_gamepad(now);
 		if (self.pending_motion.is_some() || self.pending_fly_motion != [0.0; 2])
 			&& now.duration_since(self.last_motion) >= FRAME
@@ -1410,7 +1446,7 @@ impl ApplicationHandler<Wake> for Worker {
 				})
 			})
 			.unwrap_or(false);
-		let ticking = ticking && self.active() && !self.failed;
+		let ticking = ticking && self.active() && !self.failed && self.bounds.popover.is_none();
 		let camera_ticking = self.interaction.needs_camera_tick() && self.active() && !self.failed;
 		let camera_advanced = camera_ticking && now >= self.next_frame;
 		if camera_advanced {
@@ -1481,6 +1517,10 @@ impl ApplicationHandler<Wake> for Worker {
 		};
 		if let Some(sky) = sky_deadline.filter(|deadline| *deadline > now) {
 			deadline = Some(deadline.map_or(sky, |deadline| deadline.min(sky)));
+		}
+		if edit_regions_loading {
+			let poll = now + Duration::from_millis(20);
+			deadline = Some(deadline.map_or(poll, |deadline| deadline.min(poll)));
 		}
 		if let Some(gamepad) = gamepad_deadline {
 			deadline = Some(deadline.map_or(gamepad, |deadline| deadline.min(gamepad)));

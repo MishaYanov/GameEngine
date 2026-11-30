@@ -38,6 +38,7 @@ export interface ResourceSnapshot {
     started_ms: number;
     updated_ms: number;
     closed: boolean;
+    inventory_available?: boolean;
     inventory_truncated: boolean;
     totals: ResourceTotals;
     frame: { frames: number; draw_calls: number; instances: number; triangles: number; gpu_time_ms: number | null };
@@ -140,6 +141,7 @@ export function sampleMetrics(): MetricsPage {
             started_ms: time - 10000,
             updated_ms: time,
             closed: false,
+            inventory_available: true,
             inventory_truncated: false,
             totals: {
                 live_resources: 3,

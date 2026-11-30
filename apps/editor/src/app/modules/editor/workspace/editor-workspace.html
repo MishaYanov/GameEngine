@@ -140,29 +140,33 @@
                 [contextKey]="sceneContext()"
                 [actionError]="hierarchyError()"
                 [creationStatus]="hierarchyCreationStatus()"
-                (selectionRequested)="sceneEditing.select($event)"
-                (selectionSetRequested)="sceneEditing.selectMany($event)"
+                (deleteRequested)="deleteHierarchyEntity($event)"
+                (frameRequested)="frameHierarchyObject($event)"
+                (selectionRequested)="selectHierarchyObject($event)"
+                (selectionSetRequested)="selectHierarchyObjects($event)"
                 (reparentRequested)="reparentEntity($event)"
+                [selectingForFrame]="hierarchySelecting()"
                 (askAgentRequested)="inspectSceneObject($event, true)"
                 (folderRequested)="editHierarchyFolder($event)"
                 (creationRequested)="runObjectAction($event.action, $event.folder)"
                 (usagesRequested)="showUsages($event)"
         />
         <section aria-label="Workspace" class="workspace-center" data-editor-shortcut-scope="scene">
-            @if (!workspaceView.uiView() && !workspaceView.gameView() && !workspaceView.propView() && !workspaceView.animationView() && !workspaceView.animatorView() && !workspaceView.controlsGraphView() && !componentPaneActive() && !previewingCamera()) {
+            @if (!workspaceView.worldView() && !workspaceView.uiView() && !workspaceView.gameView() && !workspaceView.propView() && !workspaceView.animationView() && !workspaceView.animatorView() && !workspaceView.controlsGraphView() && !componentPaneActive() && !previewingCamera()) {
                 <editor-viewport-toolbar [opening]="workspaceActionBlocked()" [maximized]="sceneMaximized()"
+                                         [neighborPreviewAvailable]="activeRegion()"
                                          (maximizeRequested)="maximizeScene.set(!sceneMaximized())"/>
             }
             <div
                     [attr.aria-labelledby]="tabs.activeTabId()"
                     [id]="tabs.panelId"
-                    #workspacePanel
                     class="workspace-panel"
                     role="tabpanel"
                     tabindex="0"
             >
-                <editor-pane [icon]="workspaceView.uiView() ? 'layers' : workspaceView.animationView() || workspaceView.animatorView() || workspaceView.controlsGraphView() ? 'graph' : workspaceView.propView() ? 'object' : workspaceView.gameView() ? 'play' : 'cube'"
-                             [title]="workspaceView.uiView() ? 'Game UI Editor' : workspaceView.behaviorView() ? 'Behavior' : workspaceView.audioView() ? 'Audio' : workspaceView.controlsGraphView() ? 'Controls Graph' : workspaceView.animatorView() ? 'Animator' : workspaceView.animationView() ? 'Animation' : workspaceView.propView() ? 'Prop Workspace' : selectedCameraPreview.active() ? 'Camera Preview' : previewingCamera() ? 'Orbit Camera Preview' : workspaceView.gameView() ? 'Game Preview' : 'Scene'">
+                <editor-pane
+                        [icon]="workspaceView.worldView() ? 'grid' : workspaceView.uiView() ? 'layers' : workspaceView.animationView() || workspaceView.animatorView() || workspaceView.controlsGraphView() ? 'graph' : workspaceView.propView() ? 'object' : workspaceView.gameView() ? 'play' : 'cube'"
+                        [title]="workspaceView.worldView() ? 'World Map' : workspaceView.uiView() ? 'Game UI Editor' : workspaceView.behaviorView() ? 'Behavior' : workspaceView.audioView() ? 'Audio' : workspaceView.controlsGraphView() ? 'Controls Graph' : workspaceView.animatorView() ? 'Animator' : workspaceView.animationView() ? 'Animation' : workspaceView.propView() ? 'Prop Workspace' : selectedCameraPreview.active() ? 'Camera Preview' : previewingCamera() ? 'Orbit Camera Preview' : workspaceView.gameView() ? 'Game Preview' : 'Scene'">
                     @if (!workspaceView.propView() && !workspaceView.animationView() && sceneProgress(); as progress) {
                         <div class="scene-load" pane-actions>
                             <span [title]="progress.name" role="status">{{ progress.label }}</span>
@@ -190,6 +194,7 @@
                     }
                     @if (editorService.snapshot(); as snapshot) {
                         <div [class.animation-layout]="workspaceView.animationView()"
+                             [class.world-running]="workspaceView.worldView() && editorService.playing()"
                              [class.timeline-active]="animationPreview.authoredTimelineOpen()"
                              class="workspace-content">
                             @if (workspaceView.animationView()) {
@@ -203,7 +208,7 @@
                                     [hidden]="!showingViewport()"
                                     [label]="workspaceView.animationView() ? 'Isolated Animation viewport' :
                                         workspaceView.propView() ? 'Isolated Prop viewport' : selectedCameraPreview.active() ? 'Selected camera preview viewport' :
-                                        workspaceView.gameView() ? 'Game preview viewport' : snapshot.active_scene_id + ' scene viewport'"
+                                        workspaceView.gameView() || workspaceView.worldView() ? 'Game preview viewport' : snapshot.active_scene_id + ' scene viewport'"
                             />
                             @if (workspaceView.animationView() && !showingViewport()) {
                                 <section aria-label="Animation preview" class="animation-preview-empty">
@@ -232,7 +237,33 @@
                                     }
                                 </section>
                             }
-                            @if (workspaceView.propView()) {
+                            @if (workspaceView.worldView()) {
+                                <editor-world-map (configureRequested)="openSceneFlow()"
+                                                  (foliageAgentReviewRequested)="reviewFoliageWithAgent($event)"
+                                                  (objectRequested)="revealWorldObject($event)"
+                                                  (openCellRequested)="openWorldCell($event)"
+                                                  (openWorldRequested)="openWorldForTrail($event)"
+                                                  (playFromHereRequested)="playFromWorldMap($event)"
+                                                  (retryRegionRequested)="retryWorldRegion($event)"
+                                                  (selectionChanged)="cancelWorldFrame()"
+                                                  [activeSceneId]="snapshot.active_scene_id"
+                                                  [authoringAvailable]="canOpenWorldCell() && !workspaceActionBlocked()"
+                                                  [focusPosition]="viewportEditor.state()?.focus_position ?? null"
+                                                  [liveWorldId]="workspaceView.gameStatus()?.scene_id ?? null"
+                                                  [openAvailable]="canOpenWorldCell()"
+                                                  [playError]="worldPlayError()"
+                                                  [playFromHereAvailable]="!workspaceActionBlocked() && editorService.nativeAvailable"
+                                                  [playing]="editorService.playing()"
+                                                  [regionRetryError]="worldRegionRetryError()"
+                                                  [regions]="snapshot.project.world_regions ?? []"
+                                                  [residentRegions]="workspaceView.gameStatus()?.resident_regions ?? []"
+                                                  [retryingRegion]="worldRegionRetrying()"
+                                                  [revealError]="worldRevealError()"
+                                                  [scenes]="snapshot.scenes"
+                                                  [streamAssetBytes]="viewportEditor.state()?.world_gpu_asset_bytes ?? null"
+                                                  [streamGpuTime]="editorService.viewport()?.gpu_time_ms ?? null"
+                                                  [streaming]="viewportEditor.state()?.region_streaming ?? null"/>
+                            } @else if (workspaceView.propView()) {
                                 <editor-prop-workspace [inspectorVisible]="rightDrawerView() === 'inspector' && layout.details()" (closed)="closePropWorkspace()"/>
                             } @else if (workspaceView.uiView()) {
                                 <editor-ui-workspace/>

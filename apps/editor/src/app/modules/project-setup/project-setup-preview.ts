@@ -1,4 +1,4 @@
-import {Component} from '@angular/core';
+import {Component, input} from '@angular/core';
 
 @Component({
     selector: 'aside[app-project-setup-preview]',
@@ -17,8 +17,12 @@ import {Component} from '@angular/core';
         <h2>Project choices</h2>
         <p><strong>Blank project</strong> starts with one scene and a Game Camera.</p>
         <p><strong>First Playable</strong> starts with a walkable room, a key, a gate, and an editable HUD.</p>
-        <p><strong>Cinder Oath sample</strong> creates an editable copy of the game with its scenes and assets.</p>
+        @if (demoAvailable()) {
+            <p><strong>Cinder Oath demo</strong> creates an editable copy of the game with its scenes and assets.</p>
+        }
     `,
     styleUrl: './project-setup-preview.scss',
 })
-export class ProjectSetupPreview {}
+export class ProjectSetupPreview {
+    readonly demoAvailable = input(false);
+}

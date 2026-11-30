@@ -180,3 +180,37 @@ key pickup, gate crossing, and restart. The Windows installer and portable Edito
 parenting, menu visibility, HUD editing, and the First Playable journey through standalone startup. Evidence is in
 `D:/Builds/qa/Editor Agent First`. The creation timings measure one fixture and one run. Broader proposals, visual
 alternatives, repeatable Play replay, and the multi-fixture and human acceptance checks remain in the roadmap.
+
+## Castle Play revision and Dashboard GPU metrics
+
+The November 30, 2026 installed Castle Offense session entered Play at revision 1. Native Pause and Resume changed
+the revision to 5 without notifying Angular. The next toolbar command sent revision 1 and got a conflict.
+The native Game UI now publishes the same change receipt and journal wake as other Editor edits. Source and
+test changes are local.
+Reproduced the exact expected-1/current-5 conflict on the old portable Editor with native Pause and Resume clicks. The
+same commands succeeded on the rebuilt Editor and the first toolbar Stop returned to Edit at revision 6.
+
+The older release also emitted application logs with no Vulkan metrics unless tracking was explicitly enabled.
+Desktop Vulkan sessions now publish frame and allocation totals by default. The Dashboard follows the active
+session and shows an unavailable timestamp as such. Detailed resource inventory remains available with
+ENGINE_METRICS=1 and collection can be disabled with ENGINE_METRICS=0. The live packaged Dashboard showed
+12 draws, 4,151 triangles, and 12.23 MiB of allocations from the test Editor. The 17 Dashboard tests, 90 focused
+Rust checks, and standalone Player modes passed.
+
+The rebuilt Windows Editor and installer are under D:/Builds/editor/Editor Castle and Metrics. The portable
+build rendered Greatwood in default Scene Perspective and entered native Play with E03 loaded. The retained
+Castle and Greatwood exports passed their startup smoke. A specific reported clipping location was not observed
+in the startup tests. QA is under D:/Builds/qa/Editor Castle and Metrics, D:/Builds/qa/Castle Revision,
+and D:/Builds/qa/Dashboard GPU.
+
+On November 30 the Desktop and Start-menu shortcuts still launched the November 29 installed Editor.
+The user's session log recorded Play starting at revision 14 and the native viewport stopping it at 16.
+On a disposable Castle copy, activating native Pause and the original Quit reproduced the exact conflict
+on the next toolbar click. The test added a centered Pause button to the copied HUD to exercise native
+input without relying on foreground keyboard focus.
+
+The installed Editor executable now matches the verified Castle and Metrics portable build (SHA-256
+`9c7db27fa9b7d80c295ff3b7564000a4cb3bc0c2a640a615021638ca90b12ab9`). The previous executable
+is backed up beside it. Repeating the test on the actual shortcut target returned the toolbar to Play
+at revision 16. The first Play and Stop clicks succeeded at 17 and 18. Hashes of the original Castle scene,
+manifest, catalog, HUD, pause menu and draft recovery file matched before and after testing.

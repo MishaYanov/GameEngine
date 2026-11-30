@@ -326,7 +326,7 @@ fn a_missing_listener_on_the_editor_route_does_not_use_native_only_fallback() {
 
 #[test]
 fn invalid_project_request_returns_an_error_without_building() {
-	let result = compiler::create_authoring_project("../escape", "relative");
+	let result = compiler::create_blank_project("../escape", "relative");
 	assert!(matches!(result, Err(message) if message.contains("project name")));
 }
 

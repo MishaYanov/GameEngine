@@ -2,7 +2,7 @@ import {Component, computed, DestroyRef, inject, signal} from '@angular/core';
 import {FormControl, FormGroup, ReactiveFormsModule, Validators} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {EditorService} from '../../core/editor/editor.service';
-import {ProjectService, type ProjectCreationResult, type ProjectTemplate} from '../../core/project/project.service';
+import {type ProjectCreationResult, ProjectService, type ProjectTemplate} from '../../core/project/project.service';
 import {ProjectSetupPreview} from './project-setup-preview';
 
 @Component({
@@ -27,14 +27,10 @@ export class ProjectSetup {
         !this.desktop || this.busy() || this.choosingDestination(),
     );
     private readonly entry = inject(ActivatedRoute).snapshot.queryParamMap;
-    private readonly initialTemplate: ProjectTemplate = this.entry.get('template') === 'cinder_oath' ? 'cinder_oath' : 'blank';
-    protected readonly fromEditor = this.entry.get('from') === 'editor';
-    protected readonly buttonLabel = computed(() =>
-        this.creating() ? 'Creating project…' : this.result() ? 'Project created' : 'Create project',
-    );
+    protected readonly demoAvailable = computed(() => this.desktop && this.editor.capabilities()?.demo_project === true);
     protected readonly form = new FormGroup({
-        template: new FormControl<ProjectTemplate>(this.initialTemplate, {nonNullable: true}),
-        name: new FormControl(this.initialTemplate === 'cinder_oath' ? 'Cinder Oath' : '', {
+        template: new FormControl<ProjectTemplate>('blank', {nonNullable: true}),
+        name: new FormControl('', {
             nonNullable: true,
             validators: [
                 Validators.required,
@@ -44,10 +40,24 @@ export class ProjectSetup {
         }),
         destination: new FormControl('', {nonNullable: true, validators: [Validators.required]}),
     });
+    protected readonly fromEditor = this.entry.get('from') === 'editor';
+    protected readonly buttonLabel = computed(() =>
+        this.creating() ? 'Creating project…' : this.result() ? 'Project created' : 'Create project',
+    );
+    private readonly prefersDemo = this.entry.get('template') === 'cinder_oath';
     private destroyed = false;
 
     constructor() {
         inject(DestroyRef).onDestroy(() => this.destroyed = true);
+        if (!this.desktop) return;
+        void this.editor.loadCapabilities().then(() => {
+            if (this.destroyed || !this.prefersDemo || !this.demoAvailable() || this.busy() || this.result()) return;
+            const {template, name} = this.form.controls;
+            if (!template.dirty && !name.dirty) {
+                template.setValue('cinder_oath');
+                name.setValue('Cinder Oath');
+            }
+        }).catch(() => undefined);
     }
 
     protected async chooseDestination(): Promise<void> {
@@ -71,6 +81,10 @@ export class ProjectSetup {
         if (this.busy() || this.choosingDestination() || this.result()) return;
         this.form.markAllAsTouched();
         if (this.form.invalid || !this.desktop) return;
+        if (this.form.controls.template.value === 'cinder_oath' && !this.demoAvailable()) {
+            this.error.set('Cinder Oath is available in the Editor built with the demo project.');
+            return;
+        }
         this.creating.set(true);
         this.error.set('');
         const template = this.form.controls.template.value;

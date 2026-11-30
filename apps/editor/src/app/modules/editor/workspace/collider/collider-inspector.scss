@@ -55,7 +55,7 @@ input, select {
   font: inherit;
 }
 
-input:disabled, select:disabled {
+input:disabled, input[readonly], select:disabled {
   color: var(--color-text-disabled);
   background: var(--color-control-disabled);
 }

@@ -1,6 +1,6 @@
 :host { display: block; flex: none; }
 
-.viewport-tools, .viewport-options, .tool-group, .snap-settings {
+.viewport-tools, .viewport-options, .tool-group, .snap-settings, .snap-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -18,6 +18,18 @@
 
 .viewport-options[hidden] {
   display: none;
+}
+
+.snap-controls {
+  flex-wrap: nowrap;
+}
+
+.move-step {
+  white-space: nowrap;
+}
+
+.move-step input {
+  width: 3.6rem;
 }
 .tool-group { padding-inline-end: var(--space-1); border-inline-end: 1px solid var(--color-pane-edge); }
 button, select, input { min-height: 1.75rem; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); color: var(--color-text); background: var(--color-surface); font: inherit; font-size: var(--font-size-xs); }

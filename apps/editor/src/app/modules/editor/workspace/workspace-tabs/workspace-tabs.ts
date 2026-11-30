@@ -1,5 +1,15 @@
 import {DOCUMENT} from '@angular/common';
-import {afterRenderEffect, Component, computed, ElementRef, inject, input, output, signal, viewChildren} from '@angular/core';
+import {
+    afterRenderEffect,
+    Component,
+    computed,
+    ElementRef,
+    inject,
+    input,
+    output,
+    signal,
+    viewChildren
+} from '@angular/core';
 import type {WorkspaceViewKind} from '../../../../core/editor/workspace/workspace-view';
 import {EditorIcon, type EditorIconName,} from '../../../../shared/icons/editor-icon';
 
@@ -12,6 +22,7 @@ interface WorkspaceTabDefinition {
 const WORKSPACE_TABS: readonly WorkspaceTabDefinition[] = [
     {kind: 'scene-viewport', label: 'Scene', icon: 'cube'},
     {kind: 'game-preview', label: 'Game', icon: 'play'},
+    {kind: 'world-map', label: 'World', icon: 'grid'},
     {kind: 'ui-workspace', label: 'UI', icon: 'layers'},
     {kind: 'prop-workspace', label: 'Prop', icon: 'object'},
     {kind: 'animation-workspace', label: 'Animation', icon: 'graph'},

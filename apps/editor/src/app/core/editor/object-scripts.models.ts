@@ -8,6 +8,7 @@ export interface ScriptReferenceField {
     readonly key: string;
     readonly label: string;
     readonly requires: 'entity' | 'trigger_collider';
+    readonly optional?: boolean;
 }
 
 export interface ScriptDescriptor {
@@ -67,6 +68,7 @@ export function validScriptDescriptors(value: unknown): value is readonly Script
         const references = item['references'];
         return Array.isArray(references) && references.length <= 32 && references.every(keyed) &&
             new Set(references.map(reference => reference.key)).size === references.length &&
-            references.every(reference => reference['requires'] === 'entity' || reference['requires'] === 'trigger_collider');
+            references.every(reference => (reference['requires'] === 'entity' || reference['requires'] === 'trigger_collider') &&
+                (reference['optional'] === undefined || typeof reference['optional'] === 'boolean'));
     }) && new Set(value.map(item => item.id)).size === value.length;
 }

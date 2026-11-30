@@ -26,6 +26,7 @@ struct Change {
 pub(super) struct Patch {
 	scene_id: SceneId,
 	changes: Vec<Change>,
+	related: Vec<Patch>,
 	project: Option<(ProjectData, ProjectData)>,
 	camera: Option<(CameraData, CameraData)>,
 	default_game_camera: Option<(Option<EntityKey>, Option<EntityKey>)>,
@@ -46,6 +47,21 @@ impl Patch {
 		self.scene_id = id;
 		self
 	}
+	pub fn with_related(mut self, related: Vec<Patch>) -> Self {
+		self.bytes = related
+			.iter()
+			.fold(self.bytes, |bytes, patch| bytes.saturating_add(patch.bytes));
+		self.bytes = self
+			.bytes
+			.saturating_add(related.capacity().saturating_sub(related.len()) * size_of::<Patch>());
+		self.related = related;
+		self
+	}
+
+	fn all(&self) -> impl Iterator<Item=&Self> {
+		std::iter::once(self).chain(&self.related)
+	}
+
 	pub fn between(
 		before: &SceneData,
 		after: &SceneData,
@@ -220,6 +236,7 @@ impl Patch {
 			scene_id: project_before.startup_scene_id.clone(),
 			project,
 			changes,
+			related: Vec::new(),
 			camera,
 			default_game_camera,
 			lights,
@@ -233,6 +250,7 @@ impl Patch {
 	}
 	fn empty(&self) -> bool {
 		self.changes.is_empty()
+			&& self.related.is_empty()
 			&& self.project.is_none()
 			&& self.camera.is_none()
 			&& self.default_game_camera.is_none()
@@ -405,6 +423,7 @@ impl History {
 		self.undo
 			.iter()
 			.chain(self.redo.iter())
+			.flat_map(Patch::all)
 			.flat_map(|patch| &patch.changes)
 			.flat_map(|change| change.before.iter().chain(&change.after))
 			.map(|(_, entity)| entity)
@@ -420,7 +439,12 @@ impl History {
 	}
 	pub fn retained_scene_ids(&self) -> HashSet<SceneId> {
 		let mut ids = HashSet::new();
-		for patch in self.undo.iter().chain(self.redo.iter()) {
+		for patch in self
+			.undo
+			.iter()
+			.chain(self.redo.iter())
+			.flat_map(Patch::all)
+		{
 			ids.insert(patch.scene_id.clone());
 			if let Some((a, b)) = &patch.project {
 				ids.extend(
@@ -446,8 +470,35 @@ impl History {
 		};
 		record.map(|r| r.apply(current, project, redo)).transpose()
 	}
+	pub fn preview_related(
+		&self,
+		project: &ProjectData,
+		redo: bool,
+		mut current: impl FnMut(&SceneId) -> Result<std::sync::Arc<SceneData>, String>,
+	) -> Result<Vec<(SceneId, SceneData, Vec<EntityKey>)>, String> {
+		let record = if redo {
+			self.redo.last()
+		} else {
+			self.undo.back()
+		};
+		record
+			.into_iter()
+			.flat_map(|patch| &patch.related)
+			.map(|patch| {
+				let current = current(&patch.scene_id)?;
+				let (next, _, selection) = patch.apply(&current, project, redo)?;
+				Ok((patch.scene_id.clone(), next, selection))
+			})
+			.collect()
+	}
+
 	pub fn retain_entity_keys(&self, keys: &mut HashSet<EntityKey>) {
-		for patch in self.undo.iter().chain(self.redo.iter()) {
+		for patch in self
+			.undo
+			.iter()
+			.chain(self.redo.iter())
+			.flat_map(Patch::all)
+		{
 			for change in &patch.changes {
 				keys.insert(change.key.clone());
 				for (_, entity) in change.before.iter().chain(change.after.iter()) {
@@ -458,6 +509,13 @@ impl History {
 			}
 		}
 	}
+	pub fn has_grouped_edits(&self) -> bool {
+		self.undo
+			.iter()
+			.chain(&self.redo)
+			.any(|patch| !patch.related.is_empty())
+	}
+
 	pub fn can_undo(&self) -> bool {
 		!self.undo.is_empty()
 	}

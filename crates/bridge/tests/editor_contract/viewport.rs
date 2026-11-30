@@ -1,4 +1,4 @@
-use bridge::editor::ViewportBoundsDto;
+use bridge::editor::{ViewportBoundsDto, ViewportPopoverDto, ViewportPopoverRectDto};
 use serde_json::json;
 
 #[test]
@@ -71,7 +71,8 @@ fn viewport_bounds_accept_hidden_zero_size_and_reject_nonfinite_negative_or_exce
 			y: 32768.0,
 			width: 16384.0,
 			height: 16384.0,
-			visible: true
+			visible: true,
+			..ViewportBoundsDto::default()
 		}
 		.validate()
 		.is_ok()
@@ -88,6 +89,39 @@ fn viewport_bounds_accept_hidden_zero_size_and_reject_nonfinite_negative_or_exce
 			assert!(bounds.validate().is_err(), "accepted field {field}={value}");
 		}
 	}
+}
+
+#[test]
+fn viewport_popovers_stay_within_the_native_surface() {
+	let mut bounds: ViewportBoundsDto =
+		serde_json::from_str(r#"{"x":100,"y":50,"width":300,"height":200,"visible":true}"#)
+			.unwrap();
+	assert!(bounds.popover.is_none());
+	bounds.popover = Some(ViewportPopoverDto {
+		rectangles: Vec::new(),
+	});
+	assert!(bounds.validate().is_ok());
+	let rect = ViewportPopoverRectDto {
+		x: 15.0,
+		y: 30.0,
+		width: 100.0,
+		height: 170.0,
+	};
+	bounds.popover = Some(ViewportPopoverDto {
+		rectangles: vec![rect],
+	});
+	assert!(bounds.validate().is_ok());
+	bounds.popover = Some(ViewportPopoverDto {
+		rectangles: vec![ViewportPopoverRectDto {
+			height: rect.height + 0.01,
+			..rect
+		}],
+	});
+	assert!(bounds.validate().is_err());
+	bounds.popover = Some(ViewportPopoverDto {
+		rectangles: vec![rect; 9],
+	});
+	assert!(bounds.validate().is_err());
 }
 
 #[test]

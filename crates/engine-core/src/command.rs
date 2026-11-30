@@ -1,11 +1,11 @@
 //! Input-independent transport contracts. Scene payloads are validated by the domain.
-use crate::EntityKey;
 use crate::components::SceneFog;
 use crate::project::ProjectData;
 use crate::scene_catalog::SceneId;
 use crate::scene_data::{
 	CameraData, ColliderData, FolderId, LightData, LightKind, MaterialOverrideData, SceneData,
 };
+use crate::EntityKey;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -84,6 +84,7 @@ pub enum TransformSpace {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SceneBindingTarget {
 	Assign { key: String },
+	AssignNew { key: String },
 	Clear {},
 }
 
@@ -477,6 +478,8 @@ pub struct GameplayModuleDescriptorDto {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EditorCapabilitiesDto {
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub demo_project: bool,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub state_machines: Option<crate::state_machine::MachineDescriptor>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]

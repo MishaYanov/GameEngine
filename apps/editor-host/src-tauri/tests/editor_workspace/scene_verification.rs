@@ -1,8 +1,28 @@
 use super::*;
+#[cfg(feature = "native-examples")]
 use bridge::editor::SceneBindingTarget;
-use editor::scene_verification::{SceneScope, SceneVerificationReport};
+#[cfg(feature = "native-examples")]
+use editor::scene_verification::SceneScope;
+use editor::scene_verification::SceneVerificationReport;
 use std::path::Path;
 
+#[test]
+fn blank_project_passes_generic_scene_verification() {
+	let fixture = Fixture::new();
+	let project_root = fixture.0.parent().unwrap();
+	let project =
+		compiler::create_blank_project("Blank Scene Check", project_root.to_str().unwrap())
+			.unwrap();
+	let workspace = open(&project.join("project.json"));
+
+	let report = check(&workspace);
+	assert_eq!(report.scenes.len(), 1);
+	assert_eq!(report.scenes[0].id, report.active_scene_id);
+	assert!(report.scenes[0].checked);
+	assert!(report.issues.is_empty());
+}
+
+#[cfg(feature = "native-examples")]
 #[test]
 fn cinder_scene_verification_follows_retained_repairs_undo_and_stage() {
 	let fixture = Fixture::new();
@@ -82,6 +102,7 @@ fn cinder_scene_verification_follows_retained_repairs_undo_and_stage() {
 	}
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn invalid_cinder_route_blocks_scene_checks_and_rejects_replacement_generation() {
 	let fixture = Fixture::new();
@@ -129,6 +150,7 @@ fn check(workspace: &EditorWorkspace) -> SceneVerificationReport {
 		.unwrap()
 }
 
+#[cfg(feature = "native-examples")]
 fn clear_role(workspace: &mut EditorWorkspace, role: &str) {
 	let scene_id = workspace.backend.session().active_scene_id().clone();
 	run(
@@ -141,6 +163,7 @@ fn clear_role(workspace: &mut EditorWorkspace, role: &str) {
 	);
 }
 
+#[cfg(feature = "native-examples")]
 fn repair(
 	workspace: &mut EditorWorkspace,
 	role: &str,
@@ -168,15 +191,17 @@ fn repair(
 	key
 }
 
+#[cfg(feature = "native-examples")]
 fn copy_cinder_project(destination: &Path) -> PathBuf {
 	let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 		.join("../../..")
-		.join(gameplay_catalog::BUNDLED_PROJECT_DIRECTORY);
+		.join(native_game_examples::BUNDLED_PROJECT_DIRECTORY);
 	let destination = destination.join("cinder");
 	copy_files(&project, &destination);
 	destination.join("project.json")
 }
 
+#[cfg(feature = "native-examples")]
 fn copy_files(source: &Path, destination: &Path) {
 	fs::create_dir(destination).unwrap();
 	for entry in fs::read_dir(source).unwrap() {

@@ -1,5 +1,16 @@
 use super::*;
 use crate::processes::Processes;
+
+const EXAMPLE_AND_SCRIPT_PACKAGES: [(&str, &str); 4] = [
+	("crates/script-runtime", "engine-script-runtime"),
+	("crates/script-sdk", "engine-script-sdk"),
+	("examples/native-game-examples", "native-game-examples"),
+	(
+		"examples/native-game-examples/cinder-oath-gameplay",
+		"cinder-oath-gameplay",
+	),
+];
+
 fn fixture(label: &str) -> (PathBuf, PathBuf) {
 	let root = crate::tests::test_directory(&format!("builder-{label}"));
 	let source = root.join("source");
@@ -12,9 +23,11 @@ fn fixture(label: &str) -> (PathBuf, PathBuf) {
 		("crates/bridge", "bridge"),
 		("crates/engine-core", "engine-core"),
 		("crates/gameplay-catalog", "gameplay-catalog"),
-		("crates/cinder-oath-gameplay", "cinder-oath-gameplay"),
 		("crates/courtyard-gameplay", "courtyard-gameplay"),
-	] {
+	]
+		.into_iter()
+		.chain(EXAMPLE_AND_SCRIPT_PACKAGES)
+	{
 		fs::create_dir_all(source.join(folder).join("src")).unwrap();
 		fs::write(
 			source.join(folder).join("Cargo.toml"),

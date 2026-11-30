@@ -211,6 +211,7 @@ impl PrefabData {
 					let valid = match reference {
 						ScriptReference::Entity { entity } => keys.contains(entity),
 						ScriptReference::Slot { slot } => self.reference_slots.contains_key(slot),
+						ScriptReference::SceneBinding { .. } => false,
 					};
 					if !valid {
 						return Err(format!(

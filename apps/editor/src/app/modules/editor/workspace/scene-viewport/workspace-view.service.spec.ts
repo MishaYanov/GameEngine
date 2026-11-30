@@ -15,7 +15,7 @@ function setup() {
             {
                 provide: EditorService,
                 useValue: {
-                    snapshot: computed(() => mode() === null ? null : {mode: mode()}),
+                    snapshot: computed(() => mode() === null ? null : {mode: mode(), project: {}}),
                     playing: computed(() => mode() === 'play'),
                 },
             },

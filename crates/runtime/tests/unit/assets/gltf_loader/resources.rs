@@ -381,6 +381,54 @@ fn deferred_image_decode_enforces_remaining_budget_before_publishing() {
 }
 
 #[test]
+fn repeated_selected_image_is_decoded_and_charged_once() {
+	let fixture = ImageFixture::new();
+	let mut resources = load_resources(&fixture.path).unwrap();
+	// Both primitives reference the same four-byte image.
+	let budget = resources.budget;
+	resources.prepare_mesh_images(0).unwrap();
+	assert_eq!(resources.budget, budget - 4);
+	assert!(matches!(resources.images[0], ImageResource::Encoded(_)));
+	assert!(matches!(resources.images[1], ImageResource::Decoded(_)));
+	assert!(matches!(resources.images[2], ImageResource::Encoded(_)));
+	resources.prepare_mesh_images(0).unwrap();
+	assert_eq!(resources.budget, budget - 4);
+}
+
+#[test]
+fn selected_image_errors_follow_source_order_when_primitives_are_reversed() {
+	let fixture = ImageFixture::new();
+	let mut value: serde_json::Value =
+		serde_json::from_slice(&std::fs::read(&fixture.path).unwrap()).unwrap();
+	value["meshes"][2]["primitives"]
+		.as_array_mut()
+		.unwrap()
+		.reverse();
+	std::fs::write(&fixture.path, value.to_string()).unwrap();
+	std::fs::write(fixture.root.join("shared.png"), b"unrecognized image").unwrap();
+	std::fs::write(fixture.root.join("later.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+	let mut resources = load_resources(&fixture.path).unwrap();
+	let first_error = resources.prepare_mesh_images(0).unwrap_err().to_string();
+	let ImageResource::Encoded(later) = &resources.images[2] else {
+		panic!("image should still be encoded")
+	};
+	let mut decode_budget = IMPORT_LIMIT;
+	let later_error = decode_image(later, &mut decode_budget)
+		.err()
+		.unwrap()
+		.to_string();
+	assert_ne!(first_error, later_error);
+	let budget = resources.budget;
+	let bytes = resources.retained_bytes();
+	assert_eq!(
+		resources.prepare_mesh_images(2).unwrap_err().to_string(),
+		first_error
+	);
+	assert_eq!(resources.budget, budget);
+	assert_eq!(resources.retained_bytes(), bytes);
+}
+
+#[test]
 fn public_first_mesh_ignores_unused_image_pixels_but_validates_their_references() {
 	let fixture = ImageFixture::new();
 	assert_eq!(load_first_mesh(&fixture.path).unwrap().len(), 2);

@@ -1,4 +1,4 @@
-import {Component, inject, input, output} from '@angular/core';
+import {Component, computed, inject, input, output} from '@angular/core';
 import type {ProjectTemplate} from '../../../../core/project/project.service';
 import {EditorService} from "../../../../core/editor/editor.service";
 
@@ -17,5 +17,7 @@ export class EditorFileMenu {
     readonly settingsRequested = output<void>();
     readonly exitRequested = output<void>();
 
-    protected readonly nativeAvailable = inject(EditorService).nativeAvailable;
+    private readonly editor = inject(EditorService);
+    protected readonly nativeAvailable = this.editor.nativeAvailable;
+    protected readonly demoAvailable = computed(() => this.nativeAvailable && this.editor.capabilities()?.demo_project === true);
 }

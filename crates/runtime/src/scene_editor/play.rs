@@ -134,7 +134,9 @@ impl SceneEditor {
 	}
 
 	pub fn skip_play_sequence(&mut self) -> bool {
-		self.session.as_mut().is_some_and(EditorSession::skip_play_sequence)
+		self.session
+			.as_mut()
+			.is_some_and(EditorSession::skip_play_sequence)
 	}
 
 	pub fn pending_scene_transition(

@@ -1,4 +1,4 @@
-"""Deliver bounded client-coordinate mouse messages to a disposable Editor HWND."""
+"""Deliver bounded native input to a disposable Editor HWND."""
 
 import atexit
 import ctypes as C
@@ -8,11 +8,23 @@ import sys
 import time
 from ctypes import wintypes as W
 
+def canonical_image(path):
+    # The Editor export API supplies a Win32 verbatim path. The process image
+    # lookup returns the equivalent non-verbatim spelling.
+    path = os.path.normcase(os.path.realpath(path))
+    prefix = chr(92) * 2 + '?' + chr(92)
+    if path.startswith(prefix + 'unc' + chr(92)):
+        return chr(92) * 2 + path[len(prefix) + 4:]
+    return path.removeprefix(prefix)
+
+
 PID = int(sys.argv[1])
-EXPECTED_IMAGE = os.path.normcase(os.path.realpath(sys.argv[2]))
-if PID <= 0 or os.path.basename(EXPECTED_IMAGE) != "game-engine-editor.exe":
-    raise ValueError("Expected the launched Game Engine Editor PID and executable")
+EXPECTED_IMAGE = canonical_image(sys.argv[2])
 ACTION = sys.argv[3]
+PLAYER_ACTIONS = ('player-route-focus', 'player-route-down', 'player-route-up', 'player-route-close')
+PLAYER = ACTION in PLAYER_ACTIONS
+if PID <= 0 or os.path.basename(EXPECTED_IMAGE) != ('game.exe' if PLAYER else 'game-engine-editor.exe'):
+    raise ValueError("Expected the disposable native test PID and executable")
 ARGUMENTS = list(map(int, sys.argv[4:]))
 user = C.WinDLL('user32', use_last_error=True)
 kernel = C.WinDLL('kernel32', use_last_error=True)
@@ -44,7 +56,7 @@ path = C.create_unicode_buffer(32768)
 path_length = W.DWORD(len(path))
 if not kernel.QueryFullProcessImageNameW(process, 0, path, C.byref(path_length)):
     raise C.WinError(C.get_last_error())
-if os.path.normcase(os.path.realpath(path.value)) != EXPECTED_IMAGE:
+if canonical_image(path.value) != EXPECTED_IMAGE:
     raise RuntimeError('Refusing to deliver test input to a different process')
 
 
@@ -73,11 +85,15 @@ def descendant(hwnd, _):
     return True
 
 user.EnumWindows(top, 0)
-for parent in parents:
-    user.EnumChildWindows(parent, descendant, 0)
-matches = list(dict.fromkeys(children))
+if PLAYER:
+    user.IsWindowVisible.argtypes = (W.HWND,)
+    matches = [window for window in parents if user.IsWindowVisible(window) and title(window)]
+else:
+    for parent in parents:
+        user.EnumChildWindows(parent, descendant, 0)
+    matches = list(dict.fromkeys(children))
 if len(matches) != 1:
-    raise RuntimeError(f'Expected one Vulkan child in the test process, found {len(matches)}')
+    raise RuntimeError(f'Expected one native viewport in the test process, found {len(matches)}')
 target = matches[0]
 client = W.RECT()
 if not user.GetClientRect(target, C.byref(client)):
@@ -95,7 +111,224 @@ def post(message, buttons, x, y):
         raise C.WinError(C.get_last_error())
     time.sleep(0.12)
 
-if ACTION in ('click', 'drag', 'right-click', 'right-drag'):
+class MouseInput(C.Structure):
+    _fields_ = [('dx', W.LONG), ('dy', W.LONG), ('mouseData', W.DWORD),
+                ('dwFlags', W.DWORD), ('time', W.DWORD), ('dwExtraInfo', W.WPARAM)]
+
+class KeyInput(C.Structure):
+    _fields_ = [('wVk', W.WORD), ('wScan', W.WORD), ('dwFlags', W.DWORD),
+                ('time', W.DWORD), ('dwExtraInfo', W.WPARAM)]
+
+class InputData(C.Union):
+    _fields_ = [('mouse', MouseInput), ('key', KeyInput)]
+
+class Input(C.Structure):
+    _fields_ = [('type', W.DWORD), ('data', InputData)]
+
+user.SendInput.argtypes = (W.UINT, C.POINTER(Input), C.c_int)
+user.SendInput.restype = W.UINT
+class GuiThreadInfo(C.Structure):
+    _fields_ = [('size', W.DWORD), ('flags', W.DWORD), ('active', W.HWND),
+                ('focus', W.HWND), ('capture', W.HWND), ('menu_owner', W.HWND),
+                ('moving', W.HWND), ('caret', W.HWND), ('caret_rect', W.RECT)]
+
+
+class MenuBarInfo(C.Structure):
+    _fields_ = [('size', W.DWORD), ('rect', W.RECT), ('menu', W.HMENU),
+                ('submenu', W.HWND), ('flags', W.BOOL)]
+
+
+user.GetAncestor.argtypes = (W.HWND, W.UINT)
+user.GetAncestor.restype = W.HWND
+user.SetForegroundWindow.argtypes = (W.HWND,)
+user.SetForegroundWindow.restype = W.BOOL
+user.GetGUIThreadInfo.argtypes = (W.DWORD, C.POINTER(GuiThreadInfo))
+user.GetClassNameW.argtypes = (W.HWND, W.LPWSTR, C.c_int)
+user.IsWindowVisible.argtypes = (W.HWND,)
+user.GetMenuBarInfo.argtypes = (W.HWND, W.LONG, W.LONG, C.POINTER(MenuBarInfo))
+user.GetMenuItemCount.argtypes = (W.HMENU,)
+user.GetMenuStringW.argtypes = (W.HMENU, W.UINT, W.LPWSTR, C.c_int, W.UINT)
+user.GetMenuState.argtypes = (W.HMENU, W.UINT, W.UINT)
+user.GetMenuState.restype = W.UINT
+
+
+def foreground_editor():
+    parent = user.GetAncestor(target, 2)
+    if not belongs_to_test(parent) or title(parent) != 'GameEngine2':
+        raise RuntimeError('Expected the disposable Editor main window')
+    if user.GetForegroundWindow() != parent:
+        user.SetForegroundWindow(parent)
+        time.sleep(.15)
+    if user.GetForegroundWindow() != parent:
+        raise RuntimeError('Native popup testing requires the disposable Editor in the foreground')
+
+
+def forward_route_key(pressed):
+    if not belongs_to_test(target):
+        raise RuntimeError('The native route target no longer belongs to the test')
+    if pressed and not belongs_to_test(user.GetForegroundWindow()):
+        raise RuntimeError('The native route test window must own foreground before pressing W')
+    # W scan code and Win32 key transition flags. Delivery is restricted to the
+    # verified HWND, so this does not touch another window's keyboard state.
+    flags = 1 | (0x11 << 16) | (0 if pressed else (3 << 30))
+    message = 0x0100 if pressed else 0x0101
+    if not user.PostMessageW(target, message, 0x57, flags):
+        raise C.WinError(C.get_last_error())
+
+
+def visible_editor_menus():
+    menus = []
+    if not belongs_to_test(user.GetForegroundWindow()):
+        return menus
+    info = GuiThreadInfo(size=C.sizeof(GuiThreadInfo))
+    popup_menu_mode = 0x10
+    if not user.GetGUIThreadInfo(0, C.byref(info)) or not info.flags & popup_menu_mode:
+        return menus
+    if not belongs_to_test(info.menu_owner):
+        return menus
+    for window in parents:
+        name = C.create_unicode_buffer(64)
+        user.GetClassNameW(window, name, len(name))
+        if name.value != '#32768' or not user.IsWindowVisible(window) or not belongs_to_test(window):
+            continue
+        bar = MenuBarInfo(size=C.sizeof(MenuBarInfo))
+        popup_object = -4
+        if user.GetMenuBarInfo(window, popup_object, 0, C.byref(bar)) and bar.menu:
+            menus.append((window, bar.menu))
+    return menus
+
+
+def send_menu_keys(keys):
+    for code in keys:
+        if not visible_editor_menus():
+            raise RuntimeError('The disposable Editor no longer owns the foreground popup')
+        events = (Input * 2)(
+            Input(1, InputData(key=KeyInput(code, 0, 0, 0, 0))),
+            Input(1, InputData(key=KeyInput(code, 0, 2, 0, 0))),
+        )
+        if user.SendInput(len(events), events, C.sizeof(Input)) != len(events):
+            raise C.WinError(C.get_last_error())
+        time.sleep(.045)
+
+
+def menu_select(label, key):
+    by_position = 0x400
+    disabled_flags = 0x3
+    matching = []
+    for _, menu in visible_editor_menus():
+        rows = []
+        for index in range(user.GetMenuItemCount(menu)):
+            if user.GetMenuState(menu, index, by_position) & disabled_flags:
+                continue
+            name = C.create_unicode_buffer(256)
+            user.GetMenuStringW(menu, index, name, len(name), by_position)
+            if name.value:
+                rows.append(name.value)
+        if label in rows:
+            matching.append(rows.index(label))
+    if len(matching) != 1:
+        raise RuntimeError(f'Expected one owned popup row with label {label!r}, found {len(matching)}')
+    # Home selects the first enabled row and Down skips separators and disabled rows.
+    send_menu_keys([0x24] + [0x28] * matching[0] + [key])
+
+
+# Device state is needed for the one-time sample when focus transfers to the child.
+def hold_forward_and_shift(x, y):
+    if not foreground_before or not belongs_to_test(foreground_before):
+        raise RuntimeError('Physical flight test requires the disposable Editor in the foreground')
+
+    user.MapVirtualKeyW.argtypes = (W.UINT, W.UINT)
+    user.MapVirtualKeyW.restype = W.UINT
+    user.GetAsyncKeyState.argtypes = (C.c_int,)
+    user.GetAsyncKeyState.restype = C.c_short
+    scans = (0x11, 0x2A)  # Physical W and left Shift.
+    if any(user.GetAsyncKeyState(user.MapVirtualKeyW(scan, 3)) < 0 for scan in scans):
+        raise RuntimeError('Release W and Shift before starting the disposable flight test')
+
+    def send_key(scan, released):
+        if not released and not belongs_to_test(user.GetForegroundWindow()):
+            raise RuntimeError('The Editor lost foreground ownership before test input')
+        key = Input(1, InputData(key=KeyInput(0, scan, 0x0008 | (0x0002 if released else 0), 0, 0)))
+        if user.SendInput(1, C.byref(key), C.sizeof(key)) != 1:
+            raise C.WinError(C.get_last_error())
+
+    pressed = []
+    try:
+        post(0x0200, 0, x, y)
+        for scan in scans:
+            send_key(scan, False)
+            pressed.append(scan)
+        time.sleep(0.08)
+        if not belongs_to_test(user.GetForegroundWindow()):
+            raise RuntimeError('The Editor lost foreground ownership before flight capture')
+        post(0x0204, 2, x, y)
+        try:
+            time.sleep(1.68)
+            if not belongs_to_test(user.GetForegroundWindow()):
+                raise RuntimeError('The Editor lost foreground ownership during flight')
+        finally:
+            post(0x0205, 0, x, y)
+    finally:
+        for scan in reversed(pressed):
+            send_key(scan, True)
+
+
+def inspect_region(points):
+    # This only reads the clipping region for the checked test process.
+    gdi = C.WinDLL('gdi32', use_last_error=True)
+    gdi.CreateRectRgn.argtypes = (C.c_int, C.c_int, C.c_int, C.c_int)
+    gdi.CreateRectRgn.restype = W.HANDLE
+    gdi.PtInRegion.argtypes = (W.HANDLE, C.c_int, C.c_int)
+    gdi.PtInRegion.restype = W.BOOL
+    gdi.DeleteObject.argtypes = (W.HANDLE,)
+    user.GetWindowRgn.argtypes = (W.HWND, W.HANDLE)
+    region = gdi.CreateRectRgn(0, 0, 0, 0)
+    if not region:
+        raise C.WinError(C.get_last_error())
+    try:
+        clipped = user.GetWindowRgn(target, region) != 0
+        return dict(clipped=clipped, points_visible=[
+            bool(gdi.PtInRegion(region, x, y)) if clipped else 0 <= x < width and 0 <= y < height
+            for x, y in points
+        ])
+    finally:
+        gdi.DeleteObject(region)
+
+
+menu_windows = []
+clip = None
+if ACTION == 'menu-focus':
+    foreground_editor()
+elif ACTION == 'player-route-focus':
+    if not belongs_to_test(target):
+        raise RuntimeError('The Player route window changed')
+    if user.GetForegroundWindow() != target:
+        user.SetForegroundWindow(target)
+        time.sleep(.15)
+    if user.GetForegroundWindow() != target:
+        raise RuntimeError('The disposable Player must be in the foreground')
+elif ACTION in ('route-down', 'route-up', 'player-route-down', 'player-route-up'):
+    forward_route_key(ACTION.endswith('-down'))
+elif ACTION == 'player-route-close':
+    if not belongs_to_test(target):
+        raise RuntimeError('The Player route window changed')
+    if not user.PostMessageW(target, 0x0010, 0, 0):  # WM_CLOSE flushes the recording.
+        raise C.WinError(C.get_last_error())
+elif ACTION == 'region-info':
+    if len(ARGUMENTS) != 4:
+        raise ValueError('Expected an inside point and an outside point')
+    clip = inspect_region((ARGUMENTS[:2], ARGUMENTS[2:]))
+elif ACTION == 'menu-info':
+    menu_windows = [menu_window for menu_window, _ in visible_editor_menus()]
+elif ACTION == 'menu-open-create':
+    menu_select('Create Object', 0x27)
+elif ACTION == 'menu-pick-cube':
+    menu_select('Cube', 0x0D)
+elif ACTION == 'flight-held-keys':
+    if len(ARGUMENTS) != 2:
+        raise ValueError('Expected the client coordinates for flight capture')
+    hold_forward_and_shift(*ARGUMENTS)
+elif ACTION in ('click', 'drag', 'right-click', 'right-drag'):
     right = ACTION.startswith('right-')
     drag = ACTION.endswith('drag')
     expected = 4 if drag else 2
@@ -118,4 +351,5 @@ elif ACTION != 'info':
 
 foreground_after = user.GetForegroundWindow()
 print(json.dumps(dict(pid=PID, hwnd=target, width=width, height=height, dpi=dpi,
+    menus=menu_windows, clip=clip, viewport_visible=bool(user.IsWindowVisible(target)),
     foreground_unchanged=foreground_before == foreground_after)))

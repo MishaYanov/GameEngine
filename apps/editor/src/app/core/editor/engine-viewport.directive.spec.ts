@@ -7,10 +7,11 @@ import type {ViewportBounds, ViewportInput} from './editor.models';
 
 @Component({
     imports: [EngineViewportDirective],
-    template: '<div #target="engineViewport" [engineViewport]="enabled()"></div>',
+    template: '<div #target="engineViewport" [engineViewport]="enabled()" [engineViewportPopovers]="popovers()"></div>',
 })
 class ViewportHarness {
     readonly enabled = input(true);
+    readonly popovers = input<readonly HTMLElement[]>([]);
     readonly surface = viewChild.required(EngineViewportDirective);
 }
 
@@ -61,6 +62,9 @@ describe('EngineViewportDirective', () => {
         });
         vi.stubGlobal('ResizeObserver', class {
             observe(): void {}
+
+            unobserve(): void {
+            }
             disconnect(): void {}
         });
         vi.stubGlobal('IntersectionObserver', class {
@@ -118,5 +122,22 @@ describe('EngineViewportDirective', () => {
         await vi.waitFor(() => expect(calls.map(bounds => bounds.visible)).toEqual([true, false, true, false, true]));
         onNativeInput(save);
         expect(input).toHaveBeenCalledTimes(2);
+
+        const crossing = document.createElement('div');
+        vi.spyOn(crossing, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 30, 40, 25));
+        const outside = document.createElement('div');
+        vi.spyOn(outside, 'getBoundingClientRect').mockReturnValue(new DOMRect(6, 3, 24, 10));
+        fixture.componentRef.setInput('popovers', [crossing, outside]);
+        fixture.detectChanges();
+        await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({
+            width: 640, height: 480, visible: true, popover: {rectangles: [{x: 0, y: 10, width: 30, height: 25}]},
+        }));
+
+        fixture.componentRef.setInput('popovers', [outside]);
+        fixture.detectChanges();
+        await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({visible: true, popover: {rectangles: []}}));
+        fixture.componentRef.setInput('popovers', []);
+        fixture.detectChanges();
+        await vi.waitFor(() => expect(calls.at(-1)).not.toHaveProperty('popover'));
     });
 });

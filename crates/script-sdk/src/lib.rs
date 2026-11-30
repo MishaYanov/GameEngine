@@ -11,6 +11,9 @@ pub const MAX_PACKET_BYTES: usize = 32 * 1024;
 pub const MAX_STATE_BYTES: usize = 4096;
 #[doc(hidden)]
 pub const MAX_COMMANDS: u32 = 32;
+#[doc(hidden)]
+pub const SET_LOCAL_POSITION_COMMAND: u8 = 4;
+pub const EXCLUDE_PARTICLES_IN_BOX_COMMAND: u8 = 5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct InputAction<'a> {
@@ -107,9 +110,25 @@ impl<'a> Context<'a> {
 	pub fn reference_transform(&self, key: &str) -> Option<ObjectTransform> {
 		self.references.get(key).copied()
 	}
+	/// Set the script owner's position relative to its parent, or in world space
+	/// for a root object. The script must declare permission to write its owner transform.
+	pub fn set_local_position(&mut self, position: [f32; 3]) {
+		if self.begin_command(SET_LOCAL_POSITION_COMMAND) {
+			self.commands.vector(position);
+		}
+	}
+
 	pub fn set_local_yaw(&mut self, radians: f32) {
 		if self.begin_command(0) {
 			self.commands.float(radians);
+		}
+	}
+	/// Prevent the owner's world-space particles from entering an axis-aligned scene box.
+	/// Add the boxes once in on_start. Half extents are positive world-unit distances.
+	pub fn exclude_particles_in_box(&mut self, center: [f32; 3], half_extents: [f32; 3]) {
+		if self.begin_command(EXCLUDE_PARTICLES_IN_BOX_COMMAND) {
+			self.commands.vector(center);
+			self.commands.vector(half_extents);
 		}
 	}
 	/// Set opacity on the widget that owns this attachment, from 0 to 1.
@@ -370,7 +389,10 @@ fn run<S: Script>(input: &[u8]) -> Result<PacketWriter, String> {
 	if state.len() > MAX_STATE_BYTES || context.count > MAX_COMMANDS {
 		return Err("Script state or command budget exceeded".into());
 	}
-	let mut out = PacketWriter::default();
+	// Status byte, state length, command count, and both payloads.
+	let mut out = PacketWriter(Vec::with_capacity(
+		9 + state.len() + context.commands.0.len(),
+	));
 	out.byte(0);
 	out.bytes(&state);
 	out.integer(context.count);

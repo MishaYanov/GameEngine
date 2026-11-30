@@ -3,8 +3,12 @@ name = "compiler"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+native-examples = ["dep:native-game-examples"]
+
 [dependencies]
 gameplay-catalog = { path = "../crates/gameplay-catalog" }
+native-game-examples = { path = "../examples/native-game-examples", optional = true }
 engine-logger = { path = "../crates/logger" }
 engine-core = { path = "../crates/engine-core" }
 bridge = { path = "../crates/bridge" }

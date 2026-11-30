@@ -45,11 +45,11 @@ def inventory(package):
     return dict(sorted(files.items()))
 
 
-def compiler(run, label, operation, manifest, parent):
-    command = [
-        "cargo", "run", "-p", "compiler", "--offline", "--locked", "--",
-        operation, str(manifest), str(parent),
-    ]
+def compiler(run, label, operation, manifest, parent, *, native_examples=False):
+    command = ["cargo", "run", "-p", "compiler", "--offline", "--locked"]
+    if native_examples:
+        command.extend(["--features", "native-examples"])
+    command.extend(["--", operation, str(manifest), str(parent)])
     log = run / f"{label}.log"
     with log.open("xb") as output:
         result = subprocess.run(
@@ -76,7 +76,7 @@ def verify_copy(report_path, package):
     print(f"Verified package copy {package}")
 
 
-def rehearse(manifest, evidence):
+def rehearse(manifest, evidence, *, native_examples=False):
     evidence.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="game-", dir=evidence))
     print(f"Evidence directory {run}", flush=True)
@@ -87,7 +87,7 @@ def rehearse(manifest, evidence):
     ):
         parent = run / label
         parent.mkdir()
-        code, log = compiler(run, label, operation, manifest, parent)
+        code, log = compiler(run, label, operation, manifest, parent, native_examples=native_examples)
         require(code == 0, f"{label} failed. See {log}")
         packages = list(parent.iterdir())
         require(len(packages) == 1, f"{label} did not produce one package under {parent}")
@@ -109,7 +109,8 @@ def rehearse(manifest, evidence):
         "Release contents differ from the data-only stage",
     )
 
-    code, log = compiler(run, "occupied-stage", "--stage", manifest, paths["stage-a"].parent)
+    code, log = compiler(run, "occupied-stage", "--stage", manifest, paths["stage-a"].parent,
+                         native_examples=native_examples)
     require(
         code != 0 and "already exists" in log.read_text(encoding="utf-8", errors="replace"),
         f"Expected occupied-destination rejection. See {log}",
@@ -133,6 +134,7 @@ def rehearse(manifest, evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native-examples", action="store_true", help="enable the native demo modules")
     parser.add_argument("--verify-copy", action="store_true",
                         help="compare a copied package to a trusted local export report")
     parser.add_argument("input", type=Path, help="authored manifest, or export report with --verify-copy")
@@ -144,7 +146,7 @@ def main():
             return
         manifest = options.input.resolve(strict=True)
         require(manifest.is_file(), f"Manifest is not a regular file: {manifest}")
-        rehearse(manifest, options.output.resolve())
+        rehearse(manifest, options.output.resolve(), native_examples=options.native_examples)
     except (OSError, ValueError, KeyError) as error:
         parser.exit(status=1, message=f"{error}\n")
 

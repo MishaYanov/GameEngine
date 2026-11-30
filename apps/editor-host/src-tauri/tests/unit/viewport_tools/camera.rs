@@ -127,6 +127,35 @@ fn frame_selection_fits_its_bounds_at_wide_and_portrait_aspects() {
 }
 
 #[test]
+fn kilometre_scale_perspective_frame_keeps_a_valid_frustum_and_pick_ray() {
+	let extent = [1080, 700];
+	let projection = ViewportProjection::Perspective;
+	let world = bounds([-1500.0, 0.0, -1500.0], [1500.0, 15.0, 1500.0]);
+	let mut camera = EditorCamera::default();
+	camera.frame(world, extent[0] as f32 / extent[1] as f32);
+	let matrix = camera.view_projection(extent, projection).unwrap();
+	let frustum = runtime::visibility::Frustum::from_view_projection(matrix).unwrap();
+	assert!(frustum.intersects(world));
+	let center = camera.project(camera.pivot, extent, projection).unwrap();
+	let ray = camera.ray(pixel(center), extent, projection).unwrap();
+	assert!(ray.direction.dot(camera.forward()) > 0.999);
+	assert!(ray.max_distance > camera.distance);
+}
+
+#[test]
+fn minimum_perspective_distance_keeps_the_pivot_visible() {
+	let extent = [800, 600];
+	let projection = ViewportProjection::Perspective;
+	let mut camera = EditorCamera::default();
+	camera.zoom(0.00001);
+	assert_eq!(camera.distance, MIN_DISTANCE);
+	let center = camera.project(camera.pivot, extent, projection).unwrap();
+	let ray = camera.ray(pixel(center), extent, projection).unwrap();
+	assert!(ray.origin.distance(camera.position()) < camera.distance);
+	assert!(ray.direction.dot(camera.forward()) > 0.999);
+}
+
+#[test]
 fn orientation_views_have_finite_matrices_including_poles() {
 	for orientation in [
 		ViewportOrientation::Top,

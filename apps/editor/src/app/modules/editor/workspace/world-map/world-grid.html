@@ -1,0 +1,55 @@
+<div class="grid-heading">
+    <h3>Create Grid</h3>
+    <button (click)="cancelled.emit()" [disabled]="pending() === 'create'" type="button">
+        <editor-icon name="close"/>
+        Close
+    </button>
+</div>
+<div class="grid-content">
+    <section aria-label="World grid dimensions" class="grid-form">
+        <div class="form-fields">
+            @for (field of fields; track field.id) {
+                <label>{{ field.label }} <input #value (input)="change(field.id, value.valueAsNumber)"
+                                                [disabled]="pending() !== null" [step]="field.step"
+                                                [value]="number(field.id)"
+                                                type="number"/></label>
+            }
+        </div>
+        <div class="grid-actions">
+            <button (click)="review()" [disabled]="!valid() || pending() !== null" type="button">Preview Grid</button>
+            <button (click)="create()" [disabled]="!preview() || pending() !== null" type="button">Create Cells</button>
+        </div>
+        @if (pending() === 'preview') {
+            <p role="status">Checking the grid…</p>
+        }
+        @if (pending() === 'create') {
+            <p role="status">Creating cells…</p>
+        }
+        @if (error(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+        }
+        @if (preview(); as accepted) {
+            <p role="status">{{ accepted.cells.length }} cells · {{ accepted.remaining_scenes }} scene slots available
+                after creation</p>
+            <p>Estimated peak residency {{ accepted.worst_resident_cells }} cells</p>
+            <ul aria-label="Proposed scene files" class="grid-preview">
+                @for (cell of accepted.cells; track cell.scene_id) {
+                    <li [title]="cell.asset_path">{{ cell.scene_id }}</li>
+                }
+            </ul>
+        }
+    </section>
+    <section aria-label="Grid plan">
+        <p>Drag on the map to size the grid. Use the fields to enter exact coordinates.</p>
+        <div (lostpointercapture)="endDrag($event)" (pointercancel)="endDrag($event)" (pointerdown)="beginDrag($event)"
+             (pointermove)="moveDrag($event)" (pointerup)="endDrag($event)" class="grid-plan">
+            @if (diagram(); as area) {
+                <span [style.--columns]="area.columns" [style.--rows]="area.rows"
+                      [style.block-size.%]="area.height"
+                      [style.inline-size.%]="area.width" [style.inset-block-start.%]="area.top"
+                      [style.inset-inline-start.%]="area.left" aria-hidden="true" class="grid-outline"></span>
+            }
+            <span class="grid-north">N ↑</span>
+        </div>
+    </section>
+</div>

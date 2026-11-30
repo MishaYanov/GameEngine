@@ -2,6 +2,11 @@ use super::*;
 use std::time::Duration;
 
 const MAX_CONTEXT_PRESS: Duration = Duration::from_millis(500);
+const FLY_SPEED: f32 = 5.0;
+const FLY_BOOST_SPEED: f32 = 15.0;
+const FLY_SUSTAINED_BOOST_SPEED: f32 = 30.0;
+const FLY_BOOST_HOLD_SECONDS: f32 = 0.75;
+const FLY_BOOST_RAMP_SECONDS: f32 = 0.35;
 
 impl ViewportInteraction {
 	pub fn take_context_click(&mut self) -> Option<SceneContextClick> {
@@ -53,12 +58,27 @@ impl ViewportInteraction {
 		let snap = self.settings.snap.then_some(self.settings.move_snap);
 		let position = tools::placement_point(ray, &[], self.settings.plane, snap)
 			.map(|point| point.to_array());
+		let play_position = match tools::pick_contact(ray, &self.targets, &HashSet::new()) {
+			Some((point, normal)) => (normal.y >= 0.7).then(|| point.to_array()),
+			None if session
+				.project()
+				.world_regions
+				.iter()
+				.any(|region| &region.scene == session.active_scene_id()) =>
+				{
+					// Cells can omit the persistent ground mesh. The Play command
+					// validates collision support even when only the edit plane is visible.
+					ray.plane(Vec3::ZERO, Vec3::Y).map(|point| point.to_array())
+				}
+			None => None,
+		};
 		Some(SceneContextClick {
 			workspace_generation: workspace.generation,
 			revision: session.revision(),
 			scene_id: session.active_scene_id().clone(),
 			normalized: [x / f64::from(extent[0]), y / f64::from(extent[1])],
 			position,
+			play_position,
 		})
 	}
 
@@ -210,18 +230,52 @@ impl ViewportInteraction {
 			down("KeyW") - down("KeyS"),
 		)
 	}
-	pub fn needs_camera_tick(&self) -> bool {
-		self.is_flying() && self.fly_movement() != Vec3::ZERO
+	/// Seed only on right-button capture, when prior movement key-down events
+	/// may have belonged to the WebView. Key-up events then own release.
+	pub fn seed_fly_keys(&mut self, held: impl IntoIterator<Item=String>) {
+		if !self.focused || !self.is_flying() {
+			return;
+		}
+		self.keys = held.into_iter().collect();
+		let moving = self.fly_movement() != Vec3::ZERO;
+		if let Some(navigation) = self.navigation.as_mut().filter(|_| moving) {
+			navigation.context_press = None;
+		}
 	}
+
+	fn fly_boost_held(&self) -> bool {
+		self.keys.contains("ShiftLeft") || self.keys.contains("ShiftRight")
+	}
+
+	pub(super) fn reset_fly_boost_if_idle(&mut self) {
+		let idle = !self.fly_boost_held() || self.fly_movement() == Vec3::ZERO;
+		if let Some(navigation) = self.navigation.as_mut().filter(|_| idle) {
+			navigation.fly_boost_seconds = 0.0;
+		}
+	}
+
+	pub fn needs_camera_tick(&self) -> bool {
+		self.focused && self.is_flying() && self.fly_movement() != Vec3::ZERO
+	}
+
 	pub fn camera_tick(&mut self, seconds: f32) {
-		if !self.needs_camera_tick() {
+		if !self.needs_camera_tick() || !seconds.is_finite() || seconds <= 0.0 {
 			return;
 		}
 		let movement = self.fly_movement();
-		let speed = if self.keys.contains("ShiftLeft") || self.keys.contains("ShiftRight") {
-			15.0
+		let boost_held = self.fly_boost_held();
+		let navigation = self.navigation.as_mut().expect("active fly navigation");
+		navigation.context_press = None;
+		let speed = if boost_held {
+			navigation.fly_boost_seconds = (navigation.fly_boost_seconds + seconds)
+				.min(FLY_BOOST_HOLD_SECONDS + FLY_BOOST_RAMP_SECONDS);
+			let progress = ((navigation.fly_boost_seconds - FLY_BOOST_HOLD_SECONDS)
+				/ FLY_BOOST_RAMP_SECONDS)
+				.clamp(0.0, 1.0);
+			FLY_BOOST_SPEED + (FLY_SUSTAINED_BOOST_SPEED - FLY_BOOST_SPEED) * progress
 		} else {
-			5.0
+			navigation.fly_boost_seconds = 0.0;
+			FLY_SPEED
 		};
 		self.camera.fly(movement, seconds.min(0.05), speed);
 		self.changed();

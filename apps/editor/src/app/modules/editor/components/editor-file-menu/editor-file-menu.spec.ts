@@ -1,15 +1,20 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {vi} from 'vitest';
+import {signal} from '@angular/core';
+import {EditorService} from '../../../../core/editor/editor.service';
 
 import {EditorFileMenu} from './editor-file-menu';
 
 describe('EditorFileMenu', () => {
+    const capabilities = signal({demo_project: false});
     let component: EditorFileMenu;
     let fixture: ComponentFixture<EditorFileMenu>;
 
     beforeEach(async () => {
+        capabilities.set({demo_project: false});
         await TestBed.configureTestingModule({
             imports: [EditorFileMenu],
+            providers: [{provide: EditorService, useValue: {nativeAvailable: true, capabilities}}],
         }).compileComponents();
 
         fixture = TestBed.createComponent(EditorFileMenu);
@@ -35,7 +40,8 @@ describe('EditorFileMenu', () => {
         expect(hidePopover).not.toHaveBeenCalled();
     });
 
-    it('requests blank and sample setup through the workspace review', async () => {
+    it('requests blank and demo setup through the workspace review', async () => {
+        capabilities.set({demo_project: true});
         fixture.componentRef.setInput('canOpen', true);
         await fixture.whenStable();
         const root = fixture.nativeElement as HTMLElement;
@@ -47,7 +53,7 @@ describe('EditorFileMenu', () => {
 
         const [blank, sample] = menu.querySelectorAll<HTMLButtonElement>('button');
         expect(blank.textContent).toContain('New Project');
-        expect(sample.textContent).toContain('Open Sample');
+        expect(sample.textContent).toContain('Open Demo Project');
         blank.click();
         sample.click();
 
@@ -61,7 +67,8 @@ describe('EditorFileMenu', () => {
         fixture.componentRef.setInput('canOpen', false);
         await fixture.whenStable();
         const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.file-menu button')];
-        expect(buttons.map(button => button.disabled)).toEqual([true, true, true, false, true]);
+        expect(buttons.map(button => button.disabled)).toEqual([true, true, false, true]);
+        expect(buttons.some(button => button.textContent?.includes('Demo Project'))).toBe(false);
     });
 
     it('closes the File popover before requesting Settings or Exit', async () => {

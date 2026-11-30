@@ -166,6 +166,9 @@ fn push_billboard(
 	let center = Vec3::from_array(sample.position);
 	let radius = sample.size * 0.5;
 	let corners = if sample.sprite_asset_id.is_some() {
+		let (right, up) = sample.sprite_down.map_or((right, up), |axis| {
+			sprite_axes(right, up, Vec3::from_array(axis))
+		});
 		// Vulkan's positive viewport height maps the smaller clip Y to the top row.
 		[
 			(-right - up, [0.0, 0.0]),
@@ -188,9 +191,32 @@ fn push_billboard(
 	indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 
+/// Face the camera while aligning the sprite's long axis with its projected scene axis.
+fn sprite_axes(right: Vec3, screen_down: Vec3, axis_down: Vec3) -> (Vec3, Vec3) {
+	let along_right = axis_down.dot(right);
+	let along_down = axis_down.dot(screen_down);
+	let length = along_right.hypot(along_down);
+	if length < 0.0001 {
+		return (right, screen_down * 0.08);
+	}
+	let across_axis = (right * along_down - screen_down * along_right) / length;
+	let along_axis = right * along_right + screen_down * along_down;
+	(across_axis, along_axis * (length.max(0.08) / length))
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn aligned_sprite_stays_world_down_when_the_camera_rolls() {
+		let (across, along) = sprite_axes(Vec3::Y, Vec3::X, Vec3::NEG_Y);
+		assert_eq!(across, Vec3::X);
+		assert_eq!(along, Vec3::NEG_Y);
+		let (across, along) = sprite_axes(Vec3::X, Vec3::Z, Vec3::NEG_Y);
+		assert_eq!(across, Vec3::X);
+		assert_eq!(along, Vec3::Z * 0.08);
+	}
 
 	#[test]
 	fn particles_use_camera_facing_geometry_and_rgb() {
@@ -205,6 +231,7 @@ mod tests {
 			size: 2.,
 			color: [0.9, 0.2, 0.1],
 			sprite_asset_id: None,
+			sprite_down: None,
 		};
 		let mut vertices = Vec::new();
 		let mut indices = Vec::new();

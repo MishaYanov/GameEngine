@@ -24,6 +24,9 @@ describe('Production routes', () => {
         expect(harness.routeNativeElement?.querySelector('editor-design-workbench')).toBeNull();
     });
     it('shows Open Existing Project at desktop startup', async () => {
+        vi.mocked(invoke).mockResolvedValue({
+            protocol_version: 2, scene_schema_version: 3, embedded_viewport_supported: true,
+        });
         vi.mocked(isTauri).mockReturnValue(true);
         TestBed.configureTestingModule({providers: [provideRouter(routes)]});
         const harness = await RouterTestingHarness.create('/');

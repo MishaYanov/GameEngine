@@ -1,20 +1,17 @@
-import {validAudioSourceSettings, type AudioSourceSettings} from './audio-source.models';
-import {validSkySettings, type SkySettings} from './sky.models';
+import {type AudioSourceSettings, validAudioSourceSettings} from './audio-source.models';
+import {type SkySettings, validSkySettings} from './sky.models';
 import {
-    validParticleBurstSettings,
-    validParticleEmitterSettings,
     type ParticleBurstSettings,
-    type ParticleEmitterSettings
+    type ParticleEmitterSettings,
+    validParticleBurstSettings,
+    validParticleEmitterSettings
 } from './particle-emitter.models';
-import type { CameraComponentSettings, Collider, Light, MaterialOverride, Vec3 } from './editor.models';
-import { validMachine, type MachineDefinition } from './state-machine.models';
-import {
-	validControllerSettings,
-	type CharacterControllerSettings,
-} from './character-controller.models';
-import { validAnimationSettings, type AnimationSettings } from './animation.models';
-import {validAnimatorSettings, type AnimatorSettings} from './animator.models';
-import {validPlayerControllerSettings, type PlayerControllerSettings} from './player-controller.models';
+import type {CameraComponentSettings, Collider, Light, MaterialOverride, Vec3} from './editor.models';
+import {type MachineDefinition, validMachine} from './state-machine.models';
+import {type CharacterControllerSettings, validControllerSettings,} from './character-controller.models';
+import {type AnimationSettings, validAnimationSettings} from './animation.models';
+import {type AnimatorSettings, validAnimatorSettings} from './animator.models';
+import {type PlayerControllerSettings, validPlayerControllerSettings} from './player-controller.models';
 
 import {validGameActionId} from '../game-input/game-input.models';
 
@@ -96,7 +93,9 @@ export type ComponentData =
 	| { readonly kind: 'script'; readonly settings: ScriptSettings }
 	| { readonly kind: 'native_behavior'; readonly behavior: NativeBehaviorSpec };
 
-export type ScriptReference = {readonly entity: string} | {readonly slot: string};
+export type ScriptReference = { readonly entity: string } | { readonly slot: string } | {
+    readonly scene_binding: string
+};
 export type ScriptProperty = boolean | number | string;
 
 export interface ScriptSettings {
@@ -123,7 +122,9 @@ export function validScriptSettings(value: unknown): value is ScriptSettings {
     return references === undefined || (record(references) && Object.keys(references).length <= 32 &&
         Object.entries(references).every(([name, reference]) => field(name) && record(reference) &&
             Object.keys(reference).length === 1 &&
-            (nonempty(reference['entity']) || (typeof reference['slot'] === 'string' && field(reference['slot'])))));
+            (nonempty(reference['entity']) ||
+                (typeof reference['slot'] === 'string' && field(reference['slot'])) ||
+                (typeof reference['scene_binding'] === 'string' && field(reference['scene_binding'])))));
 }
 
 export interface ComponentRecord {

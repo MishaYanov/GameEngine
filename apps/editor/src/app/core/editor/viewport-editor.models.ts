@@ -31,12 +31,31 @@ export interface ViewportSettings {
     readonly show_vertices: boolean;
     readonly grid_spacing: number;
     readonly snap: boolean;
+    readonly surface_snap: boolean;
     readonly move_snap: number;
     readonly rotation_snap_degrees: number;
     readonly scale_snap: number;
     readonly projection: ViewportProjection;
     readonly plane: ViewportPlane;
     readonly view: ViewportView;
+}
+
+export interface WorldRegionEvent {
+    readonly scene_id: string;
+    readonly phase: 'queued' | 'loading' | 'loaded' | 'unloaded' | 'failed';
+    readonly elapsed_ms: number;
+    readonly error?: string | null;
+}
+
+export interface WorldStreamingStatus {
+    readonly run_id: string;
+    readonly waiting_at?: string | null;
+    readonly events: readonly WorldRegionEvent[];
+}
+
+export interface WorldRegionRetryRequest {
+    readonly run_id: string;
+    readonly scene_id: string;
 }
 
 export interface ViewportEditorState {
@@ -54,7 +73,15 @@ export interface ViewportEditorState {
     readonly transform_preview?: ViewportTransformPreview | null;
     readonly game_status?: PlayStatus | null;
     readonly world_gpu_asset_bytes?: number;
+    readonly region_streaming?: WorldStreamingStatus | null;
     readonly scene_warming_result?: SceneWarmingResult | null;
+    readonly focus_position?: readonly [number, number, number] | null;
+    readonly neighbor_preview?: {
+        readonly enabled: boolean;
+        readonly loading: readonly string[];
+        readonly loaded: readonly string[];
+        readonly error?: string | null;
+    };
     readonly orbit_status?: {
         readonly blocker: string | null;
         readonly recovering: boolean;
@@ -86,11 +113,15 @@ export type ViewportAction =
     | {readonly type: 'set_space'; readonly space: ViewportSpace}
     | {readonly type: 'set_pivot'; readonly pivot: ViewportPivot}
     | {readonly type: 'set_grid'; readonly visible: boolean}
+    | { readonly type: 'set_neighbor_preview'; readonly enabled: boolean }
+    | ({ readonly type: 'retry_world_region' } & WorldRegionRetryRequest)
     | {readonly type: 'set_colliders'; readonly visible: boolean}
     | { readonly type: 'set_shading'; readonly shading: ViewportShading }
     | { readonly type: 'set_show_vertices'; readonly visible: boolean }
     | {readonly type: 'set_grid_spacing'; readonly spacing: number}
     | {readonly type: 'set_snap'; readonly enabled: boolean}
+    | { readonly type: 'set_surface_snap'; readonly enabled: boolean }
+    | { readonly type: 'set_move_snap'; readonly translation: number }
     | {readonly type: 'set_snap_increments'; readonly translation: number; readonly rotation_degrees: number; readonly scale: number}
     | {readonly type: 'set_projection'; readonly projection: ViewportProjection}
     | {readonly type: 'set_plane'; readonly plane: ViewportPlane}
@@ -125,6 +156,6 @@ export interface ViewportTransformPreview {
 
 export const DEFAULT_VIEWPORT_SETTINGS: ViewportSettings = {
     tool: 'move', space: 'world', pivot: 'pivot', grid: true, colliders: false, grid_spacing: 1,
-    snap: false, move_snap: 1, rotation_snap_degrees: 15, scale_snap: 0.1,
+    snap: false, surface_snap: false, move_snap: 1, rotation_snap_degrees: 15, scale_snap: 0.1,
     projection: 'perspective', plane: 'xz', view: 'scene', shading: 'lit', show_vertices: false,
 };

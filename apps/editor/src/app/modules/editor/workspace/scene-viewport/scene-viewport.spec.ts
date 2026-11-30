@@ -11,6 +11,7 @@ import {ContextMenuService} from '../../../../shared/components/context-menu/con
 @Directive({selector: '[engineViewport]', exportAs: 'engineViewport'})
 class ViewportStub {
     readonly engineViewport = input(true);
+    readonly engineViewportPopovers = input<readonly HTMLElement[]>([]);
     readonly engineViewportInput = output<ViewportInput>();
     readonly engineViewportStatus = output<ViewportStatus>();
     readonly engineViewportError = output<EditorClientError>();
@@ -129,7 +130,7 @@ describe('Scene viewport', () => {
         querySpy.mockRestore();
     });
 
-    it('hides the surface for an HTML popover used by the top menu', async () => {
+    it('clips around the top menu and routes native outside clicks to dismissal', async () => {
         TestBed.configureTestingModule({
             providers: [{provide: EditorService, useValue: {nativeAvailable: true}}],
         });
@@ -139,11 +140,13 @@ describe('Scene viewport', () => {
         });
         vi.stubGlobal('CSS', {supports: (feature: string) => feature === 'selector(:popover-open)'});
         const popover = document.createElement('div');
-        const query = document.querySelector.bind(document);
+        const hide = vi.fn();
+        Object.defineProperty(popover, 'hidePopover', {value: hide});
+        const query = document.querySelectorAll.bind(document);
         let open = false;
-        const querySpy = vi.spyOn(document, 'querySelector').mockImplementation(selector =>
-            selector === ':popover-open' ? (open ? popover : null) :
-                query(selector === 'dialog:modal' ? 'dialog[open]' : selector));
+        const querySpy = vi.spyOn(document, 'querySelectorAll').mockImplementation(selector =>
+            query(selector === ':popover-open' ? (open ? '#test-popover' : '#nothing-open') : selector));
+        popover.id = 'test-popover';
         document.body.append(popover);
         try {
             const fixture = TestBed.createComponent(SceneViewport);
@@ -153,12 +156,22 @@ describe('Scene viewport', () => {
             open = true;
             popover.dispatchEvent(new Event('toggle'));
             fixture.detectChanges();
-            expect(directive.engineViewport()).toBe(false);
+            expect(directive.engineViewport()).toBe(true);
+            expect(directive.engineViewportPopovers()).toEqual([popover]);
+            const input = vi.fn();
+            fixture.componentInstance.viewportInput.subscribe(input);
+            directive.engineViewportInput.emit({
+                kind: 'dismiss_popover', code: null, repeat: false, position: null, extent: [640, 480],
+                button: null, delta: null, modifiers: {shift: false, control: false, alt: false, super_key: false},
+            });
+            expect(hide).toHaveBeenCalledOnce();
+            expect(input).not.toHaveBeenCalled();
 
             open = false;
             popover.dispatchEvent(new Event('toggle'));
             fixture.detectChanges();
             expect(directive.engineViewport()).toBe(true);
+            expect(directive.engineViewportPopovers()).toEqual([]);
         } finally {
             popover.remove();
             querySpy.mockRestore();

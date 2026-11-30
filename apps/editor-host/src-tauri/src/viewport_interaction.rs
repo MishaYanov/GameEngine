@@ -5,6 +5,7 @@ mod collider_visuals;
 mod game_input;
 mod navigation;
 mod overlays;
+mod surface_snap;
 
 pub(crate) use game_input::GameCameraCapture;
 
@@ -45,6 +46,7 @@ struct Navigation {
 	previous: Vec2,
 	button: Option<&'static str>,
 	walk_origin: Option<EditorCamera>,
+	fly_boost_seconds: f32,
 	context_press: Option<ContextPress>,
 }
 struct ContextPress {
@@ -61,6 +63,7 @@ pub(crate) struct SceneContextClick {
 	pub scene_id: runtime::scene_catalog::SceneId,
 	pub normalized: [f64; 2],
 	pub position: Option<[f32; 3]>,
+	pub play_position: Option<[f32; 3]>,
 }
 
 struct Click {
@@ -108,6 +111,7 @@ pub(crate) struct ViewportInteraction {
 	drag_delta: Vec3,
 	drag_generation: Option<u64>,
 	move_targets: Vec<MoveTarget>,
+	surface_drag: Option<surface_snap::SurfaceSnapDrag>,
 	transform_cache: RefCell<Option<TransformCache>>,
 	collider_visuals: collider_visuals::ColliderVisuals,
 	click: Option<Click>,
@@ -124,9 +128,13 @@ pub(crate) struct ViewportInteraction {
 	camera_preview_active: bool,
 	game_status_revision: Option<(u64, u64)>,
 	game_status: Option<bridge::editor::PlayStatusDto>,
+	focus_position: Option<[f32; 3]>,
+	region_streaming: Option<RegionStreamingStateDto>,
 	world_gpu_asset_bytes: Option<u64>,
 	orbit_status: Option<OrbitStatusDto>,
 	scene_warming_result: Option<SceneWarmingResultDto>,
+	neighbor_preview_enabled: bool,
+	neighbor_preview: Option<bridge::viewport::NeighborPreviewStateDto>,
 	last_extent: [u32; 2],
 	last_dpi: f64,
 	hovered: Option<String>,
@@ -153,6 +161,7 @@ impl Default for ViewportInteraction {
 			drag_delta: Vec3::ZERO,
 			drag_generation: None,
 			move_targets: Vec::new(),
+			surface_drag: None,
 			transform_cache: RefCell::new(None),
 			collider_visuals: Default::default(),
 			click: None,
@@ -169,9 +178,13 @@ impl Default for ViewportInteraction {
 			camera_preview_active: false,
 			game_status_revision: None,
 			game_status: None,
+			focus_position: None,
+			region_streaming: None,
 			world_gpu_asset_bytes: None,
 			orbit_status: None,
 			scene_warming_result: None,
+			neighbor_preview_enabled: false,
+			neighbor_preview: None,
 			last_extent: [0; 2],
 			last_dpi: 1.0,
 			hovered: None,
@@ -223,9 +236,36 @@ impl ViewportInteraction {
 			collider_error: self.collider_visuals.error().map(str::to_owned),
 			transform_preview: self.preview.clone(),
 			game_status: self.game_status.clone(),
+			focus_position: self.focus_position,
+			region_streaming: self.region_streaming.clone(),
 			world_gpu_asset_bytes: self.world_gpu_asset_bytes,
 			orbit_status: self.orbit_status.clone(),
 			scene_warming_result: self.scene_warming_result.clone(),
+			neighbor_preview: self.neighbor_preview.clone(),
+		}
+	}
+
+	pub(crate) fn neighbor_preview_enabled(&self) -> bool {
+		self.neighbor_preview_enabled
+	}
+
+	pub(crate) fn update_neighbor_preview(
+		&mut self,
+		state: bridge::viewport::NeighborPreviewStateDto,
+	) -> bool {
+		let state = (state.enabled || state.error.is_some()).then_some(state);
+		if self.neighbor_preview == state {
+			return false;
+		}
+		self.neighbor_preview = state;
+		self.changed();
+		true
+	}
+
+	pub(crate) fn update_region_streaming(&mut self, state: Option<RegionStreamingStateDto>) {
+		if self.region_streaming != state {
+			self.region_streaming = state;
+			self.changed();
 		}
 	}
 
@@ -310,6 +350,7 @@ impl ViewportInteraction {
 			self.targets.clear();
 			self.target_indices.clear();
 			self.move_targets.clear();
+			self.surface_drag = None;
 			self.transform_cache.borrow_mut().take();
 			self.error = None;
 			self.changed();
@@ -375,21 +416,24 @@ impl ViewportInteraction {
 			let mut target = PickTarget::new(key.as_str().to_owned(), bounds);
 			let inverse = world.inverse();
 			if inverse.is_finite() {
-				let surface = model_surfaces.entry(std::ptr::from_ref(model)).or_insert_with(|| {
-					if model.parts().is_empty() || model.animation_asset().is_some() {
-						return None;
-					}
-					model
-						.parts()
-						.iter()
-						.map(|part| part.mesh().editor_pick_geometry().cloned())
-						.collect()
-				});
+				let surface = model_surfaces
+					.entry(std::ptr::from_ref(model))
+					.or_insert_with(|| {
+						if model.parts().is_empty() || model.animation_asset().is_some() {
+							return None;
+						}
+						model
+							.parts()
+							.iter()
+							.map(|part| part.mesh().editor_pick_geometry().cloned())
+							.collect()
+					});
 				if let Some(parts) = surface {
 					target = target.with_surface(inverse, Arc::clone(parts));
 				}
 			}
-			self.target_indices.insert(target.key.clone(), self.targets.len());
+			self.target_indices
+				.insert(target.key.clone(), self.targets.len());
 			self.targets.push(target);
 		}
 		self.target_revision = Some((generation, scene_revision));
@@ -547,16 +591,21 @@ impl ViewportInteraction {
 					},
 				)?;
 			}
-			ViewportActionDto::RestartRun { .. } => {
+			ViewportActionDto::RestartRun { .. } | ViewportActionDto::RetryWorldRegion { .. } => {
 				return Err("Restart Run must be prepared by the native viewport worker".into());
 			}
 			ViewportActionDto::SetTool { tool } => self.settings.tool = tool,
 			ViewportActionDto::SetSpace { space } => self.settings.space = space,
 			ViewportActionDto::SetPivot { pivot } => self.settings.pivot = pivot,
 			ViewportActionDto::SetGrid { visible } => self.settings.grid = visible,
+			ViewportActionDto::SetNeighborPreview { enabled } => {
+				self.neighbor_preview_enabled = enabled;
+			}
 			ViewportActionDto::SetColliders { visible } => self.settings.colliders = visible,
 			ViewportActionDto::SetGridSpacing { spacing } => self.settings.grid_spacing = spacing,
 			ViewportActionDto::SetSnap { enabled } => self.settings.snap = enabled,
+			ViewportActionDto::SetSurfaceSnap { enabled } => self.settings.surface_snap = enabled,
+			ViewportActionDto::SetMoveSnap { translation } => self.settings.move_snap = translation,
 			ViewportActionDto::SetSnapIncrements {
 				translation,
 				rotation_degrees,
@@ -746,6 +795,7 @@ impl ViewportInteraction {
 						previous: cursor,
 						button: Some(button),
 						walk_origin: None,
+						fly_boost_seconds: 0.0,
 						context_press: (button == "right"
 							&& self.can_open_context_menu(workspace, &input.modifiers)
 							&& input.position.is_some_and(|point| {
@@ -803,6 +853,18 @@ impl ViewportInteraction {
 									targets.targets.clone(),
 								)?;
 								drop(targets);
+								let surface_drag = (settings.surface_snap
+									&& settings.tool == ViewportTool::Move
+									&& handle == tools::Handle::Screen)
+									.then(|| {
+										self.surface_snap_drag(
+											workspace,
+											&move_targets,
+											gizmo.pivot,
+											point,
+										)
+									})
+									.flatten();
 								self.execute(
 									workspace,
 									Command::BeginTransaction {
@@ -814,6 +876,7 @@ impl ViewportInteraction {
 								self.hover_handle = Some(handle);
 								self.drag_delta = Vec3::ZERO;
 								self.move_targets = move_targets;
+								self.surface_drag = surface_drag;
 								self.drag_generation = Some(workspace.generation);
 								self.changed();
 								return Ok(());
@@ -921,6 +984,7 @@ impl ViewportInteraction {
 					self.drag_visual = None;
 					self.drag_generation = None;
 					self.move_targets.clear();
+					self.surface_drag = None;
 					self.preview = None;
 					self.changed();
 				} else if input.button.as_deref() == Some("left") {
@@ -970,6 +1034,7 @@ impl ViewportInteraction {
 							previous: cursor,
 							button: None,
 							walk_origin: Some(self.camera.clone()),
+							fly_boost_seconds: 0.0,
 							context_press: None,
 						});
 						self.changed();
@@ -990,6 +1055,7 @@ impl ViewportInteraction {
 							| "ShiftRight"
 					) {
 						self.keys.insert(code.into());
+						self.reset_fly_boost_if_idle();
 					}
 					return Ok(());
 				}
@@ -1050,10 +1116,12 @@ impl ViewportInteraction {
 				if input
 					.code
 					.as_ref()
-					.is_some_and(|code| self.keys.remove(code))
-					&& self.focused && self.game_keyboard_active() =>
+					.is_some_and(|code| self.keys.remove(code)) =>
 			{
-				self.route_game_input(workspace)?;
+				if self.focused && self.game_keyboard_active() {
+					self.route_game_input(workspace)?;
+				}
+				self.reset_fly_boost_if_idle();
 			}
 			_ => {}
 		}

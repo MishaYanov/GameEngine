@@ -277,14 +277,20 @@ impl Worker {
 				return self.restart_run(&request).map(|()| true);
 			}
 		};
-		workspace
-			.backend
-			.execute(EditorCommandRequest {
+		let receipt = workspace
+			.execute_receipt(EditorCommandRequest {
 				expected_revision,
 				command,
 			})
 			.map_err(|error| error.to_string())?;
 		self.interaction.sync_game_status(workspace);
+		drop(guard);
+		// This native input did not go through the WebView command queue.
+		if receipt.state_changed {
+			let _ = self
+				.parent
+				.emit("editor://changes-ready", receipt.change_cursor);
+		}
 		Ok(true)
 	}
 }

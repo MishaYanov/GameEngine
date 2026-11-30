@@ -1,7 +1,13 @@
+#[cfg(not(feature = "native-examples"))]
+extern crate engine_gameplay_catalog as gameplay_catalog;
+#[cfg(feature = "native-examples")]
+extern crate native_game_examples as gameplay_catalog;
+
 #[cfg(test)]
 #[path = "../../../tests/support/project_fixture.rs"]
 mod test_project;
 
+#[cfg(feature = "native-examples")]
 mod cinder_checkpoint;
 mod editor_panel;
 mod editor_tools;
@@ -96,6 +102,8 @@ struct GameApp {
 	game_hud: Option<renderer::ui::ScreenOverlay>,
 	authored_ui: runtime::game_ui::GameUi,
 	ui_quit_requested: bool,
+	#[cfg(feature = "native-examples")]
+	helmet_overlay: Option<gameplay_catalog::presentation::HelmetOverlay>,
 	asset_manager: Option<AssetManager>,
 	renderer: Option<WindowRenderer>,
 	window: Option<Arc<Window>>,
@@ -282,7 +290,8 @@ impl GameApp {
 	fn needs_continuous_redraw(&self) -> bool {
 		if self.window_occluded
 			|| (self.standalone_runtime
-			&& ((self.game_completed() && !self.cinder_victory_animation_active()
+			&& ((self.game_completed()
+			&& !self.cinder_victory_animation_active()
 			&& self.editor.pending_scene_transition().is_none()
 			&& self.failed_scene_transition.is_none())
 					|| self.player_controls.is_open()))
@@ -299,12 +308,14 @@ impl GameApp {
 		}
 
 		self.scene_transition.is_some()
-			|| self.world_streaming.as_ref().is_some_and(|stream| self.editor.streaming_focus().is_some() && {
-			stream.waiting() || self.editor.play_status().is_some_and(|status| {
-				!stream.has_scope(&status.run_id, status.scene_generation)
-			})
-		})
-			|| self.editor.needs_tick()
+			|| self.world_streaming.as_ref().is_some_and(|stream| {
+			self.editor.streaming_focus().is_some() && {
+				stream.waiting()
+					|| self.editor.play_status().is_some_and(|status| {
+					!stream.has_scope(&status.run_id, status.scene_generation)
+				})
+			}
+		}) || self.editor.needs_tick()
 			|| self.editor.play_movement_held(&self.input)
 			|| (!self.standalone_runtime
 				&& self.authored.is_none()
@@ -406,10 +417,12 @@ impl GameApp {
 			.or_else(|| self.project.as_ref()?.input_profile.as_ref())
 	}
 
+	#[cfg(feature = "native-examples")]
 	fn cinder_in_duel(&self) -> bool {
 		self.cinder_phase() == Some(gameplay_catalog::cinder_oath::Phase::Duel)
 	}
 
+	#[cfg(feature = "native-examples")]
 	fn cinder_phase(&self) -> Option<gameplay_catalog::cinder_oath::Phase> {
 		self.editor
 			.play_progress::<gameplay_catalog::cinder_oath::CinderProgress>()
@@ -417,13 +430,19 @@ impl GameApp {
 	}
 
 	fn cinder_victory_animation_active(&self) -> bool {
-		self.cinder_phase() == Some(gameplay_catalog::cinder_oath::Phase::Victory)
-			&& self
+		#[cfg(feature = "native-examples")]
+		{
+			self.cinder_phase() == Some(gameplay_catalog::cinder_oath::Phase::Victory)
+				&& self
 				.editor
 				.animations()
 				.is_some_and(|bank| bank.has_active_runtime_one_shot())
+		}
+		#[cfg(not(feature = "native-examples"))]
+		false
 	}
 
+	#[cfg(feature = "native-examples")]
 	fn pointer_attack_input(&self) -> Option<InputState> {
 		if !self.standalone_runtime
 			|| !self.mouse_captured
@@ -448,8 +467,12 @@ impl GameApp {
 	fn submit_play_controls(&mut self) -> Result<(), String> {
 		let pad = self.logical_gamepad();
 		let physical = self.physical_gamepad();
+		#[cfg(feature = "native-examples")]
 		let pointer_input = self.pointer_attack_input();
+		#[cfg(feature = "native-examples")]
 		let input = pointer_input.as_ref().unwrap_or(&self.input);
+		#[cfg(not(feature = "native-examples"))]
+		let input = &self.input;
 		self.editor
 			.sample_play_action_controls(input, pad, physical)?;
 		if let Some(trace) = self.play_trace.as_mut() {
@@ -657,7 +680,9 @@ impl GameApp {
 		window: Arc<Window>,
 		asset_root: PathBuf,
 	) -> Result<(), String> {
-		let asset_root = asset_root.canonicalize().map_err(|error| error.to_string())?;
+		let asset_root = asset_root
+			.canonicalize()
+			.map_err(|error| error.to_string())?;
 		let audio_catalog = bridge::feedback_audio::load(&asset_root)?;
 		let project_audio = bridge::project_audio::load(&asset_root)?;
 		let size = window.inner_size();
@@ -676,7 +701,10 @@ impl GameApp {
 		let renderer = WindowRenderer::new(Arc::clone(&window), size.width, size.height)?;
 		let mut loaded = scene_io::load_parsed(&parsed, &asset_root, &renderer)?;
 		let mut editor = SceneEditor::for_project(&loaded.scene, &loaded.camera, project.clone())?;
-		editor.set_module_resolver(gameplay_catalog::project_resolver(&asset_root, gameplay_catalog::project_scripts::ScriptSource::Packaged))?;
+		editor.set_module_resolver(gameplay_catalog::project_resolver(
+			&asset_root,
+			gameplay_catalog::project_scripts::ScriptSource::Packaged,
+		))?;
 		let overlay = if !self.standalone_runtime {
 			Some(SelectionOverlay::new(&renderer, &mut loaded.assets)?)
 		} else {
@@ -700,7 +728,10 @@ impl GameApp {
 		}
 
 		let prefetch = scene_prefetch::PlayerPrefetch::new(
-			&project, &asset_root, self.scene_prefetch_enabled,
+			&project,
+			&asset_root,
+			#[cfg(feature = "native-examples")]
+			self.scene_prefetch_enabled,
 		)?;
 		if let Some(catalog) = &audio_catalog {
 			catalog.mix().validate_scenes(&project.scenes)?;
@@ -897,6 +928,8 @@ impl ApplicationHandler for GameApp {
 				for _ in 0..8 {
 					if self.render()? == renderer::DrawStatus::Rendered {
 						self.wait_for_gpu()?;
+						#[cfg(feature = "native-examples")]
+						self.exercise_visor()?;
 						return self.exercise_scene_loads(self.smoke_scene_cycles);
 					}
 				}
@@ -999,6 +1032,7 @@ impl ApplicationHandler for GameApp {
 					ElementState::Released => self.input.release(input_button),
 				}
 				match (button, state) {
+					#[cfg(feature = "native-examples")]
 					(MouseButton::Left, _) if self.standalone_runtime && self.cinder_in_duel() => {
 						if state == ElementState::Pressed {
 							self.set_mouse_capture(true);
@@ -1366,6 +1400,8 @@ impl Drop for GameApp {
 					self.particle_draw.take(),
 					self.game_hud.take(),
 					std::mem::take(&mut self.authored_ui),
+					#[cfg(feature = "native-examples")]
+					self.helmet_overlay.take(),
 					self.asset_manager.take(),
 				))
 				.map_err(std::io::Error::other)
@@ -1381,6 +1417,17 @@ fn main() -> Result<(), String> {
 	run().inspect_err(|_| {
 		engine_logger::error!(target: "game", "Game launch failed: operation=startup");
 	})
+}
+
+fn default_source_project() -> Result<PathBuf, String> {
+	#[cfg(feature = "native-examples")]
+	return Ok(Path::new(env!("CARGO_MANIFEST_DIR"))
+		.join("../..")
+		.join(gameplay_catalog::BUNDLED_PROJECT_DIRECTORY)
+		.join("project.json"));
+
+	#[cfg(not(feature = "native-examples"))]
+	Err("Pass --project <project.json> to run a source project".into())
 }
 
 fn run() -> Result<(), String> {
@@ -1406,18 +1453,6 @@ fn run() -> Result<(), String> {
 		return Err("The installed Player is missing project.json".into());
 	}
 	app.installed_project = has_manifest;
-	let project_path = if has_manifest {
-		installed_config
-	} else {
-		Path::new(env!("CARGO_MANIFEST_DIR"))
-			.join("../..")
-			.join(gameplay_catalog::BUNDLED_PROJECT_DIRECTORY)
-			.join("project.json")
-	};
-	let project = ProjectData::load(&project_path)?;
-	app.project_name = Some(project.name.clone());
-	app.project_path = Some(project_path);
-	app.project = Some(project);
 	let arguments = std::env::args_os()
 		.skip(1)
 		.map(|argument| {
@@ -1427,6 +1462,17 @@ fn run() -> Result<(), String> {
 		})
 		.collect::<Result<Vec<_>, _>>()?;
 	let options = LaunchOptions::parse(arguments, app.installed_project)?;
+	let project_path = if has_manifest {
+		installed_config
+	} else if let Some(path) = options.project_path {
+		path
+	} else {
+		default_source_project()?
+	};
+	let project = ProjectData::load(&project_path)?;
+	app.project_name = Some(project.name.clone());
+	app.project_path = Some(project_path);
+	app.project = Some(project);
 
 	if let Some(command) = options.input_preset {
 		return input_preset_transfer::execute(

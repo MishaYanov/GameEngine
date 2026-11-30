@@ -8,26 +8,41 @@ import {vi} from 'vitest';
 import type {EditorActionId} from '../../../core/editor/editor-actions';
 import {EditorService} from '../../../core/editor/editor.service';
 import type {
+    CameraComponentSettings,
+    Collider,
     EditorCommand,
     EditorCommandRequest,
     EditorSnapshot,
-    CameraComponentSettings,
-    Collider,
     ModelAsset,
     ProjectData,
     SceneDocument,
+    Vec3,
     ViewportSceneLoad,
     ViewportStatus,
-    Vec3,
 } from '../../../core/editor/editor.models';
 import type {ComponentRecord} from '../../../core/editor/editor-components';
 import type {SceneIssue} from '../../../core/editor/scene-verification.models';
 import type {CharacterControllerSettings} from '../../../core/editor/character-controller.models';
 import type {PlayerControllerSettings} from '../../../core/editor/player-controller.models';
-import type {InputActionMap, InputActionsAsset, InputActionsCapture, InputActionsDocument} from '../../../core/game-input/input-actions.models';
-import type {AnimatorAsset, AnimatorAssetCapture, AnimatorDocument, AnimatorGraph} from '../../../core/editor/animator.models';
+import type {
+    InputActionMap,
+    InputActionsAsset,
+    InputActionsCapture,
+    InputActionsDocument
+} from '../../../core/game-input/input-actions.models';
+import type {
+    AnimatorAsset,
+    AnimatorAssetCapture,
+    AnimatorDocument,
+    AnimatorGraph
+} from '../../../core/editor/animator.models';
 import type {ClipAssetDocument} from '../../../core/editor/authored-clip.models';
-import type {LinkedPrefabStatus, NestedPropPlacementRequest, PrefabSourceDraft, PropDraftEdit} from '../../../core/editor/linked-prefabs.models';
+import type {
+    LinkedPrefabStatus,
+    NestedPropPlacementRequest,
+    PrefabSourceDraft,
+    PropDraftEdit
+} from '../../../core/editor/linked-prefabs.models';
 import {EditorWorkspace} from './editor-workspace';
 import {SceneViewport} from './scene-viewport/scene-viewport';
 import {SceneEditingService} from './scene-editing.service';
@@ -668,6 +683,15 @@ describe('Workspace live editing flow', () => {
                         entities: nativeState.document.entities.map(entity =>
                             entity.key === command.key ? {...entity, collider: command.collider} : entity)}};
                     break;
+                case 'delete_selection':
+                    expect(nativeState.transaction).toBe('Delete scene object');
+                    nativeState = {
+                        ...nativeState, selection: [], dirty: true, document: {
+                            ...nativeState.document,
+                            entities: nativeState.document.entities.filter(entity => !nativeState.selection.includes(entity.key)),
+                        }
+                    };
+                    break;
                 case 'reparent':
                     expect(nativeState.transaction).toBeNull();
                     nativeState = {...nativeState, dirty: true, document: {...nativeState.document,
@@ -989,7 +1013,7 @@ describe('Workspace live editing flow', () => {
         menu.close(false);
     });
 
-    it('places a primitive on the native Scene work plane from its context menu', async () => {
+    it('routes the native Scene menu without hiding the viewport and guards stale choices', async () => {
         const root: HTMLElement = fixture.nativeElement;
         const viewport = fixture.debugElement.injector.get(ViewportEditorService);
         await viewport.start();
@@ -1001,6 +1025,11 @@ describe('Workspace live editing flow', () => {
         const surface = root.querySelector<HTMLElement>('scene-viewport .surface')!;
         vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 700, 400));
         const menu = TestBed.inject(ContextMenuService);
+        let choose!: (id: number | null) => void;
+        const present = vi.spyOn(viewport, 'openSceneContextMenu').mockImplementation(
+            () => new Promise(resolve => {
+                choose = resolve;
+            }));
         const nativeClick = {
             workspace_generation: authoringGeneration,
             revision: editor.snapshot()!.revision,
@@ -1011,31 +1040,29 @@ describe('Workspace live editing flow', () => {
         const sendMenu = (payload: typeof nativeClick) =>
             viewportMenuListener?.({event: 'editor://viewport-context-menu', id: 1, payload});
         sendMenu({...nativeClick, revision: nativeClick.revision + 1});
-        expect(menu.request()).toBeNull();
         sendMenu({...nativeClick, workspace_generation: nativeClick.workspace_generation + 1});
-        expect(menu.request()).toBeNull();
         sendMenu({...nativeClick, client_x: 999});
-        expect(menu.request()).toBeNull();
+        expect(present).not.toHaveBeenCalled();
 
         sendMenu(nativeClick);
-        expect(menu.request()).toMatchObject({
-            label: 'Workspace actions', x: 151, y: 115,
-            returnFocus: root.querySelector('.workspace-panel')
-        });
-        const create = menu.request()?.items.find(item => item.id === 'workspace.create-object');
+        expect(present).toHaveBeenCalledTimes(1);
+        expect(menu.request()).toBeNull();
+        const [x, y, items] = present.mock.calls[0];
+        expect([x, y]).toEqual([151, 115]);
+        const create = items.find(item => item.kind === 'submenu' && item.label === 'Create Object');
         if (create?.kind !== 'submenu') throw new Error('Create Object has no submenu');
-        const cube = create.children.find(item => item.id === 'workspace.create_cube')!;
-        menu.execute(cube);
+        const cube = create.children.find(item => item.kind === 'action' && item.label === 'Cube');
+        if (cube?.kind !== 'action') throw new Error('Create Object has no Cube action');
+        choose(cube.id);
         await vi.waitFor(() => expect(editor.selection()).toEqual(['cube-object']));
+        await fixture.whenStable();
         expect(editor.document()?.entities.find(entity => entity.key === 'cube-object')?.transform.position)
             .toEqual(nativeClick.position);
 
         sendMenu({...nativeClick, revision: editor.snapshot()!.revision});
-        const stale = menu.request()?.items.find(item => item.id === 'workspace.create-object');
-        if (stale?.kind !== 'submenu') throw new Error('Create Object has no submenu');
-        const staleCube = stale.children.find(item => item.id === 'workspace.create_cube')!;
+        expect(present).toHaveBeenCalledTimes(2);
         await editor.execute({type: 'select', keys: ['robot']});
-        menu.execute(staleCube);
+        choose(cube.id);
         await fixture.whenStable();
         expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'editor_import_model')).toHaveLength(1);
     });
@@ -1049,7 +1076,10 @@ describe('Workspace live editing flow', () => {
         const snapshot = editor.snapshot()!;
         const surface = root.querySelector<HTMLElement>('scene-viewport .surface')!;
         vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 700, 400));
-        const menu = TestBed.inject(ContextMenuService);
+        const present = vi.spyOn(viewport, 'openSceneContextMenu').mockImplementation(async (_x, _y, items) => {
+            const mark = items.find(item => item.kind === 'action' && item.label === 'Mark Point for Agent');
+            return mark?.kind === 'action' ? mark.id : null;
+        });
         viewportMenuListener?.({event: 'editor://viewport-context-menu', id: 1, payload: {
             workspace_generation: generation,
             revision: snapshot.revision,
@@ -1057,9 +1087,7 @@ describe('Workspace live editing flow', () => {
             client_x: 151, client_y: 115,
             position: [6.25, 0, -3],
         }});
-        const mark = menu.request()?.items.find(item => item.kind === 'action' && item.label === 'Mark Point for Agent');
-        if (mark?.kind !== 'action') throw new Error('Mark Point for Agent is missing');
-        await mark.execute();
+        expect(present).toHaveBeenCalledOnce();
         await vi.waitFor(() => expect(root.querySelector('editor-agent-drawer')?.textContent).toContain('Marked point'));
         expect(root.querySelector('editor-agent-drawer')?.textContent).toContain('6.25');
         expect(editor.snapshot()?.revision).toBe(snapshot.revision);
@@ -2614,6 +2642,23 @@ describe('Workspace live editing flow', () => {
         expect(propDrafts.get('arch-draft')?.prefab.composition?.placements.map(placement => placement.target.fingerprint))
             .toEqual([nestedAsset.fingerprint, 'b'.repeat(64)]);
         expect(editor.dirty()).toBe(false);
+    });
+
+    it('deletes the clicked hierarchy object in one undoable edit', async () => {
+        await selectRobot();
+        const panel = fixture.debugElement.query(By.directive(SceneEntitiesPanel)).componentInstance as SceneEntitiesPanel;
+        panel.deleteRequested.emit('crate');
+        await vi.waitFor(() => expect(editor.snapshot()?.transaction === null &&
+            editor.document()?.entities.some(entity => entity.key === 'crate') === false).toBe(true));
+        expect(commands.slice(-4)).toEqual([
+            {type: 'begin_transaction', label: 'Delete scene object'},
+            {type: 'select', keys: ['crate']},
+            {type: 'delete_selection'},
+            {type: 'commit_transaction'},
+        ]);
+        expect(editor.document()?.entities.some(entity => entity.key === 'robot')).toBe(true);
+        await editor.execute({type: 'undo'});
+        expect(editor.document()?.entities.some(entity => entity.key === 'crate')).toBe(true);
     });
 
     it('reports a rejected parent change and clears its error when another project opens', async () => {

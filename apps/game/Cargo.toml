@@ -3,9 +3,14 @@ name = "game"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+native-examples = ["dep:native-game-examples"]
+
 [dependencies]
 bridge = { path = "../../crates/bridge" }
-gameplay-catalog = { path = "../../crates/gameplay-catalog" }
+engine-gameplay-catalog = { package = "gameplay-catalog", path = "../../crates/gameplay-catalog" }
+native-game-examples = { path = "../../examples/native-game-examples", features = ["presentation"], optional = true }
 engine-logger = { path = "../../crates/logger" }
 runtime = { path = "../../crates/runtime" }
 renderer = { version = "0.1.0", path = "../../crates/renderer" }

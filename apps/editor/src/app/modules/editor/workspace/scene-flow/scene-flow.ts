@@ -8,8 +8,17 @@ import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {SceneEditingService} from '../scene-editing.service';
 import {RouteOverview} from './route-overview';
+import {projectWorldMap} from '../world-map/world-map-projection';
 import {
-    cueRoles, type FlowDraft, flowFields, newCue, newInstance, newRegion, newRoute, readFlow, sceneFlowError,
+    cueRoles,
+    type FlowDraft,
+    flowFields,
+    newCue,
+    newInstance,
+    newRegion,
+    newRoute,
+    readFlow,
+    sceneFlowError,
 } from './scene-flow-draft';
 
 type View = 'routes' | 'timelines' | 'regions';
@@ -168,22 +177,11 @@ export class SceneFlow {
     protected readonly regionFootprint = computed(() => {
         const world = this.gameStatus()?.scene_id ?? this.region()?.world ?? this.sceneId();
         const resident = new Set(this.gameStatus()?.resident_regions ?? []);
-        const cells = this.draft().regions.map((region, index) => ({region, index})).filter(({region}) =>
-            region.world === world &&
-            [region.minX, region.maxX, region.minZ, region.maxZ].every(Number.isFinite) &&
-            region.minX < region.maxX && region.minZ < region.maxZ);
-        if (!cells.length) return [];
-        const left = Math.min(...cells.map(({region}) => region.minX));
-        const top = Math.min(...cells.map(({region}) => region.minZ));
-        const width = Math.max(...cells.map(({region}) => region.maxX)) - left;
-        const height = Math.max(...cells.map(({region}) => region.maxZ)) - top;
-        return cells.map(({region, index}) => ({
-            index, scene: region.scene, resident: resident.has(region.scene),
-            left: (region.minX - left) * 100 / width,
-            top: (region.minZ - top) * 100 / height,
-            width: (region.maxX - region.minX) * 100 / width,
-            height: (region.maxZ - region.minZ) * 100 / height,
-        }));
+        const cells = this.draft().regions.map((region, index) => ({region, index}))
+            .filter(({region}) => region.world === world);
+        return projectWorldMap(cells, ({region}) => region)?.cells.map(({cell: {region, index}, ...bounds}) => ({
+            index, scene: region.scene, resident: resident.has(region.scene), ...bounds,
+        })) ?? [];
     });
 
     protected readonly sensors = computed(() => this.entities().filter(entity =>

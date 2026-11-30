@@ -114,12 +114,12 @@ def launch_plan(key: str) -> tuple[Path, list[list[str]]]:
 		if not cli.is_file():
 			raise RuntimeError(f"Install frontend dependencies first: npm.cmd install in {frontend}")
 		command = [executable("node"), str(cli), "dev"]
-		if key == "dashboard":
-			command.extend(["--features", "desktop"])
+		features = "desktop" if key == "dashboard" else "native-examples"
+		command.extend(["--features", features])
 		directory = frontend if key == "dashboard" else ROOT / "apps" / "editor-host"
 		return directory, [command]
 	if key == "engine":
-		return ROOT, [[cargo, "run", "-p", "game", "--", "--player"]]
+		return ROOT, [[cargo, "run", "-p", "game", "--features", "native-examples", "--", "--player"]]
 	if key == "vulkan-probe":
 		return ROOT, [[cargo, "run", "-p", "renderer", "--example", "vulkan_probe"]]
 	if key == "check":

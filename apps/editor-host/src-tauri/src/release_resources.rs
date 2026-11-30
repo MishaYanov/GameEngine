@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use tauri::{Manager, WebviewWindow};
 
 const BUNDLED_PLAYER: &str = "release/player/game.exe";
+#[cfg(feature = "native-examples")]
 const BUNDLED_SAMPLE: &str = "release/samples/cinder-oath/project.json";
 const BUNDLED_AGENT_ROOT: &str = "release/agent";
 const BUNDLED_AGENT_WORKER: &str = "authoring-agent-worker.exe";
@@ -25,11 +26,38 @@ impl EditorResources {
 		}
 	}
 
+	#[cfg(feature = "native-examples")]
+	pub(crate) fn demo_project_available(&self) -> bool {
+		match self {
+			Self::Development => Path::new(env!("CARGO_MANIFEST_DIR"))
+				.join("../../..")
+				.join(native_game_examples::BUNDLED_PROJECT_DIRECTORY)
+				.join("project.json")
+				.is_file(),
+			Self::Installed(root) => {
+				bundled_file(root, BUNDLED_SAMPLE, "Cinder Oath sample").is_ok()
+					&& self.player().is_ok()
+			}
+		}
+	}
+
+	#[cfg(not(feature = "native-examples"))]
+	pub(crate) fn demo_project_available(&self) -> bool {
+		false
+	}
+
+	#[cfg(not(feature = "native-examples"))]
+	pub(crate) fn create_sample(&self, _name: &str, _destination: &str) -> Result<PathBuf, String> {
+		Err("Cinder Oath is available in the Editor with Demo Projects.".into())
+	}
+
+	#[cfg(feature = "native-examples")]
 	pub(crate) fn create_sample(&self, name: &str, destination: &str) -> Result<PathBuf, String> {
 		match self {
 			Self::Development => compiler::create_authoring_project(name, destination),
 			Self::Installed(root) => {
 				let manifest = bundled_file(root, BUNDLED_SAMPLE, "Cinder Oath sample")?;
+				self.player()?;
 				compiler::create_authoring_project_from_template(name, destination, &manifest)
 			}
 		}

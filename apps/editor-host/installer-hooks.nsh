@@ -1,5 +1,5 @@
 !define ENGINE_DASHBOARD_EXE "game-engine-admin-dashboard.exe"
-!define ENGINE_DASHBOARD_SHORTCUT "Game Engine Admin Dashboard.lnk"
+!define ENGINE_DASHBOARD_SHORTCUT "Admin Dashboard.lnk"
 
 Var InstallEngineDashboard
 
@@ -29,7 +29,7 @@ Var InstallEngineDashboard
       Abort "Could not install the Admin Dashboard."
     ${EndIf}
     ${If} $NoShortcutMode <> 1
-      CreateShortCut "$SMPROGRAMS\${ENGINE_DASHBOARD_SHORTCUT}" "$INSTDIR\${ENGINE_DASHBOARD_EXE}"
+      CreateShortCut "$SMPROGRAMS\${PRODUCTNAME} ${ENGINE_DASHBOARD_SHORTCUT}" "$INSTDIR\${ENGINE_DASHBOARD_EXE}"
     ${EndIf}
   ${EndIf}
 !macroend
@@ -41,11 +41,11 @@ Var InstallEngineDashboard
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  !insertmacro IsShortcutTarget "$SMPROGRAMS\${ENGINE_DASHBOARD_SHORTCUT}" "$INSTDIR\${ENGINE_DASHBOARD_EXE}"
+  !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME} ${ENGINE_DASHBOARD_SHORTCUT}" "$INSTDIR\${ENGINE_DASHBOARD_EXE}"
   Pop $0
   ${If} $0 = 1
-    !insertmacro UnpinShortcut "$SMPROGRAMS\${ENGINE_DASHBOARD_SHORTCUT}"
-    Delete "$SMPROGRAMS\${ENGINE_DASHBOARD_SHORTCUT}"
+    !insertmacro UnpinShortcut "$SMPROGRAMS\${PRODUCTNAME} ${ENGINE_DASHBOARD_SHORTCUT}"
+    Delete "$SMPROGRAMS\${PRODUCTNAME} ${ENGINE_DASHBOARD_SHORTCUT}"
   ${EndIf}
   Delete "$INSTDIR\${ENGINE_DASHBOARD_EXE}"
   RMDir "$INSTDIR"

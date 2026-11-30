@@ -68,8 +68,40 @@
                 <details class="object-details">
                     <summary>Object details</summary>
                     <dl aria-label="Entity details" class="entity-reference">
-                        <dt>ID</dt>
+                        <dt>Object ID</dt>
                         <dd [title]="selected.key">{{ selected.key }}</dd>
+                        <dd>
+                            <button (click)="copyObjectId(selected.key)" type="button">Copy Object ID</button>
+                        </dd>
+                        <dt>Script IDs</dt>
+                        <dd>
+                            @for (alias of aliases(); track alias) {
+                                <div class="script-id">
+                                    <span>{{ alias }}</span>
+                                    <button (click)="changeAlias(alias, true, selected.key)"
+                                            [attr.aria-label]="'Remove script ID ' + alias"
+                                            [disabled]="!canEditAliases() || aliasPending()"
+                                            type="button">Remove
+                                    </button>
+                                </div>
+                            } @empty {
+                                <span>No script IDs</span>
+                            }
+                            @if (canEditAliases()) {
+                                <label>New script ID
+                                    <input #newScriptId
+                                           (keydown.enter)="$event.preventDefault(); addAlias(newScriptId, selected.key)"
+                                           autocomplete="off" maxlength="64"
+                                           type="text">
+                                </label>
+                                <button (click)="addAlias(newScriptId, selected.key)" [disabled]="aliasPending()"
+                                        type="button">Add Script ID
+                                </button>
+                            }
+                            @if (aliasNotice()) {
+                                <p role="status">{{ aliasNotice() }}</p>
+                            }
+                        </dd>
                         @if (selected.component_views === undefined) {
                             <dt>Model</dt>
                             <dd [title]="selected.model_path">{{ selected.model_path }}</dd>

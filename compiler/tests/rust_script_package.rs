@@ -29,7 +29,7 @@ const SCRIPT_PATH: &str = "scripts/turn.rs";
 const SPRITE_PATH: &str = "textures/script-burst.png";
 const SPRITE_BYTES: &[u8] = include_bytes!("fixtures/sky-panorama-4x2.png");
 const PROP_PATH: &str = "props/orb.json";
-const SCRIPT: &str = r#"// engine-script {"label":"Turn","write_owner_transform":true,"fields":[{"kind":"number","key":"speed","label":"Speed","default":1.0,"min":0.0,"max":8.0}],"references":[{"key":"anchor","label":"Anchor","requires":"entity"}],"particle_sprites":["<sprite>"]}
+const SCRIPT: &str = r#"// engine-script {"label":"Turn","write_owner_transform":true,"fields":[{"kind":"number","key":"speed","label":"Speed","default":1.0,"min":0.0,"max":8.0}],"references":[{"key":"anchor","label":"Anchor","requires":"entity"},{"key":"secondary","label":"Secondary","requires":"entity","optional":true}],"particle_sprites":["<sprite>"]}
 use engine_script_sdk::{Context, Script};
 
 #[derive(Default)]
@@ -39,8 +39,11 @@ struct Turn {
 
 impl Script for Turn {
     fn on_start(&mut self, context: &mut Context<'_>) {
-        self.yaw = context.reference_transform("anchor").unwrap().rotation[1];
+        let anchor = context.reference_transform("anchor").unwrap();
+        assert!(context.reference_transform("secondary").is_none());
+        self.yaw = anchor.rotation[1];
         context.set_local_yaw(self.yaw);
+        context.set_local_position(anchor.position);
     }
 
     fn on_fixed_update(&mut self, context: &mut Context<'_>) {
@@ -157,13 +160,29 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 		..Default::default()
 	};
 	fs::write(assets.join(CATALOG_FILE), catalog.to_json().unwrap()).unwrap();
+	let mut by_binding = object("slow", &script_id, 2.);
+	by_binding.scripts[0].settings.references.extend([
+		(
+			"anchor".into(),
+			ScriptReference::SceneBinding {
+				scene_binding: "spawn-anchor".into(),
+			},
+		),
+		(
+			"secondary".into(),
+			ScriptReference::SceneBinding {
+				scene_binding: "unused-anchor".into(),
+			},
+		),
+	]);
 	let scene = SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
-		bindings: Default::default(),
+		bindings: [("spawn-anchor".into(), EntityKey::new("anchor").unwrap())].into(),
 		entities: vec![
 			object("fast", &script_id, 4.),
-			object("slow", &script_id, 2.),
+			by_binding,
 			invisible_object("anchor").with_transform(TransformData {
+				position: [3., -2., 7.],
 				rotation: [0., 0.25, 0.],
 				..Default::default()
 			}),
@@ -192,7 +211,9 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 	let editor_trace: Vec<_> = (0..3)
 		.map(|_| {
 			editor.tick(dt).unwrap();
-			yaw_pair(editor.render_world().unwrap())
+			let world = editor.render_world().unwrap();
+			assert_script_positions(world);
+			yaw_pair(world)
 		})
 		.collect();
 	assert_eq!(editor_trace[0], [0.25, 0.25]);
@@ -206,6 +227,15 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 
 	let edited_source = format!("{script}\n// Comment added by the project's code editor.\n");
 	fs::write(assets.join(SCRIPT_PATH), &edited_source).unwrap();
+	let mut missing_binding = scene.clone();
+	missing_binding.bindings.clear();
+	fs::write(assets.join(SCENE_PATH), missing_binding.to_json().unwrap()).unwrap();
+	let rejected = compiler::prepare_project(&project, &assets).err().unwrap();
+	assert!(
+		rejected.contains("spawn-anchor") && rejected.contains("slow"),
+		"{rejected}"
+	);
+	fs::write(assets.join(SCENE_PATH), &original_scene).unwrap();
 	let prepared = compiler::prepare_project(&project, &assets).unwrap();
 	let staged =
 		compiler::stage_prepared_project(&prepared, fixture.0.join("exports").to_str().unwrap())
@@ -288,7 +318,9 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 	let player_trace: Vec<_> = (0..3)
 		.map(|_| {
 			player.tick(dt).unwrap();
-			yaw_pair(player.active().world())
+			let world = player.active().world();
+			assert_script_positions(world);
+			yaw_pair(world)
 		})
 		.collect();
 	assert_eq!(player_trace, editor_trace);
@@ -483,6 +515,16 @@ fn asset(id: AssetId, path: &str, kind: AssetKind, bytes: &[u8]) -> PersistentAs
 		source_path: None,
 		meshes: vec![],
 		dependencies: vec![],
+	}
+}
+
+fn assert_script_positions(world: &RuntimeWorld) {
+	for key in ["fast", "slow"] {
+		let index = world.entity_index(&EntityKey::new(key).unwrap()).unwrap();
+		assert_eq!(
+			world.data().entities[index].transform.position,
+			[3., -2., 7.]
+		);
 	}
 }
 

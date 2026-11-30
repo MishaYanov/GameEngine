@@ -4,6 +4,11 @@ use std::{
 	process::ExitCode,
 };
 
+#[cfg(not(feature = "native-examples"))]
+use gameplay_catalog as project_gameplay;
+#[cfg(feature = "native-examples")]
+use native_game_examples as project_gameplay;
+
 mod args;
 mod replay;
 mod report;

@@ -28,7 +28,26 @@ pub enum EditorCommandUpdateDto {
 	},
 }
 
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+const MAX_VIEWPORT_POPOVER_RECTS: usize = 8;
+
+/// Viewport-local CSS pixels occupied by a visible WebView popover.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewportPopoverRectDto {
+	pub x: f64,
+	pub y: f64,
+	pub width: f64,
+	pub height: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewportPopoverDto {
+	/// Empty when the open popover is entirely outside the viewport.
+	pub rectangles: Vec<ViewportPopoverRectDto>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewportBoundsDto {
 	pub x: f64,
@@ -36,6 +55,8 @@ pub struct ViewportBoundsDto {
 	pub width: f64,
 	pub height: f64,
 	pub visible: bool,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub popover: Option<ViewportPopoverDto>,
 }
 impl ViewportBoundsDto {
 	pub fn validate(&self) -> Result<(), String> {
@@ -55,6 +76,24 @@ impl ViewportBoundsDto {
 				"Viewport bounds must be finite, nonnegative and within the supported client area"
 					.into(),
 			);
+		}
+		if let Some(popover) = &self.popover {
+			if popover.rectangles.len() > MAX_VIEWPORT_POPOVER_RECTS {
+				return Err("Too many viewport popover rectangles".into());
+			}
+			for rect in &popover.rectangles {
+				if ![rect.x, rect.y, rect.width, rect.height]
+					.into_iter()
+					.all(f64::is_finite)
+					|| rect.x < 0.0 || rect.y < 0.0
+					|| rect.width <= 0.0
+					|| rect.height <= 0.0
+					|| rect.x + rect.width > self.width + 1.0e-6
+					|| rect.y + rect.height > self.height + 1.0e-6
+				{
+					return Err("Viewport popover rectangle must be inside its surface".into());
+				}
+			}
 		}
 		Ok(())
 	}
@@ -105,6 +144,8 @@ pub struct ViewportContextMenuDto {
 	pub client_x: f64,
 	pub client_y: f64,
 	pub position: Option<[f32; 3]>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub play_position: Option<[f32; 3]>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

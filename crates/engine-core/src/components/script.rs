@@ -34,6 +34,25 @@ pub enum ScriptProperty {
 pub enum ScriptReference {
 	Entity { entity: EntityKey },
 	Slot { slot: String },
+	SceneBinding { scene_binding: String },
+}
+
+impl ScriptReference {
+	pub(crate) fn valid_scene_binding_name(name: &str) -> bool {
+		valid_field(name)
+	}
+
+	/// Resolve within the owning scene. Prop slots are expanded at instantiation.
+	pub(crate) fn target_key<'a>(
+		&'a self,
+		bindings: &'a BTreeMap<String, EntityKey>,
+	) -> Option<&'a EntityKey> {
+		match self {
+			Self::Entity { entity } => Some(entity),
+			Self::SceneBinding { scene_binding } => bindings.get(scene_binding),
+			Self::Slot { .. } => None,
+		}
+	}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -101,10 +120,18 @@ impl ScriptSettings {
 				_ => {}
 			}
 		}
-		if self.references.values().any(
-			|reference| matches!(reference, ScriptReference::Slot { slot } if !valid_field(slot)),
-		) {
-			return Err("Invalid script reference slot".into());
+		for reference in self.references.values() {
+			match reference {
+				ScriptReference::Slot { slot } if !valid_field(slot) => {
+					return Err("Invalid script reference slot".into());
+				}
+				ScriptReference::SceneBinding { scene_binding }
+				if !ScriptReference::valid_scene_binding_name(scene_binding) =>
+					{
+						return Err("Invalid script scene binding name".into());
+					}
+				_ => {}
+			}
 		}
 		Ok(())
 	}
@@ -132,6 +159,9 @@ impl ScriptSettings {
 						+ match value {
 							ScriptReference::Entity { entity } => entity.as_str().len(),
 							ScriptReference::Slot { slot } => slot.capacity(),
+						ScriptReference::SceneBinding { scene_binding } => {
+							scene_binding.capacity()
+						}
 						}
 				})
 				.sum::<usize>()
@@ -211,6 +241,9 @@ pub struct ScriptReferenceField {
 	pub key: String,
 	pub label: String,
 	pub requires: ScriptReferenceKind,
+	/// An omitted or unavailable scene binding is allowed for this field.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub optional: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -274,6 +307,7 @@ impl ScriptDescriptor {
 		owner: &EntityData,
 		settings: &ScriptSettings,
 		find_entity: impl Fn(&EntityKey) -> Option<&'a EntityData>,
+		bindings: &BTreeMap<String, EntityKey>,
 		is_external: impl Fn(&ScriptReference) -> bool,
 	) -> Result<(), ScriptIssue> {
 		self.validate_config(settings)
@@ -295,20 +329,37 @@ impl ScriptDescriptor {
 				target,
 				reason,
 			};
-			let reference = settings.references.get(&field.key).ok_or_else(|| {
-				invalid(
+			let Some(reference) = settings.references.get(&field.key) else {
+				if field.optional {
+					continue;
+				}
+				return Err(invalid(
 					None,
 					format!("{} requires the {} reference", self.label, field.label),
-				)
-			})?;
+				));
+			};
 			if is_external(reference) {
 				continue;
 			}
-			let ScriptReference::Entity { entity } = reference else {
-				return Err(invalid(
-					None,
-					format!("Bind the {} slot before Play", field.label),
-				));
+			let Some(entity) = reference.target_key(bindings) else {
+				match reference {
+					ScriptReference::SceneBinding { .. } if field.optional => continue,
+					ScriptReference::SceneBinding { scene_binding } => {
+						return Err(invalid(
+							None,
+							format!(
+								"Missing scene binding {scene_binding:?} for {} ({})",
+								field.label, field.key
+							),
+						));
+					}
+					_ => {
+						return Err(invalid(
+							None,
+							format!("Bind the {} slot before Play", field.label),
+						));
+					}
+				}
 			};
 			let target = find_entity(entity).ok_or_else(|| {
 				invalid(

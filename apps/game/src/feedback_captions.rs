@@ -1,11 +1,9 @@
 //! Two-second visual equivalents of the Player's committed feedback cues.
 use crate::{player_controls::DisplaySettings, project_sound::CombatCue};
-use std::{
-	collections::VecDeque,
-	time::{Duration, Instant},
-};
+use std::{collections::VecDeque, time::Instant};
 
-const LIFETIME: Duration = Duration::from_secs(2);
+#[cfg(any(test, feature = "native-examples"))]
+const LIFETIME: std::time::Duration = std::time::Duration::from_secs(2);
 const LIMIT: usize = 3;
 
 struct Caption {
@@ -19,6 +17,7 @@ pub(super) struct FeedbackCaptions {
 }
 
 impl FeedbackCaptions {
+	#[cfg(any(test, feature = "native-examples"))]
 	pub(super) fn push(&mut self, cue: CombatCue, now: Instant) {
 		self.entries
 			.retain(|entry| entry.cue != cue && entry.expires > now);

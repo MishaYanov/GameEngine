@@ -106,7 +106,8 @@ fn compile_player() -> Result<PathBuf, String> {
 	let target = std::env::var_os("CARGO_TARGET_DIR")
 		.filter(|path| !path.is_empty())
 		.map_or_else(|| workspace.join("target"), |path| workspace.join(path));
-	let output = Command::new("cargo")
+	let mut cargo = Command::new("cargo");
+	cargo
 		.current_dir(workspace)
 		.args([
 			"build",
@@ -116,7 +117,11 @@ fn compile_player() -> Result<PathBuf, String> {
 			"--release",
 			"--target-dir",
 		])
-		.arg(&target)
+		.arg(&target);
+	if cfg!(feature = "native-examples") {
+		cargo.args(["--features", "native-examples"]);
+	}
+	let output = cargo
 		.output()
 		.map_err(|e| format!("Could not start Cargo: {e}"))?;
 	if !output.status.success() {

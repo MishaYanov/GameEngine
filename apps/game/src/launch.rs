@@ -84,6 +84,7 @@ fn parse_digest(value: &str) -> Result<[u8; 32], String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchOptions {
 	pub mode: LaunchMode,
+	pub project_path: Option<PathBuf>,
 	pub input_preset: Option<InputPresetCommand>,
 	pub transfer_directory: Option<PathBuf>,
 	pub input_profile: Option<PathBuf>,
@@ -115,6 +116,7 @@ impl LaunchOptions {
 			}
 			return Ok(Self {
 				mode: LaunchMode::Player,
+				project_path: None,
 				input_preset: Some(InputPresetCommand::parse(option.as_ref(), args)?),
 				transfer_directory: None,
 				input_profile: None,
@@ -127,6 +129,7 @@ impl LaunchOptions {
 			});
 		}
 		let mut explicit = None;
+		let mut project_path = None;
 		let mut input_profile = None;
 		let mut transfer_directory = None;
 		let mut record_playtrace = None;
@@ -182,8 +185,12 @@ impl LaunchOptions {
 							.ok_or("--smoke-scene-cycles requires a count from 1 to 100")?,
 					);
 				}
-				option @ ("--input-profile" | "--record-playtrace" | "--transfer-directory") => {
+				option @ ("--project"
+				| "--input-profile"
+				| "--record-playtrace"
+				| "--transfer-directory") => {
 					let value = match option {
+						"--project" => &mut project_path,
 						"--input-profile" => &mut input_profile,
 						"--transfer-directory" => &mut transfer_directory,
 						_ => &mut record_playtrace,
@@ -203,7 +210,7 @@ impl LaunchOptions {
 				argument => {
 					return Err(format!(
 						"Unknown game argument {argument:?}; supported arguments are \
-                     --development, --player, --input-profile <path>, --transfer-directory <path>, \
+                     --development, --player, --project <project.json>, --input-profile <path>, --transfer-directory <path>, \
                      --record-playtrace <path>, --smoke-test, --smoke-scene-cycles <count>, --scene-prefetch, --smoke-prefetch-probe, --smoke-retain-recent-source, \
                      or a standalone --export-input-preset, --preview-input-preset, or --apply-input-preset command"
 					));
@@ -218,6 +225,9 @@ impl LaunchOptions {
 				LaunchMode::default()
 			}
 		});
+		if installed_project && project_path.is_some() {
+			return Err("--project is available only for source runs".into());
+		}
 		if record_playtrace.is_some() && (mode != LaunchMode::Player || smoke_test) {
 			return Err("--record-playtrace requires a Player run without --smoke-test".into());
 		}
@@ -246,6 +256,7 @@ impl LaunchOptions {
 		}
 		Ok(Self {
 			mode,
+			project_path,
 			input_preset: None,
 			transfer_directory,
 			input_profile,

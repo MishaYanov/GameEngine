@@ -1,11 +1,18 @@
 import {Component, computed, effect, inject, input, output, signal} from '@angular/core';
+import {formatInspectorNumber} from '../../../../core/editor/authoring-number';
 import type {Collider} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {PHYSICS_LAYER_COUNT} from '../../../../core/editor/physics-layers.models';
 import {
-    changeColliderNumber, colliderLayerEnabled, colliderNumber, COLLIDER_NUMBER_ERROR,
-    normalizeColliderInteraction, parseColliderNumber,
-    type ColliderInteractionChange, type ColliderKind, type ColliderNumberField,
+    changeColliderNumber,
+    COLLIDER_NUMBER_ERROR,
+    type ColliderInteractionChange,
+    type ColliderKind,
+    colliderLayerEnabled,
+    colliderNumber,
+    type ColliderNumberField,
+    normalizeColliderInteraction,
+    parseColliderNumber,
 } from './collider';
 
 interface NumberField {
@@ -70,13 +77,14 @@ export class ColliderInspector {
             field: 'half_extents' as const, axis, positive: true,
         }))];
     });
+    protected readonly focused = signal<string | null>(null);
     protected readonly active = signal<{key: string; raw: string; invalid: boolean} | null>(null);
 
     constructor() {
         effect(() => {
             this.contextKey();
             this.kind();
-            this.editable();
+            this.focused.set(null);
             this.active.set(null);
         });
         effect(() => {
@@ -91,8 +99,13 @@ export class ColliderInspector {
     protected display(field: NumberField): string {
         const active = this.active();
         if (active?.key === field.key) return active.raw;
+        const precise = this.preciseValue(field);
+        return precise === null ? '' : formatInspectorNumber(precise);
+    }
+
+    protected preciseValue(field: NumberField): number | null {
         const collider = this.collider();
-        return collider ? String(colliderNumber(collider, field.field, field.axis)) : '';
+        return collider ? colliderNumber(collider, field.field, field.axis) : null;
     }
 
     protected changeShape(select: HTMLSelectElement): void {
@@ -143,6 +156,16 @@ export class ColliderInspector {
         this.editStarted.emit();
     }
 
+    protected focus(field: NumberField, input: HTMLInputElement): void {
+        this.focused.set(field.key);
+        this.start(field, input);
+    }
+
+    protected blur(field: NumberField, input: HTMLInputElement): void {
+        if (this.focused() === field.key) this.focused.set(null);
+        this.finish(field, input);
+    }
+
     protected change(field: NumberField, input: HTMLInputElement): void {
         if (!this.editable()) return;
         this.start(field, input);
@@ -170,6 +193,5 @@ export class ColliderInspector {
         event.preventDefault();
         event.stopPropagation();
         this.finish(field, input, event.key === 'Escape');
-        input.blur();
     }
 }

@@ -130,6 +130,7 @@ dependencies = [
  "gameplay-catalog",
  "glam",
  "log",
+ "native-game-examples",
  "raw-window-handle",
  "renderer",
  "runtime",
@@ -677,6 +678,7 @@ dependencies = [
  "engine-logger",
  "gameplay-catalog",
  "gltf",
+ "native-game-examples",
  "serde_json",
  "sha2",
  "urlencoding",
@@ -1195,6 +1197,7 @@ dependencies = [
  "engine-core",
  "engine-logger",
  "gameplay-catalog",
+ "native-game-examples",
  "serde",
  "serde_json",
  "sha2",
@@ -1497,6 +1500,7 @@ dependencies = [
  "glam",
  "image",
  "libc",
+ "native-game-examples",
  "renderer",
  "runtime",
  "serde",
@@ -1512,7 +1516,6 @@ name = "gameplay-catalog"
 version = "0.1.0"
 dependencies = [
  "bridge",
- "cinder-oath-gameplay",
  "engine-core",
  "engine-script-runtime",
  "serde_json",
@@ -2630,6 +2633,18 @@ dependencies = [
  "serde",
  "thiserror 2.0.20",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "native-game-examples"
+version = "0.1.0"
+dependencies = [
+ "cinder-oath-gameplay",
+ "engine-core",
+ "gameplay-catalog",
+ "glam",
+ "renderer",
+ "serde_json",
 ]
 
 [[package]]

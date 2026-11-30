@@ -3,7 +3,7 @@ import {EditorService} from '../../../../core/editor/editor.service';
 import type {ViewportView} from '../../../../core/editor/viewport-editor.models';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import type {WorkspaceViewKind} from '../../../../core/editor/workspace/workspace-view';
-import {WorkspaceNavigation, type WorkspaceLocation} from '../workspace-navigation';
+import {type WorkspaceLocation, WorkspaceNavigation} from '../workspace-navigation';
 
 interface AuthoringAvailability {
     readonly prop: () => boolean;
@@ -20,6 +20,7 @@ const PRIMARY_VIEWS = ['scene-viewport', 'game-preview'] as const;
 @Injectable()
 export class WorkspaceViewService {
     readonly gameView = computed(() => this.activeViewKind() === 'game-preview');
+    readonly worldView = computed(() => this.activeViewKind() === 'world-map');
     readonly uiView = computed(() => this.activeViewKind() === 'ui-workspace');
     readonly behaviorView = computed(() => this.activeViewKind() === 'behavior-workspace');
     readonly audioView = computed(() => this.activeViewKind() === 'audio-workspace');
@@ -45,9 +46,12 @@ export class WorkspaceViewService {
     });
     private readonly authoringAvailability = signal<AuthoringAvailability | null>(null);
     readonly availableViews = computed<readonly WorkspaceViewKind[]>(() => {
-        if (this.editor.playing() || !this.editor.snapshot()) return PRIMARY_VIEWS;
-        const authoring = this.authoringAvailability();
+        const snapshot = this.editor.snapshot();
+        if (!snapshot) return PRIMARY_VIEWS;
         const views: WorkspaceViewKind[] = [...PRIMARY_VIEWS];
+        if (!this.editor.playing() || snapshot.project?.world_regions?.length) views.push('world-map');
+        if (this.editor.playing()) return views;
+        const authoring = this.authoringAvailability();
         if (authoring?.ui?.()) views.push('ui-workspace');
         if (authoring?.prop()) views.push('prop-workspace');
         views.push('animation-workspace');
@@ -94,7 +98,8 @@ export class WorkspaceViewService {
         effect(() => {
             const state = this.viewport.state();
             if (!state || this.uiView() || this.propView() || this.animationView() || this.animatorView() || this.controlsGraphView() || this.audioView() || this.behaviorView()) return;
-            const view = this.gameView() ? 'game' : 'scene';
+            if (this.worldView() && !this.editor.playing()) return;
+            const view = this.gameView() || this.worldView() ? 'game' : 'scene';
             if (state.settings.view === view || this.requestedView === view) return;
             this.requestedView = view;
             void this.viewport.action({type: 'set_view', view}).catch(() => undefined).finally(() => {

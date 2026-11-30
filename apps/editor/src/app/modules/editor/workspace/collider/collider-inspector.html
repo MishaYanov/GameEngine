@@ -12,11 +12,14 @@
             <label>
                 <span>{{ field.label.replace('Collider ', '') }}</span>
                 <input #numberInput type="text" inputmode="decimal" autocomplete="off"
-                       [attr.aria-label]="field.label" [disabled]="!editable()" [value]="display(field)"
+                       (blur)="blur(field, numberInput)" (focus)="focus(field, numberInput)"
+                       (input)="change(field, numberInput)" (keydown)="keydown($event, field, numberInput)"
+                       [attr.aria-label]="field.label"
                        [attr.aria-invalid]="active()?.key === field.key && active()?.invalid ? 'true' : null"
                        [attr.aria-describedby]="active()?.key === field.key && active()?.invalid ? errorId : null"
-                       (focus)="start(field, numberInput)" (input)="change(field, numberInput)"
-                       (blur)="finish(field, numberInput)" (keydown)="keydown($event, field, numberInput)"/>
+                       [attr.title]="active()?.key === field.key ? null : preciseValue(field)"
+                       [disabled]="!editable() && focused() !== field.key"
+                       [readOnly]="!editable() && focused() === field.key" [value]="display(field)"/>
             </label>
         }
     </div>

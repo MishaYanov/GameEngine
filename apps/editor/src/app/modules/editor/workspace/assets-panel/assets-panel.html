@@ -212,6 +212,13 @@
                                             <editor-icon name="openFolder"/>
                                         </button>
                                     }
+                                    @if (file.kind === 'rust_script' && file.asset_id) {
+                                        <button (click)="openInRustRover(file)" [disabled]="!canRunAction()"
+                                                aria-label="Open in RustRover" class="asset-icon-button"
+                                                title="Open in RustRover" type="button">
+                                            <editor-icon name="script"/>
+                                        </button>
+                                    }
                                     @if (file.kind === 'prefab' || file.kind === 'model') {
                                         @let actionLabel = file.kind === 'prefab' ? 'Place as Copy' : 'Add to Scene';
                                         <button (click)="addModel()" [disabled]="!canRunAction()"

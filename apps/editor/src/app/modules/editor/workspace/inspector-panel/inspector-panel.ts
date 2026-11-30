@@ -26,8 +26,14 @@ import {BatchTransformInspector} from './batch-transform-inspector';
 import {SceneComponentInspector} from '../components/scene-component-inspector';
 import {LinkedPrefabInspector} from '../prefabs/linked-prefab-inspector';
 import {
-    inspectorAddressKey, type InspectorSubject, linkedInspectorRoot, linkedInspectorSubject, type LinkedInspectorTarget,
-    sameLinkedInspectorTarget, sceneInspectorSubject, watchLinkedInspectorAddress,
+    inspectorAddressKey,
+    type InspectorSubject,
+    linkedInspectorRoot,
+    linkedInspectorSubject,
+    type LinkedInspectorTarget,
+    sameLinkedInspectorTarget,
+    sceneInspectorSubject,
+    watchLinkedInspectorAddress,
 } from './inspector-subject';
 
 export type {InspectorField} from '../scene-editing.service';
@@ -147,6 +153,65 @@ export class InspectorPanel {
         this.activationRequested.emit(active);
     }
 
+    protected readonly aliasNotice = signal('');
+    protected readonly aliasPending = signal(false);
+    protected readonly canEditAliases = computed(() => this.editable() && this.snapshot()?.mode === 'edit' &&
+        this.editor?.capabilities()?.commands?.some(command => command.name === 'set_scene_binding') === true);
+    protected readonly aliases = computed(() => {
+        const key = this.entity()?.key;
+        return Object.entries(this.snapshot()?.document.bindings ?? {})
+            .filter(([, target]) => target === key).map(([alias]) => alias);
+    });
+
+    constructor() {
+        effect(() => {
+            const key = this.selectionIdentity();
+            if (key === this.selectedKey) return;
+            this.selectedKey = key;
+            this.nameEntity.set(null);
+            this.invalidName.set(false);
+            this.aliasNotice.set('');
+        });
+    }
+
+    protected async copyObjectId(key: string): Promise<void> {
+        const address = this.identityFor(key);
+        try {
+            await navigator.clipboard.writeText(key);
+            if (this.selectionIdentity() === address) this.aliasNotice.set('Object ID copied.');
+        } catch {
+            if (this.selectionIdentity() === address) this.aliasNotice.set('Select the ID text to copy it manually.');
+        }
+    }
+
+    protected async changeAlias(raw: string, remove: boolean, key: EntityKey): Promise<boolean> {
+        const editor = this.editor;
+        const snapshot = this.snapshot();
+        if (!editor || !snapshot || !this.canEditAliases() || this.aliasPending() || this.entity()?.key !== key) return false;
+        const alias = raw.trim();
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(alias)) {
+            this.aliasNotice.set('Use 1–64 letters, digits, hyphens, or underscores.');
+            return false;
+        }
+        if (remove && !this.aliases().includes(alias)) return false;
+        const address = this.identityFor(key);
+        this.aliasPending.set(true);
+        try {
+            await editor.execute({
+                type: 'set_scene_binding', scene_id: snapshot.active_scene_id, name: alias,
+                target: remove ? {kind: 'clear'} : {kind: 'assign_new', key},
+            }, editor.workspaceGeneration(), snapshot.revision);
+            const selected = this.selectionIdentity() === address;
+            if (selected) this.aliasNotice.set(remove ? 'Script ID removed.' : 'Script ID added.');
+            return selected;
+        } catch (cause) {
+            if (this.selectionIdentity() === address) this.aliasNotice.set(cause instanceof Error ? cause.message : String(cause));
+            return false;
+        } finally {
+            this.aliasPending.set(false);
+        }
+    }
+
     protected readonly positionLinked = signal(false);
     protected readonly rotationLinked = signal(false);
     protected readonly scaleLinked = signal(false);
@@ -217,14 +282,9 @@ export class InspectorPanel {
         scale: this.scaleLinked,
     };
 
-    constructor() {
-        effect(() => {
-            const key = this.selectionIdentity();
-            if (key === this.selectedKey) return;
-            this.selectedKey = key;
-            this.nameEntity.set(null);
-            this.invalidName.set(false);
-        });
+    protected async addAlias(field: HTMLInputElement, key: EntityKey): Promise<void> {
+        const name = field.value;
+        if (await this.changeAlias(name, false, key) && field.value === name) field.value = '';
     }
 
     revealReference(key: string, componentId?: string, section?: 'prefab', slot?: string, field?: string): void {

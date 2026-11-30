@@ -25,10 +25,13 @@ def _git(*arguments):
     ).strip()
 
 
-def _rehearse(manifest, run_dir):
+def _rehearse(manifest, run_dir, *, native_examples=False):
     staging = run_dir / "staging"
+    command = [sys.executable, "-B", str(ROOT / "scripts/rehearse_release.py"), str(manifest), str(staging)]
+    if native_examples:
+        command.append("--native-examples")
     run_logged(
-        [sys.executable, "-B", str(ROOT / "scripts/rehearse_release.py"), str(manifest), str(staging)],
+        command,
         ROOT,
         run_dir / "export.log",
         BUILD_TIMEOUT_SECONDS,
@@ -53,7 +56,7 @@ def _rehearse(manifest, run_dir):
     return report_path, export, report
 
 
-def qualify(manifest, run_dir, *, require_clean=False):
+def qualify(manifest, run_dir, *, require_clean=False, native_examples=False):
     manifest = manifest.resolve()
     run_dir = run_dir.resolve()
     revision = _git("rev-parse", "--verify", "HEAD").decode("ascii")
@@ -61,7 +64,7 @@ def qualify(manifest, run_dir, *, require_clean=False):
     if require_clean and source_dirty:
         raise ValueError("Windows qualification requires a clean checkout")
     run_dir.mkdir(parents=True, exist_ok=False)
-    report_path, export, rehearsal = _rehearse(manifest, run_dir)
+    report_path, export, rehearsal = _rehearse(manifest, run_dir, native_examples=native_examples)
     copied = report_path.parent / "copied-player"
     shutil.copytree(export, copied, symlinks=True)
     verify_copy(report_path, copied)
@@ -111,13 +114,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("run_dir", type=Path, help="a fresh directory for this candidate")
+    parser.add_argument("--native-examples", action="store_true", help="enable the native demo modules")
     parser.add_argument("--require-clean", action="store_true",
                         help="reject a dirty source tree before or after export")
     args = parser.parse_args(argv)
     if os.name != "nt":
         parser.exit(1, "Windows release qualification requires a native Windows session.\n")
     try:
-        result = qualify(args.manifest, args.run_dir, require_clean=args.require_clean)
+        result = qualify(args.manifest, args.run_dir, require_clean=args.require_clean,
+                         native_examples=args.native_examples)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, BadZipFile) as error:
         parser.exit(1, f"Qualification failed. {error}\n")
     print(f"Qualified candidate and receipt at {result}")

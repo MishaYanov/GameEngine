@@ -79,7 +79,7 @@ impl Scene {
 		lods: impl IntoIterator<Item=&'a engine_core::project::WorldLod>,
 		eye: [f32; 3],
 	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
-		let hidden = self.hidden_world_lods(lods, eye);
+		let hidden = self.hidden_world_lods(lods, eye, &[]);
 		self.try_render_filtered(frustum, None, &hidden, &HashSet::new())
 	}
 
@@ -91,7 +91,18 @@ impl Scene {
 		lods: impl IntoIterator<Item=&'a engine_core::project::WorldLod>,
 		eye: [f32; 3],
 	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
-		let hidden = self.hidden_world_lods(lods, eye);
+		self.try_render_world_view(visibility, selected, lods, eye, &[])
+	}
+
+	pub fn try_render_world_view<'a>(
+		&self,
+		visibility: &RenderVisibility,
+		selected: &[engine_core::EntityKey],
+		lods: impl IntoIterator<Item=&'a engine_core::project::WorldLod>,
+		eye: [f32; 3],
+		resident_regions: &[engine_core::scene_catalog::SceneId],
+	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
+		let hidden = self.hidden_world_lods(lods, eye, resident_regions);
 		let selected = selected.iter().collect();
 		self.try_render_filtered(
 			visibility.camera.as_ref(),
@@ -105,11 +116,18 @@ impl Scene {
 		&self,
 		lods: impl IntoIterator<Item=&'a engine_core::project::WorldLod>,
 		eye: [f32; 3],
+		resident_regions: &[engine_core::scene_catalog::SceneId],
 	) -> HashSet<&'a engine_core::EntityKey> {
 		let mut hidden = HashSet::new();
 		for lod in lods {
+			if lod.canopy_hidden(resident_regions) {
+				hidden.insert(&lod.proxy);
+			}
+			let Some(detail) = &lod.detail else {
+				continue;
+			};
 			let has_detail = self
-				.entity_by_key(&lod.detail)
+				.entity_by_key(detail)
 				.is_some_and(|id| self.is_renderable(id));
 			let has_proxy = self
 				.entity_by_key(&lod.proxy)
@@ -118,7 +136,7 @@ impl Scene {
 				hidden.insert(if lod.prefer_detail(eye) {
 					&lod.proxy
 				} else {
-					&lod.detail
+					detail
 				});
 			}
 		}

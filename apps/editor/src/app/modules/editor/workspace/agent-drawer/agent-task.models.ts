@@ -1,4 +1,5 @@
 import type {Vec3} from '../../../../core/editor/editor.models';
+import type {FoliageDraft, FoliagePreview, WorldClearPreview} from '../../../../core/editor/world-authoring.models';
 
 export interface AgentAssetTarget {
     readonly id: string;
@@ -18,7 +19,7 @@ const INTENT_INSTRUCTIONS: Readonly<Record<AgentIntent, string>> = {
     explain: '',
     plan: 'Plan the work in short steps with a Play check.',
     diagnose: 'Diagnose using observed data. Say what still needs checking.',
-    suggest_edit: 'If a scene edit fits, add one fenced scene-edit code block with one line: Rename this to NAME, Move this by X,Y,Z, Move this to X,Y,Z, or Place a point light at X,Y,Z. Otherwise give manual steps.',
+    suggest_edit: 'If a scene edit fits, add one fenced scene-edit code block with one line: Rename this to NAME, Move this by X,Y,Z, Move this to X,Y,Z, Place a point light at X,Y,Z, or Thin foliage within N metres of this trail. Keep ASSET. Otherwise give manual steps.',
 };
 
 export type AgentCheckStatus = 'unrun' | 'passed' | 'failed';
@@ -41,15 +42,28 @@ export interface AgentTarget {
     readonly editable: boolean;
 }
 
-export type AgentOperation =
+export type AgentObjectOperation =
     | {readonly kind: 'move_by'; readonly delta: Vec3}
     | {readonly kind: 'move_to'; readonly position: Vec3}
     | {readonly kind: 'rename'; readonly name: string}
     | {readonly kind: 'create_point_light'; readonly name: string; readonly position: Vec3};
 
+export type AgentOperation = AgentObjectOperation | {
+    readonly kind: 'place_foliage';
+    readonly draft: FoliageDraft;
+    readonly preview_hash: string;
+} | {
+    readonly kind: 'thin_foliage';
+    readonly world: string;
+    readonly cell_ids: readonly string[];
+    readonly trail_key: string;
+    readonly within_metres: number;
+    readonly keep_asset_ids: readonly string[];
+};
+
 export interface InterpretedEdit {
     readonly target: string;
-    readonly operation: AgentOperation;
+    readonly operation: AgentObjectOperation;
 }
 
 export interface AgentPlayObservation {
@@ -79,6 +93,8 @@ export interface AgentProposal {
     readonly scene_id: string;
     readonly request_id: string;
     readonly changes: readonly AgentProposedChange[];
+    readonly foliage_placement?: Pick<FoliagePreview, 'placements' | 'rejected'>;
+    readonly world_clear?: Omit<WorldClearPreview, 'preview_hash'> & { readonly trail_key: string };
 }
 
 export function compileAgentPrompt(
@@ -132,10 +148,18 @@ export function interpretSceneEdit(prompt: string, markedPoints: readonly Vec3[]
         ? {kind: 'move_by', delta: vector} : {kind: 'move_to', position: vector}};
 }
 
+export function interpretFoliageClearance(prompt: string): { distance: number; keep: string } | null {
+    const match = /^thin\s+.+?\s+within\s+(\d+(?:\.\d+)?)\s*(?:metres?|meters?|m)\s+of\s+(?:this|the)\s+trail\s*[.!]?\s*(?:keep\s+(.+))?$/i.exec(prompt.trim());
+    if (!match) return null;
+    const distance = Number(match[1]);
+    const keep = (match[2] ?? '').trim().replace(/^the\s+/i, '').replace(/[.!]$/, '');
+    return distance >= 0.05 && distance <= 64 ? {distance, keep} : null;
+}
+
 /** Extract one supported suggestion. The Editor still resolves and validates it before showing a preview. */
 export function readSuggestedSceneEdit(answer: string): string | null {
     const matches = [...answer.matchAll(/^```scene-edit\s*\r?\n([^\r\n]{1,240})\r?\n```\s*$/gm)];
-    return matches.length === 1 && interpretSceneEdit(matches[0][1]) ? matches[0][1].trim() : null;
+    return matches.length === 1 && (interpretSceneEdit(matches[0][1]) || interpretFoliageClearance(matches[0][1])) ? matches[0][1].trim() : null;
 }
 
 function targetName(value: string | undefined): string {

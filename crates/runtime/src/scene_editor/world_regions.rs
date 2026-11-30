@@ -7,6 +7,10 @@ use crate::{
 use renderer::WindowRenderer;
 
 impl SceneEditor {
+	pub fn play_route_focus(&self) -> Option<engine_core::play_route_replay::RouteFocus> {
+		self.session.as_ref()?.play_route_focus()
+	}
+
 	pub fn streaming_focus(&self) -> Option<[f32; 3]> {
 		self.session.as_ref()?.streaming_focus()
 	}

@@ -27,6 +27,7 @@ export const EDITOR_ICONS = {
     scale: 'M5 11h8v8H5v-8Zm9-1 5-5m-5 0h5v5',
     grid: 'M4 4h16v16H4V4Zm0 5h16M4 15h16M9 4v16m6-16v16',
     snap: 'M5 4h4v9a3 3 0 0 0 6 0V4h4v9a7 7 0 0 1-14 0V4Zm0 5h4m6 0h4',
+    surfaceSnap: 'M12 3v10m-4-4 4 4 4-4M4 17h16M7 21h10',
     edit: 'm4 16 11-11 4 4L8 20H4v-4Zm9-9 4 4m0-8 4 4',
     link: 'm10 14 4-4m-6 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m2 6a3 3 0 0 0 4 0l4-4a3 3 0 0 0-4-4l-1 1',
     copy: 'M8 8h12v12H8V8Zm8-4H4v12',

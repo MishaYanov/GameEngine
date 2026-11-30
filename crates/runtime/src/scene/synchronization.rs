@@ -427,6 +427,7 @@ impl Scene {
 					native_behaviors: entity.native_behaviors.clone(),
 					scripts: entity.scripts.clone(),
 					linked_prefab: entity.linked_prefab.clone(),
+					foliage_instance: entity.foliage_instance,
 					animation: entity.animation.clone(),
 					animator: entity.animator.clone(),
 					interactable: entity.interactable.clone(),

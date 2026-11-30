@@ -273,3 +273,54 @@ fn invalid_binding_names_and_keys_do_not_mutate_scene() {
 	assert_eq!(after.document, before.document);
 	assert!(!after.can_undo);
 }
+
+#[test]
+fn creating_script_id_rejects_collisions_without_replacing_existing_binding() {
+	let (mut engine, start, _) = fixture();
+	let create = |name: &str, key: &str| Command::SetSceneBinding {
+		scene_id: start.clone(),
+		name: name.into(),
+		target: SceneBindingTarget::AssignNew { key: key.into() },
+	};
+	execute(&mut engine, create("objective", "first")).unwrap();
+	let revision = engine.session().revision();
+	let collision = execute(&mut engine, create("objective", "second")).unwrap_err();
+	assert_eq!(collision.code, BackendErrorCode::CommandRejected);
+	assert_eq!(engine.session().revision(), revision);
+	role(&engine, Some("first"));
+	let invalid = execute(&mut engine, create("invalid ID", "first")).unwrap_err();
+	assert_eq!(invalid.code, BackendErrorCode::InvalidCommand);
+	execute(&mut engine, binding(&start, Some("second"))).unwrap();
+	role(&engine, Some("second"));
+	execute(&mut engine, Command::Undo).unwrap();
+	role(&engine, Some("first"));
+}
+
+#[test]
+fn large_scene_bindings_resolve_through_the_index_and_restart_gets_a_new_handle() {
+	use engine_core::simulation_session::SimulationSession;
+	use std::sync::Arc;
+	use support::key;
+
+	let count = 8_266;
+	let target = key("prop-8265");
+	let mut document = scene(
+		(0..count)
+			.map(|i| entity(&format!("prop-{i}"), [0.; 3]))
+			.collect(),
+	);
+	document.bindings.insert("last-prop".into(), target.clone());
+	let project =
+		ProjectData::for_scene("Indexed bindings", "scenes/start.json", &document).unwrap();
+	let first = SimulationSession::new(project.clone(), Arc::new(document.clone())).unwrap();
+	assert_eq!(first.world().entity_index(&target), Some(count - 1));
+	assert_eq!(first.world().binding_key("last-prop"), Some(&target));
+	let held = first.runtime_handle_by_binding("last-prop").unwrap();
+	assert_eq!(first.runtime_handle(&target), Some(held.clone()));
+	assert!(first.runtime_handle_by_binding("missing").is_none());
+
+	let second = SimulationSession::new(project, Arc::new(document)).unwrap();
+	let fresh = second.runtime_handle_by_binding("last-prop").unwrap();
+	assert_eq!(fresh.key, held.key);
+	assert_ne!(fresh.world_id, held.world_id);
+}

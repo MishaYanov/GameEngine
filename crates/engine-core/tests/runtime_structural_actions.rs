@@ -2,7 +2,9 @@ mod support;
 
 use engine_core::{
 	SceneData,
-	components::{ComponentId, ParticleEmitterComponent, ParticleEmitterSettings},
+	components::{
+		ComponentId, ParticleEmitterComponent, ParticleEmitterSettings, ParticleSimulationSpace,
+	},
 	editor::PrefabData,
 	project::ProjectData,
 	scene_catalog::SceneId,
@@ -272,6 +274,48 @@ fn particles(name: &str, enabled: bool) -> EntityData {
 		},
 	});
 	object
+}
+
+#[test]
+fn only_object_space_carries_particles_when_a_parent_moves_without_a_birth() {
+	for space in [
+		ParticleSimulationSpace::World,
+		ParticleSimulationSpace::Object,
+	] {
+		let mut effect = particles("effect", true).with_parent(Some(key("parent")));
+		let settings = &mut effect.particle_emitter.as_mut().unwrap().settings;
+		settings.simulation_space = Some(space);
+		settings.rate_per_second = 30.0;
+		settings.spread_degrees = 0.0;
+		settings.speed = 6.0;
+		settings.gravity = 0.0;
+
+		let (mut run, steps, _) = setup(vec![entity("parent", [0.; 3]), effect]);
+		run.tick(STEP * 2.0).unwrap();
+		assert_eq!(run.particles().next().unwrap().position, [0.; 3]);
+
+		steps.push(vec![SimulationAction::SetTransform {
+			entity: key("parent"),
+			transform: TransformData {
+				position: [10., 0., 0.],
+				rotation: [0., 0., std::f32::consts::FRAC_PI_2],
+				..Default::default()
+			},
+		}]);
+		run.tick(STEP).unwrap();
+		let particle = run.particles().next().unwrap();
+		let (position, down) = match space {
+			ParticleSimulationSpace::World => ([0., 0.1, 0.], [0., -1., 0.]),
+			ParticleSimulationSpace::Object => ([9.9, 0., 0.], [1., 0., 0.]),
+		};
+		for (axis, expected) in particle.position.into_iter().zip(position) {
+			assert!((axis - expected).abs() < 0.0001, "{particle:?}");
+		}
+		for (axis, expected) in particle.sprite_down.unwrap().into_iter().zip(down) {
+			assert!((axis - expected).abs() < 0.0001, "{particle:?}");
+		}
+		assert_eq!(run.particles().count(), 1);
+	}
 }
 
 #[test]

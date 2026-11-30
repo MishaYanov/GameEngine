@@ -9,6 +9,11 @@ import {
     type ViewportEditorState
 } from './viewport-editor.models';
 
+export type SceneMenuItem =
+    | { readonly kind: 'action'; readonly id: number; readonly label: string; readonly disabled: boolean }
+    | { readonly kind: 'submenu'; readonly label: string; readonly children: readonly SceneMenuItem[] }
+    | { readonly kind: 'separator' };
+
 /** One editor workspace owns native view actions and its notification subscriptions. */
 @Injectable()
 export class ViewportEditorService {
@@ -87,6 +92,11 @@ export class ViewportEditorService {
         update = {action, promise};
         this.placementUpdate = update;
         return update.promise;
+    }
+
+    async openSceneContextMenu(clientX: number, clientY: number, items: readonly SceneMenuItem[]): Promise<number | null> {
+        if (!this.nativeAvailable || this.destroyed) return null;
+        return invoke<number | null>('editor_open_scene_menu', {clientX, clientY, items});
     }
 
     registerSurface(element: HTMLElement): () => void {

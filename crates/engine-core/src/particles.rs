@@ -1,11 +1,14 @@
 //! Committed world-space particle presentation, independent of renderer resources.
 
+mod exclusion;
+
+use self::exclusion::{ExclusionBox, MAX_EXCLUSION_BOXES};
 use crate::{
 	EntityKey,
 	asset_catalog::AssetId,
 	components::{
 		MAX_ENABLED_PARTICLE_EMITTERS, MAX_PARTICLES_PER_EMITTER, ParticleBurstSettings,
-		ParticleEmitterSettings,
+		ParticleEmitterSettings, ParticleSimulationSpace,
 	},
 	scene_data::EntityData,
 	world::RuntimeWorld,
@@ -25,6 +28,8 @@ pub struct ParticleSample {
 	pub size: f32,
 	pub color: [f32; 3],
 	pub sprite_asset_id: Option<Arc<AssetId>>,
+	/// Desired world direction of the sprite's bottom. None preserves a camera-facing sprite.
+	pub sprite_down: Option<[f32; 3]>,
 }
 
 #[derive(Clone)]
@@ -35,18 +40,39 @@ struct Particle {
 }
 
 impl Particle {
+	fn position_at_age(&self, age: f32, gravity: f32) -> Vec3 {
+		self.origin + self.velocity * age + Vec3::Y * (0.5 * gravity * age * age)
+	}
+
 	fn sample(&self, emitter: &Emitter, fixed_hz: u32) -> ParticleSample {
 		let settings = &emitter.settings;
 		let age = self.age_steps as f32 / fixed_hz as f32;
 		let normalized_age = (age / settings.lifetime_seconds).min(1.0);
-		let acceleration = Vec3::Y * (0.5 * settings.gravity * age * age);
+		let position = self.position_at_age(age, settings.gravity);
+		let position = match emitter.object_pose {
+			Some(pose) => pose.origin + pose.rotation * position,
+			None => position,
+		};
 		ParticleSample {
-			position: (self.origin + self.velocity * age + acceleration).to_array(),
+			position: position.to_array(),
 			size: settings.size * (1.0 - 0.75 * normalized_age),
 			color: settings.color,
 			sprite_asset_id: emitter.sprite_asset_id.clone(),
+			sprite_down: match settings.simulation_space {
+				Some(ParticleSimulationSpace::World) => Some(Vec3::NEG_Y.to_array()),
+				Some(ParticleSimulationSpace::Object) => emitter
+					.object_pose
+					.map(|pose| (pose.rotation * Vec3::NEG_Y).to_array()),
+				None => None,
+			},
 		}
 	}
+}
+
+#[derive(Clone, Copy)]
+struct EmitterPose {
+	origin: Vec3,
+	rotation: Quat,
 }
 
 #[derive(Clone)]
@@ -55,6 +81,9 @@ struct Emitter {
 	sprite_asset_id: Option<Arc<AssetId>>,
 	random_state: u32,
 	birth_credit: f64,
+	/// The last live pose stays available to an Object-space trail after despawn.
+	object_pose: Option<EmitterPose>,
+	exclusions: Vec<ExclusionBox>,
 	particles: Vec<Particle>,
 }
 
@@ -63,6 +92,8 @@ impl Emitter {
 		Self {
 			random_state: settings.seed,
 			birth_credit: 0.0,
+			object_pose: None,
+			exclusions: Vec::new(),
 			settings: settings.clone(),
 			sprite_asset_id: settings.sprite_asset_id.clone().map(Arc::new),
 			particles: Vec::new(),
@@ -72,7 +103,20 @@ impl Emitter {
 	fn age(&mut self, fixed_hz: u32) {
 		self.particles.retain_mut(|particle| {
 			particle.age_steps += 1;
-			(particle.age_steps as f32 / fixed_hz as f32) < self.settings.lifetime_seconds
+			let age = particle.age_steps as f32 / fixed_hz as f32;
+			if age >= self.settings.lifetime_seconds {
+				return false;
+			}
+			if self.exclusions.is_empty() {
+				return true;
+			}
+			let previous_age = (particle.age_steps - 1) as f32 / fixed_hz as f32;
+			let start = particle.position_at_age(previous_age, self.settings.gravity);
+			let end = particle.position_at_age(age, self.settings.gravity);
+			!self
+				.exclusions
+				.iter()
+				.any(|volume| volume.intersects_segment(start, end))
 		});
 	}
 
@@ -89,6 +133,10 @@ impl Emitter {
 	fn emit(&mut self, births: usize, origin: Vec3, rotation: Quat) {
 		for _ in 0..births {
 			let velocity = self.velocity(rotation);
+			let origin = origin + rotation * self.spawn_offset();
+			if self.exclusions.iter().any(|volume| volume.contains(origin)) {
+				continue;
+			}
 			self.particles.push(Particle {
 				origin,
 				velocity,
@@ -97,13 +145,29 @@ impl Emitter {
 		}
 	}
 
+	fn spawn_offset(&mut self) -> Vec3 {
+		if self.settings.spawn_radius == 0.0 {
+			// Keep the original seeded motion for point emitters.
+			return Vec3::ZERO;
+		}
+		let azimuth = self.random() * std::f32::consts::TAU;
+		// Uniform area requires radius proportional to the square root of the draw.
+		let radius = self.settings.spawn_radius * self.random().sqrt();
+		let (sin, cos) = azimuth.sin_cos();
+		Vec3::new(radius * cos, 0.0, radius * sin)
+	}
+
 	fn velocity(&mut self, rotation: Quat) -> Vec3 {
 		let azimuth = self.random() * std::f32::consts::TAU;
 		let min_cos = self.settings.spread_degrees.to_radians().cos();
 		let cos_angle = 1.0 - self.random() * (1.0 - min_cos);
 		let sin_angle = (1.0 - cos_angle * cos_angle).max(0.0).sqrt();
 		let (sin_azimuth, cos_azimuth) = azimuth.sin_cos();
-		let direction = Vec3::new(cos_azimuth * sin_angle, cos_angle, sin_azimuth * sin_angle);
+		let direction = Vec3::new(
+			cos_azimuth * sin_angle,
+			cos_angle * self.settings.emission_direction.axis_sign(),
+			sin_azimuth * sin_angle,
+		);
 		(rotation * direction) * self.settings.speed
 	}
 
@@ -160,6 +224,32 @@ impl ParticleBank {
 			.is_some_and(|emitter| !emitter.particles.is_empty()))
 	}
 
+	pub(crate) fn exclude_in_box(
+		&mut self,
+		key: &EntityKey,
+		center: [f32; 3],
+		half_extents: [f32; 3],
+	) -> Result<(), String> {
+		let volume = ExclusionBox::new(center, half_extents)?;
+		let emitter = self
+			.emitters
+			.get_mut(key)
+			.ok_or("Particle exclusion requires an enabled emitter on the script owner")?;
+		if emitter.settings.simulation_space != Some(ParticleSimulationSpace::World) {
+			return Err("Particle exclusion requires an emitter set to World space".into());
+		}
+		if emitter.exclusions.contains(&volume) {
+			return Ok(());
+		}
+		if emitter.exclusions.len() >= MAX_EXCLUSION_BOXES {
+			return Err(format!(
+				"Particle emitter exceeds {MAX_EXCLUSION_BOXES} exclusion boxes"
+			));
+		}
+		emitter.exclusions.push(volume);
+		Ok(())
+	}
+
 	pub(crate) fn needs_tick(&self) -> bool {
 		!self.retired.is_empty()
 			|| self.emitters.values().any(|emitter| {
@@ -195,6 +285,8 @@ impl ParticleBank {
 			return Ok(false);
 		}
 		let mut emitter = Emitter::new(&burst.settings);
+		// A one-shot burst has no owner frame and uses the original facing behavior.
+		emitter.settings.simulation_space = None;
 		emitter.particles.reserve_exact(count);
 		emitter.emit(count, origin, Quat::IDENTITY);
 		self.retired.push(emitter);
@@ -233,21 +325,37 @@ impl ParticleBank {
 		let mut rotations = BirthRotations::default();
 		for (key, emitter) in &mut self.emitters {
 			let births = emitter.accepted_births(fixed_hz, MAX_PARTICLES - active);
-			if births == 0 {
+			let follows_object =
+				emitter.settings.simulation_space == Some(ParticleSimulationSpace::Object);
+			if births == 0 && (!follows_object || emitter.particles.is_empty()) {
 				continue;
 			}
-			if let Some(index) = world.entity_index(key) {
-				let origin = world.world_matrices()[index].w_axis.truncate();
-				emitter.emit(births, origin, rotations.get(world, index));
-				active += births;
+			let Some(index) = world.entity_index(key) else {
+				continue;
+			};
+			let origin = world.world_matrices()[index].w_axis.truncate();
+			let previous_count = emitter.particles.len();
+			match emitter.settings.simulation_space {
+				Some(ParticleSimulationSpace::World) => {
+					emitter.emit(births, origin, Quat::IDENTITY);
+				}
+				Some(ParticleSimulationSpace::Object) => {
+					emitter.object_pose = Some(EmitterPose {
+						origin,
+						rotation: rotations.get(world, index),
+					});
+					emitter.emit(births, Vec3::ZERO, Quat::IDENTITY);
+				}
+				None => emitter.emit(births, origin, rotations.get(world, index)),
 			}
+			active += emitter.particles.len() - previous_count;
 		}
 		had_particles || active > 0
 	}
 }
 
-/// Cache shared ancestors within this birth step. Authored rotation keeps the cone
-/// circular even when an object or ancestor has a nonuniform or zero scale.
+/// Cache shared ancestors within this step. Authored rotation keeps the cone
+/// and spawn disc circular even when the object or an ancestor uses nonuniform scale.
 #[derive(Default)]
 struct BirthRotations {
 	resolved: HashMap<usize, Quat>,

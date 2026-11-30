@@ -12,6 +12,7 @@ fn snapshot(device: u64, closed: bool) -> MetricsSnapshot {
 		started_ms: 100,
 		updated_ms: 200 + device,
 		closed,
+		inventory_available: true,
 		inventory_truncated: false,
 		totals: ResourceTotals::default(),
 		frame: FrameMetrics::default(),

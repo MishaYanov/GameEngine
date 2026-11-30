@@ -128,6 +128,7 @@ fn event_descriptor() -> ScriptDescriptor {
 		key: "sensor".into(),
 		label: "Sensor".into(),
 		requires: engine_core::components::ScriptReferenceKind::TriggerCollider,
+		optional: false,
 	}];
 	desc
 }

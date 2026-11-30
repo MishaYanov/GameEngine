@@ -3,6 +3,8 @@ use bridge::viewport::{
 	SceneWarmingMode, SceneWarmingResultDto, WarmingCacheDto, WarmingCacheState,
 	WarmingLoadIdentityDto, WarmingSessionRowDto, WarmingViewportDto,
 };
+#[cfg(feature = "native-examples")]
+use native_game_examples::{castle_offense::VisorProgress, presentation::HelmetOverlay};
 use runtime::{particle_draw::ParticleDraw, scene::RenderVisibility};
 
 impl Worker {
@@ -134,6 +136,11 @@ impl Worker {
 						Some(session.render_document())
 					};
 					let game_camera = self.interaction.game_camera(workspace);
+					#[cfg(feature = "native-examples")]
+					let visor_amount = game_camera
+						.as_ref()
+						.and(session.play_progress::<VisorProgress>())
+						.map(VisorProgress::closed_amount);
 					let animation_preview = workspace.active_animation_preview();
 					let settings = &self.interaction.settings;
 					let editor_shading = (game_camera.is_none()
@@ -179,6 +186,8 @@ impl Worker {
 							None
 						},
 						game_camera,
+						#[cfg(feature = "native-examples")]
+						visor_amount,
 						editor_shading,
 						marked_entities,
 						revision,
@@ -209,6 +218,8 @@ impl Worker {
 			mut document,
 			game_camera,
 			authored_ui,
+			#[cfg(feature = "native-examples")]
+			visor_amount,
 			editor_shading,
 			marked_entities,
 			revision,
@@ -409,8 +420,11 @@ impl Worker {
 			self.gpu = Some(GpuState {
 				scene,
 				prop_preview: None,
+				edit_regions: None,
 				particle_draw: None,
 				authored_ui: Default::default(),
+				#[cfg(feature = "native-examples")]
+				helmet_overlay: None,
 				assets: ManuallyDrop::new(assets),
 				renderer,
 				asset_root,
@@ -595,7 +609,7 @@ impl Worker {
 				None,
 			)
 		};
-		let visuals = if game_rect.is_some() {
+		let mut visuals = if game_rect.is_some() {
 			Default::default()
 		} else {
 			let workspace = self
@@ -608,6 +622,14 @@ impl Worker {
 				self.dpi,
 			)?
 		};
+		let edit_region_visible = editor_shading.is_some()
+			&& gpu
+			.edit_regions
+			.as_ref()
+			.is_some_and(|preview| preview.matches(generation, scene_id.as_ref()));
+		if let Some(preview) = gpu.edit_regions.as_ref().filter(|_| edit_region_visible) {
+			preview.append_boundaries(&mut visuals, self.interaction.camera.pivot.y);
+		}
 		gpu.renderer.set_editor_visuals(&visuals)?;
 		Scene::configure_sky(
 			&mut gpu.renderer,
@@ -632,18 +654,60 @@ impl Worker {
 		} else {
 			gpu.authored_ui.hide();
 		}
-		let (mut objects, _) = if let Some(camera) = game_camera {
-			let shared = self.shared.lock().map_err(|_| "Editor document lock is poisoned")?;
-			let lods = shared.as_ref().into_iter().flat_map(|workspace| {
-				let session = workspace.backend.session();
-				session.project().world_lods.iter().filter(move |lod| session.play_scene_id() == Some(&lod.world))
-			}).cloned().collect::<Vec<_>>();
+		let (mut objects, _) = if let Some(camera) = &game_camera {
+			let shared = self
+				.shared
+				.lock()
+				.map_err(|_| "Editor document lock is poisoned")?;
+			let lods = shared
+				.as_ref()
+				.into_iter()
+				.flat_map(|workspace| {
+					let session = workspace.backend.session();
+					session
+						.project()
+						.world_lods
+						.iter()
+						.filter(move |lod| session.play_scene_id() == Some(&lod.world))
+				})
+				.cloned()
+				.collect::<Vec<_>>();
+			let resident = shared.as_ref().map_or_else(Vec::new, |workspace| {
+				workspace.backend.session().resident_regions()
+			});
 			drop(shared);
-			gpu.scene.try_render_view(&visibility, &[], &lods, camera.position)?
+			gpu.scene
+				.try_render_world_view(&visibility, &[], &lods, camera.position, &resident)?
 		} else {
-			gpu.scene.try_render_view(&visibility, &marked_entities, std::iter::empty(), [0.0; 3])?
+			gpu.scene.try_render_view(
+				&visibility,
+				&marked_entities,
+				std::iter::empty(),
+				[0.0; 3],
+			)?
 		};
+		if let Some(preview) = gpu.edit_regions.as_ref().filter(|_| edit_region_visible) {
+			for neighbor in preview.scenes() {
+				if let Ok((nearby_objects, _)) =
+					neighbor.try_render_view(&visibility, &[], std::iter::empty(), [0.0; 3])
+				{
+					if objects.len() + nearby_objects.len()
+						<= runtime::scene::MAX_SCENE_RENDER_OBJECTS
+					{
+						objects.extend(nearby_objects);
+					}
+				}
+			}
+		}
 		objects.extend(gpu.particle_draw.iter().flat_map(ParticleDraw::objects));
+		#[cfg(feature = "native-examples")]
+		if let (Some(amount), Some(camera)) = (visor_amount, &game_camera) {
+			let light = gpu
+				.renderer
+				.aperture_light(camera.position, camera.target());
+			HelmetOverlay::prepare(&mut gpu.helmet_overlay, &gpu.renderer, amount, light)?;
+			objects.extend(gpu.helmet_overlay.iter().flat_map(HelmetOverlay::objects));
+		}
 		objects.extend(gpu.authored_ui.objects());
 		let frame_status = match (game_rect, editor_shading) {
 			(Some(rect), _) => gpu

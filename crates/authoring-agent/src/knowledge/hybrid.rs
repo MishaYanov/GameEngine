@@ -22,7 +22,12 @@ pub fn hybrid_search(
 	if limit == 0 || query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
 		return Vec::new();
 	}
-	let lexical = lexical_rank(index, scope, query);
+	let lexical_limit = if provider.is_some() {
+		MAX_VECTOR_CANDIDATES
+	} else {
+		limit
+	};
+	let lexical = lexical_rank(index, scope, query, lexical_limit);
 	let semantic =
 		provider.and_then(|provider| semantic_rank(index, scope, query, &lexical, provider, cache));
 	let Some(semantic) = semantic.filter(|rank| !rank.is_empty()) else {

@@ -376,8 +376,12 @@ impl CommandFactory {
 				validate_name(name, 1024)?;
 
 				match target {
-					SceneBindingTarget::Assign { key } => {
+					SceneBindingTarget::Assign { key } => validate_key(key)?,
+					SceneBindingTarget::AssignNew { key } => {
 						validate_key(key)?;
+						if !crate::components::ScriptReference::valid_scene_binding_name(name) {
+							return Err("Script ID requires 1–64 ASCII letters, digits, hyphens or underscores".into());
+						}
 					}
 					SceneBindingTarget::Clear {} => {}
 				}

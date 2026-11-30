@@ -473,8 +473,7 @@ impl EditorWorkspace {
 		let prefab = self
 			.backend
 			.session()
-			.export_prefab_with_slots_at(reference_slots, pivot)?
-			.into_component_source()?;
+			.export_component_prefab_with_slots_at(reference_slots, pivot)?;
 		prefab.validate_linked_player_components()?;
 		let prepared =
 			runtime::assets::project_assets::prepare_prefab(&self.asset_root, path, &prefab)?;

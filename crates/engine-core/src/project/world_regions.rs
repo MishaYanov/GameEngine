@@ -49,6 +49,8 @@ pub struct WorldRegion {
 }
 
 impl WorldRegion {
+	pub const MAX_ENTITIES: usize = MAX_CELL_ENTITIES;
+
 	fn validate(&self) -> Result<(), String> {
 		self.bounds.validate()?;
 		if !self.preload_distance.is_finite()
@@ -122,13 +124,57 @@ impl WorldRegion {
 #[serde(deny_unknown_fields)]
 pub struct WorldLod {
 	pub world: SceneId,
-	pub detail: EntityKey,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub detail: Option<EntityKey>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub canopy: Option<WorldCanopySource>,
 	pub proxy: EntityKey,
 	pub anchor: [f32; 3],
 	pub detail_distance: f32,
 }
 
+/// Provenance for a generated whole-region canopy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldCanopySource {
+	pub scene: SceneId,
+	pub source_sha256: String,
+	pub generator_version: u32,
+}
+
+impl WorldCanopySource {
+	pub fn status_against(&self, candidate: &Self) -> &'static str {
+		if self == candidate {
+			"current"
+		} else {
+			"stale"
+		}
+	}
+
+	pub fn validate(&self) -> Result<(), String> {
+		if self.generator_version == 0
+			|| self.source_sha256.len() != 64
+			|| !self
+			.source_sha256
+			.bytes()
+			.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+		{
+			return Err(
+				"World canopy provenance must use a version and lowercase SHA-256 hash".into(),
+			);
+		}
+		Ok(())
+	}
+}
+
 impl WorldLod {
+	/// Cell proxies stay visible until their owning region is resident.
+	pub fn canopy_hidden(&self, resident_regions: &[SceneId]) -> bool {
+		self.canopy
+			.as_ref()
+			.is_some_and(|source| resident_regions.contains(&source.scene))
+	}
+
 	pub fn prefer_detail(&self, eye: [f32; 3]) -> bool {
 		let offset = glam::Vec3::from_array(eye) - glam::Vec3::from_array(self.anchor);
 		offset.length_squared() <= self.detail_distance * self.detail_distance
@@ -141,17 +187,41 @@ impl ProjectData {
 			return Err("Project exceeds 256 world detail pairs".into());
 		}
 		let mut seen = HashSet::new();
+		let mut canopy_cells = HashSet::new();
 		for lod in &self.world_lods {
 			if self.regions_for(&lod.world).next().is_none() {
 				return Err("World detail requires a registered streamed world".into());
 			}
-			lod.detail.validate()?;
+			match (&lod.detail, &lod.canopy) {
+				(Some(detail), None) => {
+					detail.validate()?;
+					if !seen.insert((&lod.world, detail)) {
+						return Err("World detail entity keys must be distinct".into());
+					}
+				}
+				(None, Some(source)) => {
+					source.validate()?;
+					if !self
+						.regions_for(&lod.world)
+						.any(|region| region.scene == source.scene)
+						|| !canopy_cells.insert(&source.scene)
+					{
+						return Err(
+							"A canopy must have one unique cell in its persistent world".into()
+						);
+					}
+				}
+				_ => {
+					return Err(
+						"A world proxy needs exactly one detail object or one canopy cell".into(),
+					);
+				}
+			}
 			lod.proxy.validate()?;
 			if !lod.anchor.into_iter().all(f32::is_finite)
 				|| !lod.detail_distance.is_finite()
 				|| lod.detail_distance <= 0.
 				|| lod.detail_distance > 1.0e7
-				|| !seen.insert((&lod.world, &lod.detail))
 				|| !seen.insert((&lod.world, &lod.proxy))
 			{
 				return Err("World detail needs distinct entity keys, a finite anchor, and a positive distance".into());
@@ -225,6 +295,34 @@ impl ProjectData {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn canopy_visibility_uses_cell_residency_without_a_designated_tree() {
+		let legacy: WorldLod = serde_json::from_value(serde_json::json!({
+			"world": "forest", "detail": "tree", "proxy": "silhouette",
+			"anchor": [0, 0, 0], "detail_distance": 128
+		}))
+			.unwrap();
+		assert_eq!(legacy.detail.as_ref().unwrap().as_str(), "tree");
+		assert!(legacy.canopy.is_none());
+
+		let cell = SceneId::new("west").unwrap();
+		let proxy = WorldLod {
+			detail: None,
+			canopy: Some(WorldCanopySource {
+				scene: cell.clone(),
+				source_sha256: "a".repeat(64),
+				generator_version: 1,
+			}),
+			..legacy
+		};
+		assert!(!proxy.canopy_hidden(&[]));
+		assert!(!proxy.canopy_hidden(&[SceneId::new("east").unwrap()]));
+		assert!(proxy.canopy_hidden(&[cell]));
+		let json = serde_json::to_value(&proxy).unwrap();
+		assert!(json.get("detail").is_none());
+		assert_eq!(serde_json::from_value::<WorldLod>(json).unwrap(), proxy);
+	}
 
 	#[test]
 	fn distance_measures_the_nearest_face_in_world_coordinates() {

@@ -5,11 +5,21 @@ impl EditorSession {
 	pub(super) fn start_play(&mut self) -> Result<(), String> {
 		self.require_edit()?;
 		self.require_no_transaction()?;
+		let run = self.prepare_play(self.active_scene_id.clone(), Arc::clone(&self.data))?;
+		self.install_play(run);
+		Ok(())
+	}
+
+	pub(super) fn prepare_play(
+		&self,
+		scene: SceneId,
+		document: Arc<SceneData>,
+	) -> Result<GameSession, String> {
 		let factory = (self.module_resolver)(&self.project)?;
 		let mut run = GameSession::with_factory_for_scene(
 			Arc::clone(&self.project),
-			self.active_scene_id.clone(),
-			Arc::clone(&self.data),
+			scene,
+			document,
 			factory,
 		)?;
 		if let Some(resolver) = &self.animation_resolver {
@@ -28,11 +38,14 @@ impl EditorSession {
 			run.set_control_graph_resolver(Arc::clone(resolver))?;
 		}
 		run.active().require_control_graph_ready()?;
+		Ok(run)
+	}
+
+	pub(super) fn install_play(&mut self, run: GameSession) {
 		self.play = Some(run);
 		self.scene_revision += 1;
 		self.bump();
 		engine_logger::info!(target: "engine_core::play", "Play started: revision={}", self.revision);
-		Ok(())
 	}
 
 	pub(super) fn stop_play(&mut self) {
@@ -227,7 +240,10 @@ impl EditorSession {
 		self.play.as_ref().map(GameSession::run_id)
 	}
 
-	pub fn play_ui_value(&self, binding: &crate::ui_document::UiBinding) -> Option<crate::ui_document::UiValue> {
+	pub fn play_ui_value(
+		&self,
+		binding: &crate::ui_document::UiBinding,
+	) -> Option<crate::ui_document::UiValue> {
 		self.play.as_ref()?.ui_value(binding)
 	}
 	pub fn play_progress<P: GameProgress>(&self) -> Option<&P> {
@@ -272,6 +288,10 @@ impl EditorSession {
 			.ok_or("Play mode is not active")?
 			.prepare_restored_game(scene_id, document, progress)
 	}
+	pub(crate) fn play_simulation(&self) -> Option<&crate::simulation_session::SimulationSession> {
+		self.play.as_ref().map(GameSession::active)
+	}
+
 	pub fn play_scene_id(&self) -> Option<&SceneId> {
 		self.play.as_ref().map(|play| play.active().scene_id())
 	}
@@ -280,14 +300,24 @@ impl EditorSession {
 		self.play.as_ref()?.pending_scene()
 	}
 
-	pub(super) fn test_manual_scene_route(&mut self, route: &crate::project::SceneRouteId) -> Result<(), String> {
+	pub(super) fn test_manual_scene_route(
+		&mut self,
+		route: &crate::project::SceneRouteId,
+	) -> Result<(), String> {
 		self.require_no_transaction()?;
-		if !self.project.scene_routes.iter().any(|candidate| &candidate.id == route
-			&& matches!(candidate.activate, crate::project::SceneRouteActivation::Manual))
-		{
+		if !self.project.scene_routes.iter().any(|candidate| {
+			&candidate.id == route
+				&& matches!(
+					candidate.activate,
+					crate::project::SceneRouteActivation::Manual
+				)
+		}) {
 			return Err("Select a manual route to test in Play".into());
 		}
-		self.play.as_mut().ok_or("Start Play before testing a scene route")?.request_route(route)?;
+		self.play
+			.as_mut()
+			.ok_or("Start Play before testing a scene route")?
+			.request_route(route)?;
 		self.bump();
 		Ok(())
 	}
@@ -311,7 +341,9 @@ impl EditorSession {
 	}
 
 	pub fn skip_play_sequence(&mut self) -> bool {
-		self.play.as_mut().is_some_and(|play| play.active_mut().skip_sequence())
+		self.play
+			.as_mut()
+			.is_some_and(|play| play.active_mut().skip_sequence())
 	}
 
 	pub fn pending_scene_transition(&self) -> Option<&crate::game_session::SceneTransitionAttempt> {

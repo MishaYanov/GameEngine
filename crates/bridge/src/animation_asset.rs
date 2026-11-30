@@ -1,12 +1,12 @@
 //! Shared bounded GLB animation decoding for editor, native player, compiler and headless.
 use crate::asset_io::{contained_file, read_bounded};
 use engine_core::{
-	SceneData,
 	animation::{
-		AnimationAsset, AnimationSourceRef, MAX_ANIMATION_BYTES, MAX_ANIMATION_INSTANCES,
-		PreparedAnimationBindings,
+		AnimationAsset, AnimationSourceRef, PreparedAnimationBindings, MAX_ANIMATION_BYTES,
+		MAX_ANIMATION_INSTANCES,
 	},
 	asset_catalog::{AssetCatalog, AssetId, AssetKind, CATALOG_FILE, MAX_CATALOG_BYTES},
+	SceneData,
 };
 use serde::Serialize;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
@@ -110,13 +110,20 @@ pub fn inspect(root: &Path, id: &AssetId) -> Result<AnimationMetadata, String> {
 }
 pub fn load(root: &Path, source: &AnimationSourceRef) -> Result<Arc<AnimationAsset>, String> {
 	let (root, catalog) = root_and_catalog(root)?;
+	load_from_catalog(&root, &catalog, source)
+}
+fn load_from_catalog(
+	root: &Path,
+	catalog: &AssetCatalog,
+	source: &AnimationSourceRef,
+) -> Result<Arc<AnimationAsset>, String> {
 	let entry = catalog
 		.by_id(&source.asset_id)
 		.ok_or("Animation asset ID is missing from catalog")?;
 	if entry.kind != AssetKind::Model {
 		return Err("Animation requires a model asset".into());
 	}
-	let asset = load_path(&root, &entry.path)?;
+	let asset = load_path(root, &entry.path)?;
 	if (source.character.is_some() || asset.source_sha256 != source.expected_sha256)
 		&& asset.source_sha256 != entry.fingerprint
 	{
@@ -169,7 +176,7 @@ pub fn prepare_scene_with_pins(
 	{
 		return Ok(bindings);
 	}
-	let (_, catalog) = root_and_catalog(root)?;
+	let (root, catalog) = root_and_catalog(root)?;
 	let mut retained = 0usize;
 	for entity in &scene.entities {
 		let Some(source) = skinned_source(entity) else {
@@ -231,7 +238,7 @@ pub fn prepare_scene_with_pins(
 					.filter(|asset| &asset.source_sha256 == revision)
 				{
 					Some(asset) => asset.clone(),
-					None => load(root, &s.source)?,
+					None => load_from_catalog(&root, &catalog, &s.source)?,
 				};
 				retained = retained
 					.checked_add(asset.retained_bytes())

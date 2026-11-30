@@ -2,6 +2,25 @@ use super::*;
 use crate::input::GamepadSample;
 
 impl Engine {
+	/// Start a temporary run from a native-validated ground position.
+	pub fn start_play_from_here(
+		&mut self,
+		expected_revision: u64,
+		world: crate::scene_catalog::SceneId,
+		position: [f32; 3],
+		heading_radians: Option<f32>,
+	) -> Result<CommandReceipt, BackendError> {
+		if expected_revision != self.session.revision() {
+			return Err(self.error(
+				BackendErrorCode::Conflict,
+				"Play From Here belongs to a previous Editor revision",
+			));
+		}
+		self.mutate_session(|session| {
+			session.start_play_from_here(world, position, heading_radians)
+		})
+	}
+
 	pub fn camera_replay_state(
 		&self,
 	) -> Result<Option<crate::camera_replay::CameraReplayProjection>, String> {

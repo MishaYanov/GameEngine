@@ -34,6 +34,7 @@ export function scriptSettings(
     targets: readonly ComponentTarget[],
     previous?: ScriptSettings,
     slots: readonly string[] = [],
+    bindings: Readonly<Record<string, string>> = {},
 ): ScriptSettings {
     const descriptor = descriptors.find(script => script.id === draft.id);
     if (!descriptor) {
@@ -45,7 +46,7 @@ export function scriptSettings(
     }
     const properties: Record<string, ScriptProperty> = Object.create(null);
     for (const field of descriptor.fields) {
-        const raw = draft.properties[field.key] ?? field.default;
+        const raw = Object.hasOwn(draft.properties, field.key) ? draft.properties[field.key] : field.default;
         if (field.kind === 'number') {
             const value = parseF32(String(raw));
             if (value === null || value < field.min || value > field.max) {
@@ -59,11 +60,18 @@ export function scriptSettings(
     }
     const references: Record<string, ScriptReference> = Object.create(null);
     for (const field of descriptor.references) {
-        const reference = draft.references[field.key];
+        const reference = Object.hasOwn(draft.references, field.key) ? draft.references[field.key] : undefined;
+        if (!reference && field.optional) continue;
+        const bound = reference && 'scene_binding' in reference && Object.hasOwn(bindings, reference.scene_binding)
+            ? bindings[reference.scene_binding] : undefined;
         const compatible = reference && ('slot' in reference
             ? slots.includes(reference.slot)
-            : targets.some(target => target.key === reference.entity && servesScriptReference(target, field.requires)));
-        if (!compatible) {
+            : 'entity' in reference
+                ? targets.some(target => target.key === reference.entity && servesScriptReference(target, field.requires))
+                : bound === undefined
+                    ? field.optional === true && /^[A-Za-z0-9_-]{1,64}$/.test(reference.scene_binding)
+                    : targets.some(target => target.key === bound && servesScriptReference(target, field.requires)));
+        if (!reference || !compatible) {
             throw new Error('Choose a compatible ' + field.label + '.');
         }
         references[field.key] = reference;

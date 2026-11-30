@@ -2,14 +2,20 @@ import {computed, effect, inject, Injectable, signal} from '@angular/core';
 import type {EditorSnapshot, ParticleEmitterComponent, SceneEntity} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
-import {type InspectorSubject, inspectorAddressKey, linkedInspectorRoot, linkedInspectorSubject, sceneInspectorSubject} from '../inspector-panel/inspector-subject';
+import {
+    inspectorAddressKey,
+    type InspectorSubject,
+    linkedInspectorRoot,
+    linkedInspectorSubject,
+    sceneInspectorSubject
+} from '../inspector-panel/inspector-subject';
 import {ScopedPaneRequests} from '../scoped-pane-request';
 import {DEFAULT_PARTICLE_EMITTER} from '../../../../core/editor/particle-emitter.models';
 import {SceneEditingService} from '../scene-editing.service';
 import {
     draftFromSettings,
-    type ParticleDraft,
     PARTICLE_PRESETS,
+    type ParticleDraft,
     particlePresetLabel,
     sameParticleSettings,
     settingsFromDraft,
@@ -171,8 +177,10 @@ export class ParticleDesignerSession {
         if (this.pending()) return;
         const preset = PARTICLE_PRESETS.find(item => item.label === label);
         if (preset) {
-            const {sprite_asset_id, linger_on_despawn} = this.draft();
-            this.setDraft({...preset.settings, ...(sprite_asset_id ? {sprite_asset_id} : {}), linger_on_despawn});
+            const {sprite_asset_id, linger_on_despawn, spawn, motion} = this.draft();
+            this.exactColor.set(preset.settings.color);
+            const draft = draftFromSettings(preset.settings);
+            this.draft.set({...draft, sprite_asset_id, linger_on_despawn, spawn, motion});
         }
     }
 

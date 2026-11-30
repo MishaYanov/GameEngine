@@ -109,6 +109,7 @@ mod authoring {
 		assert!(project_path("src", root).is_err());
 	}
 
+	#[cfg(feature = "native-examples")]
 	#[test]
 	fn new_authoring_project_contains_editable_starter_data_without_a_player() {
 		let fixture = AssetFixture::new();
@@ -118,7 +119,7 @@ mod authoring {
 		assert_eq!(project.name, "Authoring Demo");
 		assert_eq!(
 			project.gameplay_module.as_deref(),
-			Some(gameplay_catalog::CINDER_OATH_ID)
+			Some(native_game_examples::CINDER_OATH_ID)
 		);
 		let prepared = prepare_project(&project, &project_path.join("assets")).unwrap();
 		assert!(prepared.asset_count() > 0);

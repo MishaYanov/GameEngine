@@ -9,7 +9,7 @@ use crate::{
 	EntityKey,
 	components::{
 		ComponentId, ParticleBurstSettings, ScriptComponent, ScriptDescriptor, ScriptIssue,
-		ScriptReference, ScriptReferenceKind, ScriptSettings,
+		ScriptReferenceKind, ScriptSettings,
 	},
 	runtime_lifecycle::{RuntimeEntityHandle, RuntimeLifecycle},
 	scene_data::{EntityData, TransformData},
@@ -180,6 +180,18 @@ pub struct ObjectScriptCommands<'a, 'actions> {
 }
 
 impl ObjectScriptCommands<'_, '_> {
+	/// Set the attachment owner's local position, preserving rotation and scale.
+	pub fn set_local_position(&mut self, position: [f32; 3]) -> Result<(), String> {
+		if !self.write_owner_transform || !position.iter().all(|value| value.is_finite()) {
+			return Err("Script cannot write this local position".into());
+		}
+		self.context.lifecycle.validate_handle(self.context.owner)?;
+		self.actions.push(SimulationAction::SetLocalPosition {
+			entity: self.context.owner.key.clone(),
+			position,
+		})
+	}
+
 	/// Allocate a validated transform action for this attachment's owner.
 	pub fn set_local_yaw(&mut self, radians: f32) -> Result<(), String> {
 		if !self.write_owner_transform || !radians.is_finite() {
@@ -189,6 +201,20 @@ impl ObjectScriptCommands<'_, '_> {
 		self.actions.push(SimulationAction::SetLocalYaw {
 			entity: self.context.owner.key.clone(),
 			radians,
+		})
+	}
+
+	/// Add a scene-space exclusion to the attachment owner's enabled emitter.
+	pub fn exclude_particles_in_box(
+		&mut self,
+		center: [f32; 3],
+		half_extents: [f32; 3],
+	) -> Result<(), String> {
+		self.context.lifecycle.validate_handle(self.context.owner)?;
+		self.actions.push(SimulationAction::ExcludeParticlesInBox {
+			target: self.context.owner.clone(),
+			center,
+			half_extents,
 		})
 	}
 
@@ -262,15 +288,21 @@ impl Instance {
 					.entity_index(key)
 					.map(|index| &world.data().entities[index])
 			},
+			&world.data().bindings,
 			|_| false,
 		)?;
 		let invalid = |message: &str| ScriptIssue::InvalidConfiguration(message.into());
 		let mut references = BTreeMap::new();
 		let mut sensors = BTreeSet::new();
 		for field in &descriptor.references {
-			let reference = &attachment.settings.references[&field.key];
-			let ScriptReference::Entity { entity: target } = reference else {
-				return Err(invalid("Script reference must be bound to an entity"));
+			let Some(target) = attachment
+				.settings
+				.references
+				.get(&field.key)
+				.and_then(|reference| reference.target_key(&world.data().bindings))
+			else {
+				// Required unresolved references were rejected by the attachment validator.
+				continue;
 			};
 			let handle = lifecycle
 				.handle(target)

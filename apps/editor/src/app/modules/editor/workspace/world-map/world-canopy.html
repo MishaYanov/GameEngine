@@ -1,0 +1,35 @@
+<section aria-label="Distant canopy">
+    <strong>Distant Canopy</strong>
+    @if (selected(); as canopy) {
+        <span [class.stale]="canopy.state === 'stale'" class="status">
+            @switch (canopy.state) {
+                @case ('missing') {
+                    No generated canopy
+                }
+                @case ('stale') {
+                    Needs rebuild
+                }
+                @case ('current') {
+                    Up to date
+                }
+            }
+            · {{ canopy.placement_count }} painted plants
+        </span>
+        @if (worldId() === activeSceneId()) {
+            <button (click)="rebuild()" [disabled]="!canEdit() || pending() !== null ||
+                canopy.state === 'current' || (canopy.state === 'missing' && canopy.placement_count === 0)"
+                    type="button">
+                Rebuild Distant Canopy
+            </button>
+        } @else {
+            <button (click)="openWorld.emit(worldId())" [disabled]="!canOpen()" type="button">Open World to Rebuild
+            </button>
+        }
+    }
+    @if (pending(); as task) {
+        <span role="status">{{ task === 'rebuild' ? 'Rebuilding canopy…' : 'Checking canopy…' }}</span>
+    }
+    @if (error(); as message) {
+        <span class="error" role="alert">{{ message }}</span>
+    }
+</section>

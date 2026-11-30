@@ -34,6 +34,12 @@ pub enum SimulationAction {
 		parent: Option<RuntimeEntityHandle>,
 		mode: RuntimeReparentMode,
 	},
+	/// Block particles from one live world-space emitter in a static scene box.
+	ExcludeParticlesInBox {
+		target: RuntimeEntityHandle,
+		center: [f32; 3],
+		half_extents: [f32; 3],
+	},
 	/// Turn one live emitter on or off, discarding existing particles when disabled.
 	SetParticleEmitterEnabled {
 		target: RuntimeEntityHandle,
@@ -65,6 +71,10 @@ pub enum SimulationAction {
 	SetTransform {
 		entity: EntityKey,
 		transform: TransformData,
+	},
+	SetLocalPosition {
+		entity: EntityKey,
+		position: [f32; 3],
 	},
 	SetLocalYaw {
 		entity: EntityKey,

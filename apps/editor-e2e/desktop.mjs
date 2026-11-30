@@ -197,9 +197,11 @@ export async function withEditor(name, action, {environment = {}, openSample = t
     const project = join(root, 'project');
     const paths = Object.fromEntries(['appdata', 'local', 'temp', 'webview', 'config', 'logs'].map(key => [key, join(root, key)]));
     await Promise.all(Object.values(paths).map(path => mkdir(path)));
-    await cp(join(packageRoot, 'release', 'samples', 'cinder-oath'), project, {
-        recursive: true, force: false, errorOnExist: true,
-    });
+    if (openSample) {
+        await cp(join(packageRoot, 'release', 'samples', 'cinder-oath'), project, {
+            recursive: true, force: false, errorOnExist: true,
+        });
+    }
 
     const port = await allocatePort();
     const child = spawn(executable, [], {

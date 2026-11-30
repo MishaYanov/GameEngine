@@ -2,6 +2,7 @@
 
 use crate::player_controls::FeedbackMix;
 use bridge::{feedback_audio::FeedbackBus, project_audio::ProjectAudio};
+#[cfg(feature = "native-examples")]
 use gameplay_catalog::cinder_oath::{CinderProgress, Phase};
 #[cfg(windows)]
 use std::time::Duration;
@@ -52,13 +53,17 @@ impl CombatCue {
 		match self {
 			Self::Swing => "Sword swing",
 			Self::Hit => "Sword impact",
+			#[cfg(feature = "native-examples")]
 			Self::Hurt => "Hit by the Warden",
+			#[cfg(not(feature = "native-examples"))]
+			Self::Hurt => "Damage taken",
 			Self::Victory => "Victory",
 			Self::Defeat => "Defeat",
 		}
 	}
 }
 
+#[cfg(feature = "native-examples")]
 #[derive(Clone, Copy)]
 pub(super) struct CombatSound {
 	phase: Phase,
@@ -67,6 +72,7 @@ pub(super) struct CombatSound {
 	player_hits: u32,
 }
 
+#[cfg(feature = "native-examples")]
 impl From<&CinderProgress> for CombatSound {
 	fn from(progress: &CinderProgress) -> Self {
 		Self {
@@ -78,6 +84,7 @@ impl From<&CinderProgress> for CombatSound {
 	}
 }
 
+#[cfg(feature = "native-examples")]
 impl CombatSound {
 	fn cue(self, after: Self) -> Option<CombatCue> {
 		if self.phase != after.phase {
@@ -169,6 +176,7 @@ impl ProjectSound {
 		let _ = (playing, gain, authored_music);
 	}
 
+	#[cfg(feature = "native-examples")]
 	pub(super) fn emit_combat_change(
 		&mut self,
 		prior: CombatSound,
@@ -322,6 +330,7 @@ mod winmm {
 		playback: Playback,
 		music_gain: Option<u8>,
 		music: OutputLane,
+		#[cfg(feature = "native-examples")]
 		effect: OutputLane,
 		pub(super) preview: OutputLane,
 	}
@@ -332,6 +341,7 @@ mod winmm {
 				playback: Playback::default(),
 				music_gain: None,
 				music: OutputLane::new("soundtrack", false),
+				#[cfg(feature = "native-examples")]
 				effect: OutputLane::new("sound effects", false),
 				preview: OutputLane::new("audio-check preview", true),
 			}
@@ -376,6 +386,7 @@ mod winmm {
 			}
 		}
 
+		#[cfg(feature = "native-examples")]
 		pub(super) fn emit(&mut self, id: &str, samples: &[u8], gain: u8) {
 			if self.playback.audible() && gain > 0 && self.effect.play(samples, gain, false) {
 				engine_logger::debug!("Project combat sound dispatched: {id}");
@@ -391,6 +402,7 @@ mod winmm {
 		}
 
 		pub(super) fn stop_effect(&mut self) {
+			#[cfg(feature = "native-examples")]
 			self.effect.with_output(WaveOutput::stop);
 		}
 	}
@@ -471,6 +483,7 @@ mod winmm {
 			assert_eq!(&*scaled_pcm(&input, 50), &half);
 		}
 
+		#[cfg(feature = "native-examples")]
 		#[test]
 		#[ignore = "requires an available Windows waveform output device"]
 		fn driver_accepts_a_loop_and_one_shot_on_separate_outputs() {
@@ -491,6 +504,7 @@ mod winmm {
 			music.stop().unwrap();
 		}
 
+		#[cfg(feature = "native-examples")]
 		#[test]
 		#[ignore = "requires an available Windows waveform output device"]
 		fn preview_event_reports_completion_and_can_be_reused_after_cancel() {
@@ -517,7 +531,7 @@ mod winmm {
 	}
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native-examples"))]
 mod tests {
 	use super::*;
 

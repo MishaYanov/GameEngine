@@ -4,19 +4,21 @@ mod behavior;
 mod physics_layers;
 mod region_navigation;
 mod scene_flow;
+mod world_grid;
 mod world_regions;
+use crate::project_format::SizeBudget;
+pub use behavior::{
+	BehaviorDefinition, BehaviorSettings, BehaviorSpace, BehaviorSpec, ResolvedBehavior,
+	SceneBehavior,
+};
 pub use region_navigation::{RegionNavigationStep, RegionNavigator, RegionPath};
 pub use scene_flow::{
 	MAX_SCENE_ROUTES, SceneRoute, SceneRouteActivation, SceneRouteCondition, SceneRouteId,
 	SceneRoutePreload,
 };
-use crate::project_format::SizeBudget;
-pub use world_regions::{RegionBounds, WorldLod, WorldRegion};
-pub use behavior::{
-	BehaviorDefinition, BehaviorSettings, BehaviorSpace, BehaviorSpec, ResolvedBehavior,
-	SceneBehavior,
-};
 use std::collections::{HashMap, HashSet};
+pub use world_grid::{WorldGridCell, WorldGridDraft, WorldGridPreview};
+pub use world_regions::{RegionBounds, WorldCanopySource, WorldLod, WorldRegion};
 
 pub(crate) use physics_layers::validate_required_physics_contacts;
 pub use physics_layers::{COLLISION_LAYER_COUNT, PhysicsLayer, PhysicsLayers};
@@ -103,7 +105,10 @@ pub struct ProjectData {
 	pub gameplay_settings: Option<serde_json::Value>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub scene_routes: Vec<SceneRoute>,
-	#[serde(default, skip_serializing_if = "crate::sequence::SequenceLibrary::is_empty")]
+	#[serde(
+		default,
+		skip_serializing_if = "crate::sequence::SequenceLibrary::is_empty"
+	)]
 	pub sequences: crate::sequence::SequenceLibrary,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub world_regions: Vec<WorldRegion>,

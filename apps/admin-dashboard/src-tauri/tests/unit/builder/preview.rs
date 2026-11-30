@@ -238,7 +238,15 @@ fn template_preview_includes_game_assets_and_excludes_historical_demos() {
 	assert!(paths.contains(&"projects/cinder-oath/assets/scene.json"));
 	assert!(paths.contains(&"projects/cinder-oath/assets/prefabs/robot.json"));
 	assert!(paths.contains(&"projects/cinder-oath/assets/soundtrack.wav"));
-	assert!(paths.contains(&"crates/cinder-oath-gameplay/Cargo.toml"));
+	for (folder, _) in EXAMPLE_AND_SCRIPT_PACKAGES {
+		for filename in ["Cargo.toml", "src/lib.rs"] {
+			let path = format!("{folder}/{filename}");
+			assert!(
+				paths.contains(&path.as_str()),
+				"missing template input {path}"
+			);
+		}
+	}
 	assert!(
 		!paths
 			.iter()

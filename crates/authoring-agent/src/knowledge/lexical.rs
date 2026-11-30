@@ -37,9 +37,8 @@ pub fn lexical_search(
 	query: &str,
 	limit: usize,
 ) -> Vec<ReferenceHit> {
-	lexical_rank(index, scope, query)
+	lexical_rank(index, scope, query, limit.min(MAX_RESULTS))
 		.into_iter()
-		.take(limit.min(MAX_RESULTS))
 		.map(cite)
 		.collect()
 }
@@ -88,9 +87,10 @@ pub(super) fn lexical_rank<'a>(
 	index: &'a KnowledgeIndex,
 	scope: &SearchScope,
 	query: &str,
+	limit: usize,
 ) -> Vec<&'a KnowledgeChunk> {
 	let query = query.trim();
-	if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+	if limit == 0 || query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
 		return Vec::new();
 	}
 	let normalized = query.to_lowercase();
@@ -101,7 +101,8 @@ pub(super) fn lexical_rank<'a>(
 
 	let mut ranked: Vec<_> = index
 		.chunks(scope)
-		.filter_map(|chunk| {
+		.enumerate()
+		.filter_map(|(ordinal, chunk)| {
 			let name = chunk.citation.source_id.to_lowercase();
 			let heading = chunk.citation.heading.to_lowercase();
 			let text = chunk.text.to_lowercase();
@@ -111,12 +112,20 @@ pub(super) fn lexical_rank<'a>(
 			let exact = 2 * usize::from(heading.contains(&normalized))
 				+ usize::from(text.contains(&normalized));
 			let score = weights + exact;
-			(score > 0).then_some((score, chunk))
+			(score > 0).then_some((score, ordinal, chunk))
 		})
 		.collect();
-	// Preserve the index's deterministic corpus, source ID and ordinal order on a tie.
-	ranked.sort_by_key(|row| std::cmp::Reverse(row.0));
-	ranked.into_iter().map(|(_, chunk)| chunk).collect()
+	// Include index order in the key so selecting an unordered prefix preserves
+	// the existing corpus/source/ordinal tie order at the result boundary.
+	let order = |&(score, ordinal, _): &(usize, usize, &KnowledgeChunk)| {
+		(std::cmp::Reverse(score), ordinal)
+	};
+	if ranked.len() > limit {
+		ranked.select_nth_unstable_by_key(limit, order);
+		ranked.truncate(limit);
+	}
+	ranked.sort_unstable_by_key(order);
+	ranked.into_iter().map(|(_, _, chunk)| chunk).collect()
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {

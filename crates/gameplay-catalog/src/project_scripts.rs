@@ -264,6 +264,11 @@ impl Instance {
 	) -> Result<(), String> {
 		for command in self.call(hook, context)? {
 			match command {
+				ScriptCommand::SetLocalPosition(position) => output.set_local_position(position)?,
+				ScriptCommand::ExcludeParticlesInBox {
+					center,
+					half_extents,
+				} => output.exclude_particles_in_box(center, half_extents)?,
 				ScriptCommand::SetLocalYaw(value) => output.set_local_yaw(value)?,
 				ScriptCommand::SetAnimatorBool { parameter, value } => {
 					output.set_animator_bool(parameter, value)?
@@ -288,8 +293,10 @@ impl Instance {
 					)?;
 				}
 				ScriptCommand::DestroyOwner => output.destroy_owner()?,
-				ScriptCommand::SetWidgetOpacity(_) | ScriptCommand::SetWidgetText(_)
-				| ScriptCommand::SetWidgetVisible(_) | ScriptCommand::ActivateWidgetAction => {
+				ScriptCommand::SetWidgetOpacity(_)
+				| ScriptCommand::SetWidgetText(_)
+				| ScriptCommand::SetWidgetVisible(_)
+				| ScriptCommand::ActivateWidgetAction => {
 					return Err("Widget commands require a UI attachment".into());
 				}
 			}

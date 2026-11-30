@@ -1,0 +1,38 @@
+<form (submit)="search($event)" aria-label="Search project objects" class="search">
+    <label for="world-object-query">Find Object in Project</label>
+    <input #searchInput (input)="change(searchInput.value)" [disabled]="!available()" [value]="query()"
+           id="world-object-query" maxlength="128" placeholder="Object name or key"
+           type="search"/>
+    <button [disabled]="!available() || !query().trim() || searching()" type="submit">
+        <editor-icon name="search"/>
+        Search
+    </button>
+</form>
+@if (searching()) {
+    <p role="status">Searching all scenes…</p>
+}
+@if (error() || revealError(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+}
+@if (results(); as hits) {
+    @if (!hits.length) {
+        <p role="status">No matching objects.</p>
+    } @else {
+        <ul aria-label="Project object matches" class="matches">
+            @for (hit of hits; track hit.scene_id + ':' + hit.object_key) {
+                <li>
+                    <button (click)="reveal(hit)" [disabled]="!available()" class="result" type="button">
+                        <strong>{{ hit.display_name }}</strong>
+                        <small>{{ hit.scene_id }} · {{ hit.hierarchy_path }} · {{ hit.object_key }}</small>
+                    </button>
+                    <button (click)="reveal(hit, true)"
+                            [attr.aria-label]="'Ask Agent about ' + hit.display_name + ' in ' + hit.scene_id"
+                            [disabled]="!available()"
+                            type="button">
+                        <editor-icon name="agent"/>
+                    </button>
+                </li>
+            }
+        </ul>
+    }
+}

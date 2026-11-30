@@ -31,6 +31,47 @@
                         }
                     </select>
                 </label>
+                <label>
+                    Simulation Space
+                    <select [formField]="fields.motion.simulation_space"
+                            aria-describedby="designer-particle-space-hint">
+                        @if (session.draft().motion.simulation_space === '') {
+                            <option disabled value="">World (existing)</option>
+                        }
+                        <option value="world">World</option>
+                        <option value="object">Object</option>
+                    </select>
+                </label>
+                <p class="spawn-hint"
+                   id="designer-particle-space-hint">{{ particleSpaceHint(session.draft().motion.simulation_space) }}</p>
+                <label>
+                    Launch Direction
+                    <select [formField]="fields.motion.emission_direction">
+                        <option value="up">Up (+Y)</option>
+                        <option value="down">Down (−Y)</option>
+                    </select>
+                </label>
+                <label>
+                    Spawn Shape
+                    <select [formField]="fields.spawn.shape">
+                        <option value="point">Point</option>
+                        <option value="disc">Disc</option>
+                    </select>
+                </label>
+                @if (session.draft().spawn.shape === 'disc') {
+                    @let error = spawnRadiusError();
+                    <label>
+                        Radius (m)
+                        <input [attr.aria-describedby]="error ? 'particle-spawn-error' : 'particle-spawn-plane'"
+                               [attr.aria-invalid]="error ? 'true' : null" [formField]="fields.spawn.radius"
+                               inputmode="decimal" type="text">
+                        @if (error) {
+                            <small id="particle-spawn-error">{{ error }}</small>
+                        }
+                    </label>
+                    <p class="spawn-hint" id="particle-spawn-plane">Particles start across the disc, perpendicular to
+                        the launch direction.</p>
+                }
                 <editor-particle-sprite-picker [assetId]="session.draft().sprite_asset_id"
                                                [disabled]="session.pending()"
                                                (picked)="fields.sprite_asset_id().value.set($event)"/>

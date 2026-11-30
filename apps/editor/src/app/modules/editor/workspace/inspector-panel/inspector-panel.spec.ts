@@ -103,6 +103,69 @@ describe('InspectorPanel', () => {
         expect(changed).toEqual([{field: 'rotation', axis: 1, value: Math.PI, linked: false}]);
     });
 
+    it('keeps a focused transform control mounted through document updates and repeated commits', async () => {
+        const change = (x: number): SceneEntity => ({
+            ...entity,
+            transform: {...entity.transform, position: [x, Math.PI, 3]},
+        });
+        await select(change(13.123456));
+        const x = input('Position X');
+        x.focus();
+        expect(x.value).toBe('13.12');
+        const values: number[] = [];
+        fixture.componentInstance.transformChanged.subscribe(({value}) => {
+            values.push(value);
+            fixture.componentRef.setInput('entity', change(value));
+        });
+
+        for (const value of [3.54321, 5.65432]) {
+            x.value = String(value);
+            x.dispatchEvent(new Event('input', {bubbles: true}));
+            await fixture.whenStable();
+            expect(x).toBe(input('Position X'));
+            expect(x.ownerDocument.activeElement).toBe(x);
+            x.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+            await fixture.whenStable();
+            expect(x.ownerDocument.activeElement).toBe(x);
+        }
+        expect(x.value).toBe('5.65');
+        expect(values).toEqual([3.54321, 5.65432]);
+        expect(input('Position Y').title).toBe(String(Math.PI));
+    });
+
+    it('keeps an active batch transform focused while its commit is pending', async () => {
+        const selected = (x: number): SceneEntity[] => [entity, {...entity, key: 'second'}].map(object => ({
+            ...object,
+            transform: {...object.transform, position: [x, 2, 3]},
+        }));
+        fixture.componentRef.setInput('editable', true);
+        fixture.componentRef.setInput('batchSelection', selected(1.23456));
+        await fixture.whenStable();
+
+        const field = input('Position X');
+        expect(field.value).toBe('1.23');
+        expect(field.title).toBe('1.23456');
+        const modified: InspectorTransformChange[] = [];
+        fixture.componentInstance.batchTransformRequested.subscribe(change => {
+            modified.push(change);
+            fixture.componentRef.setInput('editable', false);
+        });
+        field.focus();
+        field.value = '2.3456';
+        field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        await fixture.whenStable();
+        expect(modified).toEqual([{field: 'position', axis: 0, value: 2.3456}]);
+        expect(field.readOnly).toBe(true);
+        expect(field.ownerDocument.activeElement).toBe(field);
+
+        fixture.componentRef.setInput('batchSelection', selected(2.3456));
+        fixture.componentRef.setInput('editable', true);
+        await fixture.whenStable();
+        expect(field.readOnly).toBe(false);
+        expect(field.value).toBe('2.35');
+        expect(field.ownerDocument.activeElement).toBe(field);
+    });
+
     it('offers whole and per-channel resets that follow Inspector availability', async () => {
         await select();
         const reset = vi.fn();

@@ -1,5 +1,8 @@
 use super::*;
+#[cfg(feature = "native-examples")]
 use gameplay_catalog::cinder_oath::Phase;
+#[cfg(feature = "native-examples")]
+use gameplay_catalog::{castle_offense::VisorProgress, presentation::HelmetOverlay};
 use renderer::ui::{ScreenOverlay, ScreenOverlayLayout};
 use runtime::{particle_draw::ParticleDraw, scene::RenderVisibility};
 
@@ -33,18 +36,74 @@ impl GameApp {
 		result
 	}
 
+	#[cfg(feature = "native-examples")]
+	pub(super) fn exercise_visor(&mut self) -> Result<(), String> {
+		if self.editor.play_progress::<VisorProgress>().is_none() {
+			return Ok(());
+		}
+		let Some(project) = &self.project else {
+			return Ok(());
+		};
+		let hz = project.fixed_hz;
+		let Some(key) = self.effective_input_profile().and_then(|profile| {
+			profile
+				.actions
+				.iter()
+				.find(|binding| binding.id == "helmet")
+				.map(|binding| binding.key)
+		}) else {
+			return Ok(());
+		};
+		let fixed_seconds = (1.0 / hz as f32) * 1.001;
+		for (phase, expected) in [("closed", 1.0), ("open", 0.0)] {
+			self.input.press(key);
+			self.submit_play_controls()?;
+			self.tick_play(fixed_seconds)?;
+			self.input.release(key);
+			self.submit_play_controls()?;
+			for _ in 0..hz {
+				self.tick_play(fixed_seconds)?;
+				if self.render()? == renderer::DrawStatus::Rendered {
+					self.wait_for_gpu()?;
+				}
+			}
+			if self
+				.editor
+				.play_progress::<VisorProgress>()
+				.map(VisorProgress::closed_amount)
+				!= Some(expected)
+			{
+				return Err(format!(
+					"Player smoke test could not reach visor state {phase}"
+				));
+			}
+			println!("CASTLE_VISOR_SMOKE_OK phase={phase}");
+		}
+		Ok(())
+	}
+
 	fn render_frame(&mut self) -> Result<renderer::DrawStatus, String> {
 		if let Some(camera) = self.editor.play_rig_camera() {
 			self.camera = camera;
 		}
 		let dirty = !self.standalone_runtime && self.is_dirty();
+		#[cfg(feature = "native-examples")]
 		let cinder_phase = if self.standalone_runtime && !self.player_controls.is_open() {
 			self.cinder_phase()
 		} else {
 			None
 		};
+		#[cfg(feature = "native-examples")]
 		let cinder_duel = cinder_phase == Some(Phase::Duel);
+		#[cfg(not(feature = "native-examples"))]
+		let cinder_duel = false;
+		#[cfg(feature = "native-examples")]
 		let mouse_captured = self.mouse_captured;
+		#[cfg(feature = "native-examples")]
+		let visor_amount = self
+			.editor
+			.play_progress::<VisorProgress>()
+			.map(VisorProgress::closed_amount);
 		let Some(renderer) = self.renderer.as_mut() else {
 			return Ok(renderer::DrawStatus::Suspended);
 		};
@@ -70,6 +129,7 @@ impl GameApp {
 		) {
 			self.authored_ui.report_error(error);
 		}
+		#[cfg(feature = "native-examples")]
 		let has_authored_hud = self
 			.editor
 			.project()
@@ -102,20 +162,29 @@ impl GameApp {
 						}
 						if let Some(transition) = &self.scene_transition {
 							rows.retain(|row| !row.starts_with("Scene ") && row != "Paused");
-							rows.insert(0, format!("Loading {}  /  F7: Cancel", transition.attempt.scene_id().as_str()));
+							rows.insert(
+								0,
+								format!(
+									"Loading {}  /  F7: Cancel",
+									transition.attempt.scene_id().as_str()
+								),
+							);
 						} else if self.failed_scene_transition.is_some() {
 							rows.insert(0, "Could not load scene  /  F8: Retry".into());
 						}
 						if let Some(message) = &self.world_streaming_status {
 							rows.insert(0, message.clone());
 						}
+						#[cfg(feature = "native-examples")]
 						if cinder_phase.is_some() {
 							rows.retain(|row| !row.starts_with("Score "));
 						}
+						#[cfg(feature = "native-examples")]
 						if cinder_phase == Some(Phase::Intro) {
 							rows.truncate(capacity.rows);
 							return rows;
 						}
+						#[cfg(feature = "native-examples")]
 						if cinder_duel {
 							rows.push(
 								if mouse_captured {
@@ -127,6 +196,7 @@ impl GameApp {
 							);
 							rows.push("LMB or F Strike".into());
 						}
+						#[cfg(feature = "native-examples")]
 						if cinder_phase == Some(Phase::Defeat) {
 							rows.push("F10 to restart".into());
 						}
@@ -171,6 +241,12 @@ impl GameApp {
 		);
 
 		renderer.set_lights(&self.scene.renderer_lights())?;
+		runtime::scene::Scene::configure_sky(
+			renderer,
+			self.asset_manager.as_mut(),
+			self.scene.sky_settings(),
+			self.scene.environment(),
+		)?;
 		let visibility = if self.tools.culling {
 			RenderVisibility::from_camera(renderer, &camera_uniform, None)?
 		} else {
@@ -186,9 +262,18 @@ impl GameApp {
 			self.asset_manager.as_mut(),
 		)?;
 		let world = self.editor.play_scene_id();
-		let lods = self.project.iter().flat_map(|project| &project.world_lods)
+		let lods = self
+			.project
+			.iter()
+			.flat_map(|project| &project.world_lods)
 			.filter(|lod| world == Some(&lod.world));
-		let (mut objects, mut stats) = self.scene.try_render_view(&visibility, &[], lods, self.camera.position)?;
+		let (mut objects, mut stats) = self.scene.try_render_world_view(
+			&visibility,
+			&[],
+			lods,
+			self.camera.position,
+			&self.editor.resident_regions(),
+		)?;
 		for object in self.particle_draw.iter().flat_map(ParticleDraw::objects) {
 			stats.draw_calls += 1;
 			stats.triangles += object.index_range().len() / 3;
@@ -254,11 +339,18 @@ impl GameApp {
 				objects.push(panel);
 			}
 		}
+		#[cfg(feature = "native-examples")]
+		if let Some(amount) = visor_amount {
+			let light = renderer.aperture_light(self.camera.position, self.camera.target());
+			HelmetOverlay::prepare(&mut self.helmet_overlay, renderer, amount, light)?;
+			objects.extend(self.helmet_overlay.iter().flat_map(HelmetOverlay::objects));
+		}
 		if self.standalone_runtime && (!hud_rows.is_empty() || cinder_duel) {
 			if self.game_hud.is_none() {
 				self.game_hud = Some(ScreenOverlay::new(renderer)?);
 			}
 			let hud = self.game_hud.as_mut().expect("initialized HUD");
+			#[cfg(feature = "native-examples")]
 			let panel = match cinder_phase {
 				Some(phase) => ScreenOverlayLayout::Compact {
 					bottom: phase == Phase::Intro,
@@ -266,6 +358,8 @@ impl GameApp {
 				},
 				None => ScreenOverlayLayout::Standard,
 			};
+			#[cfg(not(feature = "native-examples"))]
+			let panel = ScreenOverlayLayout::Standard;
 			hud.prepare_with_layout(renderer, content_extent, scale, &hud_rows, style, panel)?;
 			if let Some(object) = hud.object() {
 				objects.push(object);
@@ -274,12 +368,6 @@ impl GameApp {
 		objects.extend(self.authored_ui.objects());
 		self.tools.stats = stats;
 
-		runtime::scene::Scene::configure_sky(
-			renderer,
-			self.asset_manager.as_mut(),
-			self.scene.sky_settings(),
-			self.scene.environment(),
-		)?;
 		match game_rect {
 			Some(rect) => renderer.draw_in_rect(&camera_uniform, &objects, rect.pixels()),
 			None => renderer.draw(&camera_uniform, &objects),

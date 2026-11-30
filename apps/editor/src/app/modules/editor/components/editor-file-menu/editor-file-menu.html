@@ -8,13 +8,15 @@
             autofocus
             type="button"
     >New Project…</button>
-    <button
-            (click)="fileMenu.hidePopover(); fileTrigger.focus(); projectSetupRequested.emit('cinder_oath')"
-            [disabled]="!canOpen()"
-            title="Open an editable copy of Cinder Oath"
-            type="button"
-    >Open Sample…
-    </button>
+    @if (demoAvailable()) {
+        <button
+                (click)="fileMenu.hidePopover(); fileTrigger.focus(); projectSetupRequested.emit('cinder_oath')"
+                [disabled]="!canOpen()"
+                title="Open an editable copy of Cinder Oath"
+                type="button"
+        >Open Demo Project…
+        </button>
+    }
     <button
             (click)="fileMenu.hidePopover(); openProjectRequested.emit()"
             [attr.aria-busy]="opening()"

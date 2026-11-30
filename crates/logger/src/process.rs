@@ -22,6 +22,7 @@ struct State {
 }
 pub(super) struct Logger {
 	pub(super) config: Config,
+	redaction_lookahead: usize,
 	pub(super) session: String,
 	state: Mutex<State>,
 	pub(super) writer: Option<storage::Writer>,
@@ -85,6 +86,7 @@ pub(super) fn bounded(arguments: fmt::Arguments<'_>, limit: usize) -> String {
 impl Logger {
 	pub(super) fn new(config: Config) -> Result<Self, Box<dyn Error + Send + Sync>> {
 		config.validate()?;
+		let redaction_lookahead = config.redact.iter().map(String::len).max().unwrap_or(0);
 		let session = format!(
 			"{}-{}-{}",
 			config.application,
@@ -101,6 +103,7 @@ impl Logger {
 			.transpose()?;
 		Ok(Self {
 			config,
+			redaction_lookahead,
 			session,
 			state: Mutex::new(State {
 				entries: VecDeque::new(),
@@ -115,14 +118,7 @@ impl Logger {
 			return bounded(arguments, limit);
 		}
 		// Look ahead far enough to redact a secret crossing the truncation boundary.
-		let lookahead = self
-			.config
-			.redact
-			.iter()
-			.map(String::len)
-			.max()
-			.unwrap_or(0);
-		let text = bounded(arguments, limit.saturating_add(lookahead));
+		let text = bounded(arguments, limit.saturating_add(self.redaction_lookahead));
 		let mut output = LimitedText {
 			text: String::new(),
 			limit,
@@ -153,6 +149,14 @@ impl Logger {
 		}
 		let thread = std::thread::current();
 		let limit = self.config.max_message_bytes;
+		let thread_name = thread.name().unwrap_or("unnamed");
+		let thread_label = if thread_name.len() >= limit.saturating_add(self.redaction_lookahead) {
+			// Keep the prefix of the full label when truncation splits a Unicode
+			// character. Formatting the suffix separately could fill that gap.
+			self.text(format_args!("{thread_name}"), limit)
+		} else {
+			self.text(format_args!("{thread_name}:{:?}", thread.id()), limit)
+		};
 		let clean = |s: &str| self.text(format_args!("{s}"), limit);
 		let entry = LogEntry {
 			schema_version: SCHEMA_VERSION,
@@ -165,11 +169,7 @@ impl Logger {
 			application: self.config.application.clone(),
 			component: clean(event.component),
 			process_id: std::process::id(),
-			thread: clean(&format!(
-				"{}:{:?}",
-				thread.name().unwrap_or("unnamed"),
-				thread.id()
-			)),
+			thread: thread_label,
 			level: event.level,
 			message: self.text(event.message, limit),
 			file: event.file.map(clean),
