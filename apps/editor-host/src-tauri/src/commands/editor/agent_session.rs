@@ -2,14 +2,14 @@
 
 use super::*;
 use crate::{
-	agent_session::{run_agent_worker, ReserveError, AGENT_SESSION_EVENT},
+	agent_session::{AGENT_SESSION_EVENT, ReserveError, run_agent_worker},
 	editor::agent_context::{
 		AgentContextError, AgentContextErrorCode, AgentContextRequest, InspectorAddress,
 	},
 	release_resources::AgentResources,
 };
 use authoring_agent::session::{
-	AgentRequest, RequestScope, SelectionSnapshot, MAX_REQUEST_ID_BYTES,
+	AgentRequest, MAX_REQUEST_ID_BYTES, RequestScope, SelectionSnapshot,
 };
 
 #[derive(serde::Deserialize)]
@@ -27,6 +27,7 @@ pub struct AgentSessionStart {
 	workspace_generation: u64,
 	revision: u64,
 	question: String,
+	retrieval_query: Option<String>,
 	selection: Option<AgentSessionSelection>,
 }
 
@@ -45,8 +46,11 @@ pub async fn editor_agent_session_start(
 ) -> Result<(), AgentContextError> {
 	verify_window(&window)?;
 	if !valid_request_id(&request.id)
-		|| request.question.trim().is_empty()
-		|| request.question.chars().count() > 512
+		|| !valid_question(&request.question)
+		|| request
+			.retrieval_query
+			.as_deref()
+			.is_some_and(|query| !valid_question(query))
 	{
 		return Err(AgentContextError::new(
 			AgentContextErrorCode::Unsupported,
@@ -64,14 +68,7 @@ pub async fn editor_agent_session_start(
 			let workspace = slot.as_ref().ok_or_else(|| {
 				AgentContextError::new(Missing, "Open a project before asking the Agent")
 			})?;
-			if workspace.generation != generation
-				|| workspace.backend.session().revision() != request.revision
-			{
-				return Err(AgentContextError::new(
-					Stale,
-					"The authoring workspace changed",
-				));
-			}
+			validate_agent_workspace(workspace, generation, request.revision)?;
 			let captured = request
 				.selection
 				.map(|selection| {
@@ -85,7 +82,7 @@ pub async fn editor_agent_session_start(
 				})
 				.transpose()?;
 			(
-				workspace.project_path.parent().map(Path::to_path_buf),
+				workspace.agent_project_root().map(Path::to_path_buf),
 				captured,
 			)
 		};
@@ -110,15 +107,10 @@ pub async fn editor_agent_session_start(
 			.transpose()?;
 		let ticket = {
 			let slot = shared.lock().map_err(|_| unavailable())?;
-			if !slot.as_ref().is_some_and(|workspace| {
-				workspace.generation == generation
-					&& workspace.backend.session().revision() == request.revision
-			}) {
-				return Err(AgentContextError::new(
-					Stale,
-					"The authoring workspace changed",
-				));
-			}
+			let workspace = slot
+				.as_ref()
+				.ok_or_else(|| AgentContextError::new(Stale, "The authoring workspace changed"))?;
+			validate_agent_workspace(workspace, generation, request.revision)?;
 			sessions
 				.reserve(&request.id, generation)
 				.map_err(|error| match error {
@@ -137,6 +129,7 @@ pub async fn editor_agent_session_start(
 				revision: request.revision,
 			},
 			question: request.question,
+			retrieval_query: request.retrieval_query,
 			selection,
 		};
 		let worker_sessions = Arc::clone(&sessions);
@@ -172,6 +165,32 @@ pub async fn editor_agent_session_start(
 	})
 	.await
 	.map_err(|_| unavailable())?
+}
+
+fn valid_question(question: &str) -> bool {
+	!question.trim().is_empty() && question.chars().count() <= 512
+}
+
+fn validate_agent_workspace(
+	workspace: &EditorWorkspace,
+	generation: u64,
+	revision: u64,
+) -> Result<(), AgentContextError> {
+	use AgentContextErrorCode::{Stale, Unsupported};
+	let session = workspace.backend.session();
+	if workspace.generation != generation || session.revision() != revision {
+		return Err(AgentContextError::new(
+			Stale,
+			"The authoring workspace changed",
+		));
+	}
+	if session.is_playing() || session.has_transaction() {
+		return Err(AgentContextError::new(
+			Unsupported,
+			"The Agent is available outside Play and grouped edits",
+		));
+	}
+	Ok(())
 }
 
 #[tauri::command]

@@ -6,7 +6,7 @@ mod ollama;
 use authoring_agent::{
 	Bundle, CorpusId,
 	knowledge::{
-		ApprovedSource, Compatibility, CorpusManifest, KnowledgeIndex, ReferenceHit, lexical_search,
+		ApprovedSource, CorpusManifest, EngineHelp, KnowledgeIndex, ReferenceHit, lexical_search,
 	},
 	session::{
 		CancellationToken, MAX_CITATIONS, MAX_WORKER_LINE_BYTES, ReferenceProvider, Session,
@@ -21,13 +21,6 @@ use std::{
 	path::{Path, PathBuf},
 };
 
-const ENGINE_HELP: &[(&str, &str)] = &[
-	("editor-workspace", "editor-workspace.md"),
-	("object-components", "authoring-objects.md"),
-	("authoring-play", "scene-editing.md"),
-	("game-workflows", "project-lifecycle.md"),
-];
-const TOOL_SCHEMA_VERSION: u32 = 1;
 const MAX_BUNDLE_BYTES: u64 = 8 * 1024;
 
 struct Options {
@@ -91,39 +84,34 @@ impl Options {
 }
 
 struct References {
-	engine_manifest: CorpusManifest,
+	engine_help: EngineHelp,
 	project_manifest: Option<CorpusManifest>,
-	engine_index: KnowledgeIndex,
 	project_index: KnowledgeIndex,
 }
 
 impl References {
 	fn open(engine_help: &Path, options: &Options) -> Result<Self, &'static str> {
-		let compatibility = Compatibility::new(env!("CARGO_PKG_VERSION"), TOOL_SCHEMA_VERSION);
-		let engine_manifest =
-			CorpusManifest::new(compatibility.clone(), engine_help, None, engine_sources()?)
-				.map_err(|_| "The bundled Agent help folder is unavailable")?;
 		let project_manifest = options.project_root.as_deref().and_then(|root| {
-			let mut sources = engine_sources().ok()?;
-			sources.push(
-				ApprovedSource::new(CorpusId::ActiveProject, "project", "project.json").ok()?,
-			);
-			CorpusManifest::new(
-				compatibility,
+			let sources = [
+				("project", "project.json"),
+				("project-knowledge", "agent-knowledge.md"),
+			]
+			.into_iter()
+			.map(|(id, path)| ApprovedSource::new(CorpusId::ActiveProject, id, path))
+			.collect::<Result<Vec<_>, _>>()
+			.ok()?;
+			EngineHelp::manifest_with_sources(
 				engine_help,
 				Some((options.scope.project_id(), root)),
 				sources,
 			)
 			.ok()
 		});
-		let mut engine_index = KnowledgeIndex::default();
-		engine_index
-			.refresh(&engine_manifest)
+		let engine_help = EngineHelp::open(engine_help)
 			.map_err(|_| "The bundled Agent help could not be indexed")?;
 		Ok(Self {
-			engine_manifest,
+			engine_help,
 			project_manifest,
-			engine_index,
 			project_index: KnowledgeIndex::default(),
 		})
 	}
@@ -144,21 +132,8 @@ impl ReferenceProvider for References {
 				MAX_CITATIONS,
 			);
 		}
-		lexical_search(
-			&self.engine_index,
-			self.engine_manifest.scope(),
-			question,
-			MAX_CITATIONS,
-		)
+		self.engine_help.search(question, MAX_CITATIONS)
 	}
-}
-
-fn engine_sources() -> Result<Vec<ApprovedSource>, &'static str> {
-	ENGINE_HELP
-		.iter()
-		.map(|&(id, file)| ApprovedSource::new(CorpusId::EngineHelp, id, file))
-		.collect::<Result<Vec<_>, _>>()
-		.map_err(|_| "The Agent help allowlist is invalid")
 }
 
 fn main() {

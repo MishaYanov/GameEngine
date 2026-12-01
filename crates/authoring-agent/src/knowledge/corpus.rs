@@ -142,7 +142,10 @@ impl CorpusManifest {
 		let relative = resolved
 			.strip_prefix(root)
 			.map_err(|_| CorpusError::UnapprovedPath(source.path.clone()))?;
-		approved_path(relative)?;
+		// An approved filename cannot stand in for a different file, even within the corpus.
+		if approved_path(relative)? != source.display_path {
+			return Err(CorpusError::UnapprovedPath(source.path.clone()));
+		}
 
 		let file = File::open(&resolved).map_err(|error| source_error(&source.path, error))?;
 		let metadata = file
@@ -169,6 +172,7 @@ impl CorpusManifest {
 
 #[derive(Debug)]
 pub enum CorpusError {
+	InvalidManifest,
 	InvalidScope,
 	InvalidSourceId(String),
 	DuplicateSource(String),
@@ -180,6 +184,9 @@ pub enum CorpusError {
 impl fmt::Display for CorpusError {
 	fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
+			Self::InvalidManifest => {
+				formatter.write_str("The bundled Engine help manifest is invalid")
+			}
 			Self::InvalidScope => {
 				formatter.write_str("Knowledge corpus has an invalid project or version scope")
 			}

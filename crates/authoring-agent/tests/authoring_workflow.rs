@@ -101,6 +101,7 @@ fn offline_workshop_guidance_cites_current_sources_in_the_active_project() {
 				revision: 4,
 			},
 			question: "Signal Cap".into(),
+			retrieval_query: None,
 			selection: None,
 		}),
 	});
@@ -110,7 +111,7 @@ fn offline_workshop_guidance_cites_current_sources_in_the_active_project() {
 		event.kind
 	};
 	assert!(matches!(next(), WorkerEventKind::Started));
-	let WorkerEventKind::Sources { citations } = next() else {
+	let WorkerEventKind::Sources { citations, .. } = next() else {
 		panic!("expected source citations")
 	};
 	let hit = citations

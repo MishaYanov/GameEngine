@@ -22,7 +22,7 @@ impl LiveAdapter {
 
 impl ToolService for LiveAdapter {
 	fn supports(&self, scope: &ToolScope, tool: ToolId) -> bool {
-		scope == &self.scope && tool != ToolId::KnowledgeSearch
+		scope == &self.scope && matches!(tool, ToolId::EditorInspect | ToolId::AssetsQuery)
 	}
 
 	fn inspect(&self, scope: &ToolScope) -> Result<Value, ToolError> {
@@ -49,12 +49,24 @@ impl ToolService for LiveAdapter {
 	fn search_knowledge(&self, _scope: &ToolScope, _args: &SearchArgs) -> Result<Value, ToolError> {
 		panic!("the unavailable retrieval adapter must never be invoked")
 	}
+
+	fn context(&self, _: &ToolScope, _: &SearchArgs) -> Result<Value, ToolError> {
+		panic!("the unavailable context adapter must never be invoked")
+	}
+
+	fn list_scenes(&self, _: &ToolScope) -> Result<Value, ToolError> {
+		panic!("the unavailable scene catalog adapter must never be invoked")
+	}
+
+	fn find_scene_objects(&self, _: &ToolScope, _: &SearchArgs) -> Result<Value, ToolError> {
+		panic!("the unavailable scene search adapter must never be invoked")
+	}
 }
 
 fn manifest() -> Value {
 	serde_json::from_str(include_str!(concat!(
 		env!("CARGO_MANIFEST_DIR"),
-	"/profiles/game-development-support.json"
+		"/profiles/game-development-support.json"
 	)))
 	.unwrap()
 }

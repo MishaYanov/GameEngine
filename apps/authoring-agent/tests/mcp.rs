@@ -18,7 +18,12 @@ fn independent_process_negotiates_lists_and_calls_only_read_tools() {
 	let port = listener.local_addr().unwrap().port();
 	let editor = thread::spawn(move || {
 		let deadline = Instant::now() + TEST_DEADLINE;
-		for expected in ["list", "call"] {
+		for expected in [
+			"list",
+			"editor.inspect",
+			"editor.context",
+			"knowledge.search",
+		] {
 			let mut stream = loop {
 				match listener.accept() {
 					Ok((stream, _)) => break stream,
@@ -40,13 +45,23 @@ fn independent_process_negotiates_lists_and_calls_only_read_tools() {
 			let payload = match request.operation {
 				Operation::List => {
 					assert_eq!(expected, "list");
-					json!([{"name":"editor.inspect","inputSchema":{"type":"object"}}])
+					json!([
+						{"name":"editor.inspect","inputSchema":{"type":"object"}},
+						{"name":"editor.context","inputSchema":{"type":"object"}},
+						{"name":"knowledge.search","inputSchema":{"type":"object"}},
+						{"name":"scenes.list","inputSchema":{"type":"object"}},
+						{"name":"scene.find_objects","inputSchema":{"type":"object"}},
+						{"name":"scene.apply_batch","inputSchema":{"type":"object"}}
+					])
 				}
 				Operation::Call { name, arguments } => {
-					assert_eq!(expected, "call");
-					assert_eq!(name, "editor.inspect");
-					assert_eq!(arguments, json!({}));
-					json!({"scene":"live-scene","revision":9})
+					assert_eq!(expected, name);
+					if name == "editor.inspect" {
+						assert_eq!(arguments, json!({}));
+					} else {
+						assert_eq!(arguments, json!({"query":"how to frame", "limit":1}));
+					}
+					json!({"scene":"live-scene","revision":9,"tool":name})
 				}
 			};
 			writeln!(
@@ -59,7 +74,7 @@ fn independent_process_negotiates_lists_and_calls_only_read_tools() {
 	});
 
 	let input = format!(
-		"{{malformed\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
+		"{{malformed\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
 		request(1, "tools/list", json!({})),
 		request(
 			2,
@@ -76,6 +91,16 @@ fn independent_process_negotiates_lists_and_calls_only_read_tools() {
 		),
 		request(4, "tools/call", json!({"name":"editor.inspect"})),
 		request(
+			7,
+			"tools/call",
+			json!({"name":"editor.context","arguments":{"query":"how to frame","limit":1}})
+		),
+		request(
+			8,
+			"tools/call",
+			json!({"name":"knowledge.search","arguments":{"query":"how to frame","limit":1}})
+		),
+		request(
 			5,
 			"tools/call",
 			json!({"name":"scene.apply_batch","arguments":{}})
@@ -84,7 +109,7 @@ fn independent_process_negotiates_lists_and_calls_only_read_tools() {
 	);
 	let replies = run(port, input.as_bytes());
 	editor.join().unwrap();
-	assert_eq!(replies.len(), 7);
+	assert_eq!(replies.len(), 9);
 	assert_eq!(replies[0]["error"]["code"], -32700);
 	assert_eq!(replies[1]["error"]["code"], -32002);
 	assert_eq!(replies[2]["result"]["protocolVersion"], "2025-11-25");
@@ -93,13 +118,22 @@ fn independent_process_negotiates_lists_and_calls_only_read_tools() {
 		json!({"tools":{"listChanged":false}})
 	);
 	assert_eq!(replies[3]["result"]["tools"][0]["name"], "editor.inspect");
+	assert_eq!(replies[3]["result"]["tools"].as_array().unwrap().len(), 5);
 	assert_eq!(
 		replies[4]["result"]["structuredContent"]["scene"],
 		"live-scene"
 	);
 	assert_eq!(replies[4]["result"]["content"][0]["type"], "text");
-	assert_eq!(replies[5]["error"]["code"], -32602);
-	assert_eq!(replies[6]["error"]["code"], -32601);
+	assert_eq!(
+		replies[5]["result"]["structuredContent"]["tool"],
+		"editor.context"
+	);
+	assert_eq!(
+		replies[6]["result"]["structuredContent"]["tool"],
+		"knowledge.search"
+	);
+	assert_eq!(replies[7]["error"]["code"], -32602);
+	assert_eq!(replies[8]["error"]["code"], -32601);
 }
 
 #[test]

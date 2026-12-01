@@ -49,7 +49,8 @@ describe('McpAccess', () => {
         expect(view.querySelector('textarea')?.value).toContain('"GAME_ENGINE_MCP_TOKEN": "fixture-token"');
         expect(view.querySelector('button')).toBe(button);
         expect(document.activeElement).toBe(button);
-        expect(view.querySelector('[aria-live]')?.textContent).toBe('MCP read access is active.');
+        expect(view.querySelector('[aria-live]')?.textContent).toBe('MCP read access is active for 10 minutes.');
+        expect(view.querySelector<HTMLDetailsElement>('details details')?.open).toBe(false);
         expect((await axe.run(view, {rules: {'color-contrast': {enabled: false}}})).violations).toEqual([]);
 
         button.click();
@@ -98,7 +99,34 @@ describe('McpAccess', () => {
         fixture.detectChanges();
 
         expect(view.querySelector('[role="alert"]')).toBeNull();
-        expect(view.querySelector('[aria-live]')?.textContent).toBe('');
+        expect(view.querySelector('[aria-live]')?.textContent).toBe('MCP read access is off.');
         expect(view.querySelector('textarea')).toBeNull();
+    });
+
+    it('copies the approved configuration only on request', async () => {
+        const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
+        const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+        Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
+        try {
+            const fixture = TestBed.createComponent(McpAccess);
+            fixture.detectChanges();
+            const view: HTMLElement = fixture.nativeElement;
+            expect(view.textContent).not.toContain('Copy Configuration');
+            vi.mocked(invoke).mockResolvedValueOnce(connection).mockResolvedValueOnce(true);
+            view.querySelector('button')?.click();
+            await fixture.whenStable();
+            fixture.detectChanges();
+            expect(writeText).not.toHaveBeenCalled();
+
+            [...view.querySelectorAll('button')].find(button => button.textContent.trim() === 'Copy Configuration')?.click();
+            await fixture.whenStable();
+            fixture.detectChanges();
+            expect(writeText).toHaveBeenCalledExactlyOnceWith(view.querySelector('textarea')?.value);
+            expect(view.querySelector('[aria-live]')?.textContent).toContain('Configuration copied');
+            fixture.destroy();
+        } finally {
+            if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+            else Reflect.deleteProperty(navigator, 'clipboard');
+        }
     });
 });

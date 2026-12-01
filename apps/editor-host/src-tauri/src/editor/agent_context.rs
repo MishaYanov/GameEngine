@@ -1,15 +1,15 @@
 //! Capture authored context for the Agent without consulting disk, Play, or previews.
 use super::EditorWorkspace;
 use runtime::{
+	EntityKey, SceneData,
 	components::{ComponentId, ComponentRecord, MAX_COMPONENTS_PER_OBJECT},
 	editor::PrefabData,
 	linked_prefab::PropAddress,
 	scene_catalog::SceneId,
 	scene_data::{EntityData, TransformData},
-	EntityKey, SceneData,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 const MAX_KEY_BYTES: usize = 256;
 const MAX_NAME_CHARACTERS: usize = 128;
@@ -113,6 +113,13 @@ pub(crate) struct CapturedAgentContext {
 }
 
 impl EditorWorkspace {
+	pub(crate) fn agent_project_root(&self) -> Option<&Path> {
+		match self.workspace_kind {
+			super::WorkspaceKind::ManifestBacked => self.project_path.parent(),
+			super::WorkspaceKind::StandaloneScene => None,
+		}
+	}
+
 	/// Keep the shared workspace locked only while validating scope and cloning a document handle.
 	pub(crate) fn capture_agent_context(
 		&self,

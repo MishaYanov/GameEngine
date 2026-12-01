@@ -1,23 +1,36 @@
 //! Application-service adapter for the existing typed, read-only Agent tools.
 
+use super::scene_tools;
 use crate::editor::{
-	agent_context::{AgentContextRequest, InspectorAddress},
+	agent_context::{AgentContextRequest, AgentObjectSummary, InspectorAddress},
 	EditorWorkspace,
 };
-use authoring_agent::{SearchArgs, ToolError, ToolId, ToolScope, ToolService};
-use runtime::assets::project_assets::load_catalog;
+use authoring_agent::{
+	knowledge::EngineHelp, mcp_wire, SearchArgs, ToolError, ToolId, ToolScope, ToolService,
+};
+use runtime::{assets::project_assets::load_catalog, scene_catalog::SceneId, EntityKey};
 use serde_json::{json, Value};
 use std::{
 	path::Path,
 	sync::{Arc, Mutex},
 };
 
+const MAX_SELECTION_KEYS: usize = 16;
+
 pub(super) type WorkspaceSlot = Arc<Mutex<Option<EditorWorkspace>>>;
+
+struct CapturedSelection {
+	scene: SceneId,
+	primary: Option<AgentObjectSummary>,
+	keys: Vec<EntityKey>,
+	count: usize,
+}
 
 pub(super) struct LiveTools<'a> {
 	shared: &'a WorkspaceSlot,
 	generation: u64,
 	authorizes: &'a dyn Fn() -> bool,
+	help: Option<&'a EngineHelp>,
 }
 
 impl<'a> LiveTools<'a> {
@@ -25,11 +38,13 @@ impl<'a> LiveTools<'a> {
 		shared: &'a WorkspaceSlot,
 		generation: u64,
 		authorizes: &'a dyn Fn() -> bool,
+		help: Option<&'a EngineHelp>,
 	) -> Self {
 		Self {
 			shared,
 			generation,
 			authorizes,
+			help,
 		}
 	}
 
@@ -79,20 +94,13 @@ impl<'a> LiveTools<'a> {
 			read(workspace)
 		})
 	}
-}
 
-impl ToolService for LiveTools<'_> {
-	fn supports(&self, scope: &ToolScope, tool: ToolId) -> bool {
-		matches!(tool, ToolId::EditorInspect | ToolId::AssetsQuery)
-			&& self.scope().as_ref() == Some(scope)
-	}
-
-	fn inspect(&self, scope: &ToolScope) -> Result<Value, ToolError> {
-		let (scene, captured) = self.read_scoped(scope, |workspace| {
+	fn selection(&self, scope: &ToolScope) -> Result<CapturedSelection, ToolError> {
+		let (scene, captured, keys, count) = self.read_scoped(scope, |workspace| {
 			let session = workspace.backend.session();
 			let scene = session.active_scene_id().clone();
-			let captured = session
-				.selection()
+			let selected = session.selection();
+			let captured = selected
 				.first()
 				.map(|key| {
 					let failure =
@@ -122,17 +130,34 @@ impl ToolService for LiveTools<'_> {
 						.map_err(|_| failure())
 				})
 				.transpose()?;
-			Ok((scene, captured))
+			let keys = selected.iter().take(MAX_SELECTION_KEYS).cloned().collect();
+			Ok((scene, captured, keys, selected.len()))
 		})?;
-		let selection = captured
+		let primary = captured
 			.map(|selection| selection.resolve())
 			.transpose()
 			.map_err(|_| ToolError::Service("The selected object is unavailable".into()))?;
+		Ok(CapturedSelection {
+			scene,
+			primary,
+			keys,
+			count,
+		})
+	}
+}
+
+impl ToolService for LiveTools<'_> {
+	fn supports(&self, scope: &ToolScope, tool: ToolId) -> bool {
+		mcp_wire::external_read_tool(tool.name()) && self.scope().as_ref() == Some(scope)
+	}
+
+	fn inspect(&self, scope: &ToolScope) -> Result<Value, ToolError> {
+		let selection = self.selection(scope)?;
 		Ok(json!({
 			"workspace_generation": scope.workspace_generation(),
 			"revision": scope.revision(),
-			"scene": scene,
-			"selection": selection
+			"scene": selection.scene,
+			"selection": selection.primary
 		}))
 	}
 
@@ -157,8 +182,55 @@ impl ToolService for LiveTools<'_> {
 		)
 	}
 
-	fn search_knowledge(&self, _: &ToolScope, _: &SearchArgs) -> Result<Value, ToolError> {
-		Err(ToolError::Denied)
+	fn search_knowledge(&self, scope: &ToolScope, args: &SearchArgs) -> Result<Value, ToolError> {
+		self.read_scoped(scope, |_| Ok(()))?;
+		let help = self.help.ok_or_else(|| {
+			ToolError::Service(
+				"Bundled Editor help is unavailable. Repair or reinstall the Editor.".into(),
+			)
+		})?;
+		Ok(json!({
+			"workspace_generation": scope.workspace_generation(),
+			"revision": scope.revision(),
+			"references": help.search(args.query(), args.limit()),
+		}))
+	}
+
+	fn context(&self, scope: &ToolScope, args: &SearchArgs) -> Result<Value, ToolError> {
+		let selection = self.selection(scope)?;
+		let (source, references) = match (&selection.primary, self.help) {
+			(Some(_), _) => ("selection", Vec::new()),
+			(None, Some(help)) => ("knowledge", help.search(args.query(), args.limit())),
+			(None, None) => ("knowledge", Vec::new()),
+		};
+		Ok(json!({
+			"workspace_generation": scope.workspace_generation(),
+			"revision": scope.revision(),
+			"scene": selection.scene,
+			"source": source,
+			"selection": selection.primary,
+			"selection_keys": selection.keys,
+			"selection_count": selection.count,
+			"knowledge_available": self.help.is_some(),
+			"references": references,
+		}))
+	}
+
+	fn list_scenes(&self, scope: &ToolScope) -> Result<Value, ToolError> {
+		self.read_scoped(scope, |workspace| {
+			scene_tools::list_scenes(workspace, scope)
+		})
+	}
+
+	fn find_scene_objects(&self, scope: &ToolScope, args: &SearchArgs) -> Result<Value, ToolError> {
+		let (document, scene) = self.read_scoped(scope, |workspace| {
+			let session = workspace.backend.session();
+			Ok((
+				session.authored_document(),
+				session.active_scene_id().clone(),
+			))
+		})?;
+		scene_tools::find_scene_objects(&document, &scene, scope, args)
 	}
 }
 

@@ -2,7 +2,7 @@ use super::{ApprovedSource, Compatibility, CorpusError, CorpusManifest, SearchSc
 use crate::CorpusId;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fmt, io, mem};
+use std::{collections::BTreeMap, fmt, io, mem, sync::Arc};
 
 const MAX_CHUNK_BYTES: usize = 1800;
 const MAX_HEADING_BYTES: usize = 160;
@@ -71,18 +71,41 @@ impl KnowledgeIndex {
 	/// Deleted sources are dropped. Other projects and compatibility versions remain isolated.
 	pub fn refresh(&mut self, manifest: &CorpusManifest) -> Result<RefreshStats, CorpusError> {
 		let [engine_key, project_key] = keys(manifest.scope());
+		let old_engine = engine_key.as_ref().and_then(|key| self.partitions.get(key));
+		let old_project = project_key
+			.as_ref()
+			.and_then(|key| self.partitions.get(key));
 		let mut engine = Sources::default();
 		let mut project = Sources::default();
 		for source in &manifest.sources {
 			let Some(text) = manifest.read(source)? else {
 				continue;
 			};
-			let (sources, project_id) = match source.corpus {
-				CorpusId::EngineHelp => (&mut engine, None),
-				CorpusId::ActiveProject => (&mut project, manifest.scope().project_id.as_deref()),
+			let (sources, previous, project_id) = match source.corpus {
+				CorpusId::EngineHelp => (&mut engine, old_engine, None),
+				CorpusId::ActiveProject => (
+					&mut project,
+					old_project,
+					manifest.scope().project_id.as_deref(),
+				),
 			};
-			let document =
-				chunk_document(source, &text, &manifest.scope().compatibility, project_id)?;
+			// File times alone cannot distinguish same-size edits or copies with retained metadata.
+			let revision = ContentHash::of(text.as_bytes());
+			let existing = previous
+				.and_then(|sources| sources.documents.get(&source.id))
+				.filter(|document| {
+					document.revision == revision && document.path == source.display_path
+				});
+			let document = match existing {
+				Some(document) => Arc::clone(document),
+				None => Arc::new(chunk_document(
+					source,
+					&text,
+					revision,
+					&manifest.scope().compatibility,
+					project_id,
+				)?),
+			};
 			sources.insert(source.id.clone(), document)?;
 		}
 		let candidates = [engine_key.zip(Some(engine)), project_key.zip(Some(project))];
@@ -108,7 +131,7 @@ impl KnowledgeIndex {
 			for (id, source) in &sources.documents {
 				match previous.documents.get(id) {
 					None => stats.added += 1,
-					Some(old) if old != source => stats.updated += 1,
+					Some(old) if !Arc::ptr_eq(old, source) => stats.updated += 1,
 					Some(_) => {}
 				}
 			}
@@ -173,12 +196,12 @@ fn keys(scope: &SearchScope) -> [Option<Partition>; 2] {
 
 #[derive(Default)]
 struct Sources {
-	documents: BTreeMap<String, SourceDocument>,
+	documents: BTreeMap<String, Arc<SourceDocument>>,
 	chunks: usize,
 }
 
 impl Sources {
-	fn insert(&mut self, id: String, source: SourceDocument) -> Result<(), CorpusError> {
+	fn insert(&mut self, id: String, source: Arc<SourceDocument>) -> Result<(), CorpusError> {
 		self.chunks += source.chunks.len();
 		if self.chunks > MAX_CHUNKS_PER_PARTITION {
 			return Err(CorpusError::Budget("partition chunks"));
@@ -188,10 +211,31 @@ impl Sources {
 	}
 }
 
-#[derive(Eq, PartialEq)]
 struct SourceDocument {
+	path: String,
 	revision: ContentHash,
 	chunks: Vec<KnowledgeChunk>,
+}
+
+#[derive(Clone, Copy)]
+struct Fence {
+	marker: u8,
+	length: usize,
+}
+
+impl Fence {
+	fn read(line: &str) -> Option<(Self, &str)> {
+		let marker = *line.as_bytes().first()?;
+		if !matches!(marker, b'`' | b'~') {
+			return None;
+		}
+		let length = line.bytes().take_while(|byte| *byte == marker).count();
+		(length >= 3).then(|| (Self { marker, length }, line[length..].trim()))
+	}
+
+	fn closes(self, open: Self, following: &str) -> bool {
+		self.marker == open.marker && self.length >= open.length && following.is_empty()
+	}
 }
 
 #[derive(Serialize)]
@@ -205,11 +249,12 @@ struct Snapshot<'a> {
 fn chunk_document(
 	source: &ApprovedSource,
 	text: &str,
+	revision: ContentHash,
 	compatibility: &Compatibility,
 	project_id: Option<&str>,
 ) -> Result<SourceDocument, CorpusError> {
-	let revision = ContentHash::of(text.as_bytes());
 	let mut document = SourceDocument {
+		path: source.display_path.clone(),
 		revision,
 		chunks: Vec::new(),
 	};
@@ -245,9 +290,9 @@ fn chunk_document(
 	for mut line in text.split_inclusive('\n') {
 		if source.is_markdown() {
 			let trimmed = line.trim();
-			if let Some(marker) = fence_marker(trimmed) {
+			if let Some((marker, following)) = Fence::read(trimmed) {
 				match fence {
-					Some(open) if open == marker => fence = None,
+					Some(open) if marker.closes(open, following) => fence = None,
 					None => fence = Some(marker),
 					_ => {}
 				}
@@ -272,13 +317,6 @@ fn chunk_document(
 	}
 	flush(&mut body, section)?;
 	Ok(document)
-}
-
-fn fence_marker(line: &str) -> Option<u8> {
-	["```", "~~~"]
-		.iter()
-		.find(|marker| line.starts_with(**marker))
-		.map(|marker| marker.as_bytes()[0])
 }
 
 fn floor_char_boundary(text: &str, limit: usize) -> usize {

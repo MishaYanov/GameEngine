@@ -22,6 +22,26 @@ impl ReferenceProvider for NoReferences {
 	}
 }
 
+struct RecordedQueries(mpsc::Sender<String>);
+impl ReferenceProvider for RecordedQueries {
+	fn search(&mut self, query: &str, _: &CancellationToken) -> Vec<ReferenceHit> {
+		self.0.send(query.to_owned()).unwrap();
+		Vec::new()
+	}
+}
+
+struct UnexpectedModel;
+impl ModelProvider for UnexpectedModel {
+	fn generate(
+		&mut self,
+		_: ModelInput<'_>,
+		_: &CancellationToken,
+		_: &mut dyn FnMut(&str) -> bool,
+	) -> Result<(), ModelError> {
+		panic!("A question with no reference or selection should not call the model");
+	}
+}
+
 struct Deterministic;
 impl ModelProvider for Deterministic {
 	fn generate(
@@ -153,6 +173,56 @@ fn captured_selection_and_request_id_survive_ordered_streaming() {
 		WorkerEventKind::Delta { text } if text == "the linked Animator."
 	));
 	expect_status(&events, "normal", FinishStatus::Completed);
+}
+
+#[test]
+fn searches_the_user_query_before_using_the_focused_component_as_a_fallback() {
+	let (query_out, queries) = mpsc::channel();
+	let (out, events) = mpsc::channel();
+	let session = Session::new(
+		WorkerScope::new("active-project".into(), 10).unwrap(),
+		RecordedQueries(query_out),
+		None,
+		move |event| out.send(event).unwrap(),
+	)
+	.unwrap();
+	let mut input = request("focused");
+	input["request"]["retrieval_query"] = json!("What settings does this have?");
+	dispatch(&session, input);
+	assert!(matches!(
+		event(&events, "focused"),
+		WorkerEventKind::Started
+	));
+	let sources = serde_json::to_value(event(&events, "focused")).unwrap();
+	assert_eq!(sources["observed"]["entity_key"], "instance-2");
+	assert_eq!(sources["observed"]["selected_component"], "animator");
+	assert_eq!(
+		sources["observed"]["transform"]["position"],
+		json!([1.0, 2.0, 3.0])
+	);
+	assert!(sources["observed"]["components"][0].get("data").is_none());
+	expect_status(&events, "focused", FinishStatus::RetrievalOnly);
+	assert_eq!(
+		queries.try_iter().collect::<Vec<_>>(),
+		["What settings does this have?", "animator"]
+	);
+}
+
+#[test]
+fn an_unselected_question_with_no_references_finishes_without_calling_the_model() {
+	let (session, events) = setup(Some(Box::new(UnexpectedModel)));
+	let mut input = request("no-evidence");
+	input["request"]
+		.as_object_mut()
+		.unwrap()
+		.remove("selection");
+	dispatch(&session, input);
+	expect_open(&events, "no-evidence");
+	assert!(matches!(
+		event(&events, "no-evidence"),
+		WorkerEventKind::Finished { status: FinishStatus::RetrievalOnly, message: Some(message) }
+			if message == "No matching references"
+	));
 }
 
 #[test]

@@ -18,6 +18,7 @@ interface EditorMcpConnection {
         :host { display: block; margin-block-start: var(--space-3); }
         details { display: block; }
         summary { cursor: pointer; }
+        .controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
         label { display: block; }
         textarea {
             box-sizing: border-box;
@@ -77,6 +78,23 @@ export class McpAccess {
         return this.connection() ? this.stop() : this.allow();
     }
 
+    protected async copyConfiguration(): Promise<void> {
+        const configuration = this.configuration();
+        const connection = this.connection();
+        if (!configuration || !connection || this.pending()) return;
+        this.failure.set(null);
+        try {
+            await navigator.clipboard.writeText(configuration);
+            if (this.connection() === connection) {
+                this.status.set('Configuration copied. MCP access is read-only.');
+            }
+        } catch {
+            if (this.connection() === connection) {
+                this.failure.set('Could not copy the configuration. Open View configuration to copy it manually.');
+            }
+        }
+    }
+
     private async allow(): Promise<void> {
         const generation = this.generation();
         if (generation == null || this.pending() || this.connection()) return;
@@ -92,7 +110,7 @@ export class McpAccess {
                 return;
             }
             this.connection.set(connection);
-            this.status.set('MCP read access is active.');
+            this.status.set('MCP read access is active for 10 minutes.');
             this.expiry = setTimeout(() => {
                 this.forget();
                 this.status.set('MCP read access expired.');

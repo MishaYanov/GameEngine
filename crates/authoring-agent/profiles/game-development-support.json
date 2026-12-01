@@ -5,6 +5,9 @@
   "tools": [
     "editor.inspect",
     "assets.query",
+    "editor.context",
+    "scenes.list",
+    "scene.find_objects",
     "knowledge.search"
   ],
   "corpora": [

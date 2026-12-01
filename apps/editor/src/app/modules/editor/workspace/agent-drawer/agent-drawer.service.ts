@@ -30,9 +30,22 @@ export interface AgentReference {
 
 type FinishStatus = 'completed' | 'retrieval_only' | 'cancelled' | 'error';
 
+export interface AgentObservation {
+    readonly name: string;
+    readonly entity_key: string;
+    readonly transform: {readonly position: Vec3; readonly rotation: Vec3; readonly scale: Vec3};
+    readonly components: readonly {
+        readonly id: string;
+        readonly type_id: string;
+        readonly schema_version: number;
+        readonly enabled: boolean;
+    }[];
+    readonly selected_component?: string | null;
+}
+
 type StreamEvent = {readonly id: string; readonly workspace_generation: number} & (
     | {readonly type: 'started'}
-    | {readonly type: 'sources'; readonly citations: readonly AgentReference[]}
+    | {readonly type: 'sources'; readonly citations: readonly AgentReference[]; readonly observed?: unknown}
     | {readonly type: 'delta'; readonly text: string}
     | {readonly type: 'finished'; readonly status: FinishStatus; readonly message?: string}
 );
@@ -46,6 +59,7 @@ export interface AgentAnswer {
     readonly intent: AgentIntent;
     readonly text: string;
     readonly references: readonly AgentReference[];
+    readonly observed?: AgentObservation;
     readonly status: 'starting' | 'streaming' | FinishStatus;
     readonly message?: string;
 }
@@ -230,12 +244,14 @@ export class AgentDrawerService {
     async start(
         question: string, selection: AgentSelectionContext | null, fullPrompt = question, intent: AgentIntent = 'explain',
     ): Promise<boolean> {
+        const query = question.trim();
         const prompt = fullPrompt.trim();
         const snapshot = this.editor.snapshot();
         const native = this.viewport.state()?.workspace_generation;
         const scope = this.editor.workspaceGeneration();
         if (!this.editor.nativeAvailable || !snapshot || native === undefined || native === null || this.active() ||
-            this.destroy.destroyed || !question.trim() || !prompt || [...prompt].length > MAX_AGENT_PROMPT) return false;
+            this.destroy.destroyed || !query || [...query].length > MAX_AGENT_PROMPT ||
+            !prompt || [...prompt].length > MAX_AGENT_PROMPT) return false;
         if (selection && (selection.subject.scope.workspaceGeneration !== scope ||
             selection.subject.scope.nativeGeneration !== native ||
             selection.subject.scope.revision !== snapshot.revision)) {
@@ -248,7 +264,7 @@ export class AgentDrawerService {
         this.failure.set(null);
         this.active.set(request);
         this.history.update(history => [...history.slice(-11), {
-            id: request.id, status: 'starting', selection: captured, question: question.trim(), text: '', references: [],
+            id: request.id, status: 'starting', selection: captured, question: query, text: '', references: [],
             requestScope: {sceneId: snapshot.active_scene_id, revision: snapshot.revision},
             asset: this.asset(), intent,
         }]);
@@ -256,7 +272,7 @@ export class AgentDrawerService {
             if (!await this.connect()) throw new Error('The native Agent event stream could not be opened.');
             if (this.active() !== request || !this.current(request)) return false;
             await invoke<void>('editor_agent_session_start', {request: {
-                id: request.id, question: prompt, workspace_generation: native, revision: request.revision,
+                id: request.id, question: prompt, retrieval_query: query, workspace_generation: native, revision: request.revision,
                 ...(captured ? {selection: {address: captured.subject.address,
                     content_revision: captured.subject.contentRevision,
                     ...(captured.componentId ? {component_id: captured.componentId} : {})}} : {}),
@@ -309,7 +325,10 @@ export class AgentDrawerService {
                 break;
             case 'sources':
                 if (Array.isArray(event.citations)) {
-                    this.update(request.id, answer => ({...answer, references: event.citations.slice(0, 8).filter(isReference)}));
+                    const observed = isAgentObservation(event.observed) ? event.observed : undefined;
+                    this.update(request.id, answer => ({
+                        ...answer, references: event.citations.slice(0, 8).filter(isReference), observed,
+                    }));
                 }
                 break;
             case 'finished':
@@ -359,4 +378,22 @@ function isReference(hit: AgentReference): boolean {
         typeof citation.relative_path === 'string' && citation.relative_path.length <= 512 &&
         typeof citation.heading === 'string' && citation.heading.length <= 512 &&
         typeof hit.excerpt === 'string' && hit.excerpt.length <= 2_048;
+}
+
+function isAgentObservation(value: unknown): value is AgentObservation {
+    if (typeof value !== 'object' || value === null) return false;
+    const observation = value as Partial<AgentObservation>;
+    const transform = observation.transform;
+    const vector = (candidate: unknown) => Array.isArray(candidate) && candidate.length === 3 &&
+        candidate.every(coordinate => typeof coordinate === 'number' && Number.isFinite(coordinate));
+    return typeof observation.name === 'string' && observation.name.length <= 512 &&
+        typeof observation.entity_key === 'string' && observation.entity_key.length <= 256 &&
+        !!transform && vector(transform.position) && vector(transform.rotation) && vector(transform.scale) &&
+        Array.isArray(observation.components) && observation.components.length <= 16 &&
+        observation.components.every(component => component &&
+            typeof component.id === 'string' && component.id.length <= 256 &&
+            typeof component.type_id === 'string' && component.type_id.length <= 128 &&
+            Number.isSafeInteger(component.schema_version) && typeof component.enabled === 'boolean') &&
+        (observation.selected_component === undefined || observation.selected_component === null ||
+            observation.components.some(component => component.id === observation.selected_component));
 }

@@ -1,18 +1,26 @@
 @if (enabled()) {
     <details>
         <summary>External MCP access</summary>
-        <p>Allow a local MCP client to read the scene selection and project asset details.</p>
+        <p>A local MCP client can read the selection, scene and asset metadata, and bundled engine help.</p>
+        <div class="controls">
+            <button type="button" [attr.aria-disabled]="pending()" (click)="toggle()">
+                {{ configuration() ? 'Revoke access' : 'Allow read access' }}
+            </button>
+            @if (configuration()) {
+                <button type="button" [disabled]="pending()" (click)="copyConfiguration()">Copy Configuration</button>
+            }
+        </div>
+        <p aria-live="polite">{{ status() || 'MCP read access is off.' }}</p>
         @if (configuration(); as current) {
-            <p>Use this configuration in your client. Keep the token private. Access expires after 10 minutes.</p>
-            <label>
-                MCP server configuration
-                <textarea readonly rows="7" [value]="current"></textarea>
-            </label>
+            <p>Paste the configuration into your local MCP client. Keep the token private.</p>
+            <details>
+                <summary>View configuration</summary>
+                <label>
+                    MCP server configuration
+                    <textarea readonly rows="7" [value]="current"></textarea>
+                </label>
+            </details>
         }
-        <button type="button" [attr.aria-disabled]="pending()" (click)="toggle()">
-            {{ configuration() ? 'Revoke access' : 'Allow read access' }}
-        </button>
-        <p aria-live="polite">{{ status() }}</p>
         @if (failure(); as message) {
             <p role="alert">{{ message }}</p>
         }

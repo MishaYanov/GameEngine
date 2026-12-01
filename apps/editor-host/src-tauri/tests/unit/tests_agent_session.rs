@@ -59,6 +59,7 @@ fn staged_agent_replies_with_scope_and_drops_late_results_on_stop_or_switch() {
 				revision: 2,
 			},
 			question: "camera movement".into(),
+			retrieval_query: None,
 			selection: None,
 		};
 		let foreground = AtomicBool::new(true);

@@ -24,7 +24,7 @@ fn live_workspace_grants_allow_bounded_inspection_and_reject_old_tokens() {
 	let Response::Ok(discovered) = call(&first_grant, Operation::List).unwrap() else {
 		panic!("authorized discovery failed");
 	};
-	assert_eq!(discovered.as_array().unwrap().len(), 2);
+	assert_eq!(discovered.as_array().unwrap().len(), 6);
 	assert_eq!(discovered[0]["annotations"]["readOnlyHint"], true);
 	assert_eq!(discovered[1]["name"], "assets.query");
 	assert!(matches!(
@@ -112,7 +112,7 @@ fn live_workspace_grants_allow_bounded_inspection_and_reject_old_tokens() {
 
 	if let Some(worker) = std::env::var_os("GAME_ENGINE_TEST_MCP_WORKER") {
 		let replies = external_client(Path::new(&worker), &first_grant);
-		assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 2);
+		assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 6);
 		assert_eq!(
 			replies[2]["result"]["structuredContent"]["selection"]["entity_key"],
 			"lab-player"
@@ -157,6 +157,111 @@ fn live_workspace_grants_allow_bounded_inspection_and_reject_old_tokens() {
 }
 
 #[test]
+fn context_uses_live_selection_first_and_bundled_citations_when_empty() {
+	let fixture = ProjectFixture::new("component-lab");
+	let manifest = fixture.manifest_path();
+	let help = manifest.parent().unwrap().join("engine-help");
+	fs::create_dir(&help).unwrap();
+	fs::write(
+		help.join("authoring-objects.md"),
+		"# Framing a gate\nUse Frame Selection to center the camera.",
+	)
+	.unwrap();
+	fs::write(
+		help.join("unapproved.md"),
+		"# Framing a gate\nThis source must never be shared.",
+	)
+	.unwrap();
+	let resources = ReadResources {
+		worker_path: None,
+		help: Some(EngineHelp::open(&help).unwrap()),
+	};
+	let shared = Arc::new(Mutex::new(Some(open(&fixture))));
+	let access = Arc::new(Access::default());
+	let exit = Arc::new(EditorExitState::default());
+	let grant = issue_with_resources(&access, &shared, &exit, resources);
+	let ask = |name: &str| tool(&grant, name, json!({"query":"Framing a gate","limit":2}));
+
+	let fallback = ask("editor.context");
+	assert_eq!(fallback["source"], "knowledge");
+	assert_eq!(fallback["selection"], Value::Null);
+	assert_eq!(fallback["selection_count"], 0);
+	assert_eq!(fallback["selection_keys"], json!([]));
+	assert_eq!(fallback["knowledge_available"], true);
+	assert_eq!(fallback["references"].as_array().unwrap().len(), 1);
+	assert_eq!(
+		fallback["references"][0]["citation"]["relative_path"],
+		"authoring-objects.md"
+	);
+	assert!(fallback["references"][0]["excerpt"]
+		.as_str()
+		.unwrap()
+		.contains("Frame Selection"));
+	assert_eq!(
+		ask("knowledge.search")["references"],
+		fallback["references"]
+	);
+
+	{
+		let mut slot = shared.lock().unwrap();
+		let workspace = slot.as_mut().unwrap();
+		let revision = workspace.backend.session().revision();
+		workspace
+			.backend
+			.execute(EditorCommandRequest {
+				expected_revision: revision,
+				command: Command::Select {
+					keys: vec!["lab-player".into()],
+				},
+			})
+			.unwrap();
+	}
+	let selected = ask("editor.context");
+	assert_eq!(selected["source"], "selection");
+	assert_eq!(selected["selection_count"], 1);
+	assert_eq!(selected["selection_keys"], json!(["lab-player"]));
+	assert_eq!(selected["selection"]["entity_key"], "lab-player");
+	assert_eq!(selected["references"], json!([]));
+	assert!(selected["revision"].as_u64().unwrap() > fallback["revision"].as_u64().unwrap());
+	assert_eq!(
+		ask("knowledge.search")["references"],
+		fallback["references"]
+	);
+	assert!(access.revoke(grant.workspace_generation, &grant.token));
+	assert_denied(&grant);
+}
+
+#[test]
+fn context_reports_missing_bundled_help_without_disabling_the_grant() {
+	let fixture = ProjectFixture::new("component-lab");
+	let shared = Arc::new(Mutex::new(Some(open(&fixture))));
+	let access = Arc::new(Access::default());
+	let exit = Arc::new(EditorExitState::default());
+	let grant = issue(&access, &shared, &exit);
+	let context = tool(&grant, "editor.context", json!({"query":"Framing"}));
+	assert_eq!(context["source"], "knowledge");
+	assert_eq!(context["knowledge_available"], false);
+	assert_eq!(context["references"], json!([]));
+	assert!(matches!(call(&grant, Operation::Call {
+		name: "knowledge.search".into(), arguments: json!({"query":"Framing"})
+	}), Some(Response::ToolError(message)) if message.contains("help is unavailable")));
+	assert_eq!(
+		tool(&grant, "editor.inspect", json!({}))["selection"],
+		Value::Null
+	);
+	assert!(matches!(
+		call(
+			&grant,
+			Operation::Call {
+				name: "editor.context".into(),
+				arguments: json!({"query":"Framing","path":"private.md"})
+			}
+		),
+		Some(Response::InvalidArguments)
+	));
+}
+
+#[test]
 fn expiry_and_webview_reload_retire_the_grant() {
 	let fixture = ProjectFixture::new("component-lab");
 	let shared = Arc::new(Mutex::new(Some(open(&fixture))));
@@ -169,7 +274,7 @@ fn expiry_and_webview_reload_retire_the_grant() {
 			generation,
 			Arc::clone(&shared),
 			Arc::clone(&exit),
-			None,
+			ReadResources::default(),
 			Duration::from_millis(150),
 		)
 		.unwrap();
@@ -180,7 +285,14 @@ fn expiry_and_webview_reload_retire_the_grant() {
 	access.invalidate();
 	assert_denied(&grant);
 	assert!(access
-		.issue_for(page, generation, shared, exit, None, GRANT_LIFETIME)
+		.issue_for(
+			page,
+			generation,
+			shared,
+			exit,
+			ReadResources::default(),
+			GRANT_LIFETIME
+		)
 		.is_err());
 }
 
@@ -204,6 +316,15 @@ fn open(fixture: &ProjectFixture) -> EditorWorkspace {
 }
 
 fn issue(access: &Arc<Access>, shared: &WorkspaceSlot, exit: &Arc<EditorExitState>) -> Connection {
+	issue_with_resources(access, shared, exit, ReadResources::default())
+}
+
+fn issue_with_resources(
+	access: &Arc<Access>,
+	shared: &WorkspaceSlot,
+	exit: &Arc<EditorExitState>,
+	resources: ReadResources,
+) -> Connection {
 	let workspace = shared.lock().unwrap();
 	access
 		.issue(
@@ -211,9 +332,22 @@ fn issue(access: &Arc<Access>, shared: &WorkspaceSlot, exit: &Arc<EditorExitStat
 			workspace.as_ref().unwrap(),
 			Arc::clone(shared),
 			Arc::clone(exit),
-			None,
+			resources,
 		)
 		.unwrap()
+}
+
+fn tool(grant: &Connection, name: &str, arguments: Value) -> Value {
+	match call(
+		grant,
+		Operation::Call {
+			name: name.into(),
+			arguments,
+		},
+	) {
+		Some(Response::Ok(result)) => result,
+		_ => panic!("{name} did not return a structured result"),
+	}
 }
 
 fn call(grant: &Connection, operation: Operation) -> Option<Response> {

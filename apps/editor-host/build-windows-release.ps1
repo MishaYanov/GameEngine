@@ -63,12 +63,47 @@ function Assert-EmbeddedFrontend
     }
 }
 
+function Read-EngineHelpFiles
+{
+    param([string]$RepositoryRoot)
+    $manifestPath = Join-Path $RepositoryRoot 'crates/authoring-agent/profiles/engine-help.json'
+    $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+    if ($manifest.version -ne 1 -or @($manifest.sources).Count -eq 0 -or @($manifest.sources).Count -gt 32)
+    {
+        throw "Invalid Engine help manifest: $manifestPath"
+    }
+    $sources = [ordered]@{}
+    $ids = @{}
+    foreach ($entry in $manifest.sources)
+    {
+        if ($entry.id -cnotmatch '^[a-zA-Z0-9._-]{1,128}$' -or $entry.file -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*\.md$')
+        {
+            throw "Invalid Engine help source in: $manifestPath"
+        }
+        $destination = "engine-help/$($entry.file)"
+        if ($ids.ContainsKey($entry.id) -or $sources.Contains($destination))
+        {
+            throw "Duplicate Engine help source: $($entry.id)"
+        }
+        $source = Join-Path $RepositoryRoot "docs/$($entry.file)"
+        $file = Get-Item -LiteralPath $source
+        if ($file.PSIsContainer -or $file.Length -gt 64KB -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint))
+        {
+            throw "Engine help source is not a regular Markdown file within the indexing budget: $source"
+        }
+        $ids[$entry.id] = $true
+        $sources[$destination] = $source
+    }
+    return $sources
+}
+
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $targetTriple = 'x86_64-pc-windows-msvc'
 $editorName = 'game-engine-editor'
 $editorConfigPath = Join-Path $PSScriptRoot 'src-tauri\tauri.conf.json'
 $editorConfig = Get-Content -Raw -LiteralPath $editorConfigPath | ConvertFrom-Json
 $productName = $editorConfig.productName
+$engineHelpFiles = Read-EngineHelpFiles $root
 if (!$OutputDirectory)
 {
     $run = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -126,10 +161,10 @@ try
     $agentFiles = [ordered]@{
         'authoring-agent-worker.exe' = Join-Path $buildDirectory 'authoring-agent-worker.exe'
         'bundle.json' = Join-Path $root 'crates/authoring-agent/profiles/game-development-support.json'
-        'engine-help/editor-workspace.md' = Join-Path $root 'docs/editor-workspace.md'
-        'engine-help/authoring-objects.md' = Join-Path $root 'docs/authoring-objects.md'
-        'engine-help/scene-editing.md' = Join-Path $root 'docs/scene-editing.md'
-        'engine-help/project-lifecycle.md' = Join-Path $root 'docs/project-lifecycle.md'
+    }
+    foreach ($relative in $engineHelpFiles.Keys)
+    {
+        $agentFiles[$relative] = $engineHelpFiles[$relative]
     }
 
     if ($IncludeDemoProject)

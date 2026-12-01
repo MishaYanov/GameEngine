@@ -1,4 +1,4 @@
-//! The MCP stdio adapter relays two bounded, read-only operations into the live Editor.
+//! The MCP stdio adapter relays bounded, read-only operations into the live Editor.
 
 use authoring_agent::{
 	mcp_wire::{self as wire, DeadlineRead, Operation, Request, Response},
@@ -191,7 +191,7 @@ impl Session {
 		}
 		match self.editor.send(Operation::List) {
 			Response::Ok(Value::Array(mut tools)) => {
-				tools.retain(|tool| tool["name"].as_str().is_some_and(read_tool));
+				tools.retain(|tool| tool["name"].as_str().is_some_and(wire::external_read_tool));
 				success(id, json!({"tools":tools}))
 			}
 			Response::ToolError(message) => error(id, -32000, &message),
@@ -210,7 +210,7 @@ impl Session {
 		else {
 			return error(id, -32602, "Invalid tool-call parameters");
 		};
-		if !read_tool(&name) {
+		if !wire::external_read_tool(&name) {
 			return error(id, -32602, "Unknown read-only tool");
 		}
 		if !arguments.is_object() {
@@ -276,10 +276,6 @@ fn write_reply(writer: &mut impl Write, reply: &Value) -> io::Result<()> {
 	serde_json::to_writer(&mut *writer, reply)?;
 	writer.write_all(b"\n")?;
 	writer.flush()
-}
-
-fn read_tool(name: &str) -> bool {
-	matches!(name, "editor.inspect" | "assets.query")
 }
 
 fn empty_object() -> Value {

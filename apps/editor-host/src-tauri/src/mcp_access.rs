@@ -2,6 +2,7 @@
 
 use crate::{editor::EditorWorkspace, state::EditorExitState};
 use authoring_agent::{
+	knowledge::EngineHelp,
 	mcp_wire::{self as wire, DeadlineRead, Operation, Request, Response},
 	session::read_frame,
 	Bundle, ToolDescriptor, ToolError,
@@ -19,6 +20,7 @@ use std::{
 };
 
 mod live_tools;
+mod scene_tools;
 #[cfg(test)]
 mod tests;
 
@@ -69,6 +71,12 @@ pub struct Connection {
 	pub worker_path: Option<String>,
 }
 
+#[derive(Default)]
+pub(crate) struct ReadResources {
+	pub(crate) worker_path: Option<String>,
+	pub(crate) help: Option<EngineHelp>,
+}
+
 impl Access {
 	pub(crate) fn page(&self) -> Result<u64, String> {
 		self.state
@@ -90,14 +98,14 @@ impl Access {
 		workspace: &EditorWorkspace,
 		shared: WorkspaceSlot,
 		exit: Arc<EditorExitState>,
-		worker_path: Option<String>,
+		resources: ReadResources,
 	) -> Result<Connection, String> {
 		self.issue_for(
 			captured_page,
 			workspace.generation,
 			shared,
 			exit,
-			worker_path,
+			resources,
 			GRANT_LIFETIME,
 		)
 	}
@@ -108,7 +116,7 @@ impl Access {
 		generation: u64,
 		shared: WorkspaceSlot,
 		exit: Arc<EditorExitState>,
-		worker_path: Option<String>,
+		resources: ReadResources,
 		lifetime: Duration,
 	) -> Result<Connection, String> {
 		if exit.is_committed() {
@@ -134,6 +142,7 @@ impl Access {
 			shared,
 			exit,
 			bundle,
+			help: resources.help,
 		};
 		thread::Builder::new()
 			.name("editor-mcp-grant".into())
@@ -145,7 +154,7 @@ impl Access {
 			port,
 			token,
 			expires_in_seconds: lifetime.as_secs(),
-			worker_path,
+			worker_path: resources.worker_path,
 		})
 	}
 
@@ -212,6 +221,7 @@ struct Server {
 	shared: WorkspaceSlot,
 	exit: Arc<EditorExitState>,
 	bundle: Bundle,
+	help: Option<EngineHelp>,
 }
 
 impl Server {
@@ -283,7 +293,12 @@ impl Server {
 
 	fn dispatch(&self, operation: Operation) -> Response {
 		let authorizes = || self.grant_active();
-		let service = LiveTools::new(&self.shared, self.lease.generation, &authorizes);
+		let service = LiveTools::new(
+			&self.shared,
+			self.lease.generation,
+			&authorizes,
+			self.help.as_ref(),
+		);
 		let Some(scope) = service.scope() else {
 			return Response::Denied;
 		};
@@ -292,11 +307,12 @@ impl Server {
 				self.bundle
 					.available_tools(&service, &scope)
 					.into_iter()
+					.filter(|tool| wire::external_read_tool(tool.name))
 					.map(tool_descriptor)
 					.collect(),
 			)),
 			Operation::Call { name, arguments } => {
-				if !matches!(name.as_str(), "editor.inspect" | "assets.query") {
+				if !wire::external_read_tool(&name) {
 					return Response::ToolError("Unknown read-only tool".into());
 				}
 				match self

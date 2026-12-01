@@ -1,24 +1,27 @@
 <editor-pane icon="layers" title="Agent">
     <section #content class="agent-content" aria-label="Agent guidance" tabindex="-1">
-        <div class="selection-context">
+        <div class="selection-context" role="group" aria-label="Agent context">
             <div aria-live="polite">
                 @if (session.asset(); as asset) {
                     <p>Asset reference</p>
                     <p class="selection-label">{{ asset.label }}</p>
                     <p>{{ asset.path }}</p>
                 } @else if (selection.context(); as current) {
-                    <p>{{ selection.pinned() ? 'Pinned' : 'Following selection' }}</p>
                     <p class="selection-label">{{ current.breadcrumb ?? current.label }}</p>
-                    @switch (current.subject.address.kind) {
-                        @case ('prop') { <p>Prop source</p> }
-                        @case ('linked') { <p>Linked Prop instance</p> }
-                        @case ('scene') { <p>Scene · {{ current.subject.address.scene }}</p> }
-                    }
+                    <p>
+                        {{ selection.pinned() ? 'Pinned selection' : 'Editor selection' }}
+                        @switch (current.subject.address.kind) {
+                            @case ('prop') { · Prop source }
+                            @case ('linked') { · Linked Prop instance }
+                            @case ('scene') { · {{ current.subject.address.scene }} }
+                        }
+                    </p>
                 } @else if (selection.pinnedLabel(); as label) {
                     <p>Pinned selection unavailable</p>
                     <p class="selection-label">{{ label }}</p>
                 } @else {
-                    <p>Select an object or Prop to work with it in context.</p>
+                    <p class="selection-label">Engine help</p>
+                    <p>Search engine guides and project references.</p>
                 }
             </div>
             @if (session.asset()) {

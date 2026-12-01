@@ -13,7 +13,7 @@ use std::{
 	thread::{self, JoinHandle},
 };
 
-pub const WORKER_PROTOCOL_VERSION: u32 = 1;
+pub const WORKER_PROTOCOL_VERSION: u32 = 2;
 pub const MAX_WORKER_LINE_BYTES: usize = 128 * 1024;
 pub const MAX_REQUEST_ID_BYTES: usize = 64;
 const MAX_QUESTION_CHARACTERS: usize = 512;
@@ -204,6 +204,19 @@ impl SelectionSnapshot {
 			.chain(&self.transform.scale)
 			.all(|coordinate| coordinate.is_finite())
 	}
+
+	fn retrieval_hint(&self) -> String {
+		self.components
+			.iter()
+			.filter(|component| match &self.selected_component {
+				Some(selected) => selected.id == component.id,
+				None => component.enabled,
+			})
+			.take(4)
+			.map(|component| component.type_id.replace(['_', '-', '.'], " "))
+			.collect::<Vec<_>>()
+			.join(" ")
+	}
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -212,6 +225,8 @@ pub struct AgentRequest {
 	pub id: String,
 	pub scope: RequestScope,
 	pub question: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub retrieval_query: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub selection: Option<SelectionSnapshot>,
 }
@@ -221,8 +236,11 @@ impl AgentRequest {
 		if !scope.matches(&self.scope) {
 			return Some("This request belongs to a different project workspace");
 		}
-		if self.question.trim().is_empty()
-			|| self.question.chars().count() > MAX_QUESTION_CHARACTERS
+		if !valid_question(&self.question)
+			|| self
+				.retrieval_query
+				.as_deref()
+				.is_some_and(|query| !valid_question(query))
 		{
 			return Some("Enter a question between 1 and 512 characters");
 		}
@@ -235,6 +253,14 @@ impl AgentRequest {
 		}
 		None
 	}
+
+	fn retrieval_query(&self) -> &str {
+		self.retrieval_query.as_deref().unwrap_or(&self.question)
+	}
+}
+
+fn valid_question(text: &str) -> bool {
+	!text.trim().is_empty() && text.chars().count() <= MAX_QUESTION_CHARACTERS
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -251,12 +277,40 @@ pub struct WorkerEvent {
 	pub kind: WorkerEventKind,
 }
 
+/// Editor facts suitable for showing alongside an offline answer or retrieved help.
+#[derive(Debug, Serialize)]
+pub struct ObservedObject {
+	name: String,
+	entity_key: String,
+	transform: AuthoredTransform,
+	components: Vec<ComponentSummary>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	selected_component: Option<String>,
+}
+
+impl From<&SelectionSnapshot> for ObservedObject {
+	fn from(selection: &SelectionSnapshot) -> Self {
+		Self {
+			name: selection.name.clone(),
+			entity_key: selection.entity_key.clone(),
+			transform: selection.transform.clone(),
+			components: selection.components.clone(),
+			selected_component: selection
+				.selected_component
+				.as_ref()
+				.map(|item| item.id.clone()),
+		}
+	}
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorkerEventKind {
 	Started,
 	Sources {
 		citations: Vec<ReferenceHit>,
+		#[serde(skip_serializing_if = "Option::is_none")]
+		observed: Option<ObservedObject>,
 	},
 	Delta {
 		text: String,
@@ -476,7 +530,17 @@ fn answer(
 		return (FinishStatus::Cancelled, None);
 	}
 	emit(send, &request.id, WorkerEventKind::Started);
-	let mut hits = references.search(&request.question, cancel);
+	let mut hits = references.search(request.retrieval_query(), cancel);
+	if hits.is_empty()
+		&& !cancel.is_cancelled()
+		&& let Some(hint) = request
+			.selection
+			.as_ref()
+			.map(SelectionSnapshot::retrieval_hint)
+		&& valid_question(&hint)
+	{
+		hits = references.search(&hint, cancel);
+	}
 	hits.truncate(MAX_CITATIONS);
 	if cancel.is_cancelled() {
 		return (FinishStatus::Cancelled, None);
@@ -486,8 +550,12 @@ fn answer(
 		&request.id,
 		WorkerEventKind::Sources {
 			citations: hits.clone(),
+			observed: request.selection.as_ref().map(ObservedObject::from),
 		},
 	);
+	if hits.is_empty() && request.selection.is_none() {
+		return (FinishStatus::RetrievalOnly, Some("No matching references"));
+	}
 	let Some(model) = model.as_mut() else {
 		return (
 			FinishStatus::RetrievalOnly,

@@ -47,7 +47,7 @@ describe('AgentDrawerService', () => {
         expect(await session.start('How do I animate this?', target)).toBe(true);
         const id = session.answers()[0].id;
         expect(invoke).toHaveBeenCalledWith('editor_agent_session_start', {request: {
-            id, question: 'How do I animate this?', workspace_generation: 12, revision: 2,
+            id, question: 'How do I animate this?', retrieval_query: 'How do I animate this?', workspace_generation: 12, revision: 2,
             selection: {address: target.subject.address, content_revision: 1, component_id: 'animation-1'},
         }});
         snapshot.update(current => ({...current, revision: 3}));
@@ -109,8 +109,11 @@ describe('AgentDrawerService', () => {
     });
 
     it('preserves bounded keyword sources when the model is absent', async () => {
-        await session.start('Authoring', null);
+        await session.start(' Authoring ', null, 'Authoring\nGoal: Keep the gate open');
         const {id} = session.answers()[0];
+        expect(invoke).toHaveBeenCalledWith('editor_agent_session_start', {request: {
+            id, question: 'Authoring\nGoal: Keep the gate open', retrieval_query: 'Authoring', workspace_generation: 12, revision: 2,
+        }});
         const citation = {corpus: 'engine-help', source_id: 'workspace', relative_path: 'editor-workspace.md',
             heading: 'Authoring', ordinal: 1, source_revision: 'v1', content_hash: 'hash'};
         send({type: 'sources', workspace_generation: 12, id, citations: [
@@ -120,5 +123,23 @@ describe('AgentDrawerService', () => {
         send({type: 'finished', workspace_generation: 12, id, status: 'retrieval_only'});
         expect(session.answers()[0]).toMatchObject({status: 'retrieval_only',
             references: [{citation, excerpt: 'Inspect the selected object.'}]});
+    });
+
+    it('captures the backend observation and rejects malformed vectors and component lists', async () => {
+        await session.start('What is selected?', target);
+        const {id} = session.answers()[0];
+        const observation = {
+            name: 'Repeated', entity_key: 'first', selected_component: 'animation-1',
+            transform: {position: [2, 0, 8], rotation: [0, 0, 0], scale: [1, 1, 1]},
+            components: [{id: 'animation-1', type_id: 'animation', schema_version: 1, enabled: true}],
+        };
+        const frame = {type: 'sources', id, workspace_generation: 12, citations: []};
+        send({...frame, observed: {...observation, components: [null]}});
+        expect(session.answers()[0].observed).toBeUndefined();
+        send({...frame, observed: {...observation, transform: {...observation.transform, scale: [1, 2, Infinity]}}});
+        expect(session.answers()[0].observed).toBeUndefined();
+        send({...frame, observed: observation});
+        send({type: 'finished', id, workspace_generation: 12, status: 'retrieval_only'});
+        expect(session.answers()[0]).toMatchObject({status: 'retrieval_only', observed: observation});
     });
 });

@@ -15,6 +15,18 @@ pub const MAX_RESPONSE_BYTES: usize = 128 * 1024;
 pub const PORT_ENV: &str = "GAME_ENGINE_MCP_PORT";
 pub const TOKEN_ENV: &str = "GAME_ENGINE_MCP_TOKEN";
 
+pub fn external_read_tool(name: &str) -> bool {
+	matches!(
+		name,
+		"editor.context"
+			| "editor.inspect"
+			| "assets.query"
+			| "scenes.list"
+			| "scene.find_objects"
+			| "knowledge.search"
+	)
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {

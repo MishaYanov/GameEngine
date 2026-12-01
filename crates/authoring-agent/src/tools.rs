@@ -14,6 +14,9 @@ pub enum ToolId {
 	EditorInspect,
 	AssetsQuery,
 	KnowledgeSearch,
+	EditorContext,
+	ScenesList,
+	SceneFindObjects,
 }
 
 impl ToolId {
@@ -94,6 +97,9 @@ pub trait ToolService {
 	fn inspect(&self, scope: &ToolScope) -> Result<Value, ToolError>;
 	fn query_assets(&self, scope: &ToolScope, args: &SearchArgs) -> Result<Value, ToolError>;
 	fn search_knowledge(&self, scope: &ToolScope, args: &SearchArgs) -> Result<Value, ToolError>;
+	fn context(&self, scope: &ToolScope, args: &SearchArgs) -> Result<Value, ToolError>;
+	fn list_scenes(&self, scope: &ToolScope) -> Result<Value, ToolError>;
+	fn find_scene_objects(&self, scope: &ToolScope, args: &SearchArgs) -> Result<Value, ToolError>;
 }
 
 #[derive(Debug, Serialize)]
@@ -169,6 +175,9 @@ impl RegisteredTool {
 			ToolId::EditorInspect => &REGISTRY[0],
 			ToolId::AssetsQuery => &REGISTRY[1],
 			ToolId::KnowledgeSearch => &REGISTRY[2],
+			ToolId::EditorContext => &REGISTRY[3],
+			ToolId::ScenesList => &REGISTRY[4],
+			ToolId::SceneFindObjects => &REGISTRY[5],
 		}
 	}
 
@@ -210,10 +219,13 @@ impl RegisteredTool {
 	}
 }
 
-const REGISTRY: [RegisteredTool; 3] = [
+const REGISTRY: [RegisteredTool; 6] = [
 	RegisteredTool::new::<InspectArgs>(),
 	RegisteredTool::new::<AssetQueryArgs>(),
 	RegisteredTool::new::<KnowledgeSearchArgs>(),
+	RegisteredTool::new::<ContextArgs>(),
+	RegisteredTool::new::<ListScenesArgs>(),
+	RegisteredTool::new::<FindSceneObjectsArgs>(),
 ];
 
 trait ReadTool: DeserializeOwned + JsonSchema {
@@ -267,5 +279,50 @@ impl ReadTool for KnowledgeSearchArgs {
 	fn invoke(self, service: &dyn ToolService, scope: &ToolScope) -> Result<Value, ToolError> {
 		self.0.validate()?;
 		service.search_knowledge(scope, &self.0)
+	}
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(transparent)]
+struct ContextArgs(SearchArgs);
+
+impl ReadTool for ContextArgs {
+	const ID: ToolId = ToolId::EditorContext;
+	const NAME: &'static str = "editor.context";
+	const DESCRIPTION: &'static str = "Start here for an Editor question. Read the current selection, or search bundled Editor help for the supplied question when nothing is selected.";
+
+	fn invoke(self, service: &dyn ToolService, scope: &ToolScope) -> Result<Value, ToolError> {
+		self.0.validate()?;
+		service.context(scope, &self.0)
+	}
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ListScenesArgs {}
+
+impl ReadTool for ListScenesArgs {
+	const ID: ToolId = ToolId::ScenesList;
+	const NAME: &'static str = "scenes.list";
+	const DESCRIPTION: &'static str =
+		"List project scene IDs and labels, with the active authored scene identified.";
+
+	fn invoke(self, service: &dyn ToolService, scope: &ToolScope) -> Result<Value, ToolError> {
+		service.list_scenes(scope)
+	}
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(transparent)]
+struct FindSceneObjectsArgs(SearchArgs);
+
+impl ReadTool for FindSceneObjectsArgs {
+	const ID: ToolId = ToolId::SceneFindObjects;
+	const NAME: &'static str = "scene.find_objects";
+	const DESCRIPTION: &'static str = "Find objects by name or key in the active authored scene.";
+
+	fn invoke(self, service: &dyn ToolService, scope: &ToolScope) -> Result<Value, ToolError> {
+		self.0.validate()?;
+		service.find_scene_objects(scope, &self.0)
 	}
 }

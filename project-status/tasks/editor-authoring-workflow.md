@@ -214,3 +214,59 @@ The installed Editor executable now matches the verified Castle and Metrics port
 is backed up beside it. Repeating the test on the actual shortcut target returned the toolbar to Play
 at revision 16. The first Play and Stop clicks succeeded at 17 and 18. Hashes of the original Castle scene,
 manifest, catalog, HUD, pause menu and draft recovery file matched before and after testing.
+
+## December 1 Agent context and MCP connection
+
+The Agent drawer now puts the question and current context first. It shows the selected or pinned object,
+an asset reference, or Engine help. Draft Edit stays available and question options start collapsed. The
+external connection panel can copy the local client configuration after native consent.
+
+External MCP now advertises six read tools. `editor.context` uses the current authored Scene selection
+when available and returns cited offline engine help when it is empty. `knowledge.search` explicitly queries
+the same bundled help as the built-in Agent. `scenes.list` and `scene.find_objects` add scene and object
+discovery. The existing `editor.inspect` and `assets.query` calls still work. The read grant is revocable,
+expires after ten minutes, and belongs to one workspace generation. Project documents outside the existing
+metadata and selection scope are outside this connection.
+
+Focused checks passed 77 Angular tests, 19 shared Agent and worker tests, and five native MCP host tests
+using a separately built worker. Proposed scene edits still use the built-in Editor review and Undo flow.
+The portable build is at `D:/Builds/Game Engine/Agent-MCP-Context-20261201/Editor`. Two packaged desktop
+cases verified help with no selection, the next question capturing the selected object, and the existing
+reviewed change, Undo, Play check, and export workflow. The full native Editor library passed 183 tests,
+with one ignored. The live native consent dialog has separate Angular and host test coverage.
+
+## December 1 Agent RAG and answer drawer
+
+Implemented in the local `main` worktree based on `5c8b8c1`. The acceptance checks cover answers with
+and without a selection, source citations, project scope, and the existing reviewed edit flow.
+
+1. Added a shared versioned source manifest for offline indexing and Windows packaging.
+2. Expanded the bundled corpus from four to ten Editor guides, including viewport tools, scene storage,
+   project setup, game UI, input and camera, and graphics and assets.
+3. Reused unchanged index chunks by source path and content hash. Edits and renames refresh citations.
+   Markdown fenced examples retain their section boundaries.
+4. Improved ranking for natural questions with heading and phrase scoring, Editor aliases, and
+   duplicate removal. Common authoring questions have ranked-answer regression coverage.
+5. Made the built-in Agent search the user's wording directly. If the question produces zero hits
+   with an object selected, retrieval can use the focused or enabled component types.
+6. Added active-project notes. Place UTF-8 `agent-knowledge.md` beside `project.json` and ask about its
+   contents. The internal worker indexes the two approved project files and the packaged Engine corpus.
+   External MCP searches the Engine corpus.
+7. Added captured object details to the answer event, including local transforms and component
+   summaries. The request protocol now validates both the project revision and Edit state.
+8. Grounded optional local model output in numbered citations and captured state. Queries without
+   evidence return a clear empty result without calling the model.
+9. Simplified the drawer. Offline answers show the first excerpt, with expandable sources and
+   observed object details. Question options and Draft Edit remain available.
+10. Built the Windows portable Editor and added packaged regressions for the Agent and editing workflow.
+
+The portable release is at `D:/Builds/Game Engine/Agent-RAG-20261201/Editor`. Its executable SHA-256
+is `2f2e55f53baefc688de357a885724ba1a83be87f37c3682a53db82e122436bd3`.
+The packaged Agent case passed for offline help, a novel query with no hits, project note discovery,
+and captured Knight values with unchanged authoring revisions. First Playable passed Draft Edit review,
+Undo, Play, and export in a separate disposable Cinder Oath copy.
+
+The focused Angular suite passed 79 tests. The offline shared Agent and worker suites passed 27 tests,
+and strict Clippy passed. The native Editor suite passed 183 tests with one ignored. It used the actual
+portable worker for MCP and request cancellation checks. The local model transport used a simulated
+Ollama endpoint in tests. Generation quality with a live local model remains unverified.

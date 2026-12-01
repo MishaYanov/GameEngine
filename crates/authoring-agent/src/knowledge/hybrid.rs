@@ -1,7 +1,7 @@
 use super::{
 	EmbeddingCache, EmbeddingProvider, ExactAssetLookup, KnowledgeChunk, KnowledgeIndex,
 	KnowledgeResults, ReferenceHit, SearchScope,
-	lexical::{MAX_QUERY_CHARS, MAX_RESULTS, cite, exact_asset, lexical_rank},
+	lexical::{MAX_QUERY_CHARS, MAX_RESULTS, cite, exact_asset, excerpt_key, lexical_rank},
 };
 use crate::CorpusId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,8 +33,10 @@ pub fn hybrid_search(
 	let Some(semantic) = semantic.filter(|rank| !rank.is_empty()) else {
 		return lexical.into_iter().take(limit).map(cite).collect();
 	};
+	let mut excerpts = BTreeSet::new();
 	fuse(&lexical, &semantic)
 		.into_iter()
+		.filter(|chunk| excerpts.insert(excerpt_key(chunk)))
 		.take(limit)
 		.map(cite)
 		.collect()
@@ -69,7 +71,7 @@ fn semantic_rank<'a>(
 		.iter()
 		.copied()
 		.chain(index.chunks(scope))
-		.filter(|chunk| seen.insert(chunk_key(chunk)))
+		.filter(|chunk| seen.insert(excerpt_key(chunk)))
 		.take(MAX_VECTOR_CANDIDATES)
 		.collect();
 	if candidates.is_empty() {

@@ -5,16 +5,22 @@ use authoring_agent::{
 		KnowledgeIndex, SearchScope, lexical_search, search_with_exact_asset,
 	},
 };
-use std::{fs, path::PathBuf};
+use std::{
+	fs,
+	path::{Path, PathBuf},
+	sync::atomic::{AtomicU64, Ordering},
+};
 const CUBE: &str = "95000000-0000-4000-8000-000000000001";
+static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
 
 struct Scratch(PathBuf);
 impl Scratch {
 	fn new() -> Self {
-		let path = std::env::temp_dir()
-			.canonicalize()
-			.unwrap()
-			.join(format!("agent-lexical-{}", std::process::id()));
+		let path = std::env::temp_dir().canonicalize().unwrap().join(format!(
+			"agent-lexical-{}-{}",
+			std::process::id(),
+			NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed)
+		));
 		fs::create_dir(&path).unwrap();
 		Self(path)
 	}
@@ -141,4 +147,106 @@ fn exact_ids_and_ranked_current_citations_stay_distinct() {
 	assert!(!lexical_search(&index, outdated.scope(), "enable gravity", 8).is_empty());
 	let other_schema = SearchScope::new(Compatibility::new("0.1.0", 2), Some("alpha".into()));
 	assert!(lexical_search(&index, &other_schema, "gravity", 8).is_empty());
+}
+
+#[test]
+fn natural_questions_prioritize_controls_and_return_distinct_passages() {
+	let root = Scratch::new();
+	fs::write(
+		root.0.join("generic.md"),
+		"# How and where do I set the ground?\nThe editor shows the floor grid.\n",
+	)
+	.unwrap();
+	fs::write(
+		root.0.join("snapping.md"),
+		concat!(
+			"# Surface Snap\nDrag an object onto an existing surface.\n",
+			"# Surface work\nThe work plane is a reference. Snap and Surface Snap are separate controls.\n",
+			"# What is Surface Snap?\nDrag an object onto an existing surface.\n",
+		),
+	)
+	.unwrap();
+	fs::write(
+		root.0.join("startup.md"),
+		"# Startup scene\nChoose the default scene the game opens first.\n",
+	)
+	.unwrap();
+	let manifest = CorpusManifest::new(
+		Compatibility::new("0.1.0", 1),
+		&root.0,
+		None,
+		["generic", "snapping", "startup"]
+			.into_iter()
+			.map(|id| ApprovedSource::new(CorpusId::EngineHelp, id, format!("{id}.md")).unwrap())
+			.collect(),
+	)
+	.unwrap();
+	let mut index = KnowledgeIndex::default();
+	index.refresh(&manifest).unwrap();
+	let search = |query, limit| lexical_search(&index, manifest.scope(), query, limit);
+
+	let hits = search("How do I snap it to the ground?", 4);
+	assert_eq!(hits[0].citation.heading, "Surface Snap");
+	assert_eq!(hits[1].citation.heading, "Surface work");
+	assert_eq!(hits.len(), 2);
+	assert_eq!(
+		search("How do I choose the first scene?", 1)[0]
+			.citation
+			.heading,
+		"Startup scene"
+	);
+	assert!(search("How do I?", 4).is_empty());
+}
+
+#[test]
+fn shipped_help_finds_the_guidance_for_common_editor_questions() {
+	let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+	let sources = [
+		("editor-workspace", "editor-workspace.md"),
+		("object-components", "authoring-objects.md"),
+		("authoring-play", "scene-editing.md"),
+		("game-workflows", "project-lifecycle.md"),
+	];
+	let manifest = CorpusManifest::new(
+		Compatibility::new("0.1.0", 1),
+		&docs,
+		None,
+		sources
+			.into_iter()
+			.map(|(id, path)| ApprovedSource::new(CorpusId::EngineHelp, id, path).unwrap())
+			.collect(),
+	)
+	.unwrap();
+	let mut index = KnowledgeIndex::default();
+	index.refresh(&manifest).unwrap();
+	let cases = [
+		(
+			"How do I recover unsaved work after closing the editor?",
+			"game-workflows",
+			"Protect and recover unsaved work",
+		),
+		(
+			"Can I apply Play transforms to the scene?",
+			"object-components",
+			"Apply Play transforms to the scene",
+		),
+		(
+			"How do I attach a rotation routine to my mesh?",
+			"object-components",
+			"Attach a rotation routine",
+		),
+		(
+			"What scene does Restart Run open?",
+			"game-workflows",
+			"Editor Play and simulation scene identity",
+		),
+	];
+	for (query, source, heading) in cases {
+		let hits = lexical_search(&index, manifest.scope(), query, 3);
+		assert!(
+			hits.iter()
+				.any(|hit| hit.citation.source_id == source && hit.citation.heading == heading),
+			"{query}\n{hits:?}"
+		);
+	}
 }

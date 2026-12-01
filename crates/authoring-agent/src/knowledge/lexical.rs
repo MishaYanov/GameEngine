@@ -1,10 +1,26 @@
-use super::{Citation, KnowledgeChunk, KnowledgeIndex, SearchScope};
+use super::{Citation, ContentHash, KnowledgeChunk, KnowledgeIndex, SearchScope};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::{
+	cmp::Reverse,
+	collections::{BTreeMap, BTreeSet},
+};
 
 pub(super) const MAX_QUERY_CHARS: usize = 512;
-const MAX_QUERY_TERMS: usize = 16;
+const MAX_QUERY_TERMS: usize = u16::BITS as usize;
 pub(super) const MAX_RESULTS: usize = 16;
+
+// These are common ways for creators to refer to existing Editor controls.
+const ALIASES: &[(&[&str], &[&str])] = &[
+	(&["first", "scene"], &["startup", "scene"]),
+	(&["snap", "ground"], &["surface", "snap"]),
+	(&["snap", "floor"], &["surface", "snap"]),
+	(&["ground", "snapping"], &["surface", "snap"]),
+	(&["save", "everything"], &["save", "all"]),
+	(
+		&["restore", "unsaved", "work"],
+		&["recover", "unsaved", "drafts"],
+	),
+];
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ReferenceHit {
@@ -83,6 +99,13 @@ pub(super) fn cite(chunk: &KnowledgeChunk) -> ReferenceHit {
 	}
 }
 
+pub(super) fn excerpt_key(chunk: &KnowledgeChunk) -> (Option<&str>, ContentHash) {
+	(
+		chunk.citation.project_id.as_deref(),
+		chunk.citation.content_hash,
+	)
+}
+
 pub(super) fn lexical_rank<'a>(
 	index: &'a KnowledgeIndex,
 	scope: &SearchScope,
@@ -94,32 +117,27 @@ pub(super) fn lexical_rank<'a>(
 		return Vec::new();
 	}
 	let normalized = query.to_lowercase();
-	let terms: BTreeSet<_> = words(&normalized).take(MAX_QUERY_TERMS).collect();
-	if terms.is_empty() {
+	let query = Query::new(&normalized);
+	if query.terms.is_empty() {
 		return Vec::new();
 	}
 
-	let mut ranked: Vec<_> = index
-		.chunks(scope)
-		.enumerate()
-		.filter_map(|(ordinal, chunk)| {
-			let name = chunk.citation.source_id.to_lowercase();
-			let heading = chunk.citation.heading.to_lowercase();
-			let text = chunk.text.to_lowercase();
-			let weights = 7 * matching_terms(&heading, &terms)
-				+ 4 * matching_terms(&name, &terms)
-				+ matching_terms(&text, &terms);
-			let exact = 2 * usize::from(heading.contains(&normalized))
-				+ usize::from(text.contains(&normalized));
-			let score = weights + exact;
-			(score > 0).then_some((score, ordinal, chunk))
-		})
-		.collect();
+	let mut by_excerpt = BTreeMap::new();
 	// Include index order in the key so selecting an unordered prefix preserves
-	// the existing corpus/source/ordinal tie order at the result boundary.
-	let order = |&(score, ordinal, _): &(usize, usize, &KnowledgeChunk)| {
-		(std::cmp::Reverse(score), ordinal)
-	};
+	// corpus/source/ordinal tie order at the result boundary.
+	let order = |&(score, ordinal, _): &(usize, usize, &KnowledgeChunk)| (Reverse(score), ordinal);
+	for (ordinal, chunk) in index.chunks(scope).enumerate() {
+		let score = query.score(chunk);
+		if score == 0 {
+			continue;
+		}
+		let candidate = (score, ordinal, chunk);
+		let top = by_excerpt.entry(excerpt_key(chunk)).or_insert(candidate);
+		if order(&candidate) < order(top) {
+			*top = candidate;
+		}
+	}
+	let mut ranked: Vec<_> = by_excerpt.into_values().collect();
 	if ranked.len() > limit {
 		ranked.select_nth_unstable_by_key(limit, order);
 		ranked.truncate(limit);
@@ -128,28 +146,125 @@ pub(super) fn lexical_rank<'a>(
 	ranked.into_iter().map(|(_, _, chunk)| chunk).collect()
 }
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
-	text.split(|character: char| !character.is_alphanumeric())
-		.filter(|term| !term.is_empty())
+struct Query<'a> {
+	terms: Vec<&'a str>,
+	pairs: Vec<(&'a str, &'a str)>,
 }
 
-fn matching_terms(text: &str, terms: &BTreeSet<&str>) -> usize {
-	let words: BTreeSet<_> = words(text).collect();
-	terms
-		.iter()
-		.map(|term| {
-			if words.contains(term) {
+impl<'a> Query<'a> {
+	fn new(text: &'a str) -> Self {
+		let words: Vec<_> = words(text).collect();
+		let mut normalized = Vec::new();
+		let mut rest = words.as_slice();
+		while let Some((&word, tail)) = rest.split_first() {
+			if let Some((phrase, replacement)) =
+				ALIASES.iter().find(|(phrase, _)| rest.starts_with(phrase))
+			{
+				normalized.extend_from_slice(replacement);
+				rest = &rest[phrase.len()..];
+			} else {
+				normalized.push(word);
+				rest = tail;
+			}
+		}
+		let mut seen = BTreeSet::new();
+		let terms: Vec<_> = normalized
+			.iter()
+			.copied()
+			.filter(|term| seen.insert(*term))
+			.take(MAX_QUERY_TERMS)
+			.collect();
+		let mut pairs = BTreeSet::new();
+		for adjacent in normalized.windows(2) {
+			let (first, next) = (adjacent[0], adjacent[1]);
+			if first != next && terms.contains(&first) && terms.contains(&next) {
+				pairs.insert((first, next));
+				if pairs.len() == MAX_QUERY_TERMS {
+					break;
+				}
+			}
+		}
+		Self {
+			terms,
+			pairs: pairs.into_iter().collect(),
+		}
+	}
+
+	fn score(&self, chunk: &KnowledgeChunk) -> usize {
+		let heading = self.match_field(&chunk.citation.heading);
+		let name = self.match_field(&chunk.citation.source_id);
+		let body = self.match_field(&chunk.text);
+		let covered = (heading.matched | name.matched | body.matched).count_ones() as usize;
+		6 * heading.terms
+			+ 2 * name.terms
+			+ 2 * body.terms
+			+ 8 * heading.pairs
+			+ 3 * body.pairs
+			+ 5 * covered
+	}
+
+	fn match_field(&self, value: &str) -> FieldMatch {
+		let normalized = value.to_lowercase();
+		let mut content = BTreeSet::new();
+		let mut matched_pairs = 0_u16;
+		let mut previous = None;
+		for word in words(&normalized) {
+			if let Some(previous) = previous
+				&& let Ok(index) = self.pairs.binary_search(&(previous, word))
+			{
+				matched_pairs |= 1 << index;
+			}
+			content.insert(word);
+			previous = Some(word);
+		}
+		let mut field = FieldMatch {
+			matched: 0,
+			terms: 0,
+			pairs: matched_pairs.count_ones() as usize,
+		};
+		for (index, term) in self.terms.iter().copied().enumerate() {
+			let weight = if content.contains(term) {
 				2
-			} else if term.len() >= 3
-				&& words
-					.range(*term..)
+			} else if term.chars().take(3).count() == 3
+				&& content
+					.range(term..)
 					.next()
-					.is_some_and(|word| word.starts_with(*term))
+					.is_some_and(|word| word.starts_with(term))
 			{
 				1
 			} else {
-				0
-			}
+				continue;
+			};
+			field.matched |= 1 << index;
+			field.terms += weight;
+		}
+		field
+	}
+}
+
+struct FieldMatch {
+	matched: u16,
+	terms: usize,
+	pairs: usize,
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+	text.split(|character: char| !character.is_alphanumeric())
+		.filter(|term| {
+			!term.is_empty()
+				&& !matches!(
+					*term,
+					"a" | "an"
+						| "are" | "and" | "can"
+						| "do" | "does" | "for"
+						| "how" | "i" | "in"
+						| "is" | "it" | "me"
+						| "my" | "of" | "on"
+						| "or" | "please" | "should"
+						| "that" | "the" | "this"
+						| "to" | "what" | "when"
+						| "where" | "which"
+						| "with" | "would" | "you"
+				)
 		})
-		.sum()
 }

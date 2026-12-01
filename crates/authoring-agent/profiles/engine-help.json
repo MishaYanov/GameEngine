@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "sources": [
+    {"id": "editor-workspace", "file": "editor-workspace.md"},
+    {"id": "object-components", "file": "authoring-objects.md"},
+    {"id": "authoring-play", "file": "scene-editing.md"},
+    {"id": "game-workflows", "file": "project-lifecycle.md"},
+    {"id": "viewport-tools", "file": "viewport-implementation.md"},
+    {"id": "scene-persistence", "file": "scene-persistence.md"},
+    {"id": "game-ui", "file": "game-ui-and-object-ids.md"},
+    {"id": "input-and-camera", "file": "timing-input-camera.md"},
+    {"id": "windows-editor-quickstart", "file": "windows-editor-quickstart.md"},
+    {"id": "graphics-and-assets", "file": "graphics-and-assets.md"}
+  ]
+}

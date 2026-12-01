@@ -1,5 +1,6 @@
 import {Component, computed, type ElementRef, inject, signal, viewChild} from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
+import type {Vec3} from '../../../../core/editor/editor.models';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {type AgentAnswerAction, AgentAnswerActions} from './agent-answer-actions';
 import {type AgentAnswer, AgentDrawerService} from './agent-drawer.service';
@@ -35,6 +36,8 @@ export class EditorAgentConversation {
     protected readonly intent = signal<AgentIntent>('explain');
     protected readonly briefLimit = MAX_BRIEF_FIELD;
     protected readonly pointLabel = formatScenePoint;
+    protected readonly rotationLabel = ([x, y, z]: Vec3): string =>
+        formatScenePoint([x * 180 / Math.PI, y * 180 / Math.PI, z * 180 / Math.PI]);
     protected readonly spanLength = computed(() => {
         const [a, b] = this.session.markedPoints();
         return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]).toFixed(2) : null;

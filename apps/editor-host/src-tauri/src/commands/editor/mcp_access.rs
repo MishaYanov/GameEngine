@@ -1,7 +1,11 @@
 //! The trusted native window owns consent and revocation for the external MCP connection.
 
 use super::*;
-use crate::{mcp_access::Connection, release_resources::AgentResources};
+use crate::{
+	mcp_access::{Connection, ReadResources},
+	release_resources::AgentResources,
+};
+use authoring_agent::knowledge::EngineHelp;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 #[tauri::command]
@@ -23,7 +27,7 @@ pub async fn editor_mcp_grant(
 			}
 		}
 		let accepted = window.dialog()
-			.message("A local MCP client with the connection token can read the current scene selection and project asset names and paths. Access expires in 10 minutes and ends when you revoke it or change projects.")
+			.message("A local MCP client with the connection token can read the current selection, project scene names and IDs, object names and keys in the current scene, and project asset names and paths. It can also search bundled Editor help. Access expires in 10 minutes and ends when you revoke it or change projects.")
 			.title("Allow external Agent access?")
 			.parent(&window)
 			.buttons(MessageDialogButtons::OkCancelCustom("Allow read access".into(), "Cancel".into()))
@@ -32,12 +36,14 @@ pub async fn editor_mcp_grant(
 			return Ok(None);
 		}
 		trusted_window(&window)?;
-		let worker_path = AgentResources::for_window(&window).ok()
-			.map(|resources| resources.executable.to_string_lossy().into_owned());
+		let resources = AgentResources::for_window(&window).ok().map_or_else(ReadResources::default, |resources| ReadResources {
+			help: EngineHelp::open(&resources.root.join("engine-help")).ok().filter(|help| !help.is_empty()),
+			worker_path: Some(resources.executable.to_string_lossy().into_owned()),
+		});
 		let slot = shared.lock().map_err(|_| "The workspace is unavailable")?;
 		let workspace = slot.as_ref().filter(|workspace| workspace.generation == workspace_generation)
 			.ok_or("The project changed. Request access again.")?;
-		access.issue(page, workspace, Arc::clone(&shared), exit, worker_path).map(Some)
+		access.issue(page, workspace, Arc::clone(&shared), exit, resources).map(Some)
 	})
 	.await
 	.map_err(|_| "The external Agent access request stopped".to_owned())?
