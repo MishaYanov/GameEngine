@@ -3,16 +3,22 @@ use std::{
 	fmt::{Display, Formatter},
 	io,
 	path::Path,
-	sync::Arc,
+	sync::{Arc, OnceLock},
 };
 
 use image::{ImageError, ImageReader};
+use sha2::{Digest, Sha256};
 
 #[derive(Clone)]
 pub struct ImageAsset {
 	width: u32,
 	height: u32,
-	pixels: Arc<Vec<u8>>,
+	data: Arc<DecodedImage>,
+}
+
+struct DecodedImage {
+	pixels: Vec<u8>,
+	digest: OnceLock<String>,
 }
 
 #[derive(Debug)]
@@ -77,7 +83,20 @@ impl From<ImageError> for ImageAssetError {
 
 impl ImageAsset {
 	pub(super) fn retained_bytes(&self) -> usize {
-		self.pixels.capacity()
+		// Reserve the lazy SHA-256 hex string even before its first use.
+		self.data.pixels.capacity().saturating_add(64)
+	}
+
+	/// Mesh imports share decoded images across primitives. Hash each immutable
+	/// image only once, including its shape so equal byte streams cannot alias.
+	pub(super) fn content_digest(&self) -> &str {
+		self.data.digest.get_or_init(|| {
+			let mut hash = Sha256::new();
+			hash.update(self.width.to_le_bytes());
+			hash.update(self.height.to_le_bytes());
+			hash.update(self.pixels());
+			format!("{:x}", hash.finalize())
+		})
 	}
 
 	/// Constructs an image from decoded RGBA8 pixels.
@@ -108,7 +127,10 @@ impl ImageAsset {
 		Ok(Self {
 			width,
 			height,
-			pixels: Arc::new(pixels),
+			data: Arc::new(DecodedImage {
+				pixels,
+				digest: OnceLock::new(),
+			}),
 		})
 	}
 
@@ -138,7 +160,7 @@ impl ImageAsset {
 	}
 
 	pub fn pixels(&self) -> &[u8] {
-		&self.pixels
+		&self.data.pixels
 	}
 }
 

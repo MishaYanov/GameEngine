@@ -294,6 +294,47 @@ impl GameModule for RejectSecondStep {
 }
 
 #[test]
+fn rejected_second_step_restores_first_person_camera_and_child_matrices() {
+	use engine_core::{
+		components::{ComponentData, ComponentId, ComponentRecord},
+		game_camera::{CameraRig, CameraSettings},
+	};
+	let mut data = scene(vec![
+		entity("actor", [1., 0., 0.]),
+		entity("eyes", [0.; 3]).with_parent(Some(key("actor"))),
+		entity("lamp", [0.2, -0.1, -0.5]).with_parent(Some(key("eyes"))),
+	]);
+	let mut settings = CameraSettings::from_legacy(&data.camera);
+	settings.rig = CameraRig::FirstPerson(
+		serde_json::from_value(serde_json::json!({"target":"actor"})).unwrap(),
+	);
+	data.entities[1]
+		.put_component(
+			ComponentRecord {
+				id: ComponentId::new("camera").unwrap(),
+				enabled: true,
+				schema_version: 1,
+				data: ComponentData::Camera { settings },
+			},
+			false,
+		)
+		.unwrap();
+	data.default_game_camera = Some(key("eyes"));
+	let project = project(&data);
+	let mut game = session(Arc::new(data), project, Arc::new(RejectSecondStep));
+	let before = game.active().world().world_matrices().to_vec();
+	let eye = pose(game.active().camera());
+	submit(&mut game, yaw(0.3));
+	assert!(
+		game.tick(2. * STEP)
+			.unwrap_err()
+			.contains("second-step rejection")
+	);
+	assert_eq!(game.active().world().world_matrices(), before);
+	assert_eq!(pose(game.active().camera()), eye);
+}
+
+#[test]
 fn failed_aggregate_rolls_back_an_applied_camera_step_and_clears_live_input() {
 	let data = orbit_scene();
 	let mut game = session(data.clone(), project(&data), Arc::new(RejectSecondStep));

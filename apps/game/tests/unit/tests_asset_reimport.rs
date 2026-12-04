@@ -100,7 +100,7 @@ fn check_scene_catalog_snapshot(assets: &mut AssetManager, renderer: &WindowRend
 			"Hidden model using legacy path",
 			"cube.glb",
 		)
-			.with_renderable(false),
+		.with_renderable(false),
 	];
 
 	let mut catalog_changed = false;
@@ -138,6 +138,37 @@ fn check_scene_catalog_snapshot(assets: &mut AssetManager, renderer: &WindowRend
 	assert!(scene.try_render_objects().unwrap().is_empty());
 }
 
+fn check_shared_material_images(root: &std::path::Path, renderer: &WindowRenderer) {
+	let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/props/robot.glb");
+	for name in ["first.glb", "second.glb"] {
+		fs::copy(&fixture, root.join(name)).unwrap();
+	}
+	let mut assets = AssetManager::new(root).unwrap();
+	let first = assets.load_model_mesh(renderer, "first.glb", 0).unwrap();
+	assert_eq!(
+		assets.loaded_texture_count(),
+		2,
+		"base color and normal map"
+	);
+	let bytes = assets.gpu_logical_bytes();
+	let resources = assets.gpu_resource_count();
+	// Only a second mesh fits. Preflight and upload must reuse both textures.
+	assets.set_gpu_budget(bytes * 2, resources + 1).unwrap();
+	let second = assets.load_model_mesh(renderer, "second.glb", 0).unwrap();
+	assert!(Arc::ptr_eq(
+		first.parts()[0].material().texture_arc(),
+		second.parts()[0].material().texture_arc(),
+	));
+	assert_eq!(assets.gpu_resource_count(), resources + 1);
+	drop(first);
+	assets.prune_unused();
+	assert_eq!(assets.gpu_logical_bytes(), bytes);
+	drop(second);
+	assets.prune_unused();
+	assert_eq!(assets.gpu_resource_count(), 0);
+	assert_eq!(assets.loaded_texture_count(), 0);
+}
+
 #[test]
 #[ignore = "requires native Vulkan and a window server"]
 fn native_asset_reimport_promotes_candidates_only_after_successful_publication() {
@@ -173,6 +204,7 @@ fn native_asset_reimport_promotes_candidates_only_after_successful_publication()
 					.unwrap(),
 			);
 			let renderer = WindowRenderer::new(window, 128, 128).unwrap();
+			check_shared_material_images(&root, &renderer);
 			let mut assets = AssetManager::new(&root).unwrap();
 			let old = assets.load_asset(&renderer, &reference).unwrap();
 			let original_bytes = assets.gpu_logical_bytes();

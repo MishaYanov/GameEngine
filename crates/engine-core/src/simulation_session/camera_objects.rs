@@ -1,8 +1,11 @@
 use super::*;
 use crate::{
 	runtime_lifecycle::{RuntimeEntityHandle, RuntimeLifecycle},
-	scene_data::CameraData,
+	scene_data::{CameraData, TransformData},
 };
+use glam::{Mat4, Quat, Vec3};
+
+mod held;
 
 pub(super) struct CameraObstructionStep<'a> {
 	pub(super) exclusions: &'a mut Option<CameraExclusions>,
@@ -16,6 +19,8 @@ pub(super) struct CameraObjects {
 	override_camera: Option<RuntimeEntityHandle>,
 	pub(super) sequence_camera: Option<RuntimeEntityHandle>,
 	pub(super) active: Option<RuntimeEntityHandle>,
+	pub(super) pending_changes: WorldChange,
+	held: Option<held::HeldMotion>,
 	unavailable: bool,
 }
 
@@ -28,11 +33,80 @@ impl CameraObjects {
 			.and_then(|key| lifecycle.handle(key));
 		Self {
 			active: default.clone(),
+			pending_changes: WorldChange::default(),
+			held: None,
 			default,
 			override_camera: None,
 			sequence_camera: None,
 			unavailable: false,
 		}
+	}
+
+	pub(super) fn needs_tick(&self) -> bool {
+		self.held.is_some() || !self.pending_changes.is_empty()
+	}
+
+	/// Drive the runtime hierarchy from the final eye pose. This keeps nested
+	/// meshes, lights, animation and emitters in the same space during Play.
+	pub(super) fn place_first_person_children(
+		&self,
+		camera: &GameCameraController,
+		world: &mut RuntimeWorld,
+		collisions: &mut CollisionWorld,
+		before: Option<&mut HashMap<EntityKey, EntityData>>,
+	) -> Result<WorldChange, String> {
+		let (Some(active), Some(rig)) = (&self.active, camera.first_person_state()) else {
+			return Ok(WorldChange::default());
+		};
+		let index = world
+			.entity_index(&active.key)
+			.ok_or("Active camera is missing")?;
+		if !world.has_children(index) {
+			return Ok(WorldChange::default());
+		}
+		let mut ancestor = Some(&rig.target.key);
+		while let Some(key) = ancestor {
+			if *key == active.key {
+				return Err("A first-person camera cannot drive its own target hierarchy".into());
+			}
+			ancestor = world
+				.entity_index(key)
+				.and_then(|i| world.data().entities[i].parent.as_ref());
+		}
+		let eye = camera.camera();
+		let basis = Quat::from_rotation_y(-eye.yaw) * Quat::from_rotation_x(eye.pitch);
+		let parent = world.parent_matrix(index)?;
+		let entity = &world.data().entities[index];
+		let original = entity.transform.clone();
+		// Preserve inherited size, including mirrored parents. Reuse exact local
+		// scale so repeated rotations cannot accumulate decomposition drift.
+		let matrix = world.world_matrices()[index];
+		let size = Vec3::new(
+			matrix.x_axis.length(),
+			matrix.y_axis.length(),
+			matrix.z_axis.length(),
+		);
+		let desired = Mat4::from_scale_rotation_translation(size, basis, eye.position.into());
+		let local =
+			parent.inverse() * desired * Mat4::from_scale(Vec3::from_array(original.scale).recip());
+		let mut transform = TransformData::from_matrix(local).map_err(|e| {
+			format!("Cannot place first-person camera children under this parent: {e}")
+		})?;
+		transform.scale = original.scale;
+		if transform == original {
+			return Ok(WorldChange::default());
+		}
+		if let Some(before) = before {
+			before
+				.entry(active.key.clone())
+				.or_insert_with(|| entity.clone());
+		}
+		let change = world.set_transform(&active.key, transform)?;
+		if let Err(error) = collisions.synchronize(world, &change) {
+			world.set_transform(&active.key, original)?;
+			return Err(error);
+		}
+		Ok(change)
 	}
 
 	pub(super) fn projection(
@@ -176,6 +250,15 @@ impl SimulationSession {
 				budget: &mut budget,
 			},
 		)?;
+		if changed {
+			let changes = objects.place_first_person_children(
+				&camera,
+				&mut self.world,
+				&mut self.collisions,
+				None,
+			)?;
+			objects.pending_changes.merge(changes);
+		}
 		if changed || owner_changed {
 			self.camera_input.clear();
 		}

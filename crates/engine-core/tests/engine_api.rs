@@ -308,6 +308,18 @@ fn simulation_rejection_rolls_back_and_publishes_pause_state_as_a_typed_error() 
 }
 
 #[test]
+fn large_plain_mesh_scene_fits_the_authored_and_serialized_budgets() {
+	let data = scene(
+		(0..16_500)
+			.map(|i| entity(&format!("stone-{i}"), [0.0; 3]))
+			.collect(),
+	);
+	data.validate().unwrap();
+	let json = data.to_json().unwrap();
+	assert!(json.len() < engine_core::scene_data::MAX_SCENE_BYTES);
+}
+
+#[test]
 fn typed_scene_growth_respects_aggregate_authored_budget_before_committing_history_or_events() {
 	let mut engine = fixture();
 	let before = serde_json::to_value(engine.snapshot().unwrap()).unwrap();

@@ -115,10 +115,8 @@ pub(crate) fn upload(
 				instance,
 				device,
 				Arc::clone(layout),
-				texture.width,
-				texture.height,
-				texture.pixels,
-				texture.color_space,
+				*texture,
+				super::texture::Sampling::Material,
 			)
 			.map(|(image, staging)| (image, staging, texture.width, texture.height))
 			.map_err(|error| error.to_string())

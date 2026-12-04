@@ -170,6 +170,9 @@ impl RuntimeWorld {
 	pub(crate) fn is_root_leaf(&self, index: usize) -> bool {
 		self.parents[index].is_none() && self.children[index].is_empty()
 	}
+	pub(crate) fn has_children(&self, index: usize) -> bool {
+		!self.children[index].is_empty()
+	}
 	pub fn world_matrices(&self) -> &[Mat4] {
 		&self.matrices
 	}

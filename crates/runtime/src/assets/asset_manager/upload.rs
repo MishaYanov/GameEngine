@@ -5,6 +5,8 @@ use renderer::{TextureColorSpace, WindowRenderer, vulkan::Vertex};
 use super::{AssetManager, AssetManagerError};
 use crate::assets::{ImageAsset, MeshData, gltf_loader::ImportedPrimitive};
 
+pub(super) const MATERIAL_PREFIX: &str = "gltf-material:";
+
 enum PendingUpload<'a> {
 	Mesh {
 		id: String,
@@ -49,7 +51,7 @@ impl AssetManager {
 				})?;
 				entries += 1;
 			}
-			for (id, image, _) in primitive_textures(path, part) {
+			for (id, image, _) in primitive_textures(part) {
 				if !self.image_textures.contains_key(&id) && images.insert(id) {
 					bytes = bytes
 						.checked_add(image.map_or(4, |image| image.pixels().len()))
@@ -86,7 +88,7 @@ impl AssetManager {
 					bytes: mesh_bytes(&part.mesh)?,
 				});
 			}
-			for (id, image, color_space) in primitive_textures(path, part) {
+			for (id, image, color_space) in primitive_textures(part) {
 				if !self.image_textures.contains_key(&id) && images.insert(id.clone()) {
 					pending.push(PendingUpload::Texture {
 						id,
@@ -177,31 +179,39 @@ impl AssetManager {
 	}
 }
 
-pub(super) fn normal_image_key(path: &Path, index: usize) -> String {
-	format!("{}#normal-image:{index}", path.display())
+fn material_key(image: &ImageAsset, space: TextureColorSpace) -> String {
+	// Static imports all use the renderer's repeating material sampler. If
+	// sampler choices become per-image, include those settings in this key.
+	format!("{MATERIAL_PREFIX}{space:?}:{}", image.content_digest())
 }
 
-fn primitive_textures<'a>(
-	path: &Path,
-	part: &'a ImportedPrimitive,
-) -> impl Iterator<Item=(String, Option<&'a ImageAsset>, TextureColorSpace)> {
-	let color_id = part.base_color_image_index.map_or_else(
+pub(super) fn color_image_key(part: &ImportedPrimitive) -> String {
+	part.material.base_color_image.as_ref().map_or_else(
 		|| "builtin:white".to_owned(),
-		|index| format!("{}#image:{index}", path.display()),
-	);
+		|image| material_key(image, TextureColorSpace::Srgb),
+	)
+}
+
+pub(super) fn normal_image_key(image: &ImageAsset) -> String {
+	material_key(image, TextureColorSpace::Linear)
+}
+
+fn primitive_textures(
+	part: &ImportedPrimitive,
+) -> impl Iterator<Item = (String, Option<&ImageAsset>, TextureColorSpace)> {
 	let normal = part.normal_map.as_ref().map(|normal| {
 		(
-			normal_image_key(path, normal.image_index),
+			normal_image_key(&normal.image),
 			Some(&normal.image),
 			TextureColorSpace::Linear,
 		)
 	});
 	std::iter::once((
-		color_id,
+		color_image_key(part),
 		part.material.base_color_image.as_ref(),
 		TextureColorSpace::Srgb,
 	))
-		.chain(normal)
+	.chain(normal)
 }
 
 fn next_upload_batch_len(sizes: impl Iterator<Item = usize>) -> usize {

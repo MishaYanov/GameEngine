@@ -118,8 +118,8 @@ function makePanel(kind) {
     const tangent = reflected ? [-1, 0, 0, 1] : [1, 0, 0, -1];
     attributes.TANGENT = attribute([...tangent, ...tangent, ...tangent, ...tangent], 'VEC4', 4);
 
-    // Engine's existing positive front-facing asset winding.
-    const indices = Buffer.from([0, 0, 2, 0, 1, 0, 2, 0, 0, 0, 3, 0]);
+    // Both glTF triangles face +Z, matching the panel normals.
+    const indices = Buffer.from([0, 0, 1, 0, 2, 0, 2, 0, 3, 0, 0, 0]);
     const indexAccessor = accessors.push({
         bufferView: view(indices, 34963), componentType: 5123, count: 6, type: 'SCALAR',
     }) - 1;

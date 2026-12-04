@@ -1,5 +1,61 @@
 # Alderbrook Valley
 
+**Storage preference, 2026-12-04.** Keep large files for this project on D:. Use a single reusable test project on D:, direct capture frames, temporary directories and extraction caches there, and remove intermediate frames and duplicate builds after verification. Keep source assets, editable scenes and finished previews. The user explicitly requested that castle work stop filling C:.
+
+Use [Highlands authoring files](<D:/GameEngineProjects/Highlands-Authoring>) for retained material. The old chat output folder is a Windows junction to its `outputs` directory on D:. The original Blender and preview paths are individual links. Follow the D: paths directly for new work. Recreate scratch inputs from the live map when needed.
+
+## Rear wall walk, torch movement and heavier fog, 2026-12-04
+
+Work is on `main` at `fab74ca` with local changes. The installed paths below remain the entry points. The current scene has 15,142 entities and SHA-256 `a20366830f376120a5e2c3d0f146fde71981417b429898011a197e574b32d5f1`. Earlier scene hashes are historical. Keep the engine project authoritative for these changes when transferring from Blender.
+
+The wall walk behind the inner tower now ends at solid rock. The new cliff mesh cuts the mountain back from the path, updates rain geometry and uses 2048 px rock maps. The pass also seated 96 loose stone groups. Eight traversal runs covered four lanes and 16 jumps, including contact with the cliff and the return walk. All passed. Cool fog starts at 16 m with density 0.0118, base height 19 m and falloff 0.024. Ambient light stays at zero.
+
+In `engine-core`, the optional `first_person_held` binding moves a camera child with the grounded stride. The glove, torch, flame and light stay together. A 240-tick map check measured about 2 cm of swing, return to rest and no additional camera movement. The renderer filters material textures linearly. Eighteen models use matching 1024 px masonry and paving sources. The runtime shares identical static material uploads across models by pixel content, dimensions and color space. The 512 MiB asset budget is unchanged.
+
+Engine core, renderer and runtime asset checks passed, including native Vulkan sharing and reimport. The portable offline build and compiler staging succeeded. Keep the [rear walk comparison](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-east-walk/east-walk.jpg>), [fog comparison](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-east-walk/mist-comparison.jpg>) and verification data with the authoring sources. The saved patch scripts describe the original input and scratch layout. Rebase them on the current scene before reuse.
+
+Installed and verified. The standalone Player presented the scene. Packaged Edit and Play rendered the live project, and a temporary ridge view confirmed the heavier dusk fog. Five Player views peaked at 457,856,240 bytes of tracked Vulkan allocations each. The traversal checks cover the rear walk. Other routes and distant texture shimmer remain outside those checks. For another visual pass, launch the installed project and walk east from the inner tower.
+
+Clearing old build outputs, duplicate generated assets, caches and the temporary test world freed about 47.2 GiB on D:. One installed editor, its matching Player, one project and one scene remain under the build and game project roots. Both Windows shortcuts target that editor. Rechecked the binary and scene hashes, all model fingerprints and all 38 catalog paths after cleanup. Unique source files and recovery archives remain. Future builds will recreate Cargo output on D:.
+
+## Single editor and map, 2026-12-04
+
+Use [Game Engine](<D:/Builds/Game Engine/Editor/game-engine-editor.exe>) and open [the castle project](<D:/GameEngineProjects/castle_map_rev0/project.json>). [Play Highlands](<D:/Builds/Game Engine/Play Highlands.cmd>) runs the matching Player. Keep these locations stable. Replace this package after verification and remove temporary builds. All dated editor and Player paths below are historical.
+
+An older Greatwood executable rejected heightfield colliders. The new engine-only package opened the one remaining Highlands scene in Edit and Play, and the standalone Player rendered it. Both Windows shortcuts now target this editor. The starter camera scene, obsolete exported games, demo releases and test copies were removed. Unique project data is in the [recovery archive](<D:/GameEngineProjects/Highlands-Authoring/recovery/pre-consolidation-sources.zip>) with a content index. Preserve the Blender sources and repository examples. The historical integration template is now named `source-manifest.json`.
+
+## Valley mist, 2026-12-04
+
+The earlier mist pass had SHA-256 `e5e5f7f8f90f9c16aae001437ffcd6f8e3ded0edc8896f4a9dae85eb89cd5904`. Only the scene fog changed from the torch pass. Cool gray mist began 24 m from the camera, with density 0.0065, base height 14 m and height falloff 0.024. Ambient light remained zero. The effect depends on distance and elevation, so it can also appear across long interiors.
+
+Verified the dusk panorama in packaged editor Play and checked the valley, courtyard and passage in the Player. The matched passage images were byte-identical. Installed Player startup passed. [Dusk comparison](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-mist/comparison.jpg>) and the previous fog settings are on D:. The same editor and map paths apply. Reload the scene to see the change.
+
+## Carried torch and west masonry, 2026-12-04
+
+The single package above includes the local `main` changes based on `fab74ca`. Restart the Player to load the current map. The installed Highlands scene SHA-256 is `65fb53e2a31e13d09e9f5d2c68a60354d5656438934fe5d64464d9582c83ec08`. Fog density and ambient RGB are zero. The old sky fill slot now powers the hand torch. The dusk sun, existing fixtures and torch use all 16 light slots. Point lights still lack shadow occlusion. The new glove holds the Pitch Black Temple torch and reuses the animated fire. It is always lit.
+
+Both west parapets now return to solid masonry. The north opening uses a local copy of the tower with a shifted jamb. The rear cliff walk has a vaulted lining, rain cover, collisions and an end wall where the mountain rises through the old floor. [Player views, source assets and previous scene](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-torch>) · [Matched views of both repairs](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-torch/repairs.jpg>).
+
+Engine-core now propagates the runtime FPS pose to camera descendants, including on initialization, camera changes and rollback. Plain meshes receive a smaller fixed accounting estimate. The serialized scene limit stays at 32 MiB. Core library and the camera input, character controller, engine and orbit schema test suites passed 172 tests with one ignored. Compiler staging, installed Player startup and actual packaged editor Edit and Play rendering passed. A controlled capture with only torch intensity zero confirmed the tunnel wall went black. No commit or shared release was made.
+
+## Highlands fog and lighting, 2026-12-04
+
+This earlier lighting pass established the corrected face orientation. Use the current package above.
+
+On `main` at `fab74ca`, local changes in `crates/renderer/src/vulkan/frame/recording.rs` correct world and shadow face winding, including reflected instances. The normal-map fixture in `apps/editor-e2e` now uses triangles matching its normals. A controlled test with different light colors above and below the paving confirmed the correction. The west river and Ravengate escarpments had reversed triangles. Both installed GLBs and their catalog fingerprints and geometry digests were updated, preserving IDs.
+
+The installed Highlands scene has SHA-256 `b3651d758ed68dbc0d2591d1da752cc86aa72db68c36a8791d8cb65e4e70a20d`. Height fog starts at 13 m. Low warm sunlight casts shadows, with cooler ambient and sky fill. Fourteen local lights illuminate nearby surfaces, including a new lantern beside the Great Hall stairs. Local lights lack occlusion and can shine through thin walls. The fog uses height and distance. It does not simulate light shafts.
+
+All 60 renderer and lighting tests, native Vulkan startup, packaged editor normal-map and reflection checks, compiler staging and an installed Player scene cycle passed. Matched Player views with fog, sun or local lights disabled confirmed separate contributions. [Comparison](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-light/comparison.jpg>) · [Checks, reusable sources and previous files](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-light>). The backup includes the previous wet-stone launcher. Its original location is under `D:/Builds/Game Engine/Highlands-Wet-Stone-20261201`.
+
+## West bailey repairs, 2026-12-04
+
+Local work on `main` at `5b9133a`. The installed `castle_map_rev0` Highlands scene has SHA-256 `9773203c44b957616f0e1bf3e6d9221423ebf7ad952b63b32e3338f2b8bc07e3`. Two detached residential modules depended on their original neighbors to close their ends. Three fitted elevations, arcade glazing, two supported banners and a repaired passage footing now complete these solid exteriors. The rain film uses a single-sided mesh so the older renderer shows the paving. Use the wet-stone editor for reflections and ripples.
+
+The assembled map matched the reviewed native captures. The approach stayed grounded over 867 movement ticks and both wall contacts held through jumps. Compiler staging and a scene switch in the installed Player passed. Reopen the project to refresh existing editor sessions. [Matched view](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-facade/qa/deliverables/West bailey - comparison.jpg>) · [First-person approach](<D:/GameEngineProjects/Highlands-Authoring/outputs/highlands-facade/qa/deliverables/West bailey - First-person approach.mp4>)
+
+## Original scene
+
 Local Blender work on 2026-11-30 against Game Engine `main` at `5c8b8c1`. The `Alderbrook Valley` scene covers 300 × 300 m. Its northeastern hill has a 64 × 64 m castle foundation centered at Blender coordinates (75, 62, 28) m. Preserve the graded approach, three watercourses and mountain backdrop when revising foliage. [Live scene's host file](<D:/GameEngineProjects/castle_map_rev1.blend>) · [Standalone valley before the forest-floor pass](<C:/Users/misha/.codex/visualizations/2026/11/30/01a22c6a-981a-7893-b88f-ffc36af36f8e/Alderbrook Valley.blend>)
 
 ## World-building references

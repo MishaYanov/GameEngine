@@ -363,10 +363,7 @@ impl AssetManager {
 				imported.mesh_index,
 				imported.primitive_index,
 			);
-			let image_key = match imported.base_color_image_index {
-				Some(index) => format!("{}#image:{}", full_path.display(), index),
-				None => "builtin:white".to_string(),
-			};
+			let image_key = upload::color_image_key(&imported);
 			let mesh = self.load_mesh(renderer, mesh_key, &imported.mesh)?;
 			let mut material = self
 				.load_material(renderer, &image_key, &imported.material)?
@@ -374,7 +371,7 @@ impl AssetManager {
 			if let Some(normal) = &imported.normal_map {
 				let texture = self.load_image_texture_in_color_space(
 					renderer,
-					upload::normal_image_key(&full_path, normal.image_index),
+					upload::normal_image_key(&normal.image),
 					&normal.image,
 					TextureColorSpace::Linear,
 				)?;
@@ -586,8 +583,12 @@ impl AssetManager {
 		self.source_fingerprints.remove(path);
 		let prefix = format!("{}#", path.display());
 		self.meshes.retain(|key, _| !key.starts_with(&prefix));
-		self.image_textures
-			.retain(|key, _| !key.starts_with(&prefix));
+		// A material image can belong to several files, including a replacement
+		// being promoted. Only release it when the cache is its last owner.
+		self.image_textures.retain(|key, texture| {
+			!key.starts_with(&prefix)
+				&& (!key.starts_with(upload::MATERIAL_PREFIX) || Arc::strong_count(texture) > 1)
+		});
 		self.textures.remove(path);
 		self.source_cache.remove(path);
 	}

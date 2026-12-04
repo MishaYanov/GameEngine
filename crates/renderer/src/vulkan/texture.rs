@@ -4,7 +4,7 @@ use std::{
 	fmt::{Display, Formatter},
 };
 
-use super::VulkanMaterialLayout;
+use super::{VulkanMaterialLayout, upload_batch::Rgba8UploadWithColorSpace};
 
 use ash::{Device, Instance, vk};
 
@@ -29,12 +29,30 @@ impl TextureColorSpace {
 			Self::Linear => vk::Format::R8G8B8A8_UNORM,
 		}
 	}
+}
 
-	fn filter(self) -> vk::Filter {
-		match self {
-			Self::Srgb => vk::Filter::NEAREST,
-			Self::Linear => vk::Filter::LINEAR,
-		}
+#[derive(Clone, Copy)]
+pub(super) enum Sampling {
+	Material,
+	Pixel,
+}
+
+impl Sampling {
+	fn sampler(self) -> vk::SamplerCreateInfo<'static> {
+		let filter = match self {
+			Self::Material => vk::Filter::LINEAR,
+			Self::Pixel => vk::Filter::NEAREST,
+		};
+		// Uploads contain only level zero. Filtering interpolates within that level.
+		vk::SamplerCreateInfo::default()
+			.mag_filter(filter)
+			.min_filter(filter)
+			.mipmap_mode(vk::SamplerMipmapMode::NEAREST)
+			.address_mode_u(vk::SamplerAddressMode::REPEAT)
+			.address_mode_v(vk::SamplerAddressMode::REPEAT)
+			.address_mode_w(vk::SamplerAddressMode::REPEAT)
+			.min_lod(0.0)
+			.max_lod(0.0)
 	}
 }
 
@@ -166,7 +184,18 @@ impl VulkanTexture {
 			}
 		}
 
-		Self::from_rgba8(instance, device, material_layout, WIDTH, HEIGHT, &pixels)
+		Self::upload_rgba8(
+			instance,
+			device,
+			material_layout,
+			Rgba8UploadWithColorSpace {
+				width: WIDTH,
+				height: HEIGHT,
+				pixels: &pixels,
+				color_space: TextureColorSpace::Srgb,
+			},
+			Sampling::Pixel,
+		)
 	}
 
 	pub fn from_rgba8(
@@ -199,18 +228,31 @@ impl VulkanTexture {
 		pixels: &[u8],
 		color_space: TextureColorSpace,
 	) -> Result<Self, VulkanTextureError> {
-		let resources = Self::prepare_upload(
+		Self::upload_rgba8(
 			instance,
 			device,
 			material_layout,
-			width,
-			height,
-			pixels,
-			color_space,
-		)?;
+			Rgba8UploadWithColorSpace {
+				width,
+				height,
+				pixels,
+				color_space,
+			},
+			Sampling::Material,
+		)
+	}
+
+	fn upload_rgba8(
+		instance: &Instance,
+		device: &VulkanDevice,
+		material_layout: Arc<VulkanMaterialLayout>,
+		upload: Rgba8UploadWithColorSpace<'_>,
+		sampling: Sampling,
+	) -> Result<Self, VulkanTextureError> {
+		let resources = Self::prepare_upload(instance, device, material_layout, upload, sampling)?;
 		let (texture, _) =
 			super::upload::submit(device, resources, |(texture, staging), raw, command| {
-				texture.record_upload(raw, command, staging, width, height);
+				texture.record_upload(raw, command, staging, upload.width, upload.height);
 			})?;
 		Ok(texture)
 	}
@@ -240,11 +282,15 @@ impl VulkanTexture {
 		instance: &Instance,
 		device: &VulkanDevice,
 		material_layout: Arc<VulkanMaterialLayout>,
-		width: u32,
-		height: u32,
-		pixels: &[u8],
-		color_space: TextureColorSpace,
+		upload: Rgba8UploadWithColorSpace<'_>,
+		sampling: Sampling,
 	) -> Result<(Self, VulkanBuffer), VulkanTextureError> {
+		let Rgba8UploadWithColorSpace {
+			width,
+			height,
+			pixels,
+			color_space,
+		} = upload;
 		Self::validate_upload(width, height, pixels)?;
 
 		let ash_device = device.raw().clone();
@@ -368,19 +414,7 @@ impl VulkanTexture {
 			}
 		};
 
-		let sampler_info = vk::SamplerCreateInfo::default()
-			.mag_filter(color_space.filter())
-			.min_filter(color_space.filter())
-			.mipmap_mode(vk::SamplerMipmapMode::NEAREST)
-			.address_mode_u(vk::SamplerAddressMode::REPEAT)
-			.address_mode_v(vk::SamplerAddressMode::REPEAT)
-			.address_mode_w(vk::SamplerAddressMode::REPEAT)
-			.mip_lod_bias(0.0)
-			.anisotropy_enable(false)
-			.compare_enable(false)
-			.min_lod(0.0)
-			.max_lod(0.0)
-			.unnormalized_coordinates(false);
+		let sampler_info = sampling.sampler();
 
 		let sampler = match unsafe { ash_device.create_sampler(&sampler_info, None) } {
 			Ok(sampler) => sampler,
@@ -570,3 +604,7 @@ fn find_memory_type(
 
 	None
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/vulkan/texture.rs"]
+mod tests;

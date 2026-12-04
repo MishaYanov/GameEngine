@@ -189,7 +189,7 @@ impl SimulationSession {
 		project
 			.sequences
 			.validate_scene(&scene_id, &runtime_document)?;
-		let world = RuntimeWorld::new(runtime_document)?;
+		let mut world = RuntimeWorld::new(runtime_document)?;
 		behaviors.retain(|behavior| {
 			world
 				.entity_index(&behavior.entity)
@@ -236,7 +236,7 @@ impl SimulationSession {
 			document: world.data(),
 			behaviors,
 		})?;
-		let collisions = CollisionWorld::with_matrix(&world, matrix)?;
+		let mut collisions = CollisionWorld::with_matrix(&world, matrix)?;
 		let clock = FixedStepper::new(project.fixed_hz, project.max_catchup_steps)?;
 		let triggers = TriggerTracker::new(&world);
 		let object_scripts = object_scripts::ObjectScripts::prepare(
@@ -260,6 +260,7 @@ impl SimulationSession {
 		)?;
 		let camera_input = CameraInputLatch::default();
 		let camera_objects = camera_objects::CameraObjects::new(&world, &lifecycle);
+		camera_objects.place_first_person_children(&camera, &mut world, &mut collisions, None)?;
 		let control_graph_ready = control_graph::first_configured_actor(world.data()).is_none();
 		let particles = ParticleBank::new(&world);
 
@@ -408,6 +409,7 @@ impl SimulationSession {
 				|| self.inputs.controller_look != [0.0; 2]
 				|| self.inputs.control_sample.needs_tick()
 				|| self.camera_input.has_pending()
+				|| self.camera_objects.needs_tick()
 				|| self.camera.needs_tick(&self.world)
 				|| self.pending_possession.is_some()
 				|| self.module.needs_tick(&self.inputs))
@@ -437,6 +439,7 @@ impl SimulationSession {
 				|| self.inputs.controller_look != [0.0; 2]
 				|| self.inputs.control_sample.needs_tick()
 				|| self.camera_input.has_pending()
+				|| self.camera_objects.needs_tick()
 				|| self.camera.needs_tick(&self.world)
 				|| self.pending_possession.is_some()
 				|| self
@@ -791,6 +794,7 @@ impl SimulationSession {
 		let mut control_graph_step = None;
 		let mut trigger_event_bytes = 0usize;
 		let mut changes = ChangeAccumulator::default();
+		changes.merge(std::mem::take(&mut camera_objects.pending_changes));
 		let mut actions_applied = 0;
 		let mut gameplay_deliveries = 0usize;
 		let mut steps = 0;
@@ -1495,6 +1499,7 @@ impl SimulationSession {
 				);
 				camera_objects.sequence_camera = sequences.camera().cloned();
 				let before_camera = camera.camera().clone();
+				let previous_stride = camera.first_person_state().map(|rig| rig.stride_phase);
 				let camera_tick = self.tick + u64::from(steps) + 1;
 				let switched = camera_objects.advance(
 					&self.world,
@@ -1540,6 +1545,25 @@ impl SimulationSession {
 						camera_changed: true,
 						..WorldChange::default()
 					});
+				}
+				changes.merge(camera_objects.place_first_person_children(
+					&camera,
+					&mut self.world,
+					&mut self.collisions,
+					Some(&mut before),
+				)?);
+				changes.merge(camera_objects.step_held(
+					&camera,
+					previous_stride,
+					report.step_seconds,
+					&mut self.world,
+					&mut self.collisions,
+					&mut before,
+				)?);
+				if self.world.matrix_updates().saturating_sub(initial_matrix_updates)
+					> Self::MAX_MATRIX_UPDATES_PER_TICK
+				{
+					return Err("Simulation tick matrix update budget exceeded".into());
 				}
 				for entity in view_attachments.drain(..) {
 					let index = self

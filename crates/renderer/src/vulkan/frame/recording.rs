@@ -344,7 +344,7 @@ impl VulkanFrame {
 					overlay,
 				);
 				let pipeline_layout = pipeline.layout();
-				let reflected = object.reflected() && !overlay && !markers;
+				let winding = front_winding(object.reflected(), overlay || markers);
 				let normal_map = (view.normal_maps
 					&& matches!(mesh_pass, MeshPass::Surface | MeshPass::WetSurface)
 					&& !overlay && !wireframe
@@ -363,14 +363,9 @@ impl VulkanFrame {
 						);
 						bound_pipeline = pipeline.raw();
 					}
-					if front_face != Some(reflected) {
-						let winding = if reflected {
-							vk::FrontFace::COUNTER_CLOCKWISE
-						} else {
-							vk::FrontFace::CLOCKWISE
-						};
+					if front_face != Some(winding) {
 						self.device.cmd_set_front_face(self.command_buffer, winding);
-						front_face = Some(reflected);
+						front_face = Some(winding);
 					}
 					// All material pipeline variants have compatible set layouts.
 					if !camera_bound {
@@ -489,10 +484,10 @@ impl VulkanFrame {
 							push_constants.flags[3] = viewport_width | (viewport_height << 16);
 						}
 						MeshPass::Surface
-						if !overlay && view.shading == Some(EditorShadingMode::Unlit) =>
-							{
-								push_constants.flags[0] |= 1;
-							}
+							if !overlay && view.shading == Some(EditorShadingMode::Unlit) =>
+						{
+							push_constants.flags[0] |= 1;
+						}
 						MeshPass::Surface | MeshPass::Shadow => {}
 					}
 
@@ -530,5 +525,45 @@ impl VulkanFrame {
 			}
 		}
 		metrics
+	}
+}
+
+fn front_winding(reflected: bool, screen_space: bool) -> vk::FrontFace {
+	// Both world and shadow projections already flip Y for Vulkan. Mirroring
+	// reverses the mesh winding. UI and marker quads use their own clip-space order.
+	if screen_space || reflected {
+		vk::FrontFace::CLOCKWISE
+	} else {
+		vk::FrontFace::COUNTER_CLOCKWISE
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::vulkan::CameraUniform;
+	use glam::{Mat4, Vec3};
+
+	#[test]
+	fn projected_outward_triangle_faces_the_camera_even_when_mirrored() {
+		let eye = [0., 0., 3.];
+		let target = [0.; 3];
+		let up = Vec3::Y.to_array();
+		for camera in [
+			CameraUniform::perspective(eye, target, up, 1., 1., 0.1, 10.),
+			CameraUniform::orthographic(eye, target, up, 4., 1., 0.1, 10.),
+		] {
+			let projection = Mat4::from_cols_array(&camera.view_projection);
+			for scale in [1., -1.] {
+				let model = Mat4::from_scale(Vec3::new(scale, 1., 1.));
+				let [a, b, c] = [Vec3::ZERO, Vec3::X, Vec3::Y]
+					.map(|p| (projection * model).project_point3(p).truncate());
+				// With a positive-height viewport the framebuffer Y axis points down.
+				let ccw = (b - a).perp_dot(c - a) < 0.;
+				let winding = front_winding(model.determinant() < 0., false);
+				assert_eq!(ccw, winding == vk::FrontFace::COUNTER_CLOCKWISE);
+			}
+		}
+		assert_eq!(front_winding(false, true), vk::FrontFace::CLOCKWISE);
 	}
 }

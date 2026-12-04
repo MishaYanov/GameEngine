@@ -1,5 +1,169 @@
 use super::*;
 
+fn first_person_room() -> engine_core::SceneData {
+	use engine_core::game_camera::{CameraRig, CameraSettings};
+	let mut data = room(vec![
+		box_at("step", [1.2, 0.1, 0.], [0.4, 0.1, 1.]),
+		entity("eyes", [0.; 3]).with_parent(Some(key("player"))),
+		entity("hand", [0.2, -0.25, -0.5]).with_parent(Some(key("eyes"))),
+		entity("lamp", [0., 0.1, 0.]).with_parent(Some(key("hand"))),
+	]);
+	let mut settings = CameraSettings::from_legacy(&data.camera);
+	settings.rig = CameraRig::FirstPerson(
+		serde_json::from_value(serde_json::json!({
+			"target": "player", "initial_yaw": 0.5, "initial_pitch": -0.2,
+			"bob_height": 0.025, "bob_sway": 0.01
+		}))
+		.unwrap(),
+	);
+	data.entities[3]
+		.put_component(
+			ComponentRecord {
+				id: ComponentId::new("view").unwrap(),
+				enabled: true,
+				schema_version: 1,
+				data: ComponentData::Camera { settings },
+			},
+			false,
+		)
+		.unwrap();
+	data.default_game_camera = Some(key("eyes"));
+	data
+}
+
+#[test]
+fn first_person_children_follow_the_final_eye_on_spawn_look_and_stairs() {
+	use engine_core::{
+		camera_input::CameraIntent, game_session::GameSession,
+		simulation_session::ConfiguredBehaviorFactory,
+	};
+	use glam::Vec3;
+
+	let data = first_person_room();
+	let original = Arc::new(data);
+	let project = project(&original);
+	let startup = project.startup_scene_id.clone();
+	let mut game = GameSession::with_factory_for_scene(
+		Arc::new(project),
+		startup,
+		original.clone(),
+		Arc::new(ConfiguredBehaviorFactory),
+	)
+	.unwrap();
+	let check = |session: &SimulationSession| {
+		let camera = session.camera();
+		let right = Vec3::from_array(camera.right());
+		let forward = Vec3::from_array(camera.forward());
+		let expected = Vec3::from_array(camera.position) + 0.2 * right
+			- 0.15 * right.cross(forward)
+			+ 0.5 * forward;
+		let world = session.world();
+		let lamp = world.world_matrices()[world.entity_index(&key("lamp")).unwrap()];
+		assert!(lamp.w_axis.truncate().abs_diff_eq(expected, 1e-5));
+	};
+	check(game.active());
+	let owner = game.camera_input_owner().unwrap();
+	game.submit_camera_input(
+		&owner.run_id,
+		owner.scene_generation,
+		CameraIntent {
+			yaw_delta: 0.5,
+			pitch_delta: 0.35,
+			..Default::default()
+		},
+	)
+	.unwrap();
+	let outcome = game.tick(1. / 60.).unwrap();
+	assert!(outcome.changes.changed_entities.contains(&key("lamp")));
+	check(game.active());
+	game.active_mut()
+		.set_character_input(&key("player"), [1., 0.], false)
+		.unwrap();
+	let mut bobbed = false;
+	let mut eased = false;
+	for _ in 0..30 {
+		game.tick(1. / 60.).unwrap();
+		check(game.active());
+		let state = game.active().first_person_state().unwrap();
+		bobbed |= state.bob_offset != [0.; 2];
+		eased |= state.step_offset.abs() > 0.01;
+	}
+	assert!(bobbed && eased);
+	// The local XYZ representation passes close to a singularity when
+	// looking sideways at the horizon. The held object must stay stable.
+	for offset in [0.001, 0.0001, 0.00001, 0.] {
+		let eye = game.active().camera();
+		let look = CameraIntent {
+			yaw_delta: std::f64::consts::FRAC_PI_2 + offset - f64::from(eye.yaw),
+			pitch_delta: offset - f64::from(eye.pitch),
+			..Default::default()
+		};
+		game.submit_camera_input(&owner.run_id, owner.scene_generation, look)
+			.unwrap();
+		game.tick(1. / 60.).unwrap();
+		check(game.active());
+	}
+	assert_eq!(original.entities[3].transform.position, [0.; 3]);
+}
+
+#[test]
+fn held_group_moves_with_footfalls_without_changing_aim_and_returns_exactly_to_rest() {
+	let mut data = first_person_room();
+	data.entities
+		.push(entity("fixed", [0., 0., -1.]).with_parent(Some(key("eyes"))));
+	data.entities[4].transform.rotation = [0.3, -0.2, 0.1];
+	data.entities[4].transform.scale = [0.65; 3];
+	let rest = data.entities[4].transform.clone();
+	let mut fixed = session(data.clone());
+	data.bindings
+		.insert("first_person_held".into(), key("hand"));
+	let saved = engine_core::scene_data::parse_json(&data.to_json().unwrap())
+		.unwrap()
+		.data;
+	let mut held = session(saved);
+	let hand = |s: &SimulationSession| s.world().data().entities[4].transform.clone();
+	for s in [&mut held, &mut fixed] {
+		tick(s);
+		s.set_character_input(&key("player"), [1., 0.], false)
+			.unwrap();
+	}
+	let mut left = false;
+	let mut right = false;
+	for _ in 0..60 {
+		let result = held.tick(1. / 60.).unwrap();
+		tick(&mut fixed);
+		assert_eq!(held.camera().position, fixed.camera().position);
+		assert_eq!(held.camera().forward(), fixed.camera().forward());
+		assert_eq!(
+			held.world().world_matrices()[6],
+			fixed.world().world_matrices()[6]
+		);
+		assert_eq!(hand(&fixed), rest);
+		let pose = hand(&held);
+		let delta = pose.position[0] - rest.position[0];
+		assert!(delta.abs() < 0.025);
+		left |= delta < -0.005;
+		right |= delta > 0.005;
+		assert_eq!(pose.scale, rest.scale);
+		let world = held.world();
+		let expected = world.world_matrices()[4] * world.data().entities[5].transform.matrix();
+		assert!(expected.abs_diff_eq(world.world_matrices()[5], 1e-5));
+		if delta.abs() > 0.005 {
+			assert_ne!(pose.rotation, rest.rotation);
+			assert!(result.changes.changed_entities.contains(&key("lamp")));
+		}
+	}
+	assert!(left && right);
+	held.set_character_input(&key("player"), [0., 0.], false)
+		.unwrap();
+	tick(&mut held);
+	assert_ne!(hand(&held), rest);
+	for _ in 0..90 {
+		tick(&mut held);
+	}
+	assert_eq!(hand(&held), rest);
+}
+
 #[test]
 fn floor_rest_is_stable_and_walk_uses_xz() {
 	let mut s = session(room(vec![]));

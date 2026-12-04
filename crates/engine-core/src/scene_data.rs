@@ -102,6 +102,28 @@ pub(crate) fn default_renderable() -> bool {
 }
 
 impl EntityData {
+	// Inspect the fields directly. Building component records here would clone
+	// strings and allocate a vector for every tree and stone during validation.
+	fn is_plain_mesh(&self) -> bool {
+		self.has_mesh_component()
+			&& self.material.is_none()
+			&& self.collider.is_none()
+			&& self.native_behaviors.is_empty()
+			&& self.scripts.is_empty()
+			&& self.character_controller.is_none()
+			&& self.animation.is_none()
+			&& self.animator.is_none()
+			&& self.interactable.is_none()
+			&& self.camera.is_none()
+			&& self.player_controller.is_none()
+			&& self.audio_source.is_none()
+			&& self.sky.is_none()
+			&& self.light.is_none()
+			&& self.particle_emitter.is_none()
+			&& self.linked_prefab.is_none()
+			&& self.foliage_instance.is_none()
+	}
+
 	/// Factory defaults are independent of the editor's keyboard or UI layout.
 	pub fn new(key: EntityKey, name: impl Into<String>, model_path: impl Into<String>) -> Self {
 		Self {
@@ -589,8 +611,17 @@ impl SceneData {
 				&& entity.linked_prefab.is_none()
 				&& entity.foliage_instance.is_none()
 				&& entity.component_records().len() == 1;
+			// A plain mesh needs only a transform, identifiers and one renderer
+			// record. The serialized byte limit still applies to the whole scene.
+			let fixed = if primitive_only {
+				1_408
+			} else if entity.is_plain_mesh() {
+				1_792
+			} else {
+				2_048
+			};
 			charge(
-				if primitive_only { 1_408 } else { 2_048 },
+				fixed,
 				&[
 					entity.key.as_str(),
 					&entity.name,

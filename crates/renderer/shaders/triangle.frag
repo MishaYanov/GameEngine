@@ -145,7 +145,14 @@ void main() {
 		outColor = wetFilm(dFdx(inWorldPosition.xz), dFdy(inWorldPosition.xz));
 		return;
 	}
-	vec4 texel = texture(textureSampler, inUv);
+	vec2 colorUv = inUv;
+	if ((modelData.flags.x & (2u | 4u | 8u)) != 0u) {
+		// Keep bitmap text and overlays on texel centers, even when the same
+		// texture is also used by a smoothly filtered world material.
+		vec2 size = vec2(textureSize(textureSampler, 0));
+		colorUv = (floor(inUv * size) + 0.5) / size;
+	}
+	vec4 texel = texture(textureSampler, colorUv);
 	outColor = texel * inTint;
 	if ((modelData.flags.x & 256u) != 0u) {
 		bool maskedMaterial = (modelData.flags.x & 512u) != 0u;
