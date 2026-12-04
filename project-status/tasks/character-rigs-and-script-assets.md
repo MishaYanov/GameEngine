@@ -68,6 +68,6 @@ staged export as well as checking its simulation. Foot IK over the step was veri
 separate native startup smoke verified presentation. Projectile impact and trail behavior were verified through staged
 simulation and the shared Vulkan sprite capture.
 
-- [Blender pipeline decision](../../history/adr/0013-blender-asset-pipeline.md)
-- [Game modules and scripting](../../history/adr/0008-game-modules-and-scripting.md)
+- [Blender pipeline decision](../../docs/adr/0013-blender-asset-pipeline.md)
+- [Game modules and scripting](../../docs/adr/0008-game-modules-and-scripting.md)
 - [Windows authoring handoff](editor-authoring-workflow.md)

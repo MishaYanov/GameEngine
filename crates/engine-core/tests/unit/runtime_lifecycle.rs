@@ -19,6 +19,7 @@ fn lifecycle() -> RuntimeLifecycle {
 		entities: vec![EntityData::new(key("owner"), "Owner", "models/item.gltf")],
 		camera: CameraData {
 			follow: None,
+			first_person: None,
 			orbit: None,
 			position: camera.position,
 			yaw: camera.yaw,

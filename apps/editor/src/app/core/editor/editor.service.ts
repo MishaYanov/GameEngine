@@ -51,7 +51,7 @@ import {ViewportAttachment} from './viewport/viewport-attachment';
 import {validGameplayModules} from './gameplay-modules';
 import {validScriptDescriptors} from './object-scripts.models';
 import {type SceneVerificationReport, validSceneVerification} from './scene-verification.models';
-import {validComponentTypes} from './editor-components';
+import {validCollider, validComponentTypes} from './editor-components';
 import {CameraPreviewController, readCameraPreview} from './camera-preview';
 import {validMachineDescriptor} from './state-machine.models';
 import {
@@ -365,6 +365,18 @@ export class EditorService {
         if (!validSceneVerification(result)) {
             throw new EditorClientError('backend', 'editor_check_scenes', 'The native scene verification report was invalid.');
         }
+        return result;
+    }
+
+    async bakeTerrainCollider(key: string): Promise<import('./editor.models').TerrainCollider> {
+        const generation = this.workspaceGeneration();
+        const scope = await this.authoringScope(generation);
+        const result = await this.native<unknown>('editor_bake_terrain_collider', {
+            key, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        });
+        if (!validCollider(result) || result.kind !== 'heightfield') throw new Error('Could not read the baked terrain grid.');
+        if (this.workspaceGeneration() !== generation || this.snapshot()?.revision !== scope.revision ||
+            this.snapshot()?.selection[0] !== key) throw new Error('The selected mesh changed during the terrain bake.');
         return result;
     }
 

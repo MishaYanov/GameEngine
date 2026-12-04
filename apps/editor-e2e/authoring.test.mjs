@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdir, readFile} from 'node:fs/promises';
+import {appendFile, mkdir, readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import test from 'node:test';
 import {packageDirectory, withEditor} from './desktop.mjs';
@@ -158,6 +158,15 @@ test('Hierarchy and Inspector track selection, creation, rename, Undo and parent
         const cube = await createCube(view);
         const cubeRow = hierarchy + '[data-key=' + JSON.stringify(cube) + ']';
         assert.equal(await view.evaluate('document.querySelector(' + JSON.stringify(cubeRow) + ')?.getAttribute("aria-selected")'), 'true');
+        await view.waitFor(`(() => {
+            const row = document.querySelector(${JSON.stringify(cubeRow)});
+            const tree = row?.closest('[role="tree"]');
+            if (!tree || !tree.closest('scene-entities-panel').textContent.includes('Created Cube.')) return false;
+            const rowBounds = row.getBoundingClientRect();
+            const treeBounds = tree.getBoundingClientRect();
+            return rowBounds.height > 0 && rowBounds.top >= treeBounds.top - 1 &&
+                rowBounds.bottom <= treeBounds.top + tree.clientHeight + 1;
+        })()`, 'the entire selected Cube row is visible below the creation feedback');
 
         const name = 'Acceptance Block with a Longer Name';
         await showWorkspacePanel(view, 'Details');
@@ -583,5 +592,45 @@ test('Editor Back returns to the previous scene and reviews unsaved edits', desk
         assert.ok(after.document.entities.some(entity => entity.key === cube));
         assert.equal(after.dirty, true);
         assert.equal(await view.evaluate('location.pathname'), '/editor');
+    }));
+
+test('Save Scene follows the current scene and surfaces a conflict with the Inspector hidden', desktop, () =>
+    withEditor('save-scene-scope-and-feedback', async ({view, project}) => {
+        await view.resize(1120, 780);
+        const before = await view.invoke('editor_snapshot');
+        const current = before.scenes.find(scene => scene.id === before.active_scene_id);
+        const other = before.scenes.find(scene => scene.id !== current.id);
+        assert.ok(other);
+        await createCube(view);
+        const saveScene = 'workspace-toolbar button[aria-label="Save Scene"]';
+        const saveAll = 'workspace-toolbar button[aria-label="Save All"]';
+        await view.waitFor('!document.querySelector(' + JSON.stringify(saveScene) + ').disabled', 'the dirty scene can be saved');
+
+        await view.fill('input[aria-label="Search Assets"]', other.asset_path);
+        await view.click('.asset-file[title=' + JSON.stringify(other.asset_path) + '] button');
+        await view.click('.asset-detail-actions button', {label: 'Open Scene'});
+        await view.click('dialog[open]:has(.switch-prompt) button', {label: 'Keep Edits and Open'});
+        const isScene = id => predicate('scene', 'scene.active_scene_id === ' + JSON.stringify(id));
+        await view.waitFor(isScene(other.id), 'the clean scene is open');
+        await view.waitFor('document.querySelector(' + JSON.stringify(saveScene) + ').disabled && ' +
+            '!document.querySelector(' + JSON.stringify(saveAll) + ').disabled', 'only Save All can save the inactive scene');
+
+        await view.click('editor-header [aria-label="Editor navigation"] button', {label: 'Back'});
+        await view.waitFor(isScene(current.id), 'back in the scene with kept changes');
+        const layout = 'button[popovertarget="editor-workspace-docks"]';
+        await view.click(layout);
+        await view.click('#editor-workspace-docks:popover-open button[aria-pressed="true"]', {label: 'Details'});
+        await view.click(layout);
+        await view.waitFor('document.querySelector(".workspace-authoring-drawer").getBoundingClientRect().width === 0',
+            'the Inspector is hidden');
+
+        const sceneFile = join(project, 'assets', current.asset_path);
+        await appendFile(sceneFile, '\n ');
+        const changedOnDisk = await readFile(sceneFile);
+        await view.click(saveScene);
+        await view.waitFor('document.querySelector("workspace-toolbar [role=alert]")?.textContent.includes("changed on disk")',
+            'the save conflict is visible in the toolbar');
+        assert.deepEqual(await readFile(sceneFile), changedOnDisk);
+        assert.equal((await view.invoke('editor_snapshot')).scenes.find(scene => scene.id === current.id).dirty, true);
     }));
 

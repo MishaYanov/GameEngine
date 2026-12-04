@@ -224,16 +224,9 @@ fn prepare_assets(root: &Path) -> io::Result<Vec<PackageAsset>> {
 }
 
 fn verify_frozen_asset_inventory(root: &Path, expected: &[PackageAsset]) -> io::Result<()> {
-	// Preflight already validated wave files and captured the Rust source and compiled module.
+	// Preflight already validated each file's format-specific byte limit and contents.
 	let declared_files = expected
 		.iter()
-		.filter(|asset| {
-			asset.relative.extension().is_some_and(|extension| {
-				DECLARED_ASSET_EXTENSIONS
-					.iter()
-					.any(|allowed| extension.eq_ignore_ascii_case(allowed))
-			})
-		})
 		.map(|asset| asset.relative.clone())
 		.collect();
 	if scan_assets(root, &declared_files)? != expected {
@@ -420,7 +413,9 @@ fn collect_assets(
 			relative.display()
 		)));
 	}
-	if extension == "json" && metadata.len() > 16 * 1024 * 1024 {
+	if extension == "json" && metadata.len() > 16 * 1024 * 1024
+		&& (!declared_files.contains(relative) || metadata.len() > engine_core::scene_data::MAX_SCENE_BYTES as u64)
+	{
 		return Err(io::Error::other("Asset JSON exceeds 16 MiB"));
 	}
 	*total = total

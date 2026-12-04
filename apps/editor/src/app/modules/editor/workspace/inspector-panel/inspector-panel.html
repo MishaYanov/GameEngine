@@ -14,29 +14,17 @@
         <div class="inspector-content">
             <section aria-label="Object identity" class="object-identity">
                 <header class="selection-heading" data-reference-entity tabindex="-1">
+                    <editor-icon [name]="objectKind().icon" class="object-icon"/>
                     <div class="selection-title">
-                        <p class="object-kind">{{ selected.linked_prefab ? 'Linked Prop' : linkedMemberRoot() ? 'Linked Prop object' : 'Scene object' }}</p>
                         <h3>{{ selected.name }}</h3>
-                        @if (objectLocation()) {
-                            <p class="object-path" [title]="objectLocation()">{{ objectLocation() }}</p>
-                        }
+                        <div class="object-context">
+                            <span class="object-kind">{{ objectKind().label }}</span>
+                            @if (objectLocation(); as location) {
+                                <span class="object-path" [title]="location">{{ location }}</span>
+                            }
+                        </div>
                     </div>
-                    @if (activationAvailable()) {
-                        <label class="activation">
-                            <input #activeInput type="checkbox" [checked]="selected.active !== false"
-                                   [disabled]="!activationEditable()" (change)="setActive(activeInput)"/>
-                            Active in Play
-                        </label>
-                    }
                 </header>
-                <div class="object-actions" role="group" aria-label="Object actions">
-                    @if (canAskAboutObject()) {
-                        <button type="button" (click)="askAgentRequested.emit()">Ask Agent</button>
-                    }
-                    @if (selected.component_views !== undefined) {
-                        <button type="button" (click)="focusComponents(componentRegion)">Go to Components</button>
-                    }
-                </div>
                 @if (readOnlyReason(); as reason) {
                     <p class="read-only">{{ reason }}</p>
                 } @else if (activationAvailable() && linkedMemberRoot()) {
@@ -65,12 +53,19 @@
                 @if (invalidName()) {
                     <p class="error" [id]="nameErrorId" role="status">Enter a nonempty name.</p>
                 }
+                @if (activationAvailable()) {
+                    <label class="activation">
+                        <input #activeInput type="checkbox" [checked]="selected.active !== false"
+                               [disabled]="!activationEditable()" (change)="setActive(activeInput)"/>
+                        Active in Play
+                    </label>
+                }
                 <details class="object-details">
                     <summary>Object details</summary>
                     <dl aria-label="Entity details" class="entity-reference">
                         <dt>Object ID</dt>
-                        <dd [title]="selected.key">{{ selected.key }}</dd>
                         <dd>
+                            <span class="reference-value">{{ selected.key }}</span>
                             <button (click)="copyObjectId(selected.key)" type="button">Copy Object ID</button>
                         </dd>
                         <dt>Script IDs</dt>
@@ -108,9 +103,22 @@
                         }
                     </dl>
                 </details>
+                @if (canAskAboutObject() || selected.component_views !== undefined) {
+                    <div class="object-actions" role="group" aria-label="Object actions">
+                        @if (canAskAboutObject()) {
+                            <button type="button" (click)="askAgentRequested.emit()">Ask Agent</button>
+                        }
+                        @if (selected.component_views !== undefined) {
+                            <button type="button" (click)="focusComponents(componentRegion)">Go to Components</button>
+                        }
+                    </div>
+                }
             </section>
             <section class="transform" aria-label="Local transform">
-                <h3>Transform <span>Local space</span></h3>
+                <header class="section-heading">
+                    <h3>Transform</h3>
+                    <span>Local space</span>
+                </header>
                 <editor-vector3-field
                         label="Position"
                         [compactNumbers]="true"
@@ -152,8 +160,9 @@
                         (editCancelled)="editCancelled.emit()"
                 />
                 <div aria-label="Reset local transform" class="reset-transform" role="group">
+                    <span class="reset-label">Reset</span>
                     <button type="button" aria-label="Reset Transform" title="Reset all transform values"
-                            [disabled]="!editable()" (click)="transformResetRequested.emit('all')">Reset
+                            [disabled]="!editable()" (click)="transformResetRequested.emit('all')">All
                     </button>
                     <button type="button" aria-label="Reset Position" title="Reset Position" [disabled]="!editable()"
                             (click)="transformResetRequested.emit('position')">Position
@@ -166,22 +175,22 @@
                     </button>
                 </div>
             </section>
-            <section #componentRegion aria-label="Object components" tabindex="-1">
-            @if (selected.component_views !== undefined) {
-                <editor-scene-component-inspector [entity]="selected" [subject]="subject()" [editable]="editable()"/>
-                <editor-linked-prefab-inspector [editable]="editable()" [entity]="selected" [subject]="subject()"
-                                                aria-label="Linked prefab" data-reference-prefab tabindex="-1"/>
-            } @else if (selected.collider || !catalogCollider()) {
-            <editor-collider-inspector
-                [collider]="selected.collider ?? null" [contextKey]="selection.identity" [editable]="editable()"
-                (editStarted)="editStarted.emit('collider')" (colliderChanged)="colliderChanged.emit($event)"
-                (draftInvalid)="colliderInvalid.emit()" (shapeChanged)="colliderShapeChanged.emit($event)"
-                (interactionChanged)="colliderInteractionChanged.emit($event)"
-                (editCommitted)="editCommitted.emit()" (editCancelled)="editCancelled.emit()"/>
-            @if (physicsLayersAvailable()) {
-                <button type="button" [disabled]="!editable()" (click)="physicsLayersRequested.emit()">Physics Layers…</button>
-            }
-            }
+            <section #componentRegion aria-label="Object components" class="object-components" tabindex="-1">
+                @if (selected.component_views !== undefined) {
+                    <editor-scene-component-inspector [entity]="selected" [subject]="subject()" [editable]="editable()"/>
+                    <editor-linked-prefab-inspector [editable]="editable()" [entity]="selected" [subject]="subject()"
+                                                    aria-label="Linked prefab" data-reference-prefab tabindex="-1"/>
+                } @else if (selected.collider || !catalogCollider()) {
+                    <editor-collider-inspector
+                        [collider]="selected.collider ?? null" [contextKey]="selection.identity" [editable]="editable()"
+                        (editStarted)="editStarted.emit('collider')" (colliderChanged)="colliderChanged.emit($event)"
+                        (draftInvalid)="colliderInvalid.emit()" (shapeChanged)="colliderShapeChanged.emit($event)"
+                        (interactionChanged)="colliderInteractionChanged.emit($event)"
+                        (editCommitted)="editCommitted.emit()" (editCancelled)="editCancelled.emit()"/>
+                    @if (physicsLayersAvailable()) {
+                        <button type="button" [disabled]="!editable()" (click)="physicsLayersRequested.emit()">Physics Layers…</button>
+                    }
+                }
             </section>
         </div>
     } @empty {

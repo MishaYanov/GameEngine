@@ -55,8 +55,13 @@ try {
 For each failed or skipped check, record what happened and link its log. A hidden Vulkan frame confirms native startup.
 The observations above exercise actual input, presentation, and persistence.
 
+For the checkpoint transfer check, use **Export Checkpoint** after saving the Practice slot. Choose
+**Import Checkpoint**, select the exported file, and review the destination before confirming. If the file or slot
+changes during the review, use **Recheck Selected File** and confirm the new review. **Continue Practice Slot**
+should start a fresh arena fight.
+
 ## Relevant information and resources
 
 - [Release candidate and independent gates](release-qualification-acceptance.md)
 - [Cinder Oath project manifest](../projects/cinder-oath/project.json)
-- [Practice checkpoint transfer guide](../.learning-guides/milestone-67-checkpoint-transfer-preflight/README.md)
+- [Practice checkpoint transfer tests](../apps/game/tests/unit/cinder_checkpoint.rs)

@@ -33,6 +33,7 @@ let nextColliderId = 0;
 export class ColliderInspector {
     readonly collider = input<Collider | null>(null);
     readonly contextKey = input('');
+    readonly bakeMeshKey = input('');
     readonly editable = input(false);
     readonly editStarted = output<void>();
     readonly colliderChanged = output<Collider>();
@@ -42,8 +43,11 @@ export class ColliderInspector {
     readonly editCommitted = output<void>();
     readonly editCancelled = output<void>();
     protected readonly errorId = `collider-error-${nextColliderId++}`;
-    protected readonly numberError = COLLIDER_NUMBER_ERROR;
+    protected readonly numberError = computed(() => this.active()?.key === 'slope'
+        ? 'Enter a maximum slope from 0 to 89 degrees.' : COLLIDER_NUMBER_ERROR);
     protected readonly kind = computed(() => this.collider()?.kind ?? 'none');
+    protected readonly baking = signal(false);
+    protected readonly bakeMessage = signal('');
     protected readonly interaction = computed(() => normalizeColliderInteraction(this.collider()?.interaction));
     private readonly editor = inject(EditorService, {optional: true});
     private readonly projectLayers = computed(() => this.editor?.snapshot?.()?.project.physics_layers?.layers ?? []);
@@ -72,6 +76,10 @@ export class ColliderInspector {
         if (collider.kind === 'sphere') {
             return [...offset, {key: 'radius', label: 'Collider Radius', field: 'radius', axis: 0, positive: true}];
         }
+        if (collider.kind === 'particle_surface') return offset;
+        if (collider.kind === 'heightfield') {
+            return [...offset, {key: 'slope', label: 'Maximum walkable slope (°)', field: 'max_walkable_slope_degrees', axis: 0, positive: false}];
+        }
         return [...offset, ...axes.map(axis => ({
             key: `half-extents-${axis}`, label: `Collider Half extents ${['X', 'Y', 'Z'][axis]}`,
             field: 'half_extents' as const, axis, positive: true,
@@ -84,6 +92,7 @@ export class ColliderInspector {
         effect(() => {
             this.contextKey();
             this.kind();
+            this.bakeMessage.set('');
             this.focused.set(null);
             this.active.set(null);
         });
@@ -112,6 +121,27 @@ export class ColliderInspector {
         const kind = select.value;
         select.value = this.kind();
         if (this.editable() && (kind === 'none' || kind === 'box' || kind === 'sphere')) this.shapeChanged.emit(kind);
+    }
+
+    protected async bake(): Promise<void> {
+        const key = this.bakeMeshKey();
+        if (!key || !this.editor || this.baking() || !this.editable()) return;
+        const context = this.contextKey();
+        this.baking.set(true);
+        this.bakeMessage.set('');
+        try {
+            const terrain = await this.editor.bakeTerrainCollider(key);
+            if (key !== this.bakeMeshKey() || context !== this.contextKey() || !this.editable()) return;
+            const current = this.collider();
+            const filters = normalizeColliderInteraction(current?.interaction);
+            this.colliderChanged.emit({...terrain, interaction: {...filters, sensor: false},
+                max_walkable_slope_degrees: current?.kind === 'heightfield' ? current.max_walkable_slope_degrees : terrain.max_walkable_slope_degrees});
+            this.bakeMessage.set(`Baked ${terrain.columns} × ${terrain.rows} height samples.`);
+        } catch (error) {
+            if (key === this.bakeMeshKey() && context === this.contextKey()) this.bakeMessage.set(error instanceof Error ? error.message : String(error));
+        } finally {
+            this.baking.set(false);
+        }
     }
 
     protected changeMode(select: HTMLSelectElement): void {
@@ -169,7 +199,8 @@ export class ColliderInspector {
     protected change(field: NumberField, input: HTMLInputElement): void {
         if (!this.editable()) return;
         this.start(field, input);
-        const value = parseColliderNumber(input.value, field.positive);
+        let value = parseColliderNumber(input.value, field.positive);
+        if (field.field === 'max_walkable_slope_degrees' && value !== null && (value < 0 || value > 89)) value = null;
         this.active.set({key: field.key, raw: input.value, invalid: value === null});
         if (value === null) {
             this.draftInvalid.emit();

@@ -36,7 +36,7 @@ fn selected_collider_outlines_use_effective_hierarchy_geometry_including_hidden_
 	controller.settings.tool = ViewportTool::Hand;
 	for shape in expected {
 		let (entity, min, max, count) = match shape {
-			DebugShape::Box { entity, min, max } => (entity, min, max, 12),
+			DebugShape::Box { entity, min, max } | DebugShape::Heightfield { entity, min, max } | DebugShape::ParticleSurface { entity, min, max } => (entity, min, max, 12),
 			DebugShape::Sphere {
 				entity, min, max, ..
 			} => (entity, min, max, 96),

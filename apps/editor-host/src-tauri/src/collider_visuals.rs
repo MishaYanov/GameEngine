@@ -81,10 +81,10 @@ impl ColliderVisuals {
 			match shape {
 				Ok(Some((shape, sensor))) => {
 					let count = match (&shape, sensor) {
-						(DebugShape::Box { .. }, false) => 12,
-						(DebugShape::Box { .. }, true) => 48,
 						(DebugShape::Sphere { .. }, false) => RING_SEGMENTS * 3,
 						(DebugShape::Sphere { .. }, true) => RING_SEGMENTS * 3 / 2,
+                        (_, false) => 12,
+                        (_, true) => 48,
 					};
 					if self.lines.len() + count <= MAX_LINES {
 						append_shape(&mut self.lines, shape, sensor);
@@ -187,7 +187,7 @@ impl ColliderVisuals {
 fn append_shape(lines: &mut Vec<EditorLine>, shape: DebugShape, sensor: bool) {
 	let color = if sensor { SENSOR_COLOR } else { COLOR };
 	match shape {
-		DebugShape::Box { min, max, .. } => {
+		DebugShape::Box { min, max, .. } | DebugShape::Heightfield { min, max, .. } | DebugShape::ParticleSurface { min, max, .. } => {
 			let corners: [[f32; 3]; 8] = std::array::from_fn(|i| {
 				std::array::from_fn(|axis| {
 					if i & (1 << axis) == 0 {

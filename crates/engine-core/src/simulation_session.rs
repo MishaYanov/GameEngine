@@ -325,6 +325,10 @@ impl SimulationSession {
 	pub fn camera(&self) -> &crate::Camera {
 		self.camera.camera()
 	}
+	pub fn first_person_state(&self) -> Option<&crate::game_camera::FirstPersonRuntimeState> { self.camera.first_person_state() }
+	pub fn accepts_camera_look(&self) -> bool {
+		self.first_person_state().is_some_and(|rig| !rig.target_lost) || self.orbit_state().is_some_and(|rig| !rig.target_lost)
+	}
 	pub fn orbit_state(&self) -> Option<&OrbitRuntimeState> {
 		self.camera.orbit_state()
 	}
@@ -335,6 +339,7 @@ impl SimulationSession {
 		crate::camera_replay::CameraReplayProjection::from_committed(
 			self.camera(),
 			self.orbit_state(),
+			self.first_person_state(),
 			self.camera.is_following(),
 			self.pending_camera_input(),
 			self.lifecycle.world_id(),
@@ -612,6 +617,7 @@ impl SimulationSession {
 				0.0,
 				CameraIntent::default(),
 				self.tick,
+				false,
 				obstruction_query(
 					&world,
 					&lifecycle,
@@ -1504,6 +1510,7 @@ impl SimulationSession {
 				let clear_camera_input = if switched {
 					true
 				} else {
+					let grounded = camera.first_person_state().and_then(|rig| characters.state(&rig.target.key)).is_some_and(|state| state.grounded);
 					camera.step(
 						&self.world,
 						&lifecycle,
@@ -1514,6 +1521,7 @@ impl SimulationSession {
 							report.step_seconds,
 						),
 						camera_tick,
+						grounded,
 						obstruction_query(
 							&self.world,
 							&lifecycle,
@@ -1676,9 +1684,10 @@ impl SimulationSession {
 					staged_particles = Some(self.particles.clone());
 				}
 				if let Some(particles) = &mut staged_particles {
-					particles_changed |= particles.step(&self.world, self.project.fixed_hz);
+					let mut queries=crate::collision::ParticleQueries::new(&self.collisions);
+					particles_changed |= particles.step(&self.world, self.project.fixed_hz,&mut queries);
 					for (position, settings) in particle_bursts {
-						particles_changed |= particles.burst(position, &settings)?;
+						particles_changed |= particles.burst(position, &settings,&mut queries)?;
 					}
 				}
 				steps += 1;
@@ -1743,7 +1752,7 @@ impl SimulationSession {
 			self.particles = particles;
 			particles_changed
 		} else {
-			steps > 0 && self.particles.step(&self.world, self.project.fixed_hz)
+			steps > 0 && self.particles.step(&self.world, self.project.fixed_hz,&mut crate::collision::ParticleQueries::new(&self.collisions))
 		};
 		outcome.dropped_seconds = report.dropped_seconds
 			+ f64::from(report.steps - steps - pending_steps) / f64::from(self.project.fixed_hz);
@@ -1772,6 +1781,7 @@ impl SimulationSession {
 		self.animation_bindings
 			.retain(|key, _| self.world.entity_index(key).is_some());
 		outcome.camera_status_changed = self.camera_objects.active != camera_objects.active
+			|| self.camera.first_person_state().map(|s| s.target_lost) != camera.first_person_state().map(|s| s.target_lost)
 			|| self.camera_input != camera_input
 			|| self
 				.camera

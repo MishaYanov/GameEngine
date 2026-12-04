@@ -19,6 +19,7 @@ import {
 	PARTICLE_NUMBER_FIELDS,
 	PARTICLE_SPAWN_RADIUS_ERROR,
 	type ParticleEmitterSettings,
+    type ParticleCollisionDraft, particleCollisionDraft, particleCollisionSettings,
 	type ParticleMotionDraft,
 	particleMotionDraft,
 	particleMotionSettings,
@@ -78,6 +79,7 @@ export interface ComponentDraft {
 		linger_on_despawn: boolean;
 		spawn: ParticleSpawnDraft;
 		motion: ParticleMotionDraft;
+        physics: ParticleCollisionDraft;
 	};
     audioSource: {
         clipId: string; gain: string; loop: boolean; playback: AudioSourcePlayback; bus: AudioSourceBus;
@@ -287,12 +289,15 @@ function particleDraft(settings: ParticleEmitterSettings): ComponentDraft['parti
         linger_on_despawn: settings.linger_on_despawn ?? false,
 		spawn: particleSpawnDraft(settings.spawn_radius),
 		motion: particleMotionDraft(settings),
+        physics: particleCollisionDraft(settings),
     };
 }
 
 function particleSettings(draft: ComponentDraft['particle']): ParticleEmitterSettings {
 	const spawnRadius = particleSpawnRadius(draft.spawn);
 	if (spawnRadius === null) throw new Error(PARTICLE_SPAWN_RADIUS_ERROR);
+    const physics = particleCollisionSettings(draft.physics);
+    if (!physics) throw new Error('Review the particle pool size and collision layers.');
     const value = {
         ...Object.fromEntries(PARTICLE_NUMBER_FIELDS.map(({key, label, min, max}) => [
             key,
@@ -301,6 +306,7 @@ function particleSettings(draft: ComponentDraft['particle']): ParticleEmitterSet
         color: [finite(draft.r, 'Red', 0, 1), finite(draft.g, 'Green', 0, 1), finite(draft.b, 'Blue', 0, 1)],
 		...(spawnRadius ? {spawn_radius: spawnRadius} : {}),
 		...particleMotionSettings(draft.motion),
+        ...physics,
         ...(draft.sprite_asset_id ? {sprite_asset_id: draft.sprite_asset_id} : {}),
         ...(draft.linger_on_despawn ? {linger_on_despawn: true} : {}),
     };

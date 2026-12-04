@@ -31,6 +31,44 @@ fn emitter(settings: ParticleEmitterSettings) -> ComponentRecord {
 }
 
 #[test]
+fn surface_rain_uses_the_bound_emitter_and_paused_scene_clock() {
+	let mut author = EditorSession::new(scene(vec![])).unwrap();
+	execute(&mut author, Command::CreateParticleEmitter).unwrap();
+	let key = author.selection()[0].clone();
+	let document = author.authored_document();
+	for (bound, enabled, rate, expected) in [
+		(true, true, 12.0, 1.0),
+		(true, false, 12.0, 0.0),
+		(true, true, 0.0, 0.0),
+		(false, true, 12.0, 0.0),
+	] {
+		let mut data = (*document).clone();
+		let emitter = data.entities[0].particle_emitter.as_mut().unwrap();
+		emitter.enabled = enabled;
+		emitter.settings.rate_per_second = rate;
+		if bound {
+			data.bindings.insert("surface_rain".into(), key.clone());
+		}
+		let mut session = EditorSession::new(data).unwrap();
+		assert_eq!(session.surface_weather(), Default::default());
+		execute(&mut session, Command::StartPlay).unwrap();
+		let dt = 1.0 / f64::from(session.project().fixed_hz);
+		let tick = session.tick(dt * 3.01).unwrap().tick;
+		let weather = session.surface_weather();
+		assert_eq!(weather.rain_intensity, expected);
+		if expected > 0.0 {
+			assert_eq!(tick, 3);
+		}
+		assert!((weather.elapsed_seconds - dt * tick as f64).abs() < 1e-12);
+		execute(&mut session, Command::SetPaused { paused: true }).unwrap();
+		session.tick(dt * 3.01).unwrap();
+		assert_eq!(session.surface_weather(), weather);
+		execute(&mut session, Command::StopPlay).unwrap();
+		assert_eq!(session.surface_weather(), Default::default());
+	}
+}
+
+#[test]
 fn object_menu_commands_create_real_undoable_scene_objects() {
 	let mut session = EditorSession::new(scene(vec![])).unwrap();
 	execute(&mut session, Command::CreateEmpty).unwrap();

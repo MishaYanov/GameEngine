@@ -159,9 +159,11 @@ open while working. Press Ctrl+C in that terminal to stop the development sessio
 
 For the interactive launcher, run `python launcher.py` or `.\dev.ps1` from the repository root. Use **Select apps** to
 choose Editor, Engine Admin, Game, Vulkan probe or Rust checks. Arrange their order with **Move up** / **Move down**,
-then **Run queue**. A **Terminal open** result means the command started; it does not certify a completed build or
-healthy app. **Cancel remaining** leaves already started apps running. **Stop app**, **Start / restart app** and
+then **Run queue**. The launcher checks dependencies and ports before starting the queue. **Terminal open** confirms
+a launch. A build can still be running when the next terminal opens. **Cancel remaining** leaves already started
+apps running. **Stop app**, **Start / restart app** and
 **Stop all** manage only this launcher's process trees. Closing the launcher stops its owned apps and dev servers.
+Use `pythonw launcher.py` to open the launcher without a parent console.
 
 Select a running Editor or Engine Admin and use **Open in Chrome** after its server is ready. The launcher checks
 the application's HTML identity marker on the expected port; Chrome previews lack native desktop features and stay
@@ -170,6 +172,8 @@ to another server. See [Admin Dashboard](apps/admin-dashboard/README.md) for app
 
 To start Editor and Engine Admin together, use `.\dev.ps1 workspace` or `python launcher.py --run workspace`.
 `all` adds Game. Group commands retain their parent terminal; Ctrl+C stops the owned app trees.
+Use `.\dev.ps1 editor -DryRun` to print the Editor command without starting it. `.\dev.ps1 check` runs Cargo check
+and then Clippy, stopping at the first failure. See [launcher verification](testing.md#run-the-standard-checks).
 
 For a read-only dashboard preview:
 

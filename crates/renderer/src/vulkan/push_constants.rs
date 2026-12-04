@@ -22,6 +22,8 @@ impl ModelPushConstants {
 	pub(crate) const ALPHA_TEST: u32 = 256;
 	pub(crate) const MATERIAL_ALPHA_CUTOFF: u32 = 512;
 	pub(crate) const NORMAL_MAP: u32 = 1024;
+	pub(crate) const WET_SURFACE: u32 = 4096;
+	pub(crate) const WET_VERTEX_COVERAGE: u32 = 8192;
 
 	pub const SIZE: u32 = size_of::<Self>() as u32;
 

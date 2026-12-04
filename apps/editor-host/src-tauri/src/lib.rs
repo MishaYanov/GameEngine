@@ -144,6 +144,7 @@ pub fn run() {
 			editor_review_document_recovery,
 			editor_apply_document_recovery,
 			editor_preview_world_grid,
+			editor_bake_terrain_collider,
 			editor_create_world_grid,
 			editor_search_project_objects,
 			editor_preview_foliage,

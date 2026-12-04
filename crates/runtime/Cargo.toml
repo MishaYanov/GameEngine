@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 engine-core = { path = "../engine-core" }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
-gltf = "1.4.1"
+gltf = { version = "1.4.1", features = ["extras"] }
 base64 = "0.13.1"
 urlencoding = "2.1.3"
 engine-logger = { path = "../logger" }

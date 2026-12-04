@@ -12,6 +12,7 @@ import type {
     ViewportSpace
 } from '../../../../core/editor/viewport-editor.models';
 import {EditorIcon, type EditorIconName} from '../../../../shared/icons/editor-icon';
+import {EditorTooltip} from '../../../../shared/components/tooltip/editor-tooltip';
 import {SceneEditingService} from '../scene-editing.service';
 
 const TOOL_ICONS = {
@@ -23,7 +24,7 @@ const TOOL_ICONS = {
 
 @Component({
     selector: 'editor-viewport-toolbar',
-    imports: [EditorIcon],
+    imports: [EditorIcon, EditorTooltip],
     templateUrl: './viewport-toolbar.html',
     styleUrl: './viewport-toolbar.scss',
 })

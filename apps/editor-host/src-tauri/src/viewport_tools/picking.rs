@@ -33,13 +33,16 @@ impl Ray {
 	}
 }
 
+#[derive(Clone)]
 pub struct PickTarget {
 	pub key: String,
 	pub bounds: Bounds3,
 	surface: Option<PickSurface>,
 }
 
+#[derive(Clone)]
 struct PickSurface {
+	world_from_local: Mat4,
 	local_from_world: Mat4,
 	parts: Arc<[Arc<EditorPickGeometry>]>,
 }
@@ -55,14 +58,40 @@ impl PickTarget {
 
 	pub fn with_surface(
 		mut self,
+		world_from_local: Mat4,
 		local_from_world: Mat4,
 		parts: Arc<[Arc<EditorPickGeometry>]>,
 	) -> Self {
 		self.surface = Some(PickSurface {
+			world_from_local,
 			local_from_world,
 			parts,
 		});
 		self
+	}
+
+	pub(crate) fn minimum_support(&self, origin: Vec3, normal: Vec3) -> f64 {
+		let normal = normal.as_dvec3();
+		let origin = origin.as_dvec3();
+		if let Some(surface) = &self.surface {
+			let world = surface.world_from_local.as_dmat4();
+			let direction = (world.transpose() * normal.extend(0.0)).truncate();
+			if let Some(projection) = surface
+				.parts
+				.iter()
+				.filter_map(|part| part.minimum_projection(direction))
+				.reduce(f64::min)
+			{
+				return projection + (world.w_axis.truncate() - origin).dot(normal);
+			}
+		}
+		// Animated meshes and meshes outside the CPU picking budget still have bounds.
+		let corner = glam::DVec3::select(
+			normal.cmpge(glam::DVec3::ZERO),
+			Vec3::from_array(self.bounds.min()).as_dvec3(),
+			Vec3::from_array(self.bounds.max()).as_dvec3(),
+		);
+		(corner - origin).dot(normal)
 	}
 
 	fn bounds_distance(&self, ray: Ray) -> Option<f32> {
@@ -179,14 +208,18 @@ pub fn placement_point(
 			(ray.plane(Vec3::ZERO, normal)?, normal)
 		}
 	};
-	let mut point = position;
+	snap_in_plane(position, normal, snap)
+}
+
+pub(crate) fn snap_in_plane(mut point: Vec3, normal: Vec3, snap: Option<f32>) -> Option<Vec3> {
 	if let Some(spacing) = snap.filter(|value| value.is_finite() && *value > 0.0) {
+		let original = point;
 		let normal_axis = normal.abs().max_position();
 		for axis in (0..3).filter(|&axis| axis != normal_axis) {
 			point[axis] = (point[axis] / spacing).round() * spacing;
 		}
 		// Preserve the two grid coordinates and solve the remaining coordinate on the hit plane.
-		point[normal_axis] -= normal.dot(point - position) / normal[normal_axis];
+		point[normal_axis] -= normal.dot(point - original) / normal[normal_axis];
 	}
 	point.is_finite().then_some(point)
 }

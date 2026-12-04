@@ -220,3 +220,53 @@ fn ceiling_contact_clips_upward_velocity_and_lands_once() {
 	assert_eq!(s.character_motion()[0].landed_at_tick, landed);
 	assert_eq!(s.character_motion()[0].jumped_at_tick, Some(2));
 }
+
+#[test]
+fn full_speed_walk_down_treads_stays_supported_and_beyond_last_tread_is_a_fall() {
+	let mut entities = vec![
+		player(),
+		box_at("upper", [-1.0, -0.4, 0.0], [2.0, 0.4, 1.0]),
+	];
+	for i in 0..12 {
+		let x = 1.0 + (i as f32 + 0.5) * 0.33;
+		let y = -(i as f32 + 1.0) * 0.2;
+		entities.push(box_at(
+			&format!("tread-{i}"),
+			[x, y - 0.15, 0.0],
+			[0.165, 0.15, 1.0],
+		));
+	}
+	entities.push(box_at("lower", [10.0, -4.0, 0.0], [5.0, 0.3, 1.0]));
+	let mut data = scene(entities);
+	data.camera.first_person = Some(
+		serde_json::from_value(serde_json::json!({"target":"player","bob_height":0,"bob_sway":0}))
+			.unwrap(),
+	);
+	let mut s = session(data);
+	tick(&mut s);
+	s.set_character_input(&key("player"), [1.0, 0.0], false)
+		.unwrap();
+	let mut max_eye_delta = 0.0_f32;
+	let mut previous_eye = s.camera().position[1];
+	let mut airborne = false;
+	for _ in 0..125 {
+		tick(&mut s);
+		let p = position(&s);
+		let motion = &s.character_motion()[0];
+		if p[0] < 5.24 {
+			assert!(motion.grounded, "{p:?}");
+			max_eye_delta = max_eye_delta.max((s.camera().position[1] - previous_eye).abs());
+		} else if !motion.grounded {
+			airborne = true;
+		}
+		previous_eye = s.camera().position[1];
+	}
+	assert!(airborne);
+	assert!((0.01..0.09).contains(&max_eye_delta), "{max_eye_delta}");
+	assert!(s.character_motion()[0].grounded);
+	let replay = serde_json::to_value(s.camera_replay_state().unwrap()).unwrap();
+	assert_eq!(replay["mode"], "first_person");
+	assert_eq!(replay["first_person"]["target"]["key"], "player");
+	assert_eq!(replay["first_person"]["grounded"], true);
+	assert!(replay["orbit"].is_null());
+}

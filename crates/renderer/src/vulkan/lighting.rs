@@ -54,6 +54,9 @@ pub struct LightingUniform {
 	ambient_count: [f32; 4],
 	lights: [GpuLight; Self::MAX_LIGHTS],
 	fog: GpuFog,
+	/// Linear horizon RGB and simulation seconds, zenith RGB and rain intensity.
+	wet_horizon_time: [f32; 4],
+	wet_zenith_rain: [f32; 4],
 }
 
 impl LightingUniform {
@@ -67,8 +70,35 @@ impl LightingUniform {
 		Ok(())
 	}
 
-	pub(crate) fn retain_fog(&mut self, existing: &Self) {
+	pub(crate) fn retain_environment(&mut self, existing: &Self) {
 		self.fog = existing.fog;
+		self.wet_horizon_time = existing.wet_horizon_time;
+		self.wet_zenith_rain = existing.wet_zenith_rain;
+	}
+
+	pub(crate) fn set_surface_sky(&mut self, sky: Option<super::SkyGradient>) {
+		let fallback = self.ambient_count[..3]
+			.try_into()
+			.expect("three color components");
+		let (horizon, zenith) = sky.map_or((fallback, fallback), |sky| {
+			let energy = sky.exposure_ev.exp2();
+			(
+				sky.horizon.map(|v| v * energy),
+				sky.zenith.map(|v| v * energy),
+			)
+		});
+		self.wet_horizon_time[..3].copy_from_slice(&horizon);
+		self.wet_zenith_rain[..3].copy_from_slice(&zenith);
+	}
+	pub(crate) fn set_surface_time_seconds(&mut self, seconds: f64) {
+		if seconds.is_finite() {
+			self.wet_horizon_time[3] = seconds.rem_euclid(4096.0) as f32;
+		}
+	}
+	pub(crate) fn set_surface_rain_intensity(&mut self, intensity: f32) {
+		if intensity.is_finite() {
+			self.wet_zenith_rain[3] = intensity.clamp(0., 1.);
+		}
 	}
 
 	pub fn set_fog(&mut self, fog: Option<Fog>) -> Result<(), String> {
@@ -99,9 +129,6 @@ impl LightingUniform {
 	}
 
 	pub(crate) fn set_fog_camera(&mut self, camera: &CameraUniform) {
-		if self.fog.color_density[3] == 0.0 {
-			return;
-		}
 		let matrix = Mat4::from_cols_array(&camera.view_projection);
 		if let Some((origin, forward)) = fog_camera(matrix) {
 			self.fog.camera_origin = origin.extend(0.0).to_array();
@@ -120,6 +147,8 @@ impl LightingUniform {
 			ambient_count: [0.25, 0.25, 0.25, lights.len() as f32],
 			lights: [GpuLight::default(); Self::MAX_LIGHTS],
 			fog: GpuFog::default(),
+			wet_horizon_time: [0.25, 0.25, 0.25, 0.0],
+			wet_zenith_rain: [0.25, 0.25, 0.25, 0.0],
 		};
 		for (index, light) in lights.iter().enumerate() {
 			let (color, intensity) = match *light {
@@ -288,6 +317,29 @@ mod tests {
 		assert_eq!(scene.aperture_light([0.0; 3], [0.0, 0.0, -1.0]), [0.0; 3]);
 		scene.set_ambient([0.3; 3]).unwrap();
 		assert!(scene.aperture_light([0.0; 3], [0.0, 0.0, -1.0])[0] < 0.05);
+	}
+
+	#[test]
+	fn wet_surface_clock_and_sky_survive_light_changes_and_pause() {
+		let mut uniform = LightingUniform::from_lights(&[]).unwrap();
+		assert_eq!(uniform.wet_horizon_time[3], 0.);
+		assert_eq!(uniform.wet_zenith_rain[3], 0.);
+		uniform.set_surface_time_seconds(2.75);
+		uniform.set_surface_rain_intensity(0.8);
+		uniform.set_surface_sky(Some(crate::vulkan::SkyGradient {
+			horizon: [0.4, 0.3, 0.2],
+			zenith: [0.2, 0.3, 0.5],
+			yaw_degrees: 0.,
+			exposure_ev: -1.,
+		}));
+		let mut replacement = LightingUniform::default();
+		replacement.retain_environment(&uniform);
+		assert_eq!(replacement.wet_horizon_time, [0.2, 0.15, 0.1, 2.75]);
+		assert_eq!(replacement.wet_zenith_rain, [0.1, 0.15, 0.25, 0.8]);
+		replacement.set_surface_time_seconds(f64::NAN);
+		replacement.set_surface_rain_intensity(0.);
+		assert_eq!(replacement.wet_horizon_time[3], 2.75);
+		assert_eq!(replacement.wet_zenith_rain[3], 0.);
 	}
 
 	#[test]

@@ -124,6 +124,8 @@ impl CameraObjects {
 		} else if let Some((_, scene)) = resolved
 			&& scene.follow.is_none()
 			&& scene.orbit.is_none()
+			&& scene.first_person.is_none()
+			&& camera.first_person_state().is_none()
 			&& !camera.is_following()
 			&& camera.orbit_state().is_none()
 		{
@@ -144,6 +146,7 @@ impl SimulationSession {
 			|| self.camera_objects.unavailable
 			|| self.camera.is_following()
 			|| self.camera.orbit_state().is_some()
+			|| self.camera.first_person_state().is_some()
 	}
 
 	pub fn camera_object_diagnostic(&self) -> Option<&'static str> {

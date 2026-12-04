@@ -32,6 +32,7 @@ fn camera() -> CameraData {
 		near_plane: 0.02,
 		far_plane: 40.0,
 		follow: None,
+		first_person: None,
 		orbit: None,
 	}
 }

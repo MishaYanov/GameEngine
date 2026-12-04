@@ -154,6 +154,18 @@ impl ViewportHost {
 		let _ = generation;
 	}
 
+	#[cfg(windows)]
+	pub(crate) fn restore_scene_keyboard_focus(
+		&self,
+		scene: (u64, runtime::scene_catalog::SceneId),
+	) {
+		if let Ok(running) = self.running.lock() {
+			if let Some(running) = running.as_ref() {
+				running.control.restore_scene_keyboard_focus(scene);
+			}
+		}
+	}
+
 	pub fn editor_state(&self) -> Result<ViewportEditorStateDto, String> {
 		self.editor_state
 			.lock()

@@ -113,7 +113,7 @@ struct GameApp {
 	camera: Camera,
 	camera_controller: CameraController,
 	mouse_captured: bool,
-	orbit_capture: Option<CameraInputOwner>,
+	game_camera_capture: Option<CameraInputOwner>,
 	last_heartbeat: Option<Instant>,
 	project_name: Option<String>,
 	asset_root: Option<PathBuf>,
@@ -816,8 +816,8 @@ impl GameApp {
 		Ok(())
 	}
 
-	fn submit_captured_orbit(&mut self, intent: Result<CameraIntent, String>) {
-		let Some(owner) = &self.orbit_capture else {
+	fn submit_captured_camera(&mut self, intent: Result<CameraIntent, String>) {
+		let Some(owner) = &self.game_camera_capture else {
 			return;
 		};
 		let Ok(intent) = intent else { return };
@@ -835,8 +835,8 @@ impl GameApp {
 	}
 
 	fn captured_motion(&mut self, dx: f64, dy: f64) {
-		if self.orbit_capture.is_some() {
-			self.submit_captured_orbit(normalize_mouse(dx, dy, Default::default()));
+		if self.game_camera_capture.is_some() {
+			self.submit_captured_camera(normalize_mouse(dx, dy, Default::default()));
 		} else if self.editor.play_rig_camera().is_none() {
 			self.request_input_frame();
 			self.camera_controller
@@ -844,8 +844,14 @@ impl GameApp {
 		}
 	}
 
+	fn captured_wheel(&mut self, sample: WheelSample) {
+		if !self.editor.play_first_person_active() {
+			self.submit_captured_camera(normalize_wheel(sample));
+		}
+	}
+
 	fn set_mouse_capture(&mut self, capture: bool) {
-		if !capture && let Some(owner) = self.orbit_capture.take() {
+		if !capture && let Some(owner) = self.game_camera_capture.take() {
 			self.input.suppress_held();
 			if self.editor.owns_camera_input(&owner) {
 				self.clear_game_controls();
@@ -867,9 +873,9 @@ impl GameApp {
 				return;
 			}
 
-			let orbit_owner = self.editor.camera_input_owner();
+			let camera_owner = self.editor.camera_input_owner();
 			if self.editor.play_rig_camera().is_some()
-				&& (orbit_owner.is_none() || self.game_completed())
+				&& (camera_owner.is_none() || self.game_completed())
 			{
 				return;
 			}
@@ -880,7 +886,7 @@ impl GameApp {
 			match result {
 				Ok(()) => {
 					window.set_cursor_visible(false);
-					self.orbit_capture = orbit_owner;
+					self.game_camera_capture = camera_owner;
 					self.mouse_captured = true;
 				}
 				Err(error) => {
@@ -1007,6 +1013,13 @@ impl ApplicationHandler for GameApp {
 							return;
 						}
 					}
+					if button == MouseButton::Left && self.editor.play_first_person_active() {
+						self.set_mouse_capture(true);
+						if self.mouse_captured {
+							self.request_input_frame();
+							return;
+						}
+					}
 				}
 				// Record first so editor mode/property changes can suppress the click.
 				let input_button = native_input::mouse_button(button);
@@ -1068,7 +1081,7 @@ impl ApplicationHandler for GameApp {
 				}
 				self.request_input_frame();
 			}
-			WindowEvent::MouseWheel { delta, .. } if self.orbit_capture.is_some() => {
+			WindowEvent::MouseWheel { delta, .. } if self.game_camera_capture.is_some() => {
 				if self
 					.window
 					.as_ref()
@@ -1078,7 +1091,7 @@ impl ApplicationHandler for GameApp {
 						MouseScrollDelta::LineDelta(_, y) => WheelSample::Lines(f64::from(y)),
 						MouseScrollDelta::PixelDelta(position) => WheelSample::Pixels(position.y),
 					};
-					self.submit_captured_orbit(normalize_wheel(sample));
+					self.captured_wheel(sample);
 				}
 			}
 			WindowEvent::MouseWheel { delta, .. } if !self.standalone_runtime => {

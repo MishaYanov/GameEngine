@@ -71,7 +71,7 @@ impl GameApp {
 		let defeated = self.cinder_phase() == Some(gameplay_catalog::cinder_oath::Phase::Defeat);
 		#[cfg(not(feature = "native-examples"))]
 		let defeated = false;
-		if self.orbit_capture.as_ref().is_some_and(|owner| {
+		if self.game_camera_capture.as_ref().is_some_and(|owner| {
 			!self.editor.owns_camera_input(owner) || self.game_completed() || defeated
 		}) {
 			self.set_mouse_capture(false);

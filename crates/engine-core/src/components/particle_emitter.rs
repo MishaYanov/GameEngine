@@ -41,6 +41,11 @@ impl ParticleEmissionDirection {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParticleEmitterSettings {
+	/// Preallocate a fixed set of slots. An omitted capacity grows on demand.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub pool_capacity: Option<u16>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub collision: Option<ParticleCollisionSettings>,
 	pub rate_per_second: f32,
 	pub lifetime_seconds: f32,
 	pub speed: f32,
@@ -70,6 +75,8 @@ pub struct ParticleEmitterSettings {
 impl Default for ParticleEmitterSettings {
 	fn default() -> Self {
 		Self {
+			pool_capacity: None,
+			collision: None,
 			rate_per_second: 32.0,
 			lifetime_seconds: 1.8,
 			speed: 2.0,
@@ -89,6 +96,14 @@ impl Default for ParticleEmitterSettings {
 
 impl ParticleEmitterSettings {
 	pub fn validate(&self) -> Result<(), String> {
+		if self
+			.pool_capacity
+			.is_some_and(|n| !(1..=MAX_PARTICLES_PER_EMITTER).contains(&usize::from(n)))
+		{
+			return Err(format!(
+				"Particle pool capacity must be from 1 to {MAX_PARTICLES_PER_EMITTER}"
+			));
+		}
 		for (name, value, min, max) in [
 			("Rate", self.rate_per_second, 0.0, 128.0),
 			("Lifetime", self.lifetime_seconds, 0.05, 10.0),
@@ -107,6 +122,16 @@ impl ParticleEmitterSettings {
 		}
 		Ok(())
 	}
+}
+
+/// A particle is deactivated by the first solid accepted by these physics layers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticleCollisionSettings {
+	pub layers: u32,
+	pub mask: u32,
+	#[serde(default)]
+	pub require_open_sky: bool,
 }
 
 /// One-shot emission with the same particle motion and visual settings as a trail.

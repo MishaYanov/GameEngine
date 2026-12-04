@@ -543,6 +543,12 @@ fn import_primitive(
 	})
 }
 
+#[derive(serde::Deserialize)]
+struct WetMaterialExtras {
+	#[serde(default)]
+	engine_wet_surface: bool,
+}
+
 fn material_surface(material: &gltf::Material<'_>) -> renderer::vulkan::MaterialSurface {
 	let alpha_cutoff = (material.alpha_mode() == gltf::material::AlphaMode::Mask)
 		.then(|| material.alpha_cutoff().unwrap_or(0.5));
@@ -551,7 +557,19 @@ fn material_surface(material: &gltf::Material<'_>) -> renderer::vulkan::Material
 	} else {
 		[0.0; 3]
 	};
+	let wet_surface = material.alpha_mode() == gltf::material::AlphaMode::Blend
+		&& material
+			.extras()
+			.as_ref()
+			.and_then(|raw| serde_json::from_str::<WetMaterialExtras>(raw.get()).ok())
+			.is_some_and(|meta| meta.engine_wet_surface);
 	renderer::vulkan::MaterialSurface {
+		wet_vertex_coverage: wet_surface
+			&& material
+				.pbr_metallic_roughness()
+				.base_color_texture()
+				.is_some_and(|texture| texture.tex_coord() == 1),
+		wet_surface,
 		alpha_cutoff,
 		emissive_factor,
 	}

@@ -87,6 +87,7 @@ impl Room {
 			entities,
 			camera: CameraData {
 				follow: None,
+				first_person: None,
 				orbit: None,
 				position: template.position,
 				yaw: template.yaw,

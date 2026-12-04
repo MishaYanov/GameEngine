@@ -3,6 +3,7 @@ mod authoring;
 #[path = "collider_visuals.rs"]
 mod collider_visuals;
 mod game_input;
+mod light_visuals;
 mod navigation;
 mod overlays;
 mod surface_snap;
@@ -28,7 +29,8 @@ use runtime::{scene::Scene, simulation_session::TickOutcome, BackendError, Bound
 
 use crate::editor::{AssetTicket, EditorWorkspace};
 use crate::viewport_tools::{
-	self as tools, EditorCamera, Gizmo, GizmoDrag, PickTarget, TransformTarget,
+	self as tools, EditorCamera, Gizmo, GizmoDrag, GizmoDragTargets, PickTarget, SingleScaleTarget,
+	TransformTarget,
 };
 
 const TRANSFORM_LABEL: &str = "Viewport transform";
@@ -91,7 +93,38 @@ struct TransformCache {
 	targets: Vec<TransformTarget>,
 	active_world: Mat4,
 	active_camera: Option<runtime::scene_data::CameraData>,
+	active_light: Option<runtime::scene_data::LightData>,
 	move_targets: Vec<MoveTarget>,
+}
+
+impl TransformCache {
+	fn gizmo_drag_targets(
+		&self,
+		tool: ViewportTool,
+		pivot: Vec3,
+	) -> Result<GizmoDragTargets, String> {
+		let Some(target) = self
+			.move_targets
+			.first()
+			.filter(|_| tool == ViewportTool::Scale && self.selection.len() == 1)
+		else {
+			return Ok(GizmoDragTargets::World(self.targets.clone()));
+		};
+		let offset = self.active_world.w_axis.truncate() - pivot;
+		let pivot_offset = if offset == Vec3::ZERO {
+			Vec3::ZERO
+		} else {
+			if !target.parent_inverse.is_finite() || target.parent_inverse == Mat4::ZERO {
+				return Err("Scaling around Center requires an invertible parent transform".into());
+			}
+			target.parent_inverse.transform_vector3(offset)
+		};
+		Ok(GizmoDragTargets::SingleScale(SingleScaleTarget {
+			key: target.key.clone(),
+			transform: target.transform.clone(),
+			pivot_offset,
+		}))
+	}
 }
 
 pub(crate) struct ViewportInteraction {
@@ -390,10 +423,13 @@ impl ViewportInteraction {
 		generation: u64,
 		scene_revision: u64,
 		extent: [u32; 2],
+		selected_mesh: Option<&runtime::EntityKey>,
 	) -> Result<(), String> {
 		if self.target_revision == Some((generation, scene_revision)) {
 			return Ok(());
 		}
+		let newly_visible =
+			selected_mesh.filter(|key| !self.target_indices.contains_key(key.as_str()));
 		self.targets.clear();
 		self.target_indices.clear();
 		// Repeated instances share the same local mesh data without keeping GPU meshes alive.
@@ -429,7 +465,7 @@ impl ViewportInteraction {
 							.collect()
 					});
 				if let Some(parts) = surface {
-					target = target.with_surface(inverse, Arc::clone(parts));
+					target = target.with_surface(world, inverse, Arc::clone(parts));
 				}
 			}
 			self.target_indices
@@ -449,6 +485,27 @@ impl ViewportInteraction {
 					.frame(bounds, extent[0].max(1) as f32 / extent[1].max(1) as f32);
 			}
 			self.initial_frame = false;
+			self.changed();
+		} else if let Some(&index) =
+			newly_visible.and_then(|key| self.target_indices.get(key.as_str()))
+		{
+			self.frame_if_near_clipped(self.targets[index].bounds, extent)?;
+		}
+		Ok(())
+	}
+
+	fn frame_if_near_clipped(&mut self, bounds: Bounds3, extent: [u32; 2]) -> Result<(), String> {
+		let matrix = self
+			.camera
+			.view_projection(extent, self.settings.projection)?;
+		if bounds_corners(bounds).into_iter().any(|corner| {
+			let clip = matrix * corner.extend(1.0);
+			clip.w <= 0.0 || clip.z < 0.0
+		}) {
+			// A newly placed selection can envelop the Scene camera. Frame it once
+			// when it appears so its surfaces and transform pivot remain reachable.
+			self.camera
+				.frame(bounds, extent[0].max(1) as f32 / extent[1].max(1) as f32);
 			self.changed();
 		}
 		Ok(())
@@ -799,17 +856,17 @@ impl ViewportInteraction {
 						context_press: (button == "right"
 							&& self.can_open_context_menu(workspace, &input.modifiers)
 							&& input.position.is_some_and(|point| {
-							self.camera
-								.ray(point, extent, self.settings.projection)
-								.is_ok()
-						}))
-							.then(|| ContextPress {
-								started: Instant::now(),
-								origin: cursor,
-								threshold: 4.0 * dpi as f32,
-								fly_motion: Vec2::ZERO,
-								revision: workspace.backend.session().revision(),
-							}),
+								self.camera
+									.ray(point, extent, self.settings.projection)
+									.is_ok()
+							}))
+						.then(|| ContextPress {
+							started: Instant::now(),
+							origin: cursor,
+							threshold: 4.0 * dpi as f32,
+							fly_motion: Vec2::ZERO,
+							revision: workspace.backend.session().revision(),
+						}),
 					});
 					self.changed();
 				} else if button == "left" {
@@ -850,7 +907,7 @@ impl ViewportInteraction {
 									self.settings.tool,
 									handle,
 									&settings,
-									targets.targets.clone(),
+									targets.gizmo_drag_targets(settings.tool, gizmo.pivot)?,
 								)?;
 								drop(targets);
 								let surface_drag = (settings.surface_snap
@@ -862,6 +919,7 @@ impl ViewportInteraction {
 											&move_targets,
 											gizmo.pivot,
 											point,
+											settings.snap.then_some(settings.move_snap),
 										)
 									})
 									.flatten();

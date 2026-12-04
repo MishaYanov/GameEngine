@@ -312,6 +312,28 @@ describe('SceneEntitiesPanel hierarchy', () => {
         expect(requested).not.toHaveBeenCalled();
     });
 
+    it('fully reveals the last object when creation feedback reduces the tree height', async () => {
+        const entities = [...Array.from({length: 29}, (_, index) => entity(`item-${index}`)), entity('cube')];
+        await open(entities, ['item-0']);
+        const viewport = tree();
+        const message = 'Created Cube. Edit it in the Inspector.';
+        Object.defineProperty(viewport, 'clientHeight', {
+            get: () => root.querySelector('.hierarchy-status')?.textContent?.trim() === message ? 258 : 280,
+        });
+
+        fixture.componentRef.setInput('creationStatus', message);
+        component.revealEntity('cube', {focus: false});
+        await fixture.whenStable();
+        expect(viewport.scrollTop + viewport.clientHeight).toBe(entities.length * 28);
+        expect(document.activeElement).not.toBe(viewport);
+
+        viewport.scrollTop = 56;
+        viewport.dispatchEvent(new Event('scroll'));
+        fixture.componentRef.setInput('creationStatus', null);
+        await fixture.whenStable();
+        expect(viewport.scrollTop).toBe(56);
+    });
+
     it('rechecks disabled and removed entities before executing an open context action', async () => {
         await open(nested, ['parent']);
         const select = contextAction(row('child'), 'entity.select');

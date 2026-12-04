@@ -1,5 +1,3 @@
-@use './asset-tools' as tools;
-
 .asset-toolbar,
 .asset-navigation,
 .asset-pane-actions,
@@ -34,11 +32,12 @@
   flex: 1 1 13rem;
   min-width: 0;
   max-width: 24rem;
-  min-height: var(--space-8);
+  min-height: max(24px, var(--layout-subject-control-height));
   padding-inline: var(--space-2);
   gap: var(--space-2);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+  background: var(--color-control);
   color: var(--color-text-secondary);
 }
 
@@ -56,6 +55,7 @@
   background: transparent;
   color: var(--color-text);
   font: inherit;
+  font-size: var(--font-size-xs);
   outline: none;
 }
 
@@ -64,7 +64,9 @@
 }
 
 .asset-authoring-tools,
-.asset-filters {
+.asset-filters,
+.asset-scopes,
+.folder-location {
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -78,16 +80,8 @@
   padding-block: 2px;
 }
 
-.asset-scope {
-  color: var(--color-text-secondary);
-}
-
-.folder-location {
-  min-width: 0;
-}
-
-.folder-location[hidden] {
-  display: none;
+.asset-navigation > * {
+  max-inline-size: 100%;
 }
 
 .folder-actions {
@@ -105,23 +99,26 @@
 
 .folder-location li {
   min-width: 0;
+  max-inline-size: 100%;
   overflow-wrap: anywhere;
   color: var(--color-text-secondary);
 }
 
 .folder-location [aria-current='location'] {
+  min-width: 0;
   color: var(--color-text);
   font-weight: var(--font-weight-medium);
 }
 
 button {
-  min-height: var(--space-7);
-  padding: var(--space-1) var(--space-2);
+  min-height: max(24px, var(--layout-subject-control-height));
+  padding: 0 var(--space-2);
   border: var(--border-width) solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-secondary);
   font: inherit;
+  font-size: var(--font-size-xs);
   cursor: var(--cursor-action);
 }
 
@@ -170,25 +167,35 @@ button:focus-visible {
 }
 
 button.asset-icon-button {
-  @include tools.icon-button;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: max(24px, var(--layout-subject-control-height));
+  padding: 0;
+}
+
+button.asset-icon-button:enabled:hover {
+  border-color: var(--color-pane-edge);
 }
 
 .asset-filters button {
   white-space: nowrap;
 }
 
-.asset-filters button[aria-pressed='true'],
-.more-filters summary.selected-filter,
-.asset-scopes button[aria-pressed='true'],
-.asset-grid button.selected {
+:is(.asset-filters, .asset-scopes) button[aria-pressed='true'],
+.more-filters summary.selected-filter {
   border-color: var(--color-selection-edge);
   background: var(--color-selected);
   color: var(--color-text);
 }
 
-.asset-filters button[aria-pressed='true']:hover,
-.asset-grid button.selected:hover {
+:is(.asset-filters, .asset-scopes) button[aria-pressed='true']:enabled:hover,
+.more-filters summary.selected-filter:hover {
   background: var(--color-selected-hover);
+}
+
+:is(.asset-filters, .asset-scopes) button[aria-pressed='true']:enabled:active {
+  background: var(--color-control-pressed);
 }
 
 @media (prefers-reduced-motion: no-preference) {

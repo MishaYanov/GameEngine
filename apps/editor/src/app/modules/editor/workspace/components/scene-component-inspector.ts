@@ -31,6 +31,7 @@ import {MaterialGraphDialog} from '../material-graph/material-graph-dialog';
 		[scriptTypes]="scriptTypes()"
 		[scriptBindings]="scriptBindings()"
 		[ownerKey]="entity()?.key ?? ''"
+        [terrainMeshKey]="entity()?.renderable ? entity()?.key ?? '' : ''"
         [initialCollider]="initialCollider()"
 		[contextKey]="context()"
 		[entities]="targets()"

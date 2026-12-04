@@ -118,9 +118,9 @@ fn player_captured_motion_and_wheel_commit_on_step_and_release_clears_pending_in
 	let initial = app.camera.clone();
 	// These fields are set only after a successful native cursor grab.
 	app.mouse_captured = true;
-	app.orbit_capture = Some(app.editor.camera_input_owner().unwrap());
+	app.game_camera_capture = Some(app.editor.camera_input_owner().unwrap());
 	app.captured_motion(125.0, 50.0);
-	app.submit_captured_orbit(normalize_wheel(WheelSample::Pixels(40.0)));
+	app.captured_wheel(WheelSample::Pixels(40.0));
 	assert_eq!(app.camera.position, initial.position);
 	app.update_player(0.001);
 	assert_eq!(app.camera.yaw, initial.yaw);
@@ -140,7 +140,7 @@ fn player_captured_motion_and_wheel_commit_on_step_and_release_clears_pending_in
 	let committed = app.camera.position;
 	app.captured_motion(500.0, -500.0);
 	app.set_mouse_capture(false);
-	assert!(app.orbit_capture.is_none());
+	assert!(app.game_camera_capture.is_none());
 	assert!(!app.mouse_captured);
 	app.update_player(0.05);
 	assert_eq!(committed, app.camera.position);
@@ -149,7 +149,7 @@ fn player_captured_motion_and_wheel_commit_on_step_and_release_clears_pending_in
 	let current = app.editor.camera_input_owner().unwrap();
 	let mut obsolete = current.clone();
 	obsolete.run_id.push_str("-obsolete");
-	app.orbit_capture = Some(obsolete);
+	app.game_camera_capture = Some(obsolete);
 	app.mouse_captured = true;
 	app.editor
 		.submit_camera_input(
@@ -164,4 +164,38 @@ fn player_captured_motion_and_wheel_commit_on_step_and_release_clears_pending_in
 	assert!(!app.mouse_captured);
 	app.update_player(1.0 / 60.0);
 	assert!((app.camera.yaw - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn first_person_captured_motion_turns_at_the_eye_and_release_discards_pending_look() {
+	let (mut app, ids) = fixture();
+	let target = app.scene.key(ids[0]).unwrap().clone();
+	app.scene.set_camera_first_person(Some(
+		serde_json::from_value(serde_json::json!({
+			"target": target, "eye_offset": [0.0, 0.72, 0.0]
+		}))
+		.unwrap(),
+	));
+	app.editor =
+		SceneEditor::for_project(&app.scene, &app.camera, app.project.clone().unwrap()).unwrap();
+	app.input.reset();
+	app.standalone_runtime = true;
+	app.editor.start_play(&mut app.scene).unwrap();
+	app.update_player(0.0);
+	let eye = app.camera.position;
+	assert!(app.editor.play_first_person_active());
+	app.mouse_captured = true;
+	app.game_camera_capture = app.editor.camera_input_owner();
+	app.captured_motion(125.0, 50.0);
+	app.captured_wheel(WheelSample::Lines(4.0));
+	app.update_player(1.0 / 60.0);
+	assert_eq!(app.camera.position, eye);
+	assert!((app.camera.yaw - 0.25).abs() < 1e-6);
+	assert!((app.camera.pitch + 0.1).abs() < 1e-6);
+	app.captured_motion(-500.0, -500.0);
+	app.set_mouse_capture(false);
+	assert!(app.game_camera_capture.is_none());
+	app.update_player(1.0 / 60.0);
+	assert!((app.camera.yaw - 0.25).abs() < 1e-6);
+	assert!((app.camera.pitch + 0.1).abs() < 1e-6);
 }

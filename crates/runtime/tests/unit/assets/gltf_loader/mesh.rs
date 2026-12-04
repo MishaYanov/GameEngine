@@ -179,3 +179,30 @@ fn reads_masked_and_emissive_gltf_surface_properties() {
 	assert_eq!(super::material_surface(&materials.next().unwrap()).alpha_cutoff, Some(0.0));
 	assert_eq!(super::material_surface(&materials.next().unwrap()).alpha_cutoff, None);
 }
+
+#[test]
+fn only_explicit_translucent_wet_materials_enable_rain_rendering() {
+	let file = gltf::Gltf::from_slice(br#"{
+        "asset":{"version":"2.0"},
+        "images":[{"uri":"coverage.png"}],"textures":[{"source":0}],
+        "materials":[
+            {"alphaMode":"BLEND","extras":{"engine_wet_surface":true},"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"texCoord":1}}},
+            {"alphaMode":"BLEND","extras":{"engine_wet_surface":true}},
+            {"alphaMode":"BLEND"},
+            {"alphaMode":"MASK","extras":{"engine_wet_surface":true}},
+            {"alphaMode":"BLEND","extras":{"engine_wet_surface":false}},
+            {"alphaMode":"BLEND","extras":"unrelated exporter data"}
+        ]}"#).unwrap();
+	let surfaces = file
+		.materials()
+		.map(|material| super::material_surface(&material))
+		.collect::<Vec<_>>();
+	assert!(surfaces[0].wet_surface && surfaces[0].wet_vertex_coverage);
+	assert!(surfaces[1].wet_surface && !surfaces[1].wet_vertex_coverage);
+	assert!(
+		surfaces[2..]
+			.iter()
+			.all(|surface| !surface.wet_surface && !surface.wet_vertex_coverage)
+	);
+	assert_eq!(surfaces[3].alpha_cutoff, Some(0.5));
+}

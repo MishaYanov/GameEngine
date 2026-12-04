@@ -279,7 +279,7 @@ impl SimulationSession {
 				},
 			},
 		)?;
-		self.inputs.controller_look = if self.orbit_state().is_some_and(|rig| !rig.target_lost) {
+		self.inputs.controller_look = if self.accepts_camera_look() {
 			look
 		} else {
 			[0.0; 2]

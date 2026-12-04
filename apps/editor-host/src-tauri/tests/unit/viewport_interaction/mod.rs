@@ -335,6 +335,7 @@ impl Fixture {
 			camera: CameraData {
 				follow: None,
 				orbit: None,
+				first_person: None,
 				position: camera.position,
 				yaw: camera.yaw,
 				pitch: camera.pitch,
@@ -649,5 +650,6 @@ fn a_stale_gesture_cannot_cancel_an_identically_labelled_transaction_in_another_
 
 mod colliders;
 mod gestures;
+mod light_guides;
 mod navigation;
 mod play;

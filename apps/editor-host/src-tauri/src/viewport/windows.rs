@@ -16,7 +16,7 @@ use bridge::editor::{
 };
 use bridge::viewport::ViewportShading;
 pub(super) use mailbox::Control;
-use native_window::{GameCursorClip, KeyboardFocusHook};
+use native_window::{GameCursorClip, NativeInputHook};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle, Win32WindowHandle};
 use renderer::{vulkan::CameraUniform, DrawStatus, EditorShadingMode, WindowRenderer};
 use runtime::camera_input::{
@@ -112,10 +112,10 @@ impl PlayInstall<'_> {
 			} => Ok(workspace.generation == *generation
 				&& workspace.backend.pending_play_scene() == Some(*target)
 				&& workspace
-				.backend
-				.pending_scene_transition()
-				.map(|attempt| attempt.id())
-				== *attempt_id
+					.backend
+					.pending_scene_transition()
+					.map(|attempt| attempt.id())
+					== *attempt_id
 				&& workspace
 					.backend
 					.session()
@@ -237,6 +237,7 @@ struct GpuState {
 }
 
 struct RenderPacket {
+	surface_weather: runtime::editor::SurfaceWeather,
 	warmed: crate::editor::scene_warming::WarmClaim,
 	warm_requested: bool,
 	warming: crate::editor::scene_warming::WarmingContext,
@@ -248,6 +249,7 @@ struct RenderPacket {
 	#[cfg(feature = "native-examples")]
 	visor_amount: Option<f32>,
 	editor_shading: Option<EditorShadingMode>,
+	selected_mesh: Option<runtime::EntityKey>,
 	marked_entities: Vec<runtime::EntityKey>,
 	revision: u64,
 	generation: u64,
@@ -371,7 +373,7 @@ struct Worker {
 	region_telemetry: Option<world_regions::RegionTelemetry>,
 	gpu: Option<GpuState>,
 	prop_navigation: Option<prop_preview::PropNavigation>,
-	focus_hook: Option<KeyboardFocusHook>,
+	focus_hook: Option<NativeInputHook>,
 	popover_clip_applied: bool,
 	window: Option<Arc<Window>>,
 	hwnd: isize,
@@ -593,19 +595,20 @@ impl Worker {
 				.lock()
 				.is_ok_and(|latest| !latest.clear_input && !latest.stop)
 	}
-	fn acquire_game_camera(&mut self) {
+	/// The first click in a first-person view acquires the cursor and consumes that press.
+	fn acquire_game_camera(&mut self) -> bool {
 		if self.game_camera_capture.is_some() || !self.camera_surface_focused() {
-			return;
+			return false;
 		}
 		let Some(window) = self.window.as_ref() else {
-			return;
+			return false;
 		};
-		let result = {
-			let Ok(slot) = self.shared.lock() else { return };
+		let (result, first_person) = {
+			let Ok(slot) = self.shared.lock() else { return false };
 			let Some(workspace) = slot.as_ref() else {
-				return;
+				return false;
 			};
-			GameCameraCapture::acquire(
+			let result = GameCameraCapture::acquire(
 				&self.interaction,
 				workspace,
 				self.camera_surface_focused(),
@@ -614,7 +617,8 @@ impl Worker {
 						format!("Could not capture the Game camera. Click the viewport to retry: {error}")
 					})
 				},
-			)
+			);
+			(result, workspace.backend.session().first_person_state().is_some())
 		};
 		match result {
 			Ok(Some((camera, clip))) => {
@@ -622,10 +626,12 @@ impl Worker {
 				self.game_camera_capture = Some(NativeGameCameraCapture { clip, camera });
 				self.interaction.clear_error();
 				window.set_cursor_visible(false);
+				return first_person;
 			}
 			Err(message) => self.interaction.report(message),
 			Ok(None) => {}
 		}
+		false
 	}
 	fn release_game_camera(&mut self) {
 		let Some(NativeGameCameraCapture { clip, camera }) = self.game_camera_capture.take() else {
@@ -670,7 +676,7 @@ impl Worker {
 			self.camera_surface_focused()
 				&& slot
 					.as_mut()
-				.is_some_and(|workspace| capture.camera.submit(workspace, intent).is_ok())
+					.is_some_and(|workspace| capture.camera.submit(workspace, intent).is_ok())
 		});
 		if !accepted {
 			self.release_game_camera();
@@ -933,7 +939,7 @@ impl Worker {
 		self.dirty |= before != self.interaction.revision()
 			|| kind == "pointer_move" && self.interaction.captured()
 			|| matches!(kind, "key_down" | "key_up" | "pointer_down" | "pointer_up")
-			&& self.interaction.game_keyboard_active();
+				&& self.interaction.game_keyboard_active();
 		self.update_capture();
 		self.publish_editor(kind != "pointer_move");
 		if let Some(click) = self
@@ -962,7 +968,7 @@ impl Worker {
 		]
 	}
 	fn apply_control(&mut self, event_loop: &ActiveEventLoop) {
-		self.drain_native_blur();
+		self.drain_native_input_loss();
 		let values = self
 			.control
 			.latest
@@ -975,6 +981,7 @@ impl Worker {
 					latest.attached,
 					latest.parent_visible,
 					latest.clear_input,
+					latest.scene_keyboard_focus.take(),
 					latest.stop,
 					latest.sky_refresh_generation.take(),
 				);
@@ -991,6 +998,7 @@ impl Worker {
 			attached,
 			parent_visible,
 			clear_input,
+			scene_keyboard_focus,
 			stop,
 			sky_refresh_generation,
 		)) = values
@@ -1096,6 +1104,22 @@ impl Worker {
 		self.process_actions();
 		self.process_asset_changes();
 		self.refresh_game_keyboard_focus();
+		if !clear_input
+			&& self.interaction.settings.view == bridge::viewport::ViewportView::Scene
+			&& scene_keyboard_focus.is_some_and(|(generation, scene_id)| {
+				self.shared.lock().is_ok_and(|slot| {
+					slot.as_ref().is_some_and(|workspace| {
+						let session = workspace.backend.session();
+						workspace.generation == generation
+							&& session.active_scene_id() == &scene_id
+							&& !session.is_playing()
+							&& workspace.active_camera_preview().is_none()
+							&& !workspace.prop_preview_active()
+					})
+				})
+			}) {
+			self.focus_keyboard();
+		}
 	}
 
 	fn emit_input(
@@ -1188,7 +1212,7 @@ impl ApplicationHandler<Wake> for Worker {
 	}
 	fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
 		if let DeviceEvent::MouseMotion { delta } = event {
-			self.drain_native_blur();
+			self.drain_native_input_loss();
 			if self.game_camera_capture.is_some() {
 				self.submit_game_camera(normalize_mouse(
 					delta.0,
@@ -1217,7 +1241,7 @@ impl ApplicationHandler<Wake> for Worker {
 		{
 			return;
 		}
-		self.drain_native_blur();
+		self.drain_native_input_loss();
 		match event {
 			WindowEvent::CloseRequested | WindowEvent::Destroyed => {
 				self.cancel_editor();
@@ -1307,8 +1331,8 @@ impl ApplicationHandler<Wake> for Worker {
 				self.flush_fly_motion();
 				if state == ElementState::Pressed
 					&& (matches!(button.as_str(), "left" | "middle" | "right")
-					|| self.interaction.game_keyboard_active()
-					&& matches!(button.as_str(), "back" | "forward"))
+						|| self.interaction.game_keyboard_active()
+							&& matches!(button.as_str(), "back" | "forward"))
 					&& !self.interaction.preview_active()
 					&& (if self.prop_navigation.is_some() {
 						self.raw_input_surface().0.is_some()
@@ -1318,7 +1342,9 @@ impl ApplicationHandler<Wake> for Worker {
 					self.focus_keyboard();
 					if button == "left" {
 						self.refresh_game_camera();
-						self.acquire_game_camera();
+						if self.acquire_game_camera() {
+							return;
+						}
 					}
 				}
 				self.process_input(
@@ -1410,7 +1436,7 @@ impl ApplicationHandler<Wake> for Worker {
 			event_loop.exit();
 			return;
 		}
-		self.drain_native_blur();
+		self.drain_native_input_loss();
 		if self.interaction.keyboard_focused() && !self.native_keyboard_focused() {
 			self.note_keyboard_focus(false);
 		}
@@ -1438,15 +1464,15 @@ impl ApplicationHandler<Wake> for Worker {
 				workspace.as_ref().map(|workspace| {
 					self.gpu_matches(workspace)
 						&& (workspace.backend.session().needs_tick()
-						|| workspace
-						.backend
-						.pending_scene_transition()
-						.is_some_and(|attempt| attempt.route_id().is_some())
-						|| self.needs_world_streaming_poll(workspace))
+							|| workspace
+								.backend
+								.pending_scene_transition()
+								.is_some_and(|attempt| attempt.route_id().is_some())
+							|| self.needs_world_streaming_poll(workspace))
 				})
 			})
 			.unwrap_or(false);
-		let ticking = ticking && self.active() && !self.failed && self.bounds.popover.is_none();
+		let ticking = ticking && self.active() && !self.failed;
 		let camera_ticking = self.interaction.needs_camera_tick() && self.active() && !self.failed;
 		let camera_advanced = camera_ticking && now >= self.next_frame;
 		if camera_advanced {

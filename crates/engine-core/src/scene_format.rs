@@ -228,20 +228,30 @@ pub(crate) fn decode_scene(value: serde_json::Value, version: u64) -> Result<Sce
 	{
 		return Err("Sky requires scene schema 7".into());
 	}
-	if version < 8 && uses_particle_emitter_schema(&scene.entities) {
-		return Err("Particle Emitter requires scene schema 8".into());
+	if version < 8
+		&& let Some(feature) = requires_schema_eight(&scene.entities)
+	{
+		return Err(format!("{feature} requires scene schema 8"));
 	}
 	scene.refresh_game_camera_projection()?;
 	Ok(scene)
 }
 
 /// Version checks cover retained source records as well as the materialized scene.
-fn uses_particle_emitter_schema(entities: &[EntityData]) -> bool {
+fn requires_schema_eight(entities: &[EntityData]) -> Option<&'static str> {
 	let mut pending = vec![entities];
 	while let Some(entities) = pending.pop() {
 		for entity in entities {
+			if entity.camera.as_ref().is_some_and(|camera| {
+				matches!(
+					camera.settings.rig,
+					crate::game_camera::CameraRig::FirstPerson(_)
+				)
+			}) {
+				return Some("First-person camera");
+			}
 			if entity.particle_emitter.is_some() {
-				return true;
+				return Some("Particle Emitter");
 			}
 			if let Some(link) = &entity.linked_prefab {
 				if link
@@ -249,7 +259,7 @@ fn uses_particle_emitter_schema(entities: &[EntityData]) -> bool {
 					.iter()
 					.any(|target| target.property == LinkedPrefabProperty::ParticleEmitter)
 				{
-					return true;
+					return Some("Particle Emitter");
 				}
 				let prefab = &link.source.prefab;
 				pending.push(&prefab.entities);
@@ -263,7 +273,7 @@ fn uses_particle_emitter_schema(entities: &[EntityData]) -> bool {
 			}
 		}
 	}
-	false
+	None
 }
 
 struct StoredEntityRef<'a>(&'a EntityData);
@@ -358,6 +368,14 @@ fn scene_schema_version(value: &serde_json::Value) -> Result<u64, String> {
 		.get("schema_version")
 		.and_then(serde_json::Value::as_u64)
 		.ok_or("Scene requires an integer schema_version")?;
+	if version < 8
+		&& value
+			.get("camera")
+			.and_then(serde_json::Value::as_object)
+			.is_some_and(|camera| camera.contains_key("first_person"))
+	{
+		return Err("First-person camera fields require scene schema 8".into());
+	}
 	let contains_orbit = value
 		.get("camera")
 		.and_then(serde_json::Value::as_object)

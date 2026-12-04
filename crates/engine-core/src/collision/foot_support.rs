@@ -54,6 +54,10 @@ impl CollisionWorld {
 					continue;
 				}
 				let height = match collider.shape {
+					Shape::ParticleSurface(_) => continue,
+					Shape::Heightfield(ref field) => match field.height(sole.x,sole.z) {
+						Some(height)=>height, None=>continue,
+					},
 					Shape::Box => max[1],
 					Shape::Sphere { center, radius } => {
 						let dx = sole.x - center.x;

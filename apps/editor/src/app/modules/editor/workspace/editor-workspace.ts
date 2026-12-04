@@ -188,13 +188,15 @@ export class EditorWorkspace {
     protected readonly workspaceActionBlocked = computed(() => this.opening() || this.sceneSwitch.pending());
     protected readonly hierarchyError = signal<string | null>(null);
     private readonly creatingObject = signal<string | null>(null);
-    private readonly createdObject = signal<{ key: EntityKey; context: string; message: string } | null>(null);
+    private readonly createdObject = signal<{ key: EntityKey; context: string; name: string } | null>(null);
     protected readonly hierarchyCreationStatus = computed(() => {
-        const current = this.creatingObject();
-        if (current) return current;
         const created = this.createdObject();
-        return created?.context === this.sceneContext() && this.editorService.selection().includes(created.key)
-            ? created.message : null;
+        if (created?.context !== this.sceneContext() || !this.editorService.selection().includes(created.key)) {
+            return this.creatingObject();
+        }
+        return this.showingAuthoringDrawer() && this.rightDrawerView() === 'inspector'
+            ? `Created ${created.name}. Edit it in the Inspector.`
+            : `Created ${created.name}. Open Inspector to edit it.`;
     });
     readonly objectActionsEnabled = computed(() =>
         !this.workspaceActionBlocked() && this.sceneEditing.ready() && this.creatingObject() === null);
@@ -325,7 +327,8 @@ export class EditorWorkspace {
         if (this.editorService.playing() && id !== 'game.stop' && id !== 'workspace.find-asset') return 'Stop Play to use this command';
         if (id === 'workspace.ask-agent' && this.workspaceView.uiView()) return 'Open the Scene or Prop workspace';
         if (id === 'game.stop') return 'Start Play first';
-        if (id === 'document.save' || id === 'document.save-all') return 'Requires unsaved scene changes';
+        if (id === 'document.save') return 'The current scene has no unsaved changes';
+        if (id === 'document.save-all') return 'No unsaved scene or project changes';
         if (id === 'document.undo' || id === 'document.redo') return 'No matching edit in history';
         if (id.startsWith('selection.')) return 'Requires a selection or an editable scene';
         const action = EDITOR_ACTIONS[id];
@@ -1051,7 +1054,7 @@ export class EditorWorkspace {
                 this.createdObject.set(null);
                 try {
                     if (action.kind === 'primitive') await this.createPrimitive(action.primitive, folder, placement);
-                    else await this.createSceneObject(action.command, folder);
+                    else await this.createSceneObject(action.command, folder, !placement);
                 } finally {
                     this.creatingObject.set(null);
                 }
@@ -1201,8 +1204,14 @@ export class EditorWorkspace {
                 await this.sceneEditing.select(location.key);
                 if (!current() || this.sceneEditing.entity()?.key !== location.key ||
                     this.workspaceView.activeViewKind() !== from) return;
+                this.maximizeScene.set(false);
                 this.workspaceView.selectView('scene-viewport');
-                if (location.section !== 'hierarchy') this.rightDrawerMode.set('inspector');
+                if (location.section === 'hierarchy') {
+                    this.layout.show('hierarchy');
+                } else {
+                    this.layout.show('details');
+                    this.rightDrawerMode.set('inspector');
+                }
                 afterNextRender(() => {
                     if (!current() || this.workspaceView.activeViewKind() !== 'scene-viewport' ||
                         this.sceneEditing.entity()?.key !== location.key) return;
@@ -1396,7 +1405,7 @@ export class EditorWorkspace {
         }
     }
 
-    private async createSceneObject(command: EditorCommand, folder: FolderId | null): Promise<void> {
+    private async createSceneObject(command: EditorCommand, folder: FolderId | null, focusHierarchy: boolean): Promise<void> {
         const context = this.sceneContext();
         this.hierarchyError.set(null);
         const accepted = await this.sceneEditing.withCommittedEdit(async () => {
@@ -1409,7 +1418,7 @@ export class EditorWorkspace {
                 ? await this.createInFolder(create, folder, generation, current.revision)
                 : await create(current.revision);
             if (context !== this.sceneContext()) return;
-            this.revealCreatedObject(snapshot, context);
+            this.revealCreatedObject(snapshot, context, focusHierarchy);
         });
         if (context !== this.sceneContext()) return;
         if (!accepted) {
@@ -1417,17 +1426,19 @@ export class EditorWorkspace {
         }
     }
 
-    private revealCreatedObject(snapshot: EditorSnapshot, context: string): void {
+    private revealCreatedObject(snapshot: EditorSnapshot, context: string, focusHierarchy: boolean): void {
         const key = snapshot.selection[0];
         if (!key || context !== this.sceneContext()) return;
         this.rightDrawerMode.set('inspector');
+        // Keep the visible Hierarchy on compact layouts that can only show one side at a time.
+        if (!this.layout.compact() || !this.layout.hierarchy()) this.layout.show('details');
         const drawer = this.authoringDrawer();
         if (drawer && (drawer.collapsed() || !drawer.isExpanded())) {
             drawer.config.update(config => ({...config, collapsed: false, expanded: true}));
         }
-        this.hierarchy()?.revealEntity(key);
+        if (this.layout.hierarchy()) this.hierarchy()?.revealEntity(key, {focus: focusHierarchy});
         const name = snapshot.document.entities.find(entity => entity.key === key)?.name;
-        if (name) this.createdObject.set({key, context, message: 'Created ' + name + '. Edit it in the Inspector.'});
+        if (name) this.createdObject.set({key, context, name});
     }
 
     async createPrimitive(
@@ -1469,7 +1480,7 @@ export class EditorWorkspace {
                 const placed = folder
                     ? await this.createInFolder(create, folder, generation, registered.revision)
                     : await create(registered.revision);
-                if (current()) this.revealCreatedObject(placed, context);
+                if (current()) this.revealCreatedObject(placed, context, !placement);
             } catch (cause) {
                 const detail = cause instanceof Error ? cause.message : String(cause);
                 throw new Error(`${asset.name} is available in Assets. ${detail}`, {cause});

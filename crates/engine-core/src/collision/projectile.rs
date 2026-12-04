@@ -66,6 +66,11 @@ impl CollisionWorld {
 				continue;
 			}
 			let (fraction, normal) = match collider.shape {
+				Shape::ParticleSurface(_) => continue,
+				Shape::Heightfield(ref field) => {
+					let Some((t,n))=field.sweep(origin.as_dvec3(),delta.as_dvec3(),0.) else {continue;};
+					(t as f32,-n)
+				}
 				Shape::Box => (
 					box_time,
 					box_normal(collider.bounds, origin + delta * box_time),
@@ -131,7 +136,7 @@ fn box_normal(bounds: Bounds3, point: Vec3) -> Vec3 {
 	normal
 }
 
-fn sphere_contact(center: Vec3, radius: f32, origin: Vec3, delta: Vec3) -> Option<(f32, Vec3)> {
+pub(super) fn sphere_contact(center: Vec3, radius: f32, origin: Vec3, delta: Vec3) -> Option<(f32, Vec3)> {
 	let relative = origin.as_dvec3() - center.as_dvec3();
 	let ray = delta.as_dvec3();
 	let c = relative.length_squared() - f64::from(radius).powi(2);

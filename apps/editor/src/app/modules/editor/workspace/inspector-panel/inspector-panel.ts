@@ -14,6 +14,7 @@ import {
 import {Drawer} from "../../../../shared/components/drawer/drawer";
 import {EditorPane} from "../../../../shared/components/pane/pane";
 import {NgTemplateOutlet} from '@angular/common';
+import {EditorIcon, type EditorIconName} from '../../../../shared/icons/editor-icon';
 import {AUTHORING_DRAWER_CONFIG} from '../agent-drawer/authoring-drawer';
 import type {Collider, EntityKey, SceneEntity, Vec3} from '../../../../core/editor/editor.models';
 import {EditorService, type WorkspaceAssetScope} from '../../../../core/editor/editor.service';
@@ -48,6 +49,7 @@ let nextInspectorId = 0;
         Drawer,
         NgTemplateOutlet,
         EditorPane,
+        EditorIcon,
         Vector3Field,
         ColliderInspector,
         SceneComponentInspector,
@@ -64,6 +66,19 @@ export class InspectorPanel {
     readonly activationRequested = output<boolean>();
     readonly askAgentRequested = output<void>();
     protected readonly canAskAboutObject = computed(() => !!this.subject() && this.snapshot()?.mode === 'edit');
+    protected readonly objectKind = computed<{label: string; icon: EditorIconName}>(() => {
+        const object = this.entity();
+        if (object?.linked_prefab) return {label: 'Linked Prop', icon: 'link'};
+        if (this.linkedMemberRoot()) return {label: 'Linked Prop object', icon: 'link'};
+        if (object?.camera) return {label: 'Camera', icon: 'camera'};
+        if (object?.light) {
+            const label = object.light.settings.kind === 'directional' ? 'Directional Light' : 'Point Light';
+            return {label, icon: 'object'};
+        }
+        if (object?.sky) return {label: 'Sky', icon: 'object'};
+        if (object?.particle_emitter) return {label: 'Particle Emitter', icon: 'object'};
+        return object?.renderable ? {label: 'Mesh object', icon: 'cube'} : {label: 'Scene object', icon: 'object'};
+    });
     protected readonly objectLocation = computed(() => {
         const document = this.snapshot()?.document;
         const object = this.entity();

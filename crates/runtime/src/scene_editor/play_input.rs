@@ -64,6 +64,12 @@ impl SceneEditor {
 			session.set_game_keyboard_input(&self.play_input_target, controls)
 		}
 	}
+	pub fn play_first_person_active(&self) -> bool {
+		self.session
+			.as_ref()
+			.and_then(|session| session.first_person_state())
+			.is_some_and(|state| !state.target_lost)
+	}
 	pub fn camera_input_owner(&self) -> Option<CameraInputOwner> {
 		self.session
 			.as_ref()

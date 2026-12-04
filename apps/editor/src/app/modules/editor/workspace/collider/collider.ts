@@ -1,8 +1,8 @@
 import type {Collider, ColliderInteraction, Vec3} from '../../../../core/editor/editor.models';
 import {parseF32} from '../../../../core/editor/authoring-number';
 
-export type ColliderKind = 'none' | Collider['kind'];
-export type ColliderNumberField = 'offset' | 'half_extents' | 'radius';
+export type ColliderKind = 'none' | 'box' | 'sphere';
+export type ColliderNumberField = 'offset' | 'half_extents' | 'radius' | 'max_walkable_slope_degrees';
 export type ColliderInteractionChange =
     | {readonly kind: 'sensor'; readonly sensor: boolean}
     | {readonly kind: 'preset'; readonly layers: number; readonly sensor: boolean}
@@ -72,6 +72,14 @@ export function normalizeCollider(value: Collider | null): Collider | null {
     if (value === null) return null;
     const offset = vector(value.offset);
     const interaction = value.interaction === undefined ? {} : {interaction: normalizeColliderInteraction(value.interaction)};
+    if (value.kind === 'particle_surface') return {...value, offset, ...interaction};
+    if (value.kind === 'heightfield') {
+        if (!validF32(value.max_walkable_slope_degrees) || value.max_walkable_slope_degrees < 0 ||
+            value.max_walkable_slope_degrees > 89 || interaction.interaction?.sensor) {
+            throw new Error('Terrain requires blocking collision and a maximum slope from 0 to 89 degrees.');
+        }
+        return {...value, offset, ...interaction};
+    }
     if (value.kind === 'box') return {kind: 'box', half_extents: vector(value.half_extents, true), offset, ...interaction};
     if (!validF32(value.radius, true)) throw new Error(COLLIDER_NUMBER_ERROR);
     return {kind: 'sphere', radius: value.radius, offset, ...interaction};
@@ -93,10 +101,23 @@ export function sameCollider(first: Collider | null | undefined, second: Collide
     if (first.kind === 'box' && second.kind === 'box') {
         return first.half_extents.every((value, axis) => Math.fround(value) === Math.fround(second.half_extents[axis]));
     }
+    const equal = (a: readonly number[], b: readonly number[]) =>
+        a === b || (a.length === b.length && a.every((v, i) => Math.fround(v) === Math.fround(b[i])));
+    if (first.kind === 'particle_surface' && second.kind === 'particle_surface') {
+        return equal(first.indices, second.indices) && (first.vertices === second.vertices ||
+            (first.vertices.length === second.vertices.length && first.vertices.every((v,i) => equal(v,second.vertices[i]))));
+    }
+    if (first.kind === 'heightfield' && second.kind === 'heightfield') {
+        return first.columns === second.columns && first.rows === second.rows &&
+            Math.fround(first.max_walkable_slope_degrees) === Math.fround(second.max_walkable_slope_degrees) &&
+            equal(first.cell_size, second.cell_size) && equal(first.heights, second.heights) &&
+            equal(first.diagonals ?? [], second.diagonals ?? []);
+    }
     return first.kind === 'sphere' && second.kind === 'sphere' && Math.fround(first.radius) === Math.fround(second.radius);
 }
 
 export function colliderNumber(value: Collider, field: ColliderNumberField, axis: 0 | 1 | 2): number {
+    if (field === 'max_walkable_slope_degrees' && value.kind === 'heightfield') return value.max_walkable_slope_degrees;
     if (field === 'offset') return value.offset[axis];
     if (field === 'half_extents' && value.kind === 'box') return value.half_extents[axis];
     return value.kind === 'sphere' ? value.radius : 0;
@@ -105,6 +126,9 @@ export function colliderNumber(value: Collider, field: ColliderNumberField, axis
 export function changeColliderNumber(
     collider: Collider, field: ColliderNumberField, axis: 0 | 1 | 2, value: number,
 ): Collider {
+    if (field === 'max_walkable_slope_degrees' && collider.kind === 'heightfield') {
+        return {...collider, max_walkable_slope_degrees: value};
+    }
     if (field === 'radius' && collider.kind === 'sphere') return {...collider, radius: value};
     if (field === 'half_extents' && collider.kind === 'box') {
         const halfExtents: [number, number, number] = [...collider.half_extents];

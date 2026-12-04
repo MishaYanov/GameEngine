@@ -1,4 +1,4 @@
-import {parseF32} from '../../../../core/editor/authoring-number';
+import {cameraNumber as bounded, cameraAngle as angle, validateCameraTarget} from './camera-values';
 import type {Camera, OrbitCamera} from '../../../../core/editor/editor.models';
 
 export interface OrbitDraft {
@@ -38,23 +38,6 @@ export function orbitDraft(value: OrbitCamera | null | undefined,
         probeRadius: String(value?.probe_radius ?? 0.25),
         obstructionMask: String(value?.obstruction_mask ?? 0xffff_ffff),
     };
-}
-
-function bounded(raw: string, label: string, low: number, high: number): number {
-    const parsed = parseF32(raw);
-    const value = parsed === null ? NaN : Math.fround(parsed);
-    if (!Number.isFinite(value) || value < Math.fround(low) || value > Math.fround(high)) {
-        throw new Error(label + ' must be between ' + low + ' and ' + high + '.');
-    }
-    return value;
-}
-
-function angle(raw: string, label: string, low: number, high: number): number {
-    const degrees = parseF32(raw);
-    if (degrees === null || Math.fround(degrees) < low || Math.fround(degrees) > high) {
-        throw new Error(label + ' must be between ' + low + ' and ' + high + ' degrees.');
-    }
-    return Math.fround(degrees * Math.PI / 180);
 }
 
 function mask(raw: string): number {
@@ -106,11 +89,7 @@ export function minimumProbeRadius(camera: Camera): number {
 
 export function orbitFromDraft(draft: OrbitDraft, camera: Camera,
                                targets: readonly string[]): OrbitCamera {
-    if (new TextEncoder().encode(draft.target).length > 256 ||
-        /[\s\u0000-\u001f\u007f-\u009f]/u.test(draft.target) ||
-        !targets.includes(draft.target)) {
-        throw new Error('Choose a camera target in this scene.');
-    }
+    validateCameraTarget(draft.target, targets);
     const minDistance = bounded(draft.minimumDistance, 'Minimum distance', 0.25, 100);
     const maxDistance = bounded(draft.maximumDistance, 'Maximum distance', 0.25, 100);
     const distance = bounded(draft.distance, 'Initial distance', 0.25, 100);

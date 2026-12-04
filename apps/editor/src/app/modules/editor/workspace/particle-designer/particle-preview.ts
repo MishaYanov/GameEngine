@@ -57,7 +57,7 @@ export class ParticlePreview {
         this.birthCredit += this.settings.rate_per_second;
         const births = Math.floor(this.birthCredit / PREVIEW_HZ);
         this.birthCredit -= births * PREVIEW_HZ;
-        const available = Math.min(births, MAX_PREVIEW_PARTICLES - this.particles.length);
+        const available = Math.min(births, (this.settings.pool_capacity ?? MAX_PREVIEW_PARTICLES) - this.particles.length);
         for (let index = 0; index < available; index++) {
             const azimuth = this.random() * FULL_TURN;
             const cosine = 1 - this.random() * (1 - this.minimumConeCosine);

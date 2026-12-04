@@ -33,7 +33,7 @@ impl Closure<'_> {
 					return Err("A Scene Animation Clip has unexpected catalog dependencies".into());
 				}
 				let path = self.project.scene_path(scene_id)?.to_owned();
-				let bytes = self.file(Path::new(&path))?;
+				let bytes = self.scene_file(Path::new(&path))?;
 				let scene = SceneData::from_json(
 					std::str::from_utf8(&bytes).map_err(|error| error.to_string())?,
 				)?;

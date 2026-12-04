@@ -301,8 +301,15 @@ impl SimulationSession {
 		if self.paused {
 			return Err("Resume Play before submitting camera input".into());
 		}
-		if !self.orbit_state().is_some_and(|rig| !rig.target_lost) {
-			return Err("Camera input requires an orbit camera with a live target".into());
+		if !self.accepts_camera_look() {
+			return Err(
+				"Camera input requires an orbit or first-person camera with a live target".into(),
+			);
+		}
+		intent.validate()?;
+		let mut intent = intent;
+		if self.first_person_state().is_some() {
+			intent.log_distance_delta = 0.0;
 		}
 		self.camera_input.submit(intent)
 	}

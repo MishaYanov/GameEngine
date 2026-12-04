@@ -1,0 +1,25 @@
+.editor-tooltip-trigger {
+  display: inline-flex;
+  align-items: center;
+}
+
+.editor-tooltip-trigger :disabled {
+  pointer-events: none;
+}
+
+.editor-tooltip-bubble {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: min(18rem, calc(100vw - 8px));
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}

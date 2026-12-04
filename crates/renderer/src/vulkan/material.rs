@@ -7,6 +7,10 @@ use super::{ModelPushConstants, TextureColorSpace, VulkanTexture};
 /// Surface properties read by both the color and shadow passes.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct MaterialSurface {
+	/// A shallow translucent rain film drawn over authored opaque receivers.
+	pub wet_surface: bool,
+	/// A wet material can use its base-color UV x as interpolated shoreline coverage.
+	pub wet_vertex_coverage: bool,
 	/// Coverage threshold for a masked material. A value above one hides it.
 	pub alpha_cutoff: Option<f32>,
 	/// Linear light emitted by a material without an emissive texture.

@@ -22,5 +22,3 @@ compiler.
 $exportFolder = (New-Item -ItemType Directory -Path 'D:/Coding/Particle Workbench Export').FullName
 cargo run --offline --locked -p compiler -- --export apps/headless/tests/fixtures/particle-workbench/project.json $exportFolder
 ```
-
-Resources [Editor access and particles roadmap](../../../../../history/roadmaps/editor-access-and-particles-154-162.md).

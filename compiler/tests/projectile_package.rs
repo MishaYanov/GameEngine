@@ -112,6 +112,7 @@ fn launcher_prop_and_impact_sprite_run_from_the_staged_assets() {
 		lights: vec![],
 		camera: CameraData {
 			follow: None,
+			first_person: None,
 			orbit: None,
 			position: camera.position,
 			yaw: camera.yaw,

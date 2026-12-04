@@ -174,6 +174,22 @@ function nullableText(value: unknown): boolean {
 	return value === null || nonempty(value);
 }
 
+export function validFirstPersonCamera(settings: unknown): boolean {
+    if (!record(settings) || !nonempty(settings['target']) || !vector(settings['eye_offset'], 3, -100, 100)) return false;
+    const between = (key: string, min: number, max: number) => {
+        const n = settings[key];
+        return typeof n === 'number' && Number.isFinite(n) &&
+            Math.fround(n) >= Math.fround(min) && Math.fround(n) <= Math.fround(max);
+    };
+    const limit = 89 * Math.PI / 180;
+    const low = settings['min_pitch'], high = settings['max_pitch'], pitch = settings['initial_pitch'];
+    return typeof low === 'number' && typeof high === 'number' && typeof pitch === 'number' &&
+        between('min_pitch', -limit, limit) && between('max_pitch', -limit, limit) &&
+        low < high && pitch >= low && pitch <= high && between('initial_yaw', -Math.PI, Math.PI) &&
+        between('step_smoothing_seconds', 0, 1) && between('bob_height', 0, 0.15) &&
+        between('bob_sway', 0, 0.15) && between('stride_length', 0.1, 4);
+}
+
 export function validCameraComponentSettings(value: unknown): value is CameraComponentSettings {
 	if (!record(value) || !record(value['lens']) || !record(value['rig'])) return false;
 	const {lens, rig} = value;
@@ -183,6 +199,7 @@ export function validCameraComponentSettings(value: unknown): value is CameraCom
 		!(lens['near'] > 0 && lens['far'] > lens['near'])) return false;
 	if (rig['mode'] === 'fixed') return rig['settings'] === undefined;
 	const settings = rig['settings'];
+	if (rig['mode'] === 'first_person') return validFirstPersonCamera(settings);
 	if (!record(settings) || !nonempty(settings['target'])) return false;
 	if (rig['mode'] === 'follow') return vector(settings['offset'], 3, -Infinity, Infinity) &&
 		vector(settings['look_offset'], 3, -Infinity, Infinity) &&
@@ -195,7 +212,7 @@ export function validCameraComponentSettings(value: unknown): value is CameraCom
 			key => typeof settings[key] === 'number' && Number.isFinite(Math.fround(settings[key])),
 		) && integer(settings['obstruction_mask'], 1, 0xffff_ffff);
 }
-function collider(value: unknown): boolean {
+export function validCollider(value: unknown): value is Collider {
 	if (!record(value) || !vector(value['offset'], 3, -Infinity, Infinity)) return false;
 	const interaction = value['interaction'];
 	if (
@@ -206,6 +223,19 @@ function collider(value: unknown): boolean {
 			(interaction['mask'] !== undefined && !integer(interaction['mask'], 0, 0xffffffff)))
 	)
 		return false;
+    if (value['kind'] === 'heightfield') {
+        const columns = value['columns'], rows = value['rows'], heights = value['heights'], diagonals = value['diagonals'];
+        return typeof columns === 'number' && typeof rows === 'number' && integer(columns, 2, 1025) && integer(rows, 2, 1025) &&
+            vector(value['cell_size'], 2, Number.MIN_VALUE, Infinity) && Array.isArray(heights) && heights.length === columns * rows &&
+            heights.every(h => typeof h === 'number' && Number.isFinite(Math.fround(h))) &&
+            (diagonals === undefined || (Array.isArray(diagonals) && (diagonals.length === 0 || diagonals.length === (columns - 1) * (rows - 1)) && diagonals.every(d => d === 0 || d === 1))) &&
+            typeof value['max_walkable_slope_degrees'] === 'number' && value['max_walkable_slope_degrees'] >= 0 && value['max_walkable_slope_degrees'] <= 89;
+    }
+    if (value['kind'] === 'particle_surface') {
+        const verts = value['vertices'], indices = value['indices'];
+        return Array.isArray(verts) && verts.length >= 3 && verts.every(v => vector(v, 3, -Infinity, Infinity)) &&
+            Array.isArray(indices) && indices.length > 0 && indices.length % 3 === 0 && indices.every(index => integer(index, 0, verts.length - 1));
+    }
 	return value['kind'] === 'box'
 		? vector(value['half_extents'], 3, Number.MIN_VALUE, Infinity) &&
 				(value['half_extents'] as number[]).every((value) => Math.fround(value) > 0)
@@ -253,7 +283,7 @@ export function validComponentRecord(value: unknown): value is ComponentRecord {
 	if (data['kind'] === 'sky') return validSkySettings(data['settings']);
     if (data['kind'] === 'particle_emitter') return Object.keys(data).length === 2 && validParticleEmitterSettings(data['settings']);
 	if (data['kind'] === 'script') return validScriptSettings(data['settings']);
-	if (data['kind'] === 'collider') return collider(data['collider']);
+	if (data['kind'] === 'collider') return validCollider(data['collider']);
 	if (data['kind'] === 'character_controller') return validControllerSettings(data['settings']);
 	if (data['kind'] === 'player_controller') return validPlayerControllerSettings(data['settings']) &&
 		(value['enabled'] || !data['settings'].local);

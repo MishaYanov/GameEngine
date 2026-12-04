@@ -59,7 +59,7 @@ impl GameCameraCapture {
 	) {
 		interaction.clear_captured_primary();
 		// Terminal progress disables input while the grab still owns the
-		// current orbit. Clear its queued camera and action samples on release.
+		// current camera. Clear its queued camera and action samples on release.
 		if let Some(workspace) = workspace.filter(|w| self.current(w)) {
 			interaction.clear_play_input(workspace);
 		}
@@ -87,10 +87,16 @@ impl GameCameraCapture {
 	pub fn submit(
 		&self,
 		workspace: &mut EditorWorkspace,
-		intent: CameraIntent,
+		mut intent: CameraIntent,
 	) -> Result<(), String> {
 		if !self.accepts_input(workspace) {
 			return Err("Game camera capture expired".into());
+		}
+		if workspace.backend.session().first_person_state().is_some() {
+			intent.log_distance_delta = 0.0;
+			if intent.is_empty() {
+				return Ok(());
+			}
 		}
 		workspace.backend.submit_camera_input(
 			&self.owner.run_id,

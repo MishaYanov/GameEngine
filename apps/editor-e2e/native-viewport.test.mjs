@@ -127,6 +127,7 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
     timeout: 100_000,
 }, () => withEditor('native-scene-context', async ({view, root, pid}) => {
     const statusCall = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_status")';
+    const stateCall = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state")';
     await view.resize(1120, 780);
     const fixture = await createCubeFixture(view);
     await editScene(view, {type: 'select', keys: [fixture.front]});
@@ -135,6 +136,7 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
         'both native fixture meshes');
     await viewportAction(view, {type: 'frame_selection'});
     await viewportAction(view, {type: 'orient', orientation: 'top'});
+    await viewportAction(view, {type: 'set_projection', projection: 'orthographic'});
     await viewportAction(view, {type: 'set_plane', plane: 'xz'});
     await viewportAction(view, {type: 'set_snap_increments', translation: 0.25, rotation_degrees: 15, scale: 0.1});
     await viewportAction(view, {type: 'set_snap', enabled: true});
@@ -152,7 +154,7 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
         ' const handler = bridge.transformCallback(event => window.nativeContextFixtures.push(event.payload));' +
         ' return bridge.invoke("plugin:event|listen", {event: "editor://viewport-context-menu", target: {kind: "Any"}, handler});' +
         ' })()');
-    await pointer(pid, 'menu-focus');
+    await focusNativeEditor(pid);
     await pointer(pid, 'right-click', x, y);
     const menuContext = await view.waitFor('window.nativeContextFixtures[0]', 'the native right-click context');
     assert.equal(menuContext.scene_id, before.active_scene_id);
@@ -165,16 +167,14 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
     assert.ok(Math.abs(point[1]) < 0.001 && Math.hypot(point[0], point[2]) >= 0.25);
     assert.ok(point.every(value => Math.abs(value * 4 - Math.round(value * 4)) < 0.001));
 
-    const popup = await pointer(pid, 'menu-info');
-    assert.equal(popup.menus.length, 1, 'Right-click should open a real Win32 popup');
+    const popup = await waitForNativeMenu(pid, 1);
     assert.equal(popup.viewport_visible, true, 'Keep the Vulkan child visible underneath the menu');
     const whileMenuOpen = await view.invoke('editor_viewport_status');
     assert.equal(whileMenuOpen.visible, true, 'Keep the Scene viewport visible underneath the menu');
     assert.equal(await view.evaluate('!!document.querySelector("[role=menu]")'), false,
         'The native menu does not require a WebView overlay');
     await pointer(pid, 'menu-open-create');
-    const submenu = await pointer(pid, 'menu-info');
-    assert.equal(submenu.menus.length, 2, 'Create Object opens a second native menu');
+    const submenu = await waitForNativeMenu(pid, 2);
     assert.equal(submenu.viewport_visible, true, 'Keep the Vulkan child visible underneath the submenu');
     await pointer(pid, 'menu-pick-cube');
     const after = await view.waitFor(snapshotCall + '.then(scene => scene.document.entities.length === ' +
@@ -182,8 +182,15 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
     const placed = after.document.entities.find(entity => !before.document.entities.some(previous => previous.key === entity.key));
     assert.equal(placed.name, 'Cube');
     assert.deepEqual(placed.transform.position, point);
+    assert.deepEqual(after.selection, [placed.key], 'The new cube is selected for editing');
     assert.deepEqual((await pointer(pid, 'menu-info')).menus, [], 'The popup closes after choosing Cube');
     await view.waitFor(statusCall + '.then(status => status.visible && status.width > 0)', 'the Scene viewport restored');
+    await pointer(pid, 'transform-tool', 0x45);
+    await view.waitFor(stateCall + '.then(s => s.focused && s.settings.tool === "rotate")',
+        'Rotate selected by E immediately after creation');
+    await pointer(pid, 'transform-tool', 0x52);
+    await view.waitFor(stateCall + '.then(s => s.focused && s.settings.tool === "scale")',
+        'Scale selected by R immediately after creation');
 
     const beforeDrag = await view.invoke('editor_viewport_editor_state');
     await pointer(pid, 'right-drag', x, y, x + Math.round(native.width * 0.15), y + 4);
@@ -193,15 +200,87 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
     const afterDrag = await view.invoke('editor_viewport_editor_state');
     assert.equal(afterDrag.gesture, null);
     assert.equal(afterDrag.settings.view, beforeDrag.settings.view);
+
     await writeFile(join(root, 'native-scene-context.json'), JSON.stringify({
-        native,
-        status,
-        expected,
-        menuContext,
-        popup,
-        submenu,
-        whileMenuOpen,
-        placed
+        native, status, expected, menuContext, popup, submenu, whileMenuOpen, placed,
+    }, null, 2));
+}));
+
+test('Escape dismisses the native Scene menu and returns keyboard focus to the viewport', {
+    skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
+    timeout: 100_000,
+}, () => withEditor('native-scene-menu-escape', async ({view, pid}) => {
+    await view.resize(1120, 780);
+    const {front} = await createCubeFixture(view);
+    await editScene(view, {type: 'select', keys: [front]});
+    await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(s =>' +
+        ' s.visible && s.draw_calls >= 2 && s.scene_load?.stage === "presented")', 'both native fixture meshes');
+    await viewportAction(view, {type: 'frame_selection'});
+    await viewportAction(view, {type: 'orient', orientation: 'top'});
+    await viewportAction(view, {type: 'set_projection', projection: 'orthographic'});
+    await viewportAction(view, {type: 'set_plane', plane: 'xz'});
+    await viewportAction(view, {type: 'set_tool', tool: 'scale'});
+    await focusNativeEditor(pid);
+    const native = await pointer(pid, 'info');
+    await pointer(pid, 'right-click', Math.round(native.width * 0.22), Math.round(native.height * 0.24));
+    await waitForNativeMenu(pid, 1);
+    await pointer(pid, 'menu-escape');
+    await waitForNativeMenu(pid, 0);
+    const stateCall = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state")';
+    await view.waitFor(stateCall + '.then(s => s.focused && s.settings.tool === "scale")',
+        'Scene focus restored after Escape');
+    await pointer(pid, 'transform-tool', 0x45);
+    await view.waitFor(stateCall + '.then(s => s.focused && s.settings.tool === "rotate")',
+        'Rotate selected by E without clicking back into the viewport');
+    assert.deepEqual((await view.invoke('editor_snapshot')).selection, [front]);
+}));
+
+test('Native Rotate and Scale stay available after Hierarchy creates a near-clipped cube', {
+    skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
+    timeout: 100_000,
+}, () => withEditor('native-near-clip-transforms', async ({view, root}) => {
+    const statusCall = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_status")';
+    const stateCall = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state")';
+    const toolbar = 'editor-viewport-toolbar button';
+    await view.resize(1120, 780);
+    const {front} = await createCubeFixture(view);
+    await editScene(view, {type: 'select', keys: [front]});
+    await view.waitFor(statusCall + '.then(s => s.visible && s.draw_calls >= 2 && s.scene_load?.stage === "presented")',
+        'both native fixture meshes');
+    await viewportAction(view, {type: 'frame_selection'});
+    await viewportAction(view, {type: 'orient', orientation: 'top'});
+    await viewportAction(view, {type: 'set_projection', projection: 'perspective'});
+    await viewportAction(view, {type: 'zoom', factor: 0.1});
+    const closeCamera = await view.waitFor(stateCall +
+        '.then(s => s.camera_position[1] > 0 && s.camera_position[1] < 0.5 && s)',
+        'the camera below the top of the intended cube');
+    const before = await view.invoke('editor_snapshot');
+    await view.click('scene-entities-panel button[aria-label="Create Object"]');
+    await view.click('[role="menu"][aria-label="Create scene object"] [role="menuitem"]', {label: 'Cube'});
+    const after = await view.waitFor(snapshotCall + '.then(scene => scene.document.entities.length === ' +
+        (before.document.entities.length + 1) + ' && scene)', 'the new primitive placed from Hierarchy');
+    const placed = after.document.entities.find(entity => !before.document.entities.some(previous => previous.key === entity.key));
+    assert.equal(placed.name, 'Cube');
+    assert.deepEqual(placed.transform.position, [0, 0, 0]);
+    assert.deepEqual(after.selection, [placed.key], 'The new cube is selected for editing');
+    const framedCamera = await view.waitFor(stateCall + '.then(s => s.camera_position[1] > 0.5 && ' +
+        's.camera_target.every(value => Math.abs(value) < 0.001) && s)',
+        'the new cube framed clear of the near plane');
+    assert.ok(framedCamera.camera_distance > closeCamera.camera_distance);
+
+    await view.click(toolbar, {label: 'Scale'});
+    const scale = await view.waitFor(stateCall + '.then(s => s.settings.tool === "scale" && s.settings.tool)',
+        'Scale selected from the Scene toolbar');
+    await view.click(toolbar, {label: 'Rotate'});
+    const rotate = await view.waitFor(stateCall + '.then(s => s.settings.tool === "rotate" && s.settings.tool)',
+        'Rotate selected from the Scene toolbar');
+    assert.deepEqual((await view.invoke('editor_snapshot')).selection, [placed.key]);
+
+    await writeFile(join(root, 'native-near-clip-transforms.json'), JSON.stringify({
+        closeCamera,
+        framedCamera,
+        placed,
+        tools: [scale, rotate],
     }, null, 2));
 }));
 
@@ -288,29 +367,57 @@ test('Native Surface Snap seats the moved cube and the magnet uses the toolbar s
     const centerX = Math.round(native.width / 2);
     const centerY = Math.round(native.height / 2);
     const orthoHeight = 4 * Math.sqrt(3) / 2 * 1.35 / Math.min(1, surface.width / surface.height);
-    const targetX = Math.round(centerX + 1.5 * native.height / orthoHeight);
+    const unitsPerPixel = orthoHeight / native.height;
+    const targetX = Math.round(centerX + 1.59 / unitsPerPixel);
     const original = (await view.invoke('editor_snapshot')).document.entities.find(entity => entity.key === front).transform;
-    const move = async (expectedZ, label) => {
-        await pointer(pid, 'drag', centerX, centerY, targetX, centerY);
+    const move = async (expectedX, expectedZ, label, grabOffset = 0) => {
+        await pointer(pid, 'drag', centerX + grabOffset, centerY, targetX + grabOffset, centerY);
         const entity = 's.document.entities.find(e=>e.key===' + JSON.stringify(front) + ')';
         return view.waitFor(snapshotCall + '.then(s=>{const transform=' + entity + '.transform;' +
-            ' return Math.abs(transform.position[0]-1.5)<.065 && Math.abs(transform.position[2]-' +
+            ' return Math.abs(transform.position[0]-' + expectedX + ')<' + unitsPerPixel * 1.25 +
+            ' && Math.abs(transform.position[2]-' +
             '(' + expectedZ + '))<.015 && transform;})', label);
     };
-    const grid = await move(original.position[2], 'the grid-snapped center drag');
+    const grid = await move(1.5, original.position[2], 'the grid-snapped center drag');
     assert.equal(grid.position[0], 1.5);
-    await view.click('workspace-toolbar button', {label: 'Undo'});
-    await view.waitFor(snapshotCall + '.then(s=>s.document.entities.find(e=>e.key===' + JSON.stringify(front) +
-        ').transform.position[0]===0)', 'grid move undone');
+    const undo = async label => {
+        await view.click('workspace-toolbar button', {label: 'Undo'});
+        return view.waitFor(snapshotCall + '.then(s=>{const transform=s.document.entities.find(e=>e.key===' +
+            JSON.stringify(front) + ').transform; return transform.position[0]===0 && transform;})', label);
+    };
+    await undo('grid move undone');
     await view.click(contact);
     await view.waitFor(settings + '.then(s=>s.snap && s.surface_snap)', 'surface snap independently enabled');
-    const snapped = await move(-1.0, 'the cube touching the other cube face');
+    const grabOffset = Math.max(2, Math.round(4 * native.dpi / 96 * native.width / surface.width));
+    const snapped = await move(1.5, -1.0, 'combined snap commits an off-grid drag to the grid and surface', grabOffset);
     assert.deepEqual(snapped.rotation, original.rotation);
     assert.deepEqual(snapped.scale, original.scale);
-    await view.click('workspace-toolbar button', {label: 'Undo'});
-    const restored = (await view.invoke('editor_snapshot')).document.entities.find(entity => entity.key === front).transform;
+    await undo('combined snap undone');
+    await view.click(magnet);
+    await view.waitFor(settings + '.then(s=>!s.snap && s.surface_snap)', 'surface snap without the grid magnet');
+    const anchored = await move((targetX - centerX) * unitsPerPixel, -1.0,
+        'surface snap retains the off-center grab offset', grabOffset);
+    const restored = await undo('surface snap undone');
     assert.deepEqual(restored, original);
-    await writeFile(join(root, 'surface-snap.json'), JSON.stringify({grid, snapped, restored}, null, 2));
+
+    // Both cubes share a diagonal face normal. Their world-aligned boxes would leave a 0.5-unit gap.
+    const rotation = [0, Math.PI / 4, 0];
+    await setTransform(view, front, original.position, original.scale, rotation);
+    await setTransform(view, rear, [1.5, 0, -2], [1, 1, 1], rotation);
+    const angledBaseline = await view.invoke('editor_snapshot');
+    await view.waitFor(ready + '.then(s=>s.scene_load?.stage==="presented" && s.scene_load.scene_revision >= ' +
+        angledBaseline.scene_revision + ')', 'the renderer has received both rotated cubes');
+    await pointer(pid, 'drag', centerX, centerY, targetX, centerY);
+    const angled = await view.waitFor(snapshotCall + '.then(s=>{' +
+        ' const transform=s.document.entities.find(e=>e.key===' + JSON.stringify(front) + ').transform;' +
+        ' const [x, , z]=transform.position;' +
+        ' return !s.transaction && Math.abs((x - 1.5 + z + 2) * Math.SQRT1_2 - 1) < .015 && transform;' +
+        '})', 'the rotated cube contacts the target face using its actual vertices');
+    const originalAngled = angledBaseline.document.entities.find(entity => entity.key === front).transform;
+    assert.deepEqual(angled.rotation, originalAngled.rotation);
+    assert.deepEqual(angled.scale, originalAngled.scale);
+    assert.deepEqual(await undo('angled surface snap undone'), originalAngled);
+    await writeFile(join(root, 'surface-snap.json'), JSON.stringify({grid, snapped, anchored, restored, angled}, null, 2));
 }));
 
 test('Native Play renders normal UVs, mirrored tangents, and reflected instances', {
@@ -396,10 +503,10 @@ async function editScene(view, command) {
     return view.invoke('editor_execute_incremental', {request: {expected_revision: revision, command}});
 }
 
-async function setTransform(view, key, position, scale) {
+async function setTransform(view, key, position, scale, rotation = [0, 0, 0]) {
     return editScene(view, {
         type: 'set_transforms', space: 'local', snap: false,
-        edits: [{key, transform: {position, rotation: [0, 0, 0], scale}}]
+        edits: [{key, transform: {position, rotation, scale}}]
     });
 }
 
@@ -422,6 +529,32 @@ async function pointer(pid, action, ...positions) {
         assert.equal(target.foreground_unchanged, true, 'Test pointer must not change desktop focus');
     }
     return target;
+}
+
+async function focusNativeEditor(pid) {
+    const deadline = Date.now() + 30_000;
+    while (true) {
+        try {
+            await pointer(pid, 'menu-focus');
+            return;
+        } catch (error) {
+            if (process.env.GAME_ENGINE_EDITOR_E2E_ALLOW_FOCUS_WAIT !== '1' ||
+                !error.message.includes('requires the disposable Editor in the foreground') ||
+                Date.now() >= deadline) throw error;
+            await delay(300);
+        }
+    }
+}
+
+async function waitForNativeMenu(pid, count) {
+    const deadline = Date.now() + 5_000;
+    let info;
+    do {
+        info = await pointer(pid, 'menu-info');
+        if (info.menus.length === count) return info;
+        await delay(100);
+    } while (Date.now() < deadline);
+    assert.equal(info.menus.length, count, 'Visible native menu count');
 }
 
 async function createCaptureDirectory(layer) {

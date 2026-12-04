@@ -67,11 +67,12 @@ test('spaces separate existing developer documentation from the empty game app s
   landing.window.close();developer.window.close();game.window.close();
 });
 
-test('publishes teaching guides and keeps project history out of pages, links and search', async () => {
+test('publishes teaching guides and excludes internal decisions, plans and test fixtures', async () => {
+  const internalRoute = /(?:^|\/)(?:adr|verification|history|designs|project-status|tests)(?:\/|$)/;
   const routes = search.map(entry => entry.route);
   assert.ok(routes.includes('docs/authoring-objects.html'));
   assert.ok(routes.includes('docs/editor-flow.html'));
-  assert.ok(routes.every(route => !/(?:^|\/)(?:adr|verification|history|designs)(?:\/|$)/.test(route)));
+  assert.ok(routes.every(route => !internalRoute.test(route)));
   for (const entry of search) {
     assert.doesNotMatch(entry.title, /\b(?:milestones?|ADR-\d+|roadmap|handoff)\b/i);
     assert.doesNotMatch(entry.text, /\b(?:milestones?|ADR[- ]\d{4})\b/i, entry.route);
@@ -79,18 +80,18 @@ test('publishes teaching guides and keeps project history out of pages, links an
     const dom = new JSDOM(html);
     try {
       for (const link of dom.window.document.querySelectorAll('a[href]')) {
-        assert.doesNotMatch(link.getAttribute('href'), /(?:^|\/)(?:adr|verification|history|designs)(?:\/|$)/);
+        assert.doesNotMatch(link.getAttribute('href'), internalRoute);
       }
     } finally { dom.window.close(); }
   }
   for (const route of ['docs/adr/README.html', 'docs/milestones-4-6-review.html',
-    'designs/editor-viewport/adr-implementation-203-222.html', 'history/README.html', 'history/roadmaps/adr-implementation-223-232.html',
-    'docs/verification/milestone-10-camera-route.json', 'history/verification/milestone-10-camera-route.json']) {
+    'designs/editor-viewport/adr-implementation-203-222.html', 'project-status/roadmaps/world-authoring-289-304.html',
+    'project-status/verification/normal-maps.html', 'tests/fixtures/camera-replay/milestone-10-camera-route.json']) {
     await assert.rejects(readFile(new URL('./dist/' + route, import.meta.url)), {code: 'ENOENT'});
   }
-  assert.match(await readFile(new URL('../history/adr/README.md', import.meta.url), 'utf8'), /Decision register/);
-  assert.match(await readFile(new URL('../history/roadmaps/adr-implementation-203-222.md', import.meta.url), 'utf8'),
-    /Milestones 203–222/);
+  assert.match(await readFile(new URL('../docs/adr/README.md', import.meta.url), 'utf8'), /Decision register/);
+  assert.match(await readFile(new URL('../project-status/roadmaps/world-authoring-289-304.md', import.meta.url), 'utf8'),
+    /Milestones 289–304/);
 });
 
 test('Mermaid fences publish local diagrams with complete source fallback and valid syntax', async () => {

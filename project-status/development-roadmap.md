@@ -48,7 +48,7 @@ and recover from a failed save without losing edits.
 Open Existing and New Project, Save All with an external edit, draft recovery after restart, viewport mode and input
 isolation, and Play/Stop with unchanged authoring history for view controls. An external MCP client can use the existing
 consent flow, then loses access after revocation. Record Windows version, GPU, DPI, and
-outcomes. [Testing](../docs/testing.md) · [Native verification baseline](../history/reviews/persistence-viewport-blender-mcp.md) · [Viewport handoff](tasks/viewport-shading.md)
+outcomes. [Testing](../docs/testing.md) · [Native verification baseline](verification/persistence-viewport-blender-mcp.md) · [Viewport handoff](tasks/viewport-shading.md)
 
 ## Cycle 2 · Finish one complete playable scene flow
 
@@ -130,7 +130,7 @@ apply or discard them.
 support. A changed scene, replaced asset, switched project, expired approval, or invalid plan causes zero authored
 mutations. Check exact intended output after Save and Reopen. Test the same validators through the Editor and the
 proposal tool
-adapter. [Editor commands](../crates/engine-core/src/command.rs) · [Agent and MCP ADR](../history/adr/0014-open-weight-assistant-and-mcp.md) · [MCP tools and confirmation](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+adapter. [Editor commands](../crates/engine-core/src/command.rs) · [Agent and MCP ADR](../docs/adr/0014-open-weight-assistant-and-mcp.md) · [MCP tools and confirmation](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
 
 ## Cycle 6 · Build and verify a complete game loop with the Agent
 

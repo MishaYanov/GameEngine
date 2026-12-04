@@ -28,6 +28,8 @@ uniform LightingUniform {
 	vec4 fogSettings;
 	vec4 fogCameraOrigin;
 	vec4 fogCameraForward;
+	vec4 wetHorizonTime;
+	vec4 wetZenithRain;
 } lighting;
 
 layout(set = 0, binding = 2, std140) uniform ShadowUniform {
@@ -110,6 +112,8 @@ vec3 applyFog(vec3 surfaceColor) {
 	return mix(surfaceColor, lighting.fogColorDensity.rgb, opacity);
 }
 
+#include "wet-surface.glsl"
+
 void main() {
 	if ((modelData.flags.x & 64u) != 0u) {
 		float distance = abs(inUv.x) + abs(inUv.y);
@@ -137,6 +141,10 @@ void main() {
 	vec3 receiverNormal = cross(dFdx(inWorldPosition), dFdy(inWorldPosition));
 	vec2 normalDx = dFdx(inNormalUv);
 	vec2 normalDy = dFdy(inNormalUv);
+	if ((modelData.flags.x & 4096u) != 0u) {
+		outColor = wetFilm(dFdx(inWorldPosition.xz), dFdy(inWorldPosition.xz));
+		return;
+	}
 	vec4 texel = texture(textureSampler, inUv);
 	outColor = texel * inTint;
 	if ((modelData.flags.x & 256u) != 0u) {

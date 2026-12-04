@@ -23,14 +23,21 @@ async function setup(
         return true;
     }),
 ) {
-    const snapshot = signal<Pick<EditorSnapshot, 'mode' | 'transaction' | 'active_scene_id' | 'revision' | 'can_undo' | 'can_redo'>>({
+    const snapshot = signal<Pick<EditorSnapshot, 'mode' | 'transaction' | 'active_scene_id' | 'scenes' | 'revision' | 'can_undo' | 'can_redo'>>({
         mode: 'edit', transaction: null, active_scene_id: 'main', revision: 7, can_undo: false, can_redo: false,
+        scenes: [
+            {id: 'main', asset_path: 'scenes/main.json', loaded: true, dirty: false},
+            {id: 'other', asset_path: 'scenes/other.json', loaded: true, dirty: false},
+        ],
     });
     const generation = signal(2);
     const execute = vi.fn(async () => undefined);
     const dirty = signal(false);
+    const hasChanges = signal(false);
+    const editError = signal<string | null>(null);
     const savedFiles = signal<readonly SaveFileReport[]>([]);
     const save = vi.fn(async () => undefined);
+    const saveScene = vi.fn(async () => undefined);
     const clearSaveReport = vi.fn(() => savedFiles.set([]));
     TestBed.configureTestingModule({
         providers: [
@@ -39,10 +46,10 @@ async function setup(
                 provide: EditorService, useValue: {
                     nativeAvailable: true, snapshot, workspaceGeneration: generation,
                     busy: () => false, playing: () => snapshot().mode === 'play', savedFiles, execute,
-                    dirty, selection: () => [], saveAll: save, clearSaveReport,
+                    dirty, selection: () => [], save: saveScene, saveAll: save, clearSaveReport,
                 }
             },
-            {provide: SceneEditingService, useValue: {ready: () => true, hasChanges: () => false, withCommittedEdit}},
+            {provide: SceneEditingService, useValue: {ready: () => true, hasChanges, error: editError, withCommittedEdit}},
         ]
     });
     TestBed.inject(WorkspaceDraftReview).setReviewers([reviewPlay]);
@@ -63,8 +70,11 @@ async function setup(
         play,
         withCommittedEdit,
         dirty,
+        hasChanges,
+        editError,
         savedFiles,
         save,
+        saveScene,
         clearSaveReport
     };
 }
@@ -134,6 +144,70 @@ describe('Workspace Toolbar presentation', () => {
         button.click();
         await fixture.whenStable();
         expect(execute).toHaveBeenCalledWith({type: 'stop_play'});
+    });
+});
+
+describe('Workspace Toolbar saving', () => {
+    it('limits Save Scene to changes in the active scene or its pending edit', async () => {
+        const {fixture, root, snapshot, dirty, hasChanges, saveScene} = await setup(async () => true);
+        fixture.componentRef.setInput('sceneActionsVisible', true);
+        dirty.set(true); // A dirty manifest can make the whole workspace dirty.
+        await fixture.whenStable();
+
+        const activeSave = root.querySelector<HTMLButtonElement>('[aria-label="Save Scene"]')!;
+        const saveAll = root.querySelector<HTMLButtonElement>('[aria-label="Save All"]')!;
+        expect(activeSave.disabled).toBe(true);
+        expect(saveAll.disabled).toBe(false);
+
+        snapshot.update(current => ({
+            ...current, scenes: current.scenes.map(scene => ({...scene, dirty: scene.id === 'other'})),
+        }));
+        await fixture.whenStable();
+        expect(activeSave.disabled).toBe(true);
+        expect(saveAll.disabled).toBe(false);
+        expect(fixture.componentInstance.dispatch('save')).toBe(false);
+        expect(saveScene).not.toHaveBeenCalled();
+
+        snapshot.update(current => ({...current, active_scene_id: 'other'}));
+        await fixture.whenStable();
+        expect(activeSave.disabled).toBe(false);
+        expect(fixture.componentInstance.dispatch('save')).toBe(true);
+        await fixture.whenStable();
+        expect(saveScene).toHaveBeenCalledOnce();
+
+        dirty.set(false);
+        snapshot.update(current => ({...current, scenes: current.scenes.map(scene => ({...scene, dirty: false}))}));
+        hasChanges.set(true);
+        await fixture.whenStable();
+        expect(activeSave.disabled).toBe(false);
+        expect(saveAll.disabled).toBe(false);
+    });
+
+    it('shows a caught scene-save conflict in the toolbar itself and clears it on a successful retry', async () => {
+        const {fixture, root, hasChanges, editError, saveScene, withCommittedEdit} = await setup(async () => true);
+        fixture.componentRef.setInput('sceneActionsVisible', true);
+        hasChanges.set(true);
+        saveScene.mockRejectedValueOnce('The scene file changed on disk.');
+        withCommittedEdit.mockImplementation(async run => {
+            try {
+                await run();
+                return true;
+            } catch (error) {
+                editError.set(String(error));
+                return false;
+            }
+        });
+        await fixture.whenStable();
+
+        const save = root.querySelector<HTMLButtonElement>('[aria-label="Save Scene"]')!;
+        save.click();
+        await fixture.whenStable();
+        expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe('The scene file changed on disk.');
+
+        save.click();
+        await fixture.whenStable();
+        expect(saveScene).toHaveBeenCalledTimes(2);
+        expect(root.querySelector('[role="alert"]')).toBeNull();
     });
 });
 

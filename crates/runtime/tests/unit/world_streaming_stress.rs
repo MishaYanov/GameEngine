@@ -100,6 +100,7 @@ fn cell_document(key: &str, position: [f32; 3]) -> SceneData {
 		environment: Default::default(),
 		camera: CameraData {
 			follow: None,
+			first_person: None,
 			orbit: None,
 			position: camera.position,
 			yaw: camera.yaw,

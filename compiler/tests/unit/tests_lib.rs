@@ -43,6 +43,7 @@ fn authored_scene_fixture(source: &Path) -> (ProjectData, SceneData) {
 		lights: vec![],
 		camera: engine_core::scene_data::CameraData {
 			follow: None,
+			first_person: None,
 			orbit: None,
 			position: camera.position,
 			yaw: camera.yaw,
@@ -624,6 +625,18 @@ mod preflight {
 		let destination = fixture.0.join("installed");
 		assert!(copy_assets(&source, &destination).is_err());
 		assert!(!destination.exists());
+	}
+
+	#[test]
+	fn authored_scene_exports_with_the_same_size_limit_as_the_player() {
+		let fixture = AssetFixture::new();
+		let source = fixture.0.join("source");
+		let (project, scene) = authored_scene_fixture(&source);
+		let mut document = scene.to_json().unwrap().into_bytes();
+		document.resize(16 * 1024 * 1024 + 1, b' ');
+		fs::write(source.join("scenes/main.json"), document).unwrap();
+		let prepared = prepare_project(&project, &source).unwrap();
+		verify_frozen_asset_inventory(&source.canonicalize().unwrap(), &prepared.files).unwrap();
 	}
 
 	#[test]

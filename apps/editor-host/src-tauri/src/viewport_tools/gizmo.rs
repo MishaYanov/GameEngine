@@ -366,7 +366,42 @@ pub struct TransformTarget {
 	pub world: Mat4,
 }
 
-/// Every preview derives from captured matrices, never from a previous preview.
+pub struct SingleScaleTarget {
+	pub key: String,
+	pub transform: TransformDto,
+	pub pivot_offset: Vec3,
+}
+
+impl SingleScaleTarget {
+	fn edit(&self, factors: Vec3) -> TransformEditDto {
+		let mut transform = self.transform.clone();
+		transform.scale = (Vec3::from_array(transform.scale) * factors).to_array();
+		if factors != Vec3::ONE && self.pivot_offset != Vec3::ZERO {
+			let [x, y, z] = transform.rotation;
+			let rotation = Quat::from_euler(glam::EulerRot::XYZ, x, y, z);
+			let displacement =
+				rotation * (rotation.inverse() * self.pivot_offset * (factors - Vec3::ONE));
+			transform.position = (Vec3::from_array(transform.position) + displacement).to_array();
+		}
+		TransformEditDto {
+			key: self.key.clone(),
+			transform,
+		}
+	}
+}
+
+pub enum GizmoDragTargets {
+	World(Vec<TransformTarget>),
+	SingleScale(SingleScaleTarget),
+}
+
+impl From<Vec<TransformTarget>> for GizmoDragTargets {
+	fn from(targets: Vec<TransformTarget>) -> Self {
+		Self::World(targets)
+	}
+}
+
+/// Every preview derives from the transforms captured when the drag began.
 pub struct GizmoDrag {
 	camera: EditorCamera,
 	extent: [u32; 2],
@@ -375,7 +410,7 @@ pub struct GizmoDrag {
 	tool: ViewportTool,
 	handle: Handle,
 	settings: ViewportSettingsDto,
-	targets: Vec<TransformTarget>,
+	targets: GizmoDragTargets,
 	inverse_view_projection: Mat4,
 	screen_axis: Option<Vec2>,
 	plane_normal: Vec3,
@@ -395,19 +430,27 @@ impl GizmoDrag {
 		tool: ViewportTool,
 		handle: Handle,
 		settings: &ViewportSettingsDto,
-		targets: Vec<TransformTarget>,
+		targets: impl Into<GizmoDragTargets>,
 	) -> Result<Self, String> {
 		validate_pixel(pixel, extent)?;
-		if targets.is_empty() || !gizmo.pivot.is_finite() || !gizmo.size.is_finite() {
+		let targets = targets.into();
+		if !gizmo.pivot.is_finite() || !gizmo.size.is_finite() {
 			return Err("A handle needs finite selected transforms".into());
 		}
-		for target in &targets {
-			if !target.world.is_finite() {
-				return Err("Selected transforms must be finite".into());
+		if let GizmoDragTargets::World(targets) = &targets {
+			if targets.is_empty() {
+				return Err("A handle needs finite selected transforms".into());
 			}
-			if tool != ViewportTool::Move {
-				runtime::scene_data::TransformData::from_matrix(target.world)?;
+			for target in targets {
+				if !target.world.is_finite() {
+					return Err("Selected transforms must be finite".into());
+				}
+				if tool != ViewportTool::Move {
+					runtime::scene_data::TransformData::from_matrix(target.world)?;
+				}
 			}
+		} else if tool != ViewportTool::Scale {
+			return Err("An object scale target requires the Scale tool".into());
 		}
 		let valid = match (tool, handle) {
 			(ViewportTool::Move, Handle::Axis(axis))
@@ -480,6 +523,10 @@ impl GizmoDrag {
 		self.handle
 	}
 
+	pub fn scales_one_object(&self) -> bool {
+		matches!(self.targets, GizmoDragTargets::SingleScale(_))
+	}
+
 	/// Total world-space displacement from the press point. Apply this to captured
 	/// LOCAL positions through each parent's inverse to preserve valid local TRS
 	/// under nonuniform or sheared parent-derived world matrices.
@@ -543,8 +590,8 @@ impl GizmoDrag {
 		Ok(translation)
 	}
 
-	/// World TRS preview for ordinary matrices. Move under sheared world matrices
-	/// should use `translation_delta` and captured local positions instead.
+	/// Preview a world-space gesture or the local transform of one scaled object.
+	/// Move under sheared matrices uses `translation_delta` and local positions.
 	/// Pixel positions may leave the aperture while the host owns pointer capture.
 	pub fn preview(&mut self, pixel: [f64; 2]) -> Result<Vec<TransformEditDto>, String> {
 		if !pixel
@@ -559,11 +606,13 @@ impl GizmoDrag {
 			if !self.has_preview {
 				return Ok(Vec::new());
 			}
-			return self
-				.targets
-				.iter()
-				.map(|target| world_edit(&target.key, target.world))
-				.collect();
+			return match &self.targets {
+				GizmoDragTargets::World(targets) => targets
+					.iter()
+					.map(|target| world_edit(&target.key, target.world))
+					.collect(),
+				GizmoDragTargets::SingleScale(target) => Ok(vec![target.edit(Vec3::ONE)]),
+			};
 		}
 		let matrix = match self.tool {
 			ViewportTool::Move => Mat4::from_translation(self.translation_delta(pixel)?),
@@ -611,6 +660,13 @@ impl GizmoDrag {
 					.max(0.001);
 					factors = Vec3::splat(factor);
 				}
+				if let GizmoDragTargets::SingleScale(target) = &self.targets {
+					if !self.has_preview && factors == Vec3::ONE {
+						return Ok(Vec::new());
+					}
+					self.has_preview = true;
+					return Ok(vec![target.edit(factors)]);
+				}
 				let basis = Mat4::from_cols(
 					self.gizmo.axes[0].extend(0.0),
 					self.gizmo.axes[1].extend(0.0),
@@ -628,7 +684,10 @@ impl GizmoDrag {
 			return Ok(Vec::new());
 		}
 		self.has_preview = true;
-		self.targets
+		let GizmoDragTargets::World(targets) = &self.targets else {
+			unreachable!("single-object scale previews are local");
+		};
+		targets
 			.iter()
 			.map(|target| world_edit(&target.key, matrix * target.world))
 			.collect()

@@ -4,7 +4,7 @@ description = "Reviews and implements scoped Angular editor changes involving fi
 developer_instructions = """
 # Game Engine editor best practices
 
-Review, organize, or implement Angular editor changes in apps/editor. Read the repository's AGENTS.md, .agents/rules/project.md, and apps/editor/AGENTS.md. Check the current package.json, tsconfig, and nearby code before choosing APIs or moving files. Trace the feature's route, template, public callers, state owner, and existing specs. Make scoped changes when asked to implement or refactor. For review requests, report concrete findings with file and line references.
+Review, organize, or implement Angular editor changes in apps/editor. Read the repository's AGENTS.md, .agents/rules/project.md, and the shared editor rules in .agents/rules/angular-typescript.md. Check the current package.json, tsconfig, and nearby code before choosing APIs or moving files. Trace the feature's route, template, public callers, state owner, and existing specs. Make scoped changes when asked to implement or refactor. For review requests, report concrete findings with file and line references.
 
 ## File and dependency ownership
 
@@ -21,7 +21,7 @@ Paths below are relative to apps/editor.
 - Keep Angular input(), output(), and model() members public and readonly. Use model() for intentionally shared two-way values. Emit named events for gestures or transactions with distinct start, preview, commit, and cancel semantics. Use protected for template and host members that are internal to the component. Use private for implementation details accessed only by the class.
 - Keep writable service state behind its owner. Expose readonly signal fields with asReadonly() for source values and computed() for derived values. asReadonly() removes signal write methods. Update object and array values immutably and keep exposed payload types readonly when callers should have read access. Use linkedSignal() when an editable value needs an explicit synchronization rule.
 - Use a named method for validated writes, async commands, and actions with side effects. A property getter fits a cheap, side-effect-free property contract. Use computed() to express reactive derivation. Expose a simple value directly when a forwarding getter adds no useful contract. Inspect TypeScript callers, templates, host bindings, and tests before renaming a member or narrowing its visibility.
-- Follow the local Angular rules for standalone components, signal APIs, lazy routes, forms, and accessible templates. Reuse an existing SignalStore where it already owns the feature state and keep its writes in typed methods.
+- Reuse an existing SignalStore where it already owns the feature state and keep its writes in typed methods.
 
 ## Splitting behavior
 

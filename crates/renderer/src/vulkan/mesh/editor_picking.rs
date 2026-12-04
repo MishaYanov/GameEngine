@@ -39,6 +39,15 @@ impl Bounds {
 		self.max = self.max.max(point);
 	}
 
+	fn minimum_projection(self, direction: DVec3) -> f64 {
+		DVec3::select(
+			direction.cmpge(DVec3::ZERO),
+			self.min.as_dvec3(),
+			self.max.as_dvec3(),
+		)
+		.dot(direction)
+	}
+
 	fn entry(self, ray: Ray, limit: f64) -> Option<f64> {
 		let mut entry = 0.0_f64;
 		let mut exit = limit;
@@ -180,6 +189,47 @@ impl EditorPickGeometry {
 		Some((hit.distance as f32, normal))
 	}
 
+	/// Return the smallest dot product of a referenced mesh position with a local direction.
+	pub fn minimum_projection(&self, direction: DVec3) -> Option<f64> {
+		if !direction.is_finite() {
+			return None;
+		}
+		let first_vertex = self.triangles.first()?[0] as usize;
+		let limit = self.positions[first_vertex].as_dvec3().dot(direction);
+		let projection = self.project_node(0, direction, limit);
+		projection.is_finite().then_some(projection)
+	}
+
+	fn project_node(&self, index: usize, direction: DVec3, limit: f64) -> f64 {
+		match self.nodes[index].contents {
+			Contents::Leaf { start, end } => self.triangles[start as usize..end as usize]
+				.iter()
+				.flatten()
+				.map(|&vertex| self.positions[vertex as usize].as_dvec3().dot(direction))
+				.fold(limit, f64::min),
+			Contents::Branch { left, right } => {
+				let left = left as usize;
+				let right = right as usize;
+				let left_min = self.nodes[left].bounds.minimum_projection(direction);
+				let right_min = self.nodes[right].bounds.minimum_projection(direction);
+				let ordered = if left_min <= right_min {
+					[(left, left_min), (right, right_min)]
+				} else {
+					[(right, right_min), (left, left_min)]
+				};
+				ordered
+					.into_iter()
+					.fold(limit, |nearest, (child, lower_bound)| {
+						if lower_bound < nearest {
+							self.project_node(child, direction, nearest)
+						} else {
+							nearest
+						}
+					})
+			}
+		}
+	}
+
 	fn nearest_triangle(
 		&self,
 		origin: Vec3,
@@ -318,7 +368,7 @@ mod tests {
 			&triangle(0.0, 3.0),
 			&[0, 1, 2],
 		)
-			.unwrap();
+		.unwrap();
 
 		assert_eq!(
 			geometry.ray_distance(Vec3::new(0.5, 0.5, 0.0), Vec3::Z, 4.0),
@@ -367,6 +417,24 @@ mod tests {
 			Some(4.0)
 		);
 		assert_eq!(geometry.ray_distance(Vec3::ZERO, Vec3::ZERO, 100.0), None);
+	}
+
+	#[test]
+	fn minimum_projection_uses_referenced_vertices_across_bvh_branches() {
+		let mut vertices: Vec<_> = (0..24)
+			.rev()
+			.flat_map(|index| triangle(0.0, index as f32 + 1.0))
+			.collect();
+		let indices: Vec<_> = (0..vertices.len() as u32).collect();
+		vertices.push(Vertex::new([-100.0; 3], [0.0; 2]));
+		let geometry =
+			EditorPickGeometry::retain(&EditorTopologyBudget::default(), &vertices, &indices)
+				.unwrap();
+		assert_eq!(geometry.minimum_projection(DVec3::X + DVec3::Z), Some(1.0));
+		assert_eq!(
+			geometry.minimum_projection(DVec3::X - DVec3::Z),
+			Some(-24.0)
+		);
 	}
 
 	#[test]

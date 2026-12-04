@@ -10,7 +10,7 @@ export type PreviewDefinition = {
 } & ({readonly camera: Camera; readonly cameraKey?: never} | {readonly cameraKey: EntityKey; readonly camera?: never});
 
 export interface CameraPreviewReply {
-    mode?: 'fixed' | 'follow' | 'orbit';
+    mode?: 'fixed' | 'follow' | 'orbit' | 'first_person';
     camera_key?: EntityKey;
     token: string;
     workspace_generation: number;
@@ -37,15 +37,17 @@ export function readCameraPreview(value: unknown): CameraPreviewReply {
     const mode = r['mode'];
     const cameraKey = r['camera_key'];
     const still = mode === 'fixed' || mode === 'follow';
+    const firstPerson = mode === 'first_person';
     const validCameraKey = typeof cameraKey === 'string' && cameraKey.length > 0 && !/\s/u.test(cameraKey);
-    if (!(mode === undefined || mode === 'orbit' || still) ||
+    if (!(mode === undefined || mode === 'orbit' || still || firstPerson) ||
         !(cameraKey === undefined || validCameraKey && mode !== undefined) ||
         (still && (!validCameraKey || r['sample'] !== 0 || r['effective_distance'] !== 0 ||
             r['required_probe_radius'] !== 0 || r['target_lost'] !== false || r['blocker'] !== null)) ||
+        (firstPerson && (r['effective_distance'] !== 0 || r['required_probe_radius'] !== 0 || r['blocker'] !== null)) ||
         typeof r['token'] !== 'string' || !r['token'] || r['token'].length > 128 ||
         typeof r['scene_id'] !== 'string' || !r['scene_id'] || !counter(r['workspace_generation']) ||
         !counter(r['revision']) || !counter(r['sample']) || !within(r['effective_distance'], 0, 100) ||
-        !within(r['required_probe_radius'], still ? 0 : 0.001, 2) || typeof r['target_lost'] !== 'boolean' ||
+        !within(r['required_probe_radius'], still || firstPerson ? 0 : 0.001, 2) || typeof r['target_lost'] !== 'boolean' ||
         !(r['blocker'] === null || typeof r['blocker'] === 'string' && r['blocker'].length > 0)) {
         throw new Error('Invalid camera preview reply.');
     }
@@ -107,7 +109,7 @@ export class CameraPreviewController {
         this.intent = {
             yaw_delta: add('yaw_delta', Math.PI),
             pitch_delta: add('pitch_delta', Math.PI),
-            log_distance_delta: add('log_distance_delta', Math.log(4)),
+            log_distance_delta: this.active.reply.mode === 'first_person' ? 0 : add('log_distance_delta', Math.log(4)),
         };
         void this.drain();
     }

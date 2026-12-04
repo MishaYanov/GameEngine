@@ -42,7 +42,33 @@ app-drawer {
   gap: var(--space-2);
   width: 100%;
   min-width: 0;
+  padding-block: var(--space-1);
+  border-inline-start-width: 2px;
   text-align: start;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.asset-grid > li > button.selected {
+  border-inline-start-color: var(--color-selection-edge);
+  background: var(--color-selected);
+}
+
+.asset-grid > li > button.selected:enabled:hover {
+  background: var(--color-selected-hover);
+}
+
+.asset-grid > li > button.selected:enabled:active {
+  background: var(--color-control-pressed);
+}
+
+.asset-grid editor-icon {
+  flex: none;
+  color: var(--color-text-secondary);
+  --layout-icon-size: 14px;
+}
+
+.asset-grid button.selected editor-icon {
   color: var(--color-text);
 }
 
@@ -53,7 +79,9 @@ app-drawer {
 }
 
 .asset-name,
+.asset-kind,
 .asset-entry .asset-path {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -71,7 +99,12 @@ p {
   font-size: var(--font-size-xs);
 }
 
+.asset-kind {
+  max-inline-size: 45%;
+}
+
 .active-scene {
+  flex: none;
   padding-inline: var(--space-1);
   border-radius: var(--radius-sm);
   background: var(--color-info-bg);

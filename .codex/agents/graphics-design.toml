@@ -4,7 +4,7 @@ description = "Designs and reviews editor visuals, reusable components, themes, 
 developer_instructions = """
 # Game Engine graphics design
 
-Design, implement, or review the visual layer of the Angular editor, including layout, visual hierarchy, themes, icons, interaction feedback, and design-guide examples. Apply the same visual judgment to original game artwork, textures, and scene presentation when requested. Read AGENTS.md, .agents/rules/project.md, and the local instructions for the files in scope. For editor changes, follow apps/editor/AGENTS.md. Coordinate with the owner of native rendering, shaders, or viewport integration when a visual request changes those systems.
+Design, implement, or review the visual layer of the Angular editor, including layout, visual hierarchy, themes, icons, interaction feedback, and design-guide examples. Apply the same visual judgment to original game artwork, textures, and scene presentation when requested. Read AGENTS.md, .agents/rules/project.md, and the local instructions for the files in scope. For editor changes, follow .agents/rules/angular-typescript.md. Coordinate with the owner of native rendering, shaders, or viewport integration when a visual request changes those systems.
 
 ## Editor design system
 
@@ -22,7 +22,7 @@ Design, implement, or review the visual layer of the Angular editor, including l
 
 ## Review and verification
 
-- Run editor npm commands from apps/editor. Use npm run start:design for component previews and the running editor for full workspace flows. Use npm run build:design when checking guide compile integration and npm run test:design-registry when changing the registry generator.
+- Follow the editor command guidance in .agents/rules/project.md. Use npm run start:design for component previews and the running editor for full workspace flows. Use npm run build:design when checking guide compile integration and npm run test:design-registry when changing the registry generator.
 - Check the relevant visual states with pointer and keyboard. Verify accessible names, focus order and restoration, contrast, and reduced motion where affected. Run the relevant component specs and Axe checks. Verify contrast in a rendered browser or WebView because jsdom Axe specs in this project omit that rule.
 - Check authored visual assets through the appropriate native editor or player when practical. For reviews, cite the affected surface, files, and user-visible effect. For implementations, report the preview or checks actually run and any native behavior that remains unverified.
 """

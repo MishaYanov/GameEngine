@@ -1,4 +1,4 @@
-use super::{FollowCameraSettings, OrbitCameraSettings};
+use super::{FirstPersonCameraSettings, FollowCameraSettings, OrbitCameraSettings};
 use crate::{
 	Camera, EntityKey,
 	components::{ComponentData, ComponentId, ComponentRecord, NO_MESH_PATH},
@@ -29,6 +29,7 @@ pub enum CameraRig {
 	Fixed,
 	Follow(FollowCameraSettings),
 	Orbit(OrbitCameraSettings),
+	FirstPerson(FirstPersonCameraSettings),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -51,6 +52,7 @@ impl CameraRig {
 		match self {
 			Self::Fixed => None,
 			Self::Follow(settings) => Some(&settings.target),
+			Self::FirstPerson(settings) => Some(&settings.target),
 			Self::Orbit(settings) => Some(&settings.target),
 		}
 	}
@@ -59,6 +61,7 @@ impl CameraRig {
 		let target = match self {
 			Self::Fixed => return,
 			Self::Follow(settings) => &mut settings.target,
+			Self::FirstPerson(settings) => &mut settings.target,
 			Self::Orbit(settings) => &mut settings.target,
 		};
 		if let Some(replacement) = remap.get(target) {
@@ -83,6 +86,8 @@ impl CameraSettings {
 				CameraRig::Follow(follow.clone())
 			} else if let Some(orbit) = &camera.orbit {
 				CameraRig::Orbit(orbit.clone())
+			} else if let Some(settings) = &camera.first_person {
+				CameraRig::FirstPerson(settings.clone())
 			} else {
 				CameraRig::Fixed
 			},
@@ -120,14 +125,16 @@ impl CameraSettings {
 	}
 
 	fn project(&self, position: [f32; 3], yaw: f32, pitch: f32) -> CameraData {
-		let (follow, orbit) = match &self.rig {
-			CameraRig::Fixed => (None, None),
-			CameraRig::Follow(settings) => (Some(settings.clone()), None),
-			CameraRig::Orbit(settings) => (None, Some(settings.clone())),
+		let (follow, orbit, first_person) = match &self.rig {
+			CameraRig::Fixed => (None, None, None),
+			CameraRig::Follow(settings) => (Some(settings.clone()), None, None),
+			CameraRig::Orbit(settings) => (None, Some(settings.clone()), None),
+			CameraRig::FirstPerson(settings) => (None, None, Some(settings.clone())),
 		};
 		CameraData {
 			follow,
 			orbit,
+			first_person,
 			position,
 			yaw,
 			pitch,
@@ -242,6 +249,7 @@ impl SceneData {
 		self.default_game_camera = None;
 		self.camera.follow = None;
 		self.camera.orbit = None;
+		self.camera.first_person = None;
 	}
 
 	pub(crate) fn refresh_game_camera_projection(&mut self) -> Result<(), String> {

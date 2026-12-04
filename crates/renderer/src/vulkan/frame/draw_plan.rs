@@ -17,17 +17,34 @@ pub(super) fn build(
 	batches: &mut Vec<DrawBatch>,
 ) {
 	order.clear();
-	order.extend(0..objects.len());
+	// Wet meshes resolve over the opaque scene and before depth-free editor/HUD overlays.
+	if objects
+		.iter()
+		.any(|object| object.material().surface().wet_surface)
+	{
+		for layer in 0..=2 {
+			order.extend(objects.iter().enumerate().filter_map(|(index, object)| {
+				let object_layer = if object.transform().flags[0] & (2 | 8) != 0 {
+					2
+				} else {
+					u8::from(object.material().surface().wet_surface)
+				};
+				(object_layer == layer).then_some(index)
+			}));
+		}
+	} else {
+		order.extend(0..objects.len());
+	}
 	// Reorder only opaque runs. Every overlay/unlit/alpha object is an
 	// ordering barrier, so editor UI and debug draws retain submission order.
 	let mut start = 0;
 	while start < objects.len() {
-		if !batchable(&objects[start]) {
+		if !batchable(&objects[order[start]]) {
 			start += 1;
 			continue;
 		}
 		let end = (start..objects.len())
-			.find(|&i| !batchable(&objects[i]))
+			.find(|&i| !batchable(&objects[order[i]]))
 			.unwrap_or(objects.len());
 		order[start..end].sort_unstable_by_key(|&i| (batch_key(&objects[i]), i));
 		start = end;
@@ -58,6 +75,7 @@ pub(super) fn build(
 
 fn batchable(object: &RenderObject<'_>) -> bool {
 	object.uses_full_mesh()
+		&& !object.material().surface().wet_surface
 		&& object.skin_palette().is_none()
 		&& object.transform().flags[0] == 0
 		&& object.transform().base_color_factor[3] >= 1.0

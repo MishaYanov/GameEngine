@@ -1,4 +1,8 @@
 //! Authored collider geometry and interaction settings shared by all collision paths.
+mod heightfield;
+pub use heightfield::HeightfieldData;
+mod particle_surface;
+pub use particle_surface::ParticleSurfaceData;
 use serde::{
 	Deserialize, Deserializer, Serialize,
 	de::{MapAccess, Visitor, value::MapAccessDeserializer},
@@ -76,6 +80,8 @@ impl ColliderInteraction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ColliderData {
+	ParticleSurface(Box<ParticleSurfaceData>),
+	Heightfield(Box<HeightfieldData>),
 	Box {
 		half_extents: [f32; 3],
 		offset: [f32; 3],
@@ -93,12 +99,16 @@ pub enum ColliderData {
 impl ColliderData {
 	pub fn interaction(&self) -> ColliderInteraction {
 		match self {
+			Self::ParticleSurface(surface) => surface.interaction,
+			Self::Heightfield(field) => field.interaction,
 			Self::Box { interaction, .. } | Self::Sphere { interaction, .. } => *interaction,
 		}
 	}
 
 	pub fn validate(&self) -> Result<(), String> {
 		let (offset, valid_size) = match self {
+			Self::ParticleSurface(surface) => return surface.validate(),
+			Self::Heightfield(field) => return field.validate(),
 			Self::Box {
 				half_extents,
 				offset,

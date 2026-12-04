@@ -16,6 +16,7 @@ fn selection_operations_preserve_hierarchy_error_order_before_mutation_or_noop()
 		],
 		camera: CameraData {
 			follow: None,
+			first_person: None,
 			orbit: None,
 			position: camera.position,
 			yaw: camera.yaw,

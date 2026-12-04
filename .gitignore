@@ -1,6 +1,9 @@
 # Rust
 target/
 
+# Local release launcher executable
+/Game Engine Release Launcher.exe
+
 # Node
 node_modules/
 

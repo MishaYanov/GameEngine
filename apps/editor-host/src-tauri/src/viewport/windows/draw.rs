@@ -147,12 +147,20 @@ impl Worker {
 						&& animation_preview.is_none()
 						&& settings.view == bridge::viewport::ViewportView::Scene)
 						.then(|| editor_shading_mode(settings.shading));
+					let selected_mesh = if editor_shading.is_some() && !session.is_playing() {
+						match session.selection() {
+							[key] => Some(key.clone()),
+							_ => None,
+						}
+					} else {
+						None
+					};
 					// Play can transition independently of the scene that owns the selection.
 					let marked_entities = if editor_shading.is_some()
 						&& settings.show_vertices
 						&& session
-						.play_scene_id()
-						.is_none_or(|id| id == session.active_scene_id())
+							.play_scene_id()
+							.is_none_or(|id| id == session.active_scene_id())
 					{
 						session.selection().to_vec()
 					} else {
@@ -172,6 +180,7 @@ impl Worker {
 					self.particle_samples.clear();
 					self.particle_samples.extend(session.particles());
 					Some(RenderPacket {
+						surface_weather: session.surface_weather(),
 						warm_requested,
 						warming: workspace.scene_warming.context(),
 						warmed,
@@ -189,6 +198,7 @@ impl Worker {
 						#[cfg(feature = "native-examples")]
 						visor_amount,
 						editor_shading,
+						selected_mesh,
 						marked_entities,
 						revision,
 						generation,
@@ -210,6 +220,7 @@ impl Worker {
 		};
 		self.release_ended_scene_capture(was_captured);
 		let RenderPacket {
+			surface_weather,
 			warmed,
 			warm_requested,
 			warming,
@@ -221,6 +232,7 @@ impl Worker {
 			#[cfg(feature = "native-examples")]
 			visor_amount,
 			editor_shading,
+			selected_mesh,
 			marked_entities,
 			revision,
 			generation,
@@ -439,6 +451,8 @@ impl Worker {
 			.gpu
 			.as_mut()
 			.ok_or("Viewport GPU state is not initialized")?;
+		gpu.renderer
+			.set_surface_weather(surface_weather.elapsed_seconds, surface_weather.rain_intensity);
 		let generation_changed = gpu.generation != generation;
 		if gpu.revision != revision || generation_changed || gpu.assets_invalidated {
 			let data = document
@@ -599,6 +613,7 @@ impl Worker {
 				generation,
 				revision,
 				[width, height],
+				selected_mesh.as_ref(),
 			)?;
 			(
 				CameraUniform::from_view_projection(
@@ -624,9 +639,9 @@ impl Worker {
 		};
 		let edit_region_visible = editor_shading.is_some()
 			&& gpu
-			.edit_regions
-			.as_ref()
-			.is_some_and(|preview| preview.matches(generation, scene_id.as_ref()));
+				.edit_regions
+				.as_ref()
+				.is_some_and(|preview| preview.matches(generation, scene_id.as_ref()));
 		if let Some(preview) = gpu.edit_regions.as_ref().filter(|_| edit_region_visible) {
 			preview.append_boundaries(&mut visuals, self.interaction.camera.pivot.y);
 		}

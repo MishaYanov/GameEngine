@@ -6,27 +6,31 @@
   justify-content: flex-end;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
-  border-block: 1px solid var(--color-pane-edge);
+  border-bottom: var(--border-width) solid var(--color-pane-edge);
 }
 
 .hierarchy-search {
-  background: var(--color-surface);
+  background: var(--color-control);
   color: var(--color-text);
   font: inherit;
   font-size: var(--font-size-xs);
   flex: 1 1 7rem;
   min-width: 0;
-  min-height: 24px;
-  padding: var(--space-1);
-  border: 1px solid var(--color-border-strong);
+  min-height: max(24px, var(--layout-subject-control-height));
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+}
+
+.hierarchy-search::placeholder {
+  color: var(--color-text-secondary);
 }
 
 .hierarchy-collapse-all {
   flex: none;
-  min-height: 24px;
+  min-height: max(24px, var(--layout-subject-control-height));
   padding-inline: var(--space-2);
-  border: 1px solid var(--color-pane-edge);
+  border: var(--border-width) solid var(--color-pane-edge);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text);
@@ -41,6 +45,15 @@
   background: var(--color-control-hover);
 }
 
+.hierarchy-collapse-all:enabled:active {
+  background: var(--color-control-pressed);
+}
+
+.hierarchy-tools :is(input, button):focus-visible,
+:is(.hierarchy-actions, .hierarchy-header-actions) button:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
 .hierarchy-collapse-all:disabled {
   color: var(--color-text-disabled);
   cursor: default;
@@ -51,7 +64,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  padding: 2px var(--space-1);
+  padding: 2px var(--space-2);
   border-top: var(--border-width) solid var(--color-pane-edge);
 }
 
@@ -76,6 +89,10 @@
 :is(.hierarchy-actions, .hierarchy-header-actions) button:enabled:hover {
   border-color: var(--color-pane-edge);
   background: var(--color-control-hover);
+}
+
+:is(.hierarchy-actions, .hierarchy-header-actions) button:enabled:active {
+  background: var(--color-control-pressed);
 }
 
 :is(.hierarchy-actions, .hierarchy-header-actions) button:disabled editor-icon {

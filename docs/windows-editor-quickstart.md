@@ -61,6 +61,8 @@ The installed Editor needs WebView2 and a Vulkan-capable graphics driver. Setup 
 Creating and exporting a project from the installed Editor works without Rust, Node.js, or the source
 checkout. [Editor desktop host](apps/editor-host/README.md) · [Admin Dashboard](apps/admin-dashboard/README.md)
 
+To use an external AI client with the Editor, see [Connect Codex, Claude, Cursor, or Gemini](editor-mcp-clients.md).
+
 ## 3. Make your own copy of Cinder Oath
 
 1. Create a folder for editable projects, such as `D:\Projects`. In the Editor, choose **File → Open Sample…**. If you

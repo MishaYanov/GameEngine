@@ -9,7 +9,7 @@ export type SceneReferenceLocation =
     readonly section?: 'prefab' | 'hierarchy';
     readonly slot?: string;
 }
-    | { readonly kind: 'camera'; readonly mode: 'follow' | 'orbit' }
+    | { readonly kind: 'camera'; readonly mode: 'follow' | 'orbit' | 'first_person' }
     | { readonly kind: 'binding'; readonly name: string };
 
 export interface SceneReference {
@@ -44,6 +44,12 @@ export function collectSceneReferences(document: SceneDocument): readonly SceneR
         add({
             group: 'Camera', sourceName: 'Game Camera', field: 'Follow target',
             location: {kind: 'camera', mode: 'follow'}, targetKey: document.camera.follow.target,
+        });
+    }
+    if (document.camera.first_person) {
+        add({
+            group: 'Camera', sourceName: 'Game Camera', field: 'First-person target',
+            location: {kind: 'camera', mode: 'first_person'}, targetKey: document.camera.first_person.target,
         });
     }
     if (document.camera.orbit) {

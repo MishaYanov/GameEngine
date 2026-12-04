@@ -1,7 +1,7 @@
 import {
     type EditorCommandUpdate, type EditorSnapshot, type SceneEntity, isSceneSchemaVersion,
 } from './editor.models';
-import {validCameraComponentSettings, validComponentViews, validLightSettings} from './editor-components';
+import {validCameraComponentSettings, validComponentViews, validFirstPersonCamera, validLightSettings} from './editor-components';
 import {validPlayerControllerSettings} from './player-controller.models';
 import {validAnimatorSettings} from './animator.models';
 import {validSceneEnvironment, validSkyAttachment} from './sky.models';
@@ -47,6 +47,8 @@ function camera(value: unknown, schema: unknown): boolean {
     return (
         record(value) &&
         validFollow &&
+        (value['first_person'] == null || (isSceneSchemaVersion(schema) && schema >= 8 &&
+            follow == null && value['orbit'] == null && validFirstPersonCamera(value['first_person']))) &&
         (isSceneSchemaVersion(schema) && schema >= 5
             ? (value['orbit'] == null || (follow == null && orbitCamera(value['orbit'])))
             : !('orbit' in value)) &&

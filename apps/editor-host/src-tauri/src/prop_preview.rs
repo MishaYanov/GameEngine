@@ -541,6 +541,7 @@ pub(crate) fn preview_document(entities: Vec<EntityData>) -> Result<SceneData, S
 		camera: CameraData {
 			follow: None,
 			orbit: None,
+			first_person: None,
 			position: camera.position,
 			yaw: camera.yaw,
 			pitch: camera.pitch,

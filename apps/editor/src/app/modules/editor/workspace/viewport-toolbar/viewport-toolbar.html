@@ -1,52 +1,59 @@
 <div class="viewport-tools" role="group" aria-label="Scene viewport tools">
     <div class="tool-group" role="group" aria-label="Transform tools">
         @for (tool of tools; track tool.command.tool) {
-            <button (click)="dispatch(tool.command)" [attr.aria-pressed]="settings().tool === tool.command.tool"
-                    [disabled]="tool.command.tool === 'hand' ? !available() : !authoringAvailable()"
-                    [attr.aria-label]="tool.label" [title]="tool.label + ' (' + tool.shortcut + ')'"
-                    class="tool-icon" type="button">
-                <editor-icon [name]="tool.icon"/>
-            </button>
+            <span [editorTooltip]="tool.label + ' (' + tool.shortcut + ')'">
+                <button (click)="dispatch(tool.command)" [attr.aria-pressed]="settings().tool === tool.command.tool"
+                        [disabled]="tool.command.tool === 'hand' ? !available() : !authoringAvailable()"
+                        [attr.aria-label]="tool.label" class="tool-icon" type="button">
+                    <editor-icon [name]="tool.icon"/>
+                </button>
+            </span>
         }
     </div>
-    <button class="tool-icon" (click)="dispatch({type: 'set_grid', visible: !settings().grid})"
-            [attr.aria-pressed]="settings().grid" [disabled]="!available()" aria-label="Grid" title="Toggle grid"
-            type="button">
-        <editor-icon name="grid"/>
-    </button>
+    <span editorTooltip="Toggle grid">
+        <button class="tool-icon" (click)="dispatch({type: 'set_grid', visible: !settings().grid})"
+                [attr.aria-pressed]="settings().grid" [disabled]="!available()" aria-label="Grid" type="button">
+            <editor-icon name="grid"/>
+        </button>
+    </span>
     <div aria-label="Snapping tools" class="snap-controls" role="group">
-        <button (click)="dispatch({type: 'set_snap', enabled: !settings().snap})" [attr.aria-pressed]="settings().snap"
-                [disabled]="!authoringAvailable()" aria-label="Snap" class="tool-icon"
-                title="Toggle grid and transform increment snapping" type="button">
-            <editor-icon name="snap"/>
-        </button>
-        <label class="move-step" title="Distance moved per step when the magnet is on">
-            <span>Move step</span>
-            <input #moveSnap (change)="moveIncrement(moveSnap)" [disabled]="!authoringAvailable()"
-                   [value]="settings().move_snap" max="1000000"
-                   min="0.0001" step="any"
-                   type="number"/>
-        </label>
-        <button (click)="dispatch({type: 'set_surface_snap', enabled: !settings().surface_snap})"
-                [attr.aria-pressed]="settings().surface_snap"
-                [disabled]="!authoringAvailable()" aria-label="Surface Snap"
-                class="tool-icon"
-                title="Surface Snap. Drag the center Move handle to touch another mesh." type="button">
-            <editor-icon name="surfaceSnap"/>
-        </button>
+        <span editorTooltip="Toggle grid and transform increment snapping">
+            <button (click)="dispatch({type: 'set_snap', enabled: !settings().snap})" [attr.aria-pressed]="settings().snap"
+                    [disabled]="!authoringAvailable()" aria-label="Snap" class="tool-icon" type="button">
+                <editor-icon name="snap"/>
+            </button>
+        </span>
+        <span editorTooltip="Distance moved per step when the magnet is on">
+            <label class="move-step">
+                <span>Move step</span>
+                <input #moveSnap (change)="moveIncrement(moveSnap)" [disabled]="!authoringAvailable()"
+                       [value]="settings().move_snap" max="1000000"
+                       min="0.0001" step="any"
+                       type="number"/>
+            </label>
+        </span>
+        <span editorTooltip="Surface Snap. Drag the center Move handle to touch another mesh.">
+            <button (click)="dispatch({type: 'set_surface_snap', enabled: !settings().surface_snap})"
+                    [attr.aria-pressed]="settings().surface_snap" [disabled]="!authoringAvailable()"
+                    aria-label="Surface Snap" class="tool-icon" type="button">
+                <editor-icon name="surfaceSnap"/>
+            </button>
+        </span>
     </div>
-    <button class="tool-icon frame-selection" (click)="dispatch(frame)" [disabled]="!available()"
-            aria-label="Frame Selection"
-            [title]="'Frame Selection (' + frameKey + ')'" type="button">
-        <editor-icon name="locate"/>
-    </button>
-    @if (neighborPreviewAvailable() && authoringAvailable()) {
-        <button (click)="toggleNeighbors()" [attr.aria-pressed]="neighborPreview()?.enabled ?? false"
-                [disabled]="viewport.pending() > 0"
-                title="Preview edge-adjacent cells without making them editable" type="button">
-            <editor-icon name="layers"/>
-            Show Neighbors
+    <span [editorTooltip]="'Frame Selection (' + frameKey + ')'" class="frame-selection">
+        <button class="tool-icon" (click)="dispatch(frame)" [disabled]="!available()" aria-label="Frame Selection"
+                type="button">
+            <editor-icon name="locate"/>
         </button>
+    </span>
+    @if (neighborPreviewAvailable() && authoringAvailable()) {
+        <span editorTooltip="Preview edge-adjacent cells without making them editable">
+            <button (click)="toggleNeighbors()" [attr.aria-pressed]="neighborPreview()?.enabled ?? false"
+                    [disabled]="viewport.pending() > 0" type="button">
+                <editor-icon name="layers"/>
+                Show Neighbors
+            </button>
+        </span>
         @if (neighborPreview(); as preview) {
             @if (preview.error) {
                 <span class="tool-error" role="alert">{{ preview.error }}</span>
@@ -57,22 +64,25 @@
             }
         }
     }
-    <button class="options-toggle" type="button" aria-controls="scene-viewport-options"
-            [attr.aria-label]="'View options, ' + shadingLabel()" title="Scene view options"
-            [attr.aria-expanded]="optionsOpen()" (click)="optionsOpen.set(!optionsOpen())">
-        <span class="view-prefix">View</span> <span class="shading-label">{{ shadingLabel() }}</span>
-    </button>
-    @if (editor.snapshot()) {
-        <button class="scene-size" type="button" [disabled]="opening()"
-                [class.tool-icon]="!maximized()"
-                [attr.aria-label]="maximized() ? 'Restore Scene Panels' : 'Maximize Scene'"
-                [title]="maximized() ? 'Restore Scene Panels' : 'Maximize Scene'"
-                (click)="maximizeRequested.emit()">
-            <editor-icon [name]="maximized() ? 'restore' : 'maximize'"/>
-            @if (maximized()) {
-                <span>Restore panels</span>
-            }
+    <span editorTooltip="Scene view options">
+        <button class="options-toggle" type="button" aria-controls="scene-viewport-options"
+                [attr.aria-label]="'View options, ' + shadingLabel()"
+                [attr.aria-expanded]="optionsOpen()" (click)="optionsOpen.set(!optionsOpen())">
+            <span class="view-prefix">View</span> <span class="shading-label">{{ shadingLabel() }}</span>
         </button>
+    </span>
+    @if (editor.snapshot()) {
+        <span [editorTooltip]="maximized() ? 'Restore Scene Panels' : 'Maximize Scene'">
+            <button class="scene-size" type="button" [disabled]="opening()"
+                    [class.tool-icon]="!maximized()"
+                    [attr.aria-label]="maximized() ? 'Restore Scene Panels' : 'Maximize Scene'"
+                    (click)="maximizeRequested.emit()">
+                <editor-icon [name]="maximized() ? 'restore' : 'maximize'"/>
+                @if (maximized()) {
+                    <span>Restore panels</span>
+                }
+            </button>
+        </span>
     }
     @if (viewport.authoringGesture()) {
         <button (click)="dispatch({type: 'cancel'})" type="button">Cancel Gesture <kbd>{{ cancelKey }}</kbd></button>
@@ -80,11 +90,12 @@
 </div>
 <div id="scene-viewport-options" class="viewport-options" [hidden]="!optionsOpen()"
      role="group" aria-label="Scene view options">
-    <label>Space <select #spaceInput [value]="settings().space" [disabled]="!authoringAvailable()" (change)="space(spaceInput.value)"><option value="world">World</option><option value="local">Local</option></select></label>
+    <label editorTooltip="Handle orientation. Scale uses the object's own axes for a single selection.">Space <select #spaceInput [value]="settings().space" [disabled]="!authoringAvailable()" (change)="space(spaceInput.value)"><option value="world">World</option><option value="local">Local</option></select></label>
     <label>Handle <select #pivotInput [value]="settings().pivot" [disabled]="!authoringAvailable()" (change)="pivot(pivotInput.value)"><option value="pivot">Pivot</option><option value="center">Center</option></select></label>
-    <button (click)="dispatch({type: 'set_colliders', visible: !settings().colliders})"
-            [attr.aria-pressed]="settings().colliders" [disabled]="!available()"
-            title="Show collision outlines for selected entities" type="button">Colliders</button>
+    <span editorTooltip="Show collision outlines for selected entities">
+        <button (click)="dispatch({type: 'set_colliders', visible: !settings().colliders})"
+                [attr.aria-pressed]="settings().colliders" [disabled]="!available()" type="button">Colliders</button>
+    </span>
     <label>Plane <select #planeInput [value]="settings().plane" [disabled]="!available()" (change)="plane(planeInput.value)"><option value="xz">XZ</option><option value="xy">XY</option><option value="yz">YZ</option></select></label>
     <label>Grid step <input #spacing type="number" min="0.0001" step="any" [value]="settings().grid_spacing" [disabled]="!available()" (change)="gridSpacing(spacing)"/></label>
     <button (click)="dispatch(zoomIn)" [disabled]="!available()" aria-label="Zoom in" type="button">+</button>
@@ -99,9 +110,10 @@
             <option value="wireframe">Wireframe</option>
         </select>
     </label>
-    <button (click)="toggleVertices()" [attr.aria-pressed]="settings().show_vertices" [disabled]="!displayAvailable()"
-            title="Show mesh vertices for the current selection" type="button">Show Vertices
-    </button>
+    <span editorTooltip="Show mesh vertices for the current selection">
+        <button (click)="toggleVertices()" [attr.aria-pressed]="settings().show_vertices" [disabled]="!displayAvailable()"
+                type="button">Show Vertices</button>
+    </span>
     <button type="button" [attr.aria-expanded]="help()" (click)="help.set(!help())">Navigation &amp; Snap</button>
 </div>
 @if (optionsOpen() && help()) {

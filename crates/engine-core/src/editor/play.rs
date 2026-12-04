@@ -236,6 +236,24 @@ impl EditorSession {
 		self.play.as_ref().map(GameSession::status)
 	}
 
+	/// The optional `surface_rain` scene binding names the emitter that drives ripples.
+	pub fn surface_weather(&self) -> SurfaceWeather {
+		let Some(play) = &self.play else {
+			return SurfaceWeather::default();
+		};
+		let active = play.active();
+		let world = active.world();
+		let raining = world
+			.binding_key("surface_rain")
+			.and_then(|key| world.entity_index(key))
+			.and_then(|index| world.data().entities[index].particle_emitter.as_ref())
+			.is_some_and(|emitter| emitter.enabled && emitter.settings.rate_per_second > 0.0);
+		SurfaceWeather {
+			elapsed_seconds: active.tick_index() as f64 / f64::from(active.project().fixed_hz),
+			rain_intensity: if raining { 1.0 } else { 0.0 },
+		}
+	}
+
 	pub(crate) fn play_run_id(&self) -> Option<&str> {
 		self.play.as_ref().map(GameSession::run_id)
 	}

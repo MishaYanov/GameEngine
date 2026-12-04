@@ -18,7 +18,7 @@ import {LAYOUT_PREFERENCES_STORAGE} from '../../../../shared/services/layout-pre
 import {SceneEditingService} from '../scene-editing.service';
 import {ParticleDesigner} from './particle-designer';
 import {ParticleDesignerSession} from './particle-designer-session';
-import {PARTICLE_PRESETS, particlePresetLabel} from './particle-designer.models';
+import {draftFromSettings, PARTICLE_PRESETS, particlePresetLabel, settingsFromDraft} from './particle-designer.models';
 import {ParticlePreview} from './particle-preview';
 
 const emitter: ParticleEmitterComponent = {id: 'fixture-emitter', enabled: true, settings: DEFAULT_PARTICLE_EMITTER};
@@ -351,6 +351,22 @@ describe('Particle Designer', () => {
 });
 
 describe('Particle preview step', () => {
+    it('round-trips rain collision and pool limits, and caps active preview slots', () => {
+        const settings = {...DEFAULT_PARTICLE_EMITTER, rate_per_second: 128, pool_capacity: 3,
+            collision: {layers: 8, mask: 6, require_open_sky: true}};
+        const draft = draftFromSettings(settings);
+        expect(settingsFromDraft(draft, settings.color)).toMatchObject({pool_capacity: 3, collision: settings.collision});
+        const preview = new ParticlePreview(settings);
+        for (let step = 0; step < 100; step++) preview.advance(1 / 60);
+        expect([...preview.positions()]).toHaveLength(3);
+        draft.physics.capacity = '193';
+        expect(settingsFromDraft(draft, settings.color)).toBeNull();
+        draft.physics.pooled = false;
+        draft.physics.collides = false;
+        const without = settingsFromDraft(draft, settings.color);
+        expect(without?.pool_capacity).toBeUndefined();
+        expect(without?.collision).toBeUndefined();
+    });
     it('identifies preset values serialized by the native f32 runtime', () => {
         const settings = PARTICLE_PRESETS[1].settings;
         expect(particlePresetLabel({...settings, size: Math.fround(settings.size),

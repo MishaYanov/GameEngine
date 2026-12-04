@@ -76,8 +76,9 @@ impl CollisionWorld {
 			{
 				continue;
 			}
-			if contact_geometry(&start, &obstacle.borrowed())
-				.is_some_and(|(_, depth)| depth > 0.0001)
+			if !matches!(obstacle.shape, Shape::Heightfield(_))
+				&& contact_geometry(&start, &obstacle.borrowed())
+					.is_some_and(|(_, depth)| depth > 0.0001)
 			{
 				return Err("Character body starts penetrating a blocking collider".into());
 			}
@@ -127,9 +128,21 @@ impl CollisionWorld {
 				normal: normal.to_array(),
 				fraction,
 			}),
-			flat_support: matches!(obstacle.shape, Shape::Box) && aligned && normal.y < -0.999,
+			flat_support: matches!(obstacle.shape, Shape::Box) && aligned && normal.y < -0.999
+				|| matches!(&obstacle.shape, Shape::Heightfield(field) if field.walkable(normal)),
 			obstacle_bounds: Some(obstacle.bounds),
 		})
+	}
+
+	pub(crate) fn terrain_grade(&self, contact: &MovementContact) -> Option<(bool, f32)> {
+		let Shape::Heightfield(surface) = &self.records[*self.indices.get(&contact.entity)?].shape
+		else {
+			return None;
+		};
+		Some((
+			surface.walkable(Vec3::from_array(contact.normal)),
+			surface.max_grade(),
+		))
 	}
 	pub(crate) fn slide_body(
 		&self,
@@ -152,8 +165,21 @@ impl CollisionWorld {
 			};
 			rest -= cast.applied;
 			let normal = Vec3::from_array(contact.normal);
-			let approach = rest.dot(normal);
+			let terrain = self.terrain_grade(&contact);
 			contacts.push(contact);
+			if let Some((walkable, _)) = terrain {
+				if walkable {
+					// Keep ground speed in XZ. Interpolate the vertical movement on the contacted triangle.
+					if rest.dot(normal) > 0. {
+						rest.y = -(rest.x * normal.x + rest.z * normal.z) / normal.y;
+					}
+					continue;
+				}
+				// Uphill input cannot turn a steep face into a ramp. Gravity may still slide downhill.
+				let uphill = Vec3::new(normal.x, 0., normal.z).normalize_or_zero();
+				rest -= uphill * rest.dot(uphill).max(0.);
+			}
+			let approach = rest.dot(normal);
 			if approach <= 0.0 {
 				break;
 			}

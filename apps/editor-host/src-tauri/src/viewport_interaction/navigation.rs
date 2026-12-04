@@ -284,4 +284,27 @@ impl ViewportInteraction {
 	pub fn captured(&self) -> bool {
 		self.navigation.is_some() || self.drag.is_some() || self.click.is_some()
 	}
+
+	pub fn cancel_pointer_gesture(
+		&mut self,
+		workspace: &mut EditorWorkspace,
+	) -> Result<bool, String> {
+		let pointer_navigation = self
+			.navigation
+			.as_ref()
+			.is_some_and(|navigation| navigation.button.is_some());
+		if self.drag.is_none() && self.click.is_none() && !pointer_navigation {
+			return Ok(false);
+		}
+		if self.drag.is_some() {
+			self.cancel_transform(workspace)?;
+		}
+		self.click = None;
+		if pointer_navigation {
+			self.end_navigation();
+		}
+		self.context_click = None;
+		self.changed();
+		Ok(true)
+	}
 }

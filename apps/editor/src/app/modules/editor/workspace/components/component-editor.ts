@@ -22,6 +22,7 @@ import {form, FormField} from '@angular/forms/signals';
 import type {ComponentData, ComponentRecord, ComponentTypeDescriptor,} from '../../../../core/editor/editor-components';
 import type {Collider, ModelAsset} from '../../../../core/editor/editor.models';
 import {ColliderInspector} from '../collider/collider-inspector';
+import {ParticleCollisionFields} from '../particle-designer/particle-collision-fields';
 import {
     changeColliderInteraction,
     type ColliderInteractionChange,
@@ -72,11 +73,12 @@ let nextComponentEditorId = 0;
 
 @Component({
 	selector: 'editor-component-editor',
-    imports: [FormField, ColliderInspector, MachineEditor, AnimationEditor, EditorSearchPicker, CameraRigFields, AudioSourceInspector, AudioMarkerFields, SkyPanoramaPicker, EditorParticleSpritePicker],
+    imports: [FormField, ColliderInspector, MachineEditor, AnimationEditor, EditorSearchPicker, CameraRigFields, AudioSourceInspector, AudioMarkerFields, SkyPanoramaPicker, EditorParticleSpritePicker, ParticleCollisionFields],
 	templateUrl: './component-editor.html',
 	styleUrl: './component-editor.scss',
 })
 export class ComponentEditor {
+    protected readonly colliderLabels = {box: 'Box shape', sphere: 'Sphere shape', heightfield: 'Terrain heightfield', particle_surface: 'Particle collision surface'};
 	readonly components = input<readonly ComponentRecord[]>([]);
     protected readonly orderedComponents = computed(() => [...this.components()].sort(
         (a, b) => a.data.kind.localeCompare(b.data.kind) || a.id.localeCompare(b.id),
@@ -107,6 +109,7 @@ export class ComponentEditor {
     readonly particleDesignerRequested = output<string>();
     protected readonly particlePresetLabel = particlePresetLabel;
 	readonly ownerKey = input('');
+    readonly terrainMeshKey = input('');
     readonly initialCollider = input<Collider | null>(null);
 	readonly contextKey = input('');
 	readonly editable = input(false);

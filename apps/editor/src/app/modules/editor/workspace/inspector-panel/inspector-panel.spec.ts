@@ -72,11 +72,16 @@ describe('InspectorPanel', () => {
         const identity: HTMLElement = fixture.nativeElement.querySelector('[aria-label="Object identity"]');
         const transform: HTMLElement = fixture.nativeElement.querySelector('[aria-label="Local transform"]');
         expect(identity.querySelector('h3')?.textContent).toBe('Robot');
+        expect(identity.querySelector('.object-kind')?.textContent).toBe('Mesh object');
+        expect(identity.querySelector('label')?.textContent?.trim()).toBe('Name');
         expect(identity.querySelector('details')?.open).toBe(false);
+        expect(identity.querySelector('dt + dd')?.textContent).toContain('Copy Object ID');
         expect(identity.querySelector('input')).not.toBeNull();
         expect(identity.compareDocumentPosition(transform) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(transform.querySelector('h3')?.textContent).toBe('Transform');
         expect(input('Position X').value).toBe('1');
         expect(input('Rotation Y (degrees)').value).toBe('90');
+        expect(input('Scale Z').value).toBe('1');
     });
 
     it('rejects a deferred reveal when another scene reuses the same entity key', async () => {

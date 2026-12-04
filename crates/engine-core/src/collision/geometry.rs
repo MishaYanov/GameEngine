@@ -5,8 +5,12 @@ use crate::{
 };
 use glam::{Mat4, Vec3};
 
-#[derive(Clone, Copy)]
+use super::TerrainSurface;
+use std::sync::Arc;
+#[derive(Clone)]
 pub(super) enum Shape {
+	ParticleSurface(Arc<super::particle_surface::ParticleTriangleSurface>),
+	Heightfield(Arc<TerrainSurface>),
 	Box,
 	Sphere { center: Vec3, radius: f32 },
 }
@@ -49,6 +53,14 @@ pub(super) fn collider_geometry(
 ) -> Result<(Bounds3, Shape), String> {
 	collider.validate()?;
 	let geometry = match collider {
+		ColliderData::ParticleSurface(data) => (
+			data.local_bounds()?.transformed(matrix)?,
+			Shape::ParticleSurface(Arc::new(super::particle_surface::ParticleTriangleSurface::new(data, matrix)?)),
+		),
+		ColliderData::Heightfield(field) => {
+			let surface=TerrainSurface::new(field,matrix)?;
+			(field.local_bounds()?.transformed(matrix)?,Shape::Heightfield(Arc::new(surface)))
+		}
 		ColliderData::Box {
 			half_extents,
 			offset,
@@ -108,7 +120,11 @@ pub(super) fn contact_geometry(
 	a: &WorldCollider<'_>,
 	b: &WorldCollider<'_>,
 ) -> Option<(Vec3, f32)> {
-	match (a.shape, b.shape) {
+	match (a.shape.clone(), b.shape.clone()) {
+		(Shape::ParticleSurface(_), _) | (_, Shape::ParticleSurface(_)) => None,
+		(Shape::Heightfield(_),Shape::Heightfield(_))=>None,
+		(_,Shape::Heightfield(field))=>field.overlap(a.bounds),
+		(Shape::Heightfield(field),_)=>field.overlap(b.bounds).map(|(n,d)|(-n,d)),
 		(Shape::Box, Shape::Box) => box_box(a.bounds, b.bounds),
 		(
 			Shape::Sphere {
@@ -203,6 +219,8 @@ pub(super) fn translated<'a>(
 		(Vec3::from_array(collider.bounds.max()) + delta).to_array(),
 	)?;
 	let shape = match collider.shape {
+		Shape::ParticleSurface(_) => return Err("Move a particle surface through its authored transform".into()),
+		Shape::Heightfield(_) => return Err("Baked terrain is static; change its authored transform to move it".into()),
 		Shape::Box => Shape::Box,
 		Shape::Sphere { center, radius } => Shape::Sphere {
 			center: center + delta,
@@ -223,6 +241,12 @@ pub(super) fn sweep_hit(
 	obstacle: &WorldCollider<'_>,
 	delta: Vec3,
 ) -> Result<Option<(f64, Vec3)>, String> {
+	if matches!(start.shape, Shape::ParticleSurface(_)) || matches!(obstacle.shape, Shape::ParticleSurface(_)) {
+		return Ok(None);
+	}
+	if let Shape::Heightfield(field)=&obstacle.shape {
+		return Ok(field.sweep(TerrainSurface::foot(start.bounds).as_dvec3(),delta.as_dvec3(),0.));
+	}
 	if let Some((normal, penetration)) = contact_geometry(start, obstacle) {
 		if !normal.is_finite() || !penetration.is_finite() {
 			return Err("Collision contact exceeds finite limits".into());
@@ -230,7 +254,7 @@ pub(super) fn sweep_hit(
 		return Ok((motion_dot(delta, normal) > 0.0).then_some((0.0, normal)));
 	}
 	if bounds_overlap(start.bounds, obstacle.bounds) {
-		let normal = match (start.shape, obstacle.shape) {
+		let normal = match (start.shape.clone(), obstacle.shape.clone()) {
 			(Shape::Sphere { center: a, .. }, Shape::Sphere { center: b, .. }) => {
 				direction_and_distance(a, b).0
 			}

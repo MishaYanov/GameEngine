@@ -26,7 +26,7 @@
                     <p class="binding" [title]="component.data.model_path">{{ modelLabel(component.data.model_path, component.data.asset_id) }}</p>
                 }
                 @case ('collider') {
-                    <p class="binding">{{ component.data.collider.kind === 'box' ? 'Box' : 'Sphere' }} shape</p>
+                    <p class="binding">{{ colliderLabels[component.data.collider.kind] }}</p>
                 }
                 @case ('character_controller') {
                     <p class="binding">Jump action: {{ component.data.settings.jump_action }}</p>
@@ -153,6 +153,7 @@
                     <editor-particle-sprite-picker [assetId]="draft().particle.sprite_asset_id"
                                                    [disabled]="!available()"
                                                    (picked)="fields.particle.sprite_asset_id().value.set($event)"/>
+                    <editor-particle-collision-fields [fields]="fields.particle.physics"/>
                     <label class="check"><input [formField]="fields.particle.linger_on_despawn" type="checkbox"/>Keep
                         trail after despawn</label>
                     <label>
@@ -355,6 +356,7 @@
 				@case ('collider') {
 					<editor-collider-inspector
 						[collider]="collider()"
+                        [bakeMeshKey]="terrainMeshKey()"
 						[editable]="available()"
 						[contextKey]="contextKey() + ':' + draft().id"
 						(colliderChanged)="changeCollider($event)"

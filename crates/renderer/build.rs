@@ -8,6 +8,7 @@ fn main() {
 	println!("cargo:rerun-if-changed=shaders/triangle.vert");
 	println!("cargo:rerun-if-changed=shaders/triangle.frag");
 	println!("cargo:rerun-if-changed=shaders/normal-map.glsl");
+	println!("cargo:rerun-if-changed=shaders/wet-surface.glsl");
 
 	compile_shader("shaders/triangle.vert", "triangle.vert.spv", &[]);
 

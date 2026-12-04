@@ -1,5 +1,6 @@
 use engine_core::game_camera::{
-	CameraComponent, CameraRig, FollowCameraSettings, OrbitCameraSettings,
+	CameraComponent, CameraRig, FirstPersonCameraSettings, FollowCameraSettings,
+	OrbitCameraSettings,
 };
 use std::{
 	cell::{Ref, RefCell},
@@ -115,6 +116,7 @@ pub struct EntitySnapshot {
 	bindings: BTreeMap<String, EntityKey>,
 	follow_target_settings: Option<Box<FollowCameraSettings>>,
 	orbit_target_settings: Option<Box<OrbitCameraSettings>>,
+	first_person_target_settings: Option<Box<FirstPersonCameraSettings>>,
 	camera_rig_targets: Vec<(EntityKey, CameraRig)>,
 	was_game_camera: bool,
 	was_active_sky: bool,
@@ -151,6 +153,7 @@ pub struct Scene {
 	light_objects: BTreeSet<EntityId>,
 	camera_follow: Option<FollowCameraSettings>,
 	camera_orbit: Option<OrbitCameraSettings>,
+	camera_first_person: Option<FirstPersonCameraSettings>,
 	default_game_camera: Option<EntityKey>,
 	id_indices: HashMap<EntityId, usize>,
 	key_ids: HashMap<EntityKey, EntityId>,
@@ -222,6 +225,7 @@ impl Scene {
 		follow: Option<engine_core::game_camera::FollowCameraSettings>,
 	) {
 		if follow.is_some() {
+			self.camera_first_person = None;
 			self.camera_orbit = None;
 		}
 		self.camera_follow = follow;
@@ -235,9 +239,21 @@ impl Scene {
 		orbit: Option<engine_core::game_camera::OrbitCameraSettings>,
 	) {
 		if orbit.is_some() {
+			self.camera_first_person = None;
 			self.camera_follow = None;
 		}
 		self.camera_orbit = orbit;
+		self.update_game_camera_rig();
+	}
+	pub fn camera_first_person(&self) -> Option<&FirstPersonCameraSettings> {
+		self.camera_first_person.as_ref()
+	}
+	pub fn set_camera_first_person(&mut self, settings: Option<FirstPersonCameraSettings>) {
+		if settings.is_some() {
+			self.camera_follow = None;
+			self.camera_orbit = None;
+		}
+		self.camera_first_person = settings;
 		self.update_game_camera_rig();
 	}
 	fn update_game_camera_rig(&mut self) {
@@ -251,6 +267,8 @@ impl Scene {
 				CameraRig::Follow(follow.clone())
 			} else if let Some(orbit) = &self.camera_orbit {
 				CameraRig::Orbit(orbit.clone())
+			} else if let Some(settings) = &self.camera_first_person {
+				CameraRig::FirstPerson(settings.clone())
 			} else {
 				CameraRig::Fixed
 			};
@@ -263,6 +281,7 @@ impl Scene {
 	) {
 		self.camera_follow.clone_from(&camera.follow);
 		self.camera_orbit.clone_from(&camera.orbit);
+		self.camera_first_person.clone_from(&camera.first_person);
 		self.default_game_camera.clone_from(default);
 	}
 	pub(crate) fn retain_entity(&self, id: EntityId) -> Result<RetainedEntity, String> {
@@ -295,6 +314,7 @@ impl Scene {
 			&& self.default_game_camera == data.default_game_camera
 			&& self.camera_follow == data.camera.follow
 			&& self.camera_orbit == data.camera.orbit
+			&& self.camera_first_person == data.camera.first_person
 			&& self.entries.len() == data.entities.len()
 			&& self
 				.entries
@@ -354,6 +374,12 @@ impl Scene {
 				.key
 				.as_ref()
 				.and_then(|key| self.organization.root_membership.get(key).cloned()),
+			first_person_target_settings: self
+				.camera_first_person
+				.as_ref()
+				.filter(|rig| Some(&rig.target) == entry.key.as_ref())
+				.cloned()
+				.map(Box::new),
 			orbit_target_settings: self
 				.camera_orbit
 				.as_ref()
@@ -425,8 +451,12 @@ impl Scene {
 				));
 			}
 		}
-		if (snapshot.orbit_target_settings.is_some() || snapshot.follow_target_settings.is_some())
-			&& (self.camera_orbit.is_some() || self.camera_follow.is_some())
+		if (snapshot.orbit_target_settings.is_some()
+			|| snapshot.follow_target_settings.is_some()
+			|| snapshot.first_person_target_settings.is_some())
+			&& (self.camera_orbit.is_some()
+				|| self.camera_follow.is_some()
+				|| self.camera_first_person.is_some())
 		{
 			return Err("Cannot restore camera target: another camera rig is configured".into());
 		}
@@ -483,6 +513,9 @@ impl Scene {
 		}
 		*self.world_cache.get_mut() = None;
 		self.bindings.extend(snapshot.bindings.clone());
+		if let Some(settings) = snapshot.first_person_target_settings.as_deref() {
+			self.camera_first_person = Some(settings.clone());
+		}
 		if let Some(orbit) = snapshot.orbit_target_settings.as_deref() {
 			self.camera_orbit = Some(orbit.clone());
 		}
@@ -658,6 +691,13 @@ impl Scene {
 			self.bindings.retain(|_, target| target != key);
 			self.organization.root_membership.remove(key);
 			if self
+				.camera_first_person
+				.as_ref()
+				.is_some_and(|rig| &rig.target == key)
+			{
+				self.camera_first_person = None;
+			}
+			if self
 				.camera_orbit
 				.as_ref()
 				.is_some_and(|orbit| &orbit.target == key)
@@ -760,6 +800,7 @@ impl Scene {
 			camera: CameraData {
 				follow: self.camera_follow.clone(),
 				orbit: self.camera_orbit.clone(),
+				first_person: self.camera_first_person.clone(),
 				position: camera.position,
 				yaw: camera.yaw,
 				pitch: camera.pitch,

@@ -264,6 +264,7 @@ fn orbit_document() -> Arc<SceneData> {
 		)],
 		camera: CameraData {
 			follow: None,
+			first_person: None,
 			orbit: Some(settings),
 			position: template.position,
 			yaw: template.yaw,
@@ -391,7 +392,7 @@ fn lifecycle_removal_clears_input_freezes_pose_and_never_rebinds() {
 	};
 	assert!(
 		!controller
-			.step(&world, &lifecycle, 1.0 / 60.0, yaw, 1, |_, _, p, f, d| {
+			.step(&world, &lifecycle, 1.0 / 60.0, yaw, 1, false, |_, _, p, f, d| {
 				clear_room(p, f, d)
 			})
 			.unwrap()
@@ -410,6 +411,7 @@ fn lifecycle_removal_clears_input_freezes_pose_and_never_rebinds() {
 				1.0 / 60.0,
 				yaw,
 				2,
+				false,
 				|_, _, _, _, _| panic!("lost target must skip probe")
 			)
 			.unwrap()
@@ -426,6 +428,7 @@ fn lifecycle_removal_clears_input_freezes_pose_and_never_rebinds() {
 				1.0 / 60.0,
 				yaw,
 				3,
+				false,
 				|_, _, _, _, _| panic!("lost target must skip probe")
 			)
 			.unwrap()

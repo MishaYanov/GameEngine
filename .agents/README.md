@@ -5,7 +5,7 @@ Open Codex at the repository root to use the project skills and custom subagents
 | Location                                                                                   | Purpose                                                             |
 |--------------------------------------------------------------------------------------------|---------------------------------------------------------------------|
 | [Root instructions](../AGENTS.md)                                                          | Project entry point and documentation maintenance                   |
-| [Editor instructions](../apps/editor/AGENTS.md)                                            | Angular, TypeScript, and accessibility rules                        |
+| [Editor rules](rules/angular-typescript.md)                                               | Angular, TypeScript, and accessibility guidance                     |
 | [Project workflow](rules/project.md)                                                       | Source map, development commands, and verification                  |
 | [Coordination rules](rules/coordination.md)                                                | Delegation, integration, and handoffs across chats and contributors |
 | [Project status](../project-status/README.md)                                              | Current baseline, open verification, and task notes                 |
@@ -45,11 +45,13 @@ and include the upstream MIT license.
 | [verification](../.codex/agents/verification.toml)                   | Run acceptance checks and report the evidence                                |
 | [performance](../.codex/agents/performance.toml)                     | Measure performance and verify targeted optimizations                        |
 | [security_review](../.codex/agents/security-review.toml)             | Defensive review of trust, data, and release boundaries                      |
+| [blender_mcp](../.codex/agents/blender-mcp.toml)                       | Live Blender scene editing, previews, and asset exports                       |
 
 ## Maintenance
 
-Keep project-wide workflow guidance in `rules/`, skills in `skills/`, and each Codex subagent in its own
-`.codex/agents/*.toml` file. Update the root or editor `AGENTS.md` for rules owned by those entry points.
+Keep shared guidance in `rules/` and reusable workflows in `skills/`. Each `.codex/agents/*.toml` file defines
+a subagent role and refers to the shared guidance it uses. The editor's `AGENTS.md` and `CLAUDE.md` both point
+to [the same editor rules](rules/angular-typescript.md).
 
 Validate a changed skill from the repository root with
 `python .agents/skills/skill-creator/scripts/quick_validate.py .agents/skills/<skill-name>`.

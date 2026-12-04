@@ -11,7 +11,7 @@ const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<'
 const guideGroups = [
   ['Start here', ['docs/main.md', 'docs/usage.md', 'docs/windows-editor-quickstart.md']],
   ['Editor workflows', ['docs/editor-workspace.md', 'docs/authoring-objects.md', 'docs/game-ui-and-object-ids.md', 'docs/viewport-implementation.md',
-    'docs/editor-flow.md', 'docs/scene-editing.md', 'docs/project-lifecycle.md', 'docs/scene-persistence.md']],
+    'docs/editor-flow.md', 'docs/scene-editing.md', 'docs/project-lifecycle.md', 'docs/scene-persistence.md', 'docs/editor-mcp-clients.md']],
   ['Engine development', ['docs/architecture.md', 'docs/pipeline.md', 'docs/graphics-and-assets.md',
     'docs/timing-input-camera.md', 'docs/performance-baseline.md', 'docs/testing.md']],
   ['Applications', ['docs/apps/editor/README.md', 'docs/apps/editor-host/README.md',

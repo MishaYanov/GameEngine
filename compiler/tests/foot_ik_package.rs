@@ -217,6 +217,7 @@ fn scene_with_step(settings: AnimatorSettings, model: &AssetId) -> SceneData {
 		],
 		camera: CameraData {
 			follow: None,
+			first_person: None,
 			orbit: None,
 			position: camera.position,
 			yaw: camera.yaw,

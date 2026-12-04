@@ -44,6 +44,7 @@ impl Fixture {
 			camera: runtime::scene_data::CameraData {
 				follow: None,
 				orbit: None,
+				first_person: None,
 				position: camera.position,
 				yaw: camera.yaw,
 				pitch: camera.pitch,
@@ -102,6 +103,53 @@ fn orbit_camera_for_preview(scene: &SceneData) -> runtime::scene_data::CameraDat
 		obstruction_mask: 1,
 	});
 	camera
+}
+
+#[test]
+fn first_person_preview_turns_at_the_eye_and_leaves_scene_history_untouched() {
+	use runtime::camera_input::CameraIntent;
+	let fixture = Fixture::new();
+	let scene = fixture.document(1);
+	let (mut workspace, _) = open_workspace(&fixture, &scene);
+	let mut camera = scene.camera.clone();
+	camera.first_person = Some(
+		serde_json::from_value(serde_json::json!({
+			"target": scene.entities[0].key.as_str(), "eye_offset": [0.0, 0.72, 0.0],
+			"initial_yaw": 0.0, "initial_pitch": 0.0, "min_pitch": -1.4, "max_pitch": 1.4,
+			"step_smoothing_seconds": 0.12, "bob_height": 0.0, "bob_sway": 0.0, "stride_length": 1.65
+		}))
+		.unwrap(),
+	);
+	let revision = workspace.backend.session().revision();
+	let scene_id = workspace.backend.session().active_scene_id().clone();
+	let opened = workspace
+		.open_camera_preview(camera, revision, workspace.generation, scene_id.as_str())
+		.unwrap();
+	assert_eq!(serde_json::to_value(opened.mode).unwrap(), "first_person");
+	assert_eq!(opened.required_probe_radius, 0.0);
+	let origin = workspace.active_camera_preview().unwrap().position;
+	let turn = CameraIntent {
+		yaw_delta: 0.3,
+		pitch_delta: -0.1,
+		log_distance_delta: 0.5,
+	};
+	let next = workspace
+		.sample_camera_preview(&opened.token, 1, turn)
+		.unwrap();
+	assert_eq!(
+		(next.sample, next.effective_distance, next.target_lost),
+		(1, 0.0, false)
+	);
+	let pose = workspace.active_camera_preview().unwrap();
+	assert_eq!(pose.position, origin);
+	assert!((pose.yaw - 0.3).abs() < 1.0e-5);
+	assert!((pose.pitch + 0.1).abs() < 1.0e-5);
+	assert!(
+		workspace
+			.sample_camera_preview(&opened.token, 1, turn)
+			.is_err()
+	);
+	assert_eq!(workspace.backend.session().revision(), revision);
 }
 
 #[test]

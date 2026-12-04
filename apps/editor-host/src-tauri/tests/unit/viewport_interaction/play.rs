@@ -148,6 +148,58 @@ fn play_mode_locks_authored_transforms_placement_and_delete() {
 }
 
 #[test]
+fn first_person_game_view_captures_look_and_ignores_wheel_input() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut document = (*workspace.backend.session().authored_document()).clone();
+	document.camera.first_person =
+		Some(serde_json::from_value(serde_json::json!({ "target": "entity-0" })).unwrap());
+	workspace.backend.replace_document(document).unwrap();
+	let mut viewport = controller(&mut workspace);
+	focus_keyboard(&mut viewport, &mut workspace);
+	viewport.settings.view = ViewportView::Game;
+	command(&mut workspace, Command::StartPlay);
+	viewport.sync(&mut workspace).unwrap();
+	let (capture, ()) = GameCameraCapture::acquire(&viewport, &workspace, true, || Ok(()))
+		.unwrap()
+		.unwrap();
+	capture
+		.submit(
+			&mut workspace,
+			CameraIntent {
+				yaw_delta: 0.23,
+				pitch_delta: -0.1,
+				log_distance_delta: 0.3,
+			},
+		)
+		.unwrap();
+	workspace.backend.tick(1.0 / 60.0).unwrap();
+	let state = workspace.backend.session().first_person_state().unwrap();
+	assert!((state.yaw - 0.23).abs() < 1e-6);
+	assert!((state.pitch + 0.1).abs() < 1e-6);
+	capture
+		.submit(
+			&mut workspace,
+			CameraIntent {
+				yaw_delta: 0.4,
+				..CameraIntent::default()
+			},
+		)
+		.unwrap();
+	capture.release(&mut viewport, Some(&mut workspace));
+	workspace.backend.tick(1.0 / 60.0).unwrap();
+	assert!(
+		(workspace
+			.backend
+			.session()
+			.first_person_state()
+			.unwrap()
+			.yaw - 0.23)
+			.abs() < 1e-6
+	);
+}
+
+#[test]
 fn game_camera_capture_requires_focused_orbit_and_expires_across_pause_or_replacement() {
 	let fixture = Fixture::new(1);
 	let mut workspace = fixture.open();

@@ -143,6 +143,8 @@ user.GetAncestor.restype = W.HWND
 user.SetForegroundWindow.argtypes = (W.HWND,)
 user.SetForegroundWindow.restype = W.BOOL
 user.GetGUIThreadInfo.argtypes = (W.DWORD, C.POINTER(GuiThreadInfo))
+user.MapVirtualKeyW.argtypes = (W.UINT, W.UINT)
+user.MapVirtualKeyW.restype = W.UINT
 user.GetClassNameW.argtypes = (W.HWND, W.LPWSTR, C.c_int)
 user.IsWindowVisible.argtypes = (W.HWND,)
 user.GetMenuBarInfo.argtypes = (W.HWND, W.LONG, W.LONG, C.POINTER(MenuBarInfo))
@@ -176,6 +178,21 @@ def forward_route_key(pressed):
         raise C.WinError(C.get_last_error())
 
 
+def transform_tool_key(key):
+    scans = {0x45: 0x12, 0x52: 0x13}  # Scene shortcuts E and R.
+    if key not in scans:
+        raise ValueError('Expected the Rotate or Scale shortcut')
+    info = GuiThreadInfo(size=C.sizeof(GuiThreadInfo))
+    if (not belongs_to_test(user.GetForegroundWindow()) or
+            not user.GetGUIThreadInfo(0, C.byref(info)) or
+            info.focus != target or not belongs_to_test(target)):
+        raise RuntimeError('The disposable Scene viewport must retain keyboard focus')
+    flags = 1 | (scans[key] << 16)
+    for message, transition in ((0x0100, 0), (0x0101, 3 << 30)):
+        if not user.PostMessageW(target, message, key, flags | transition):
+            raise C.WinError(C.get_last_error())
+
+
 def visible_editor_menus():
     menus = []
     if not belongs_to_test(user.GetForegroundWindow()):
@@ -202,34 +219,44 @@ def send_menu_keys(keys):
     for code in keys:
         if not visible_editor_menus():
             raise RuntimeError('The disposable Editor no longer owns the foreground popup')
-        events = (Input * 2)(
-            Input(1, InputData(key=KeyInput(code, 0, 0, 0, 0))),
-            Input(1, InputData(key=KeyInput(code, 0, 2, 0, 0))),
-        )
-        if user.SendInput(len(events), events, C.sizeof(Input)) != len(events):
-            raise C.WinError(C.get_last_error())
+        info = GuiThreadInfo(size=C.sizeof(GuiThreadInfo))
+        if not user.GetGUIThreadInfo(0, C.byref(info)) or not belongs_to_test(info.menu_owner):
+            raise RuntimeError('The popup owner no longer belongs to the disposable Editor')
+        # Feed the owned UI thread's menu loop without sending global keyboard input.
+        scan = user.MapVirtualKeyW(code, 4)  # MAPVK_VK_TO_VSC_EX
+        flags = 1 | ((scan & 0xFF) << 16) | ((scan > 0xFF) << 24)
+        for message, transition in ((0x0100, 0), (0x0101, 3 << 30)):
+            if not user.PostMessageW(info.menu_owner, message, code, flags | transition):
+                raise C.WinError(C.get_last_error())
         time.sleep(.045)
 
 
-def menu_select(label, key):
+def menu_select(label):
     by_position = 0x400
     disabled_flags = 0x3
+    highlighted_flag = 0x80
     matching = []
     for _, menu in visible_editor_menus():
         rows = []
+        highlighted = None
         for index in range(user.GetMenuItemCount(menu)):
-            if user.GetMenuState(menu, index, by_position) & disabled_flags:
+            state = user.GetMenuState(menu, index, by_position)
+            if state & disabled_flags:
                 continue
             name = C.create_unicode_buffer(256)
             user.GetMenuStringW(menu, index, name, len(name), by_position)
             if name.value:
+                if state & highlighted_flag:
+                    highlighted = len(rows)
                 rows.append(name.value)
         if label in rows:
-            matching.append(rows.index(label))
+            index = rows.index(label)
+            matching.append(index + 1 if highlighted is None else (index - highlighted) % len(rows))
     if len(matching) != 1:
         raise RuntimeError(f'Expected one owned popup row with label {label!r}, found {len(matching)}')
-    # Home selects the first enabled row and Down skips separators and disabled rows.
-    send_menu_keys([0x24] + [0x28] * matching[0] + [key])
+    # Down moves from the current highlight and skips separators and disabled rows.
+    # Enter opens a submenu or activates a command.
+    send_menu_keys([0x28] * matching[0] + [0x0D])
 
 
 # Device state is needed for the one-time sample when focus transfers to the child.
@@ -237,8 +264,6 @@ def hold_forward_and_shift(x, y):
     if not foreground_before or not belongs_to_test(foreground_before):
         raise RuntimeError('Physical flight test requires the disposable Editor in the foreground')
 
-    user.MapVirtualKeyW.argtypes = (W.UINT, W.UINT)
-    user.MapVirtualKeyW.restype = W.UINT
     user.GetAsyncKeyState.argtypes = (C.c_int,)
     user.GetAsyncKeyState.restype = C.c_short
     scans = (0x11, 0x2A)  # Physical W and left Shift.
@@ -309,6 +334,10 @@ elif ACTION == 'player-route-focus':
         raise RuntimeError('The disposable Player must be in the foreground')
 elif ACTION in ('route-down', 'route-up', 'player-route-down', 'player-route-up'):
     forward_route_key(ACTION.endswith('-down'))
+elif ACTION == 'transform-tool':
+    if len(ARGUMENTS) != 1:
+        raise ValueError('Expected one Scene transform shortcut')
+    transform_tool_key(ARGUMENTS[0])
 elif ACTION == 'player-route-close':
     if not belongs_to_test(target):
         raise RuntimeError('The Player route window changed')
@@ -321,9 +350,11 @@ elif ACTION == 'region-info':
 elif ACTION == 'menu-info':
     menu_windows = [menu_window for menu_window, _ in visible_editor_menus()]
 elif ACTION == 'menu-open-create':
-    menu_select('Create Object', 0x27)
+    menu_select('Create Object')
 elif ACTION == 'menu-pick-cube':
-    menu_select('Cube', 0x0D)
+    menu_select('Cube')
+elif ACTION == 'menu-escape':
+    send_menu_keys([0x1B])
 elif ACTION == 'flight-held-keys':
     if len(ARGUMENTS) != 2:
         raise ValueError('Expected the client coordinates for flight capture')

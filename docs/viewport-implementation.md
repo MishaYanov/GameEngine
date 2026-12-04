@@ -209,8 +209,9 @@ It remains usable when zoom changes rather than becoming tiny in the distance.
 Hit tolerances are expressed in physical pixels after the current DPI conversion.
 The visible line width is independent of Vulkan's optional wide-line feature.
 
-World uses world-aligned handle axes.
-Local derives its basis from the active selected object's world orientation.
+World uses world-aligned handle axes for Move, Rotate, and group Scale.
+Local uses the active selected object's world orientation for those tools.
+With a single object selected, Scale follows the object's authored axes in either setting.
 Pivot uses the active object's pivot.
 Center uses selected available bounds, with a pivot fallback when no bounds exist.
 The active object follows the session's selection order.
@@ -225,7 +226,8 @@ This preserves existing local rotation and scale, including cases whose composed
 world matrix contains shear.
 A zero-scale/singular parent cannot be inverted; the operation reports an error.
 
-Rotate and Scale construct a world-space group operation around the chosen pivot.
+Single-object Scale updates the authored local scale and keeps the chosen point fixed.
+Rotate and group Scale construct a world-space operation around the chosen pivot.
 The current scene format stores translation, Euler rotation, and scale rather
 than arbitrary affine matrices. A result requiring unrepresentable shear is
 rejected and cancelled instead of silently changing the object's pose.

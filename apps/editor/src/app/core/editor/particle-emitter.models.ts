@@ -18,6 +18,41 @@ export interface ParticleEmitterSettings {
     readonly seed: number;
     readonly sprite_asset_id?: string;
     readonly linger_on_despawn?: boolean;
+    readonly pool_capacity?: number;
+    readonly collision?: {readonly layers: number; readonly mask: number; readonly require_open_sky: boolean};
+}
+
+export interface ParticleCollisionDraft {
+    pooled: boolean;
+    capacity: string;
+    collides: boolean;
+    layers: string;
+    mask: string;
+    sky: boolean;
+}
+
+export function particleCollisionDraft(settings: ParticleEmitterSettings): ParticleCollisionDraft {
+    return {
+        pooled: settings.pool_capacity !== undefined, capacity: String(settings.pool_capacity ?? 128),
+        collides: settings.collision !== undefined, layers: String(settings.collision?.layers ?? 1),
+        mask: String(settings.collision?.mask ?? 0xffffffff), sky: settings.collision?.require_open_sky ?? false,
+    };
+}
+
+function uint(value: unknown, min: number, max: number): boolean {
+    return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+export function particleCollisionSettings(draft: ParticleCollisionDraft): Pick<ParticleEmitterSettings, 'pool_capacity' | 'collision'> | null {
+    const capacity = Number(draft.capacity);
+    const layers = Number(draft.layers);
+    const mask = Number(draft.mask);
+    if (draft.pooled && (!draft.capacity.trim() || !uint(capacity, 1, 192))) return null;
+    if (draft.collides && (!draft.layers.trim() || !draft.mask.trim() || !uint(layers, 0, 0xffffffff) || !uint(mask, 0, 0xffffffff))) return null;
+    return {
+        ...(draft.pooled ? {pool_capacity: capacity} : {}),
+        ...(draft.collides ? {collision: {layers, mask, require_open_sky: draft.sky}} : {}),
+    };
 }
 
 export interface ParticleEmitterComponent {
@@ -106,9 +141,14 @@ export type ParticleNumberKey = typeof PARTICLE_NUMBER_FIELDS[number]['key'];
 export function validParticleEmitterSettings(value: unknown): value is ParticleEmitterSettings {
     if (!isRecord(value) || Object.keys(value).some(key => key !== 'color' &&
         key !== 'sprite_asset_id' && key !== 'linger_on_despawn' && key !== 'spawn_radius' &&
-        key !== 'simulation_space' && key !== 'emission_direction' &&
+        key !== 'simulation_space' && key !== 'emission_direction' && key !== 'pool_capacity' && key !== 'collision' &&
         !PARTICLE_NUMBER_FIELDS.some(field => field.key === key))) return false;
     const color = value['color'];
+    const collision = value['collision'];
+    if (value['pool_capacity'] !== undefined && !uint(value['pool_capacity'], 1, 192)) return false;
+    if (collision !== undefined && (!isRecord(collision) || Object.keys(collision).length !== 3 ||
+        !uint(collision['layers'], 0, 0xffffffff) || !uint(collision['mask'], 0, 0xffffffff) ||
+        typeof collision['require_open_sky'] !== 'boolean')) return false;
     return PARTICLE_NUMBER_FIELDS.every(({key, min, max}) => {
         const field = value[key];
         return key === 'seed'

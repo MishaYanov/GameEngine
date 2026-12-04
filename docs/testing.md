@@ -22,11 +22,13 @@ cargo test --locked --offline -p runtime --test editor_session_api
 cargo test --locked --offline -p app --lib commands::project
 npm.cmd --prefix apps/editor test -- --watch=false
 npm.cmd --prefix apps/editor run check:production
+python -B -m unittest tests.test_launcher tests.test_launcher_processes -v
 ```
 
 Editor tests exercise Angular controls and their native command contracts with an injected or mocked transport.
 Core and Runtime tests exercise scene validation, history, picking and shared gameplay. The production check
-verifies that the web assets compile within the editor's bundle budgets.
+verifies that the web assets compile within the editor's bundle budgets. Launcher tests cover command mappings,
+dependency and port checks, and Windows process ownership. They use mocks and short-lived child processes.
 
 ## Headless replay
 
@@ -64,7 +66,7 @@ Run the native aggregate on a Windows development machine with Vulkan available.
 python test_all.py --native
 ```
 
-This adds native initialization, prepared project compilation and hidden Vulkan examples. Use the
+This adds native initialization, prepared project compilation, hidden Vulkan rendering and scene save/reload. Use the
 [Windows quickstart](windows-editor-quickstart.md) to build and install the Editor on a Windows test
 machine. Exercise New, Open, Edit, Save, Play, Stop and Export Game…. Launch the exported Player from a
 separate working directory and check focus, physical input, displayed frames, audio and termination.

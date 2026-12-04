@@ -8,6 +8,8 @@ mod motion;
 mod player_authoring;
 #[path = "character_controller_api/possession.rs"]
 mod possession;
+#[path = "character_controller_api/terrain.rs"]
+mod terrain;
 mod support;
 use engine_core::{
 	Key,

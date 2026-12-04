@@ -110,6 +110,8 @@ impl GameApp {
 		let Some([width, height]) = renderer.prepare()? else {
 			return Ok(renderer::DrawStatus::Suspended);
 		};
+		let weather = self.editor.surface_weather();
+		renderer.set_surface_weather(weather.elapsed_seconds, weather.rain_intensity);
 		let game_rect = if self.standalone_runtime || self.editor.is_playing() {
 			Some(
 				GameContentRect::fit(width, height)

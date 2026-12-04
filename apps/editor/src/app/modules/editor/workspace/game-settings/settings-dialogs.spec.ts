@@ -129,6 +129,22 @@ describe('game camera settings', () => {
         };
     }
 
+    it('applies first-person stair and stride settings through the Game Camera dialog', async () => {
+        const panel = await setup();
+        await panel.change('Mode', 'first_person');
+        await panel.change('Stair smoothing', '0.11');
+        await panel.change('Vertical head movement', '0.018');
+        await panel.change('Stride length', '2.8');
+        expect(panel.button('Preview First Person')).toBeTruthy();
+        panel.button('Apply Game Camera').click();
+        await panel.fixture.whenStable();
+        const rig = panel.current().document.camera.first_person;
+        expect(rig?.target).toBe('player');
+        expect(rig?.bob_height).toBeCloseTo(0.018);
+        expect(rig?.stride_length).toBeCloseTo(2.8);
+        expect(rig?.step_smoothing_seconds).toBeCloseTo(0.11);
+    });
+
     it('applies Follow once using the latest unrelated revision and preserves the pose', async () => {
         const panel = await setup();
         await panel.change('Mode', 'follow');

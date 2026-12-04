@@ -2,23 +2,27 @@
     <section aria-label="Camera preview controls" class="camera-preview-controls"
              (keydown.escape)="selectedPreview?.close()">
         @let selected = selectedPreview?.active();
-        <strong>{{ selected ? 'Previewing ' + selected.name : 'Orbit camera preview' }}</strong>
+        <strong>{{ selected ? 'Previewing ' + selected.name : draft().mode === 'first_person' ? 'First-person camera preview' : 'Orbit camera preview' }}</strong>
         @if (editor.cameraPreview.state(); as preview) {
           @if (preview.mode === 'fixed' || preview.mode === 'follow') {
             <span role="status">{{ preview.mode === 'fixed' ? 'Fixed camera view' : 'Follow camera view' }}</span>
           } @else {
-            <span role="status">Arm {{ preview.effective_distance | number:'1.0-3' }} m
+            @if (preview.mode !== 'first_person') {
+              <span role="status">Arm {{ preview.effective_distance | number:'1.0-3' }} m
                 @if (preview.blocker; as blocker) {
                     · Blocked by {{ blocker }}
                 }
-            </span>
+              </span>
+            }
             <button (click)="sample(-15, 0, 1)" type="button">Turn left</button>
             <button (click)="sample(15, 0, 1)" type="button">Turn right</button>
             <button (click)="sample(0, 10, 1)" type="button">Tilt up</button>
             <button (click)="sample(0, -10, 1)" type="button">Tilt down</button>
-            <button (click)="sample(0, 0, 0.8)" type="button">Zoom in</button>
-            <button (click)="sample(0, 0, 1.25)" type="button">Zoom out</button>
-            <button (click)="sample(0, 0, 1)" type="button">Advance one step</button>
+            @if (preview.mode !== 'first_person') {
+                <button (click)="sample(0, 0, 0.8)" type="button">Zoom in</button>
+                <button (click)="sample(0, 0, 1.25)" type="button">Zoom out</button>
+                <button (click)="sample(0, 0, 1)" type="button">Advance one step</button>
+            }
           }
         } @else if (!editor.cameraPreview.error()) {
             <span role="status">Preparing preview…</span>
@@ -55,9 +59,9 @@
     }
     @if (error(); as failure) { <p class="error" role="alert">{{ failure }}</p> }
     @if (message(); as text) { <p role="status">{{ text }}</p> }
-    @if (draft().mode === 'orbit') {
+    @if (draft().mode === 'orbit' || draft().mode === 'first_person') {
         <button (click)="startPreview()" [disabled]="!available() || !!candidate().error || nativeGeneration() === null"
-                dialog-actions type="button">Preview Orbit
+                dialog-actions type="button">{{ draft().mode === 'orbit' ? 'Preview Orbit' : 'Preview First Person' }}
         </button>
     }
     <button (click)="apply()" [disabled]="!available() || !!candidate().error" dialog-actions type="button">Apply Game

@@ -8,6 +8,7 @@ pub(super) struct Latest {
 	pub(super) attached: bool,
 	pub(super) parent_visible: bool,
 	pub(super) clear_input: bool,
+	pub(super) scene_keyboard_focus: Option<(u64, runtime::scene_catalog::SceneId)>,
 	pub(super) stop: bool,
 	pub(super) wake_queued: bool,
 }
@@ -18,6 +19,7 @@ pub(in crate::viewport) struct Control {
 	pub(super) actions: Mutex<VecDeque<ActionRequest>>,
 	pub(super) asset_changes: Mutex<VecDeque<crate::asset_reimport_gpu::AssetChangeRequest>>,
 	pub(super) keyboard_blurred: AtomicBool,
+	pub(super) pointer_capture_lost: AtomicBool,
 }
 impl Control {
 	pub(in crate::viewport) fn requested_status(
@@ -54,6 +56,7 @@ impl Control {
 				attached: true,
 				parent_visible: true,
 				clear_input: true,
+				scene_keyboard_focus: None,
 				stop: false,
 				wake_queued: false,
 			}),
@@ -61,6 +64,7 @@ impl Control {
 			actions: Mutex::new(VecDeque::new()),
 			asset_changes: Mutex::new(VecDeque::new()),
 			keyboard_blurred: AtomicBool::new(false),
+			pointer_capture_lost: AtomicBool::new(false),
 		})
 	}
 	pub(in crate::viewport) fn request_action(
@@ -158,6 +162,15 @@ impl Control {
 			latest.parent_visible = visible;
 			latest.invalidated = true;
 			latest.clear_input |= !visible;
+		}
+		self.wake();
+	}
+	pub(in crate::viewport) fn restore_scene_keyboard_focus(
+		&self,
+		scene: (u64, runtime::scene_catalog::SceneId),
+	) {
+		if let Ok(mut latest) = self.latest.lock() {
+			latest.scene_keyboard_focus = Some(scene);
 		}
 		self.wake();
 	}

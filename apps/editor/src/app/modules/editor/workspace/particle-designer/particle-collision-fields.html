@@ -1,0 +1,19 @@
+<label><input type="checkbox" [formField]="fields().pooled"> Reuse particle slots</label>
+@if (fields().pooled().value()) {
+    <label>Maximum pooled particles <input type="text" inputmode="numeric" [formField]="fields().capacity"></label>
+    <small>1–192 slots per emitter</small>
+}
+<label><input type="checkbox" [formField]="fields().collides"> Deactivate on collision</label>
+@if (fields().collides().value()) {
+    @for (filter of filters; track filter.key) {
+        <fieldset>
+            <legend>{{ filter.label }}</legend>
+            @for (layer of namedLayers(); track layer.bit) {
+                <label><input #layerBox type="checkbox" [checked]="includes(filter.key, layer.bit)"
+                    (change)="toggle(filter.key, layer.bit, layerBox.checked)"> {{ layer.label }}</label>
+            }
+            <label>Layer bits <input type="text" inputmode="numeric" [formField]="fields()[filter.key]"></label>
+        </fieldset>
+    }
+    <label><input type="checkbox" [formField]="fields().sky"> Spawn only under open sky</label>
+}

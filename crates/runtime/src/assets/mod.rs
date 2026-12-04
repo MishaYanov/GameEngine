@@ -10,8 +10,10 @@ pub mod model;
 mod primitives;
 pub mod project_assets;
 mod scene_import;
+mod terrain_bake;
 mod warm_model;
 
+pub use terrain_bake::bake_terrain_collider;
 pub use warm_model::PreparedModelBatch;
 
 pub use asset_manager::AssetManager;

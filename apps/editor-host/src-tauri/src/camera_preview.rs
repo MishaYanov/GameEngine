@@ -2,7 +2,8 @@
 use crate::editor::EditorWorkspace;
 use runtime::{
 	asset_catalog::AssetId, camera_input::CameraIntent, required_probe_radius,
-	scene_catalog::SceneId, scene_data::CameraData, Camera, EntityKey, FrozenOrbitPreview,
+	scene_catalog::SceneId, scene_data::CameraData, Camera, EntityKey, FrozenFirstPersonPreview,
+	FrozenOrbitPreview,
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ enum CameraPreviewState {
 	Fixed(Camera),
 	Follow(Camera),
 	Orbit(Box<FrozenOrbitPreview>),
+	FirstPerson(Box<FrozenFirstPersonPreview>),
 }
 
 #[derive(Debug, Serialize)]
@@ -31,6 +33,7 @@ pub enum CameraPreviewMode {
 	Fixed,
 	Follow,
 	Orbit,
+	FirstPerson,
 }
 
 #[derive(Debug, Serialize)]
@@ -55,12 +58,14 @@ impl CameraPreviewState {
 			Self::Fixed(_) => CameraPreviewMode::Fixed,
 			Self::Follow(_) => CameraPreviewMode::Follow,
 			Self::Orbit(_) => CameraPreviewMode::Orbit,
+			Self::FirstPerson(_) => CameraPreviewMode::FirstPerson,
 		}
 	}
 	fn pose(&self) -> &Camera {
 		match self {
 			Self::Fixed(camera) | Self::Follow(camera) => camera,
 			Self::Orbit(preview) => preview.pose(),
+			Self::FirstPerson(preview) => preview.pose(),
 		}
 	}
 	fn orbit(&self) -> Option<&FrozenOrbitPreview> {
@@ -68,6 +73,14 @@ impl CameraPreviewState {
 			return None;
 		};
 		Some(preview)
+	}
+
+	fn sample(&self) -> u64 {
+		match self {
+			Self::Fixed(_) | Self::Follow(_) => 0,
+			Self::Orbit(preview) => preview.orbit_state().tick,
+			Self::FirstPerson(preview) => preview.first_person_state().tick,
+		}
 	}
 }
 
@@ -90,10 +103,13 @@ impl CameraPreview {
 			revision: self.revision,
 			camera_key: self.camera_key.clone(),
 			mode: self.state.mode(),
-			sample: orbit.map_or(0, |orbit| orbit.tick),
+			sample: self.state.sample(),
 			required_probe_radius: self.required_radius,
 			effective_distance: orbit.map_or(0.0, |orbit| orbit.effective_distance),
-			target_lost: orbit.is_some_and(|orbit| orbit.target_lost),
+			target_lost: match &self.state {
+				CameraPreviewState::FirstPerson(preview) => preview.first_person_state().target_lost,
+				_ => orbit.is_some_and(|orbit| orbit.target_lost),
+			},
 			blocker: orbit
 				.and_then(|orbit| orbit.obstruction.as_ref())
 				.map(|hit| hit.blocker.clone()),
@@ -110,8 +126,8 @@ impl EditorWorkspace {
 		scene_id: &str,
 	) -> Result<CameraPreviewDto, String> {
 		self.check_camera_preview_context(expected_revision, expected_generation, scene_id)?;
-		if camera.orbit.is_none() {
-			return Err("Select Orbit before previewing a camera draft".into());
+		if camera.orbit.is_none() && camera.first_person.is_none() {
+			return Err("Select Orbit or First Person before previewing a camera draft".into());
 		}
 		self.open_camera_definition(camera, None)
 	}
@@ -176,15 +192,20 @@ impl EditorWorkspace {
 		// A reopened preview always starts at sample zero with a fresh token.
 		let state = if let Some(previous) = self.camera_preview.as_ref().filter(|p| {
 			p.is_current(self)
-				&& p.state
-					.orbit()
-					.is_none_or(|orbit| orbit.orbit_state().tick == 0)
+				&& p.state.sample() == 0
 				&& p.camera_key == camera_key
 				&& p.definition_signature == definition_signature
 		}) {
 			previous.state.clone()
 		} else if let Some(settings) = camera.orbit.clone() {
 			CameraPreviewState::Orbit(Box::new(FrozenOrbitPreview::from_document(
+				session.authored_document(),
+				settings,
+				camera.to_camera(),
+				1.0 / session.project().fixed_hz as f32,
+			)?))
+		} else if let Some(settings) = camera.first_person.clone() {
+			CameraPreviewState::FirstPerson(Box::new(FrozenFirstPersonPreview::from_document(
 				session.authored_document(),
 				settings,
 				camera.to_camera(),
@@ -232,13 +253,14 @@ impl EditorWorkspace {
 		if token != preview.token || next_sample > 9_007_199_254_740_991 {
 			return Err("Camera preview token or sample order is stale".into());
 		}
-		let CameraPreviewState::Orbit(ref mut orbit) = preview.state else {
-			return Err("Only Orbit Camera previews accept camera input".into());
-		};
-		if Some(next_sample) != orbit.orbit_state().tick.checked_add(1) {
+		if Some(next_sample) != preview.state.sample().checked_add(1) {
 			return Err("Camera preview token or sample order is stale".into());
 		}
-		**orbit = orbit.advance(intent)?;
+		match &mut preview.state {
+			CameraPreviewState::Orbit(orbit) => **orbit = orbit.advance(intent)?,
+			CameraPreviewState::FirstPerson(first_person) => **first_person = first_person.advance(intent)?,
+			_ => return Err("This camera preview has no look controls".into()),
+		}
 		Ok(preview.dto())
 	}
 

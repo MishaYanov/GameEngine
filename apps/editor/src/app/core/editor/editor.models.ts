@@ -89,6 +89,20 @@ export interface Camera {
     readonly far: number;
     readonly follow?: FollowCamera | null;
     readonly orbit?: OrbitCamera | null;
+    readonly first_person?: FirstPersonCamera | null;
+}
+
+export interface FirstPersonCamera {
+    readonly target: EntityKey;
+    readonly eye_offset: Vec3;
+    readonly initial_yaw: number;
+    readonly initial_pitch: number;
+    readonly min_pitch: number;
+    readonly max_pitch: number;
+    readonly step_smoothing_seconds: number;
+    readonly bob_height: number;
+    readonly bob_sway: number;
+    readonly stride_length: number;
 }
 
 export interface OrbitCamera {
@@ -120,7 +134,8 @@ export interface CameraComponentSettings {
     readonly rig:
         | {readonly mode: 'fixed'}
         | {readonly mode: 'follow'; readonly settings: FollowCamera}
-        | {readonly mode: 'orbit'; readonly settings: OrbitCamera};
+        | {readonly mode: 'orbit'; readonly settings: OrbitCamera}
+        | {readonly mode: 'first_person'; readonly settings: FirstPersonCamera};
 }
 
 export interface MaterialOverride {
@@ -136,7 +151,22 @@ export interface ColliderInteraction {
 
 export type Collider =
     | { readonly kind: 'box'; readonly half_extents: Vec3; readonly offset: Vec3; readonly interaction?: ColliderInteraction }
-    | { readonly kind: 'sphere'; readonly radius: number; readonly offset: Vec3; readonly interaction?: ColliderInteraction };
+    | { readonly kind: 'sphere'; readonly radius: number; readonly offset: Vec3; readonly interaction?: ColliderInteraction }
+    | TerrainCollider
+    | { readonly kind: 'particle_surface'; readonly vertices: readonly Vec3[]; readonly indices: readonly number[];
+        readonly offset: Vec3; readonly interaction?: ColliderInteraction };
+
+export interface TerrainCollider {
+    readonly kind: 'heightfield';
+    readonly columns: number;
+    readonly rows: number;
+    readonly cell_size: readonly [number, number];
+    readonly heights: readonly number[];
+    readonly diagonals?: readonly number[];
+    readonly max_walkable_slope_degrees: number;
+    readonly offset: Vec3;
+    readonly interaction?: ColliderInteraction;
+}
 
 export interface SceneEntity {
     readonly key: EntityKey;

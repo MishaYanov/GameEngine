@@ -24,6 +24,7 @@ import {SceneEditingService} from '../scene-editing.service';
 import {sceneReferenceOptions} from '../scene-reference-options';
 import {cameraFromDraft, cameraSignature, gameCameraDraft, GameCameraDraft} from './camera-draft';
 import {orbitDraft} from "./orbit-camera";
+import {firstPersonDraft} from './first-person-camera';
 
 @Component({
     selector: 'editor-camera-settings',
@@ -49,6 +50,7 @@ export class CameraSettings {
             look_offset: {x: '0', y: '0', z: '0'}, smoothing: '0.15'
         },
         orbit: orbitDraft(null),
+        first_person: firstPersonDraft(),
     });
     protected readonly fields = form(this.draft);
     protected readonly focusTarget = signal(false);
@@ -106,7 +108,7 @@ export class CameraSettings {
         inject(DestroyRef).onDestroy(() => this.close());
     }
 
-    show(focusTarget = false, expectedMode?: 'follow' | 'orbit'): boolean {
+    show(focusTarget = false, expectedMode?: 'follow' | 'orbit' | 'first_person'): boolean {
         const snapshot = this.editor.snapshot();
         if (!snapshot || !this.available() || expectedMode && !snapshot.document.camera[expectedMode]) return false;
         this.selectedPreview?.close(false);
@@ -141,7 +143,8 @@ export class CameraSettings {
     protected startPreview(): void {
         const snapshot = this.editor.snapshot(), candidate = this.candidate().value;
         const generation = this.nativeGeneration(), context = this.context;
-        if (!snapshot || !candidate?.orbit || !context || generation === null || !this.open() || !this.available()) return;
+        if (!snapshot || !candidate || !(candidate.orbit || candidate.first_person) || !context ||
+            generation === null || !this.open() || !this.available()) return;
         if (context.generation !== this.editor.workspaceGeneration() || context.sceneId !== snapshot.active_scene_id ||
             context.signature !== cameraSignature(snapshot.document.camera)) {
             this.error.set('Camera settings changed. Reopen the dialog to review them.');
@@ -235,7 +238,9 @@ export class CameraSettings {
         const editing = this.editing;
         const context = this.context;
         if (!editing || !context || !this.canRevealTarget()) return;
-        const target = this.draft().mode === 'orbit' ? this.draft().orbit.target : this.draft().follow.target;
+        const draft = this.draft();
+        if (draft.mode === 'fixed') return;
+        const target = draft[draft.mode].target;
         this.pending.set(true);
         this.error.set(null);
         const current = () => this.open() && this.context === context &&

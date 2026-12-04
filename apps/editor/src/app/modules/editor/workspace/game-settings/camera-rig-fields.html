@@ -2,11 +2,33 @@
     <label>Mode
         <select [formField]="fields().mode">
             <option value="fixed">Fixed</option>
+            <option value="first_person">First person (FPS)</option>
             <option value="follow">Follow</option>
             <option value="orbit">Orbit</option>
         </select>
     </label>
-    @if (draft().mode === 'orbit') {
+    @if (draft().mode === 'first_person') {
+        <editor-search-picker (picked)="fields().first_person.target().value.set($event)"
+                              [autofocus]="focusTarget()" [clearable]="true"
+                              [disabled]="disabled()" [options]="targets()" [value]="draft().first_person.target"
+                              data-component-reference-field="target" label="Player target" placeholder="Search entities…"/>
+        <fieldset>
+            <legend>Eye offset from target (m)</legend>
+            <div class="vector">
+                @for (axis of axes; track axis) {
+                    <label>{{ axis.toUpperCase() }}
+                        <input [attr.aria-label]="'Eye offset ' + axis.toUpperCase()" [formField]="fields().first_person.eye[axis]"
+                               inputmode="decimal" type="text"/>
+                    </label>
+                }
+            </div>
+        </fieldset>
+        @for (field of firstPersonNumbers; track field.key) {
+            <label>{{ field.label }}
+                <input [formField]="fields().first_person[field.key]" inputmode="decimal" type="text"/>
+            </label>
+        }
+    } @else if (draft().mode === 'orbit') {
         <editor-search-picker (picked)="fields().orbit.target().value.set($event)"
                               [autofocus]="focusTarget()" [clearable]="true"
                               [disabled]="disabled()" [options]="targets()" [value]="draft().orbit.target"

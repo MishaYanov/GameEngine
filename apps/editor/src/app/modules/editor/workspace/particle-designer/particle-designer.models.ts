@@ -2,6 +2,7 @@ import type {ParticleEmitterSettings} from '../../../../core/editor/editor.model
 import {
     PARTICLE_NUMBER_FIELDS,
     particleMotionDraft,
+    type ParticleCollisionDraft, particleCollisionDraft, particleCollisionSettings,
     type ParticleMotionDraft,
     particleMotionSettings,
     type ParticleNumberKey,
@@ -15,6 +16,7 @@ export type ParticleDraft = Record<ParticleNumberKey | 'color' | 'sprite_asset_i
     linger_on_despawn: boolean;
     spawn: ParticleSpawnDraft;
     motion: ParticleMotionDraft;
+    physics: ParticleCollisionDraft;
 };
 export const PARTICLE_FIELDS = PARTICLE_NUMBER_FIELDS;
 
@@ -65,6 +67,7 @@ export function draftFromSettings(settings: ParticleEmitterSettings): ParticleDr
         linger_on_despawn: settings.linger_on_despawn ?? false,
         spawn: particleSpawnDraft(settings.spawn_radius),
         motion: particleMotionDraft(settings),
+        physics: particleCollisionDraft(settings),
     };
 }
 
@@ -86,7 +89,8 @@ export function settingsFromDraft(
     exactColor: ParticleEmitterSettings['color'],
 ): ParticleEmitterSettings | null {
     const spawnRadius = particleSpawnRadius(draft.spawn);
-    if (spawnRadius === null || PARTICLE_FIELDS.some(field => draftFieldError(draft, field)) ||
+    const physics = particleCollisionSettings(draft.physics);
+    if (!physics || spawnRadius === null || PARTICLE_FIELDS.some(field => draftFieldError(draft, field)) ||
         !/^#[a-f0-9]{6}$/i.test(draft.color)) return null;
     const color = draft.color.toLowerCase();
     const channel = (index: number) => Number.parseInt(color.slice(index, index + 2), 16) / 255;
@@ -101,6 +105,7 @@ export function settingsFromDraft(
         color: color === colorToHex(exactColor) ? exactColor : [channel(1), channel(3), channel(5)],
         ...(spawnRadius ? {spawn_radius: spawnRadius} : {}),
         ...particleMotionSettings(draft.motion),
+        ...physics,
         ...(draft.sprite_asset_id === '' ? {} : {sprite_asset_id: draft.sprite_asset_id}),
         ...(draft.linger_on_despawn ? {linger_on_despawn: true} : {}),
     };
@@ -113,6 +118,8 @@ export function sameParticleSettings(first: ParticleEmitterSettings, second: Par
         (first.spawn_radius ?? 0) === (second.spawn_radius ?? 0) &&
         first.simulation_space === second.simulation_space &&
         (first.emission_direction ?? 'up') === (second.emission_direction ?? 'up') &&
-        first.sprite_asset_id === second.sprite_asset_id &&
+        first.sprite_asset_id === second.sprite_asset_id && first.pool_capacity === second.pool_capacity &&
+        first.collision?.layers === second.collision?.layers && first.collision?.mask === second.collision?.mask &&
+        first.collision?.require_open_sky === second.collision?.require_open_sky &&
         Boolean(first.linger_on_despawn) === Boolean(second.linger_on_despawn);
 }

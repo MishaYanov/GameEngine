@@ -118,6 +118,7 @@ struct Spacing {
 
 pub(super) struct Ground {
 	shapes: Vec<DebugShape>,
+	terrain: HashMap<crate::EntityKey,crate::collision::TerrainSurface>,
 	remaining: usize,
 }
 
@@ -415,6 +416,7 @@ impl Ground {
 	pub(super) fn new(data: &SceneData, draft: &FoliageDraft) -> Result<Self, String> {
 		let mut result = Self {
 			shapes: Vec::new(),
+			terrain: HashMap::new(),
 			remaining: MAX_SURFACE_VISITS,
 		};
 		result.extend(data, draft)?;
@@ -435,6 +437,7 @@ impl Ground {
 				let layer = collider.interaction();
 				entity.collision_enabled
 					&& entity.active
+				&& !matches!(entity.collider, Some(ColliderData::ParticleSurface(_)))
 					&& !layer.sensor
 					&& layer.layers & draft.surface.layers != 0
 					&& entity.foliage_instance.is_none()
@@ -448,6 +451,9 @@ impl Ground {
 				|| axis_distance(draft.center_xz[0], min[0], max[0]) <= draft.radius_metres
 			{
 				if axis_distance(draft.center_xz[1], min[2], max[2]) <= draft.radius_metres {
+					if let ColliderData::Heightfield(grid)=collider {
+						self.terrain.insert(entity.key.clone(),crate::collision::TerrainSurface::new(grid,matrix)?);
+					}
 					self.shapes.push(shape);
 				}
 			}
@@ -475,6 +481,8 @@ impl Ground {
 					return None;
 				}
 				let height = match shape {
+					DebugShape::Heightfield {entity,..} => self.terrain.get(entity)?.height(point[0],point[1])?,
+					DebugShape::ParticleSurface {..} => return None,
 					DebugShape::Box { .. } => max[1],
 					DebugShape::Sphere { center, radius, .. } => {
 						let size =
@@ -500,7 +508,7 @@ fn axis_distance(value: f32, min: f32, max: f32) -> f32 {
 
 fn shape_bounds(shape: &DebugShape) -> ([f32; 3], [f32; 3]) {
 	match shape {
-		DebugShape::Box { min, max, .. } | DebugShape::Sphere { min, max, .. } => (*min, *max),
+		DebugShape::Box { min, max, .. } | DebugShape::Sphere { min, max, .. } | DebugShape::Heightfield {min,max,..} | DebugShape::ParticleSurface {min,max,..} => (*min, *max),
 	}
 }
 

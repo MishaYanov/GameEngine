@@ -21,7 +21,7 @@ interface ToolbarEdit {
 const SCENE_EDITS: readonly ToolbarEdit[] = [
     {
         action: 'save', label: 'Save Scene', icon: 'save', keys: 'Control+S Meta+S',
-        shortcut: editorShortcutLabel('document.save'), empty: 'All changes saved'
+        shortcut: editorShortcutLabel('document.save'), empty: 'Current scene has no unsaved changes'
     },
     {action: 'saveAll', label: 'Save All', icon: 'saveAll', empty: 'All changes saved'},
     {
@@ -73,6 +73,11 @@ export class WorkspaceToolbar {
     protected readonly playAction = computed(() => this.editorService.playing() ? 'stop' : 'play');
     protected readonly unsaved = computed(() =>
         this.editorService.dirty() || this.sceneEditing?.hasChanges() === true);
+    private readonly sceneUnsaved = computed(() => {
+        const snapshot = this.editorService.snapshot();
+        return this.sceneEditing?.hasChanges() === true ||
+            snapshot?.scenes.some(scene => scene.id === snapshot.active_scene_id && scene.dirty) === true;
+    });
     private readonly saveIssues = computed(() =>
         this.editorService.savedFiles().filter(file => file.outcome !== 'written').length);
     protected readonly saveIssue = computed(() => this.saveIssues() > 0);
@@ -113,6 +118,7 @@ export class WorkspaceToolbar {
         if (!this.sceneActionsVisible() && action !== 'play') return false;
         switch (action) {
             case 'save':
+                return this.sceneUnsaved();
             case 'saveAll':
                 return this.unsaved();
             case 'undo':
@@ -173,8 +179,10 @@ export class WorkspaceToolbar {
                 if (action === 'stop') this.viewSelected.emit('scene-viewport');
             };
             const dispatch = async () => {
-                if (this.sceneEditing && action !== 'stop') await this.sceneEditing.withCommittedEdit(executeAction);
-                else await executeAction();
+                if (this.sceneEditing && action !== 'stop') {
+                    const completed = await this.sceneEditing.withCommittedEdit(executeAction);
+                    if (!completed) this.actionError.set(this.sceneEditing.error());
+                } else await executeAction();
             };
             if (playTarget) await this.drafts.run(playTarget, dispatch);
             else await dispatch();

@@ -91,3 +91,19 @@ test('Dropdowns keep the native scene visible and preserve modal and click behav
     assert.equal((await native(pid, 'region-info', ...points)).clip.clipped, false);
     await view.key('Escape', {code: 'Escape', windowsVirtualKeyCode: 27});
 }));
+
+test('Play advances through the Cinder Oath intro with the Layout popover open', {
+    skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
+    timeout: 60_000,
+}, () => withEditor('play-with-layout-popover', async ({view}) => {
+    await view.resize(1280, 840);
+    const game = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state").then(state => state.game_status)';
+    const menuOpen = '!!document.querySelector("#editor-workspace-docks:popover-open")';
+    await view.click('workspace-toolbar button', {label: 'Play'});
+    await view.waitFor(game + '.then(game => game?.scene_id === "intro" && !game.paused)', 'the running intro');
+    await view.click('button[popovertarget="editor-workspace-docks"]');
+    await view.waitFor(menuOpen, 'the open Layout popover');
+    assert.equal((await view.invoke('editor_viewport_editor_state')).game_status.scene_id, 'intro');
+    await view.waitFor(game + '.then(game => game?.scene_id === "arena" && !game.paused && ' + menuOpen + ')',
+        'the timed transition to the arena while Layout remains open');
+}));

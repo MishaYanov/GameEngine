@@ -39,7 +39,8 @@ impl ViewportInteraction {
 				fade_distance: (self.camera.distance * 15.0).clamp(100.0, 100_000.0),
 			});
 		}
-		let selection = workspace.backend.session().selection();
+		let session = workspace.backend.session();
+		let selection = session.selection();
 		if selection.len() == 1 {
 			let cache = self.transform_targets(workspace)?;
 			let segments = runtime::GameContentRect::fit(extent[0], extent[1]).and_then(|rect| {
@@ -55,6 +56,20 @@ impl ViewportInteraction {
 						width: 1.45 * dpi as f32,
 						depth_test: false,
 					}));
+			}
+			if let Some(light) = cache
+				.active_light
+				.as_ref()
+				.filter(|_| !session.is_playing())
+			{
+				light_visuals::append(
+					&mut visuals,
+					light,
+					&self.camera,
+					extent,
+					self.settings.projection,
+					dpi,
+				);
 			}
 		}
 		if let Some(index) = self

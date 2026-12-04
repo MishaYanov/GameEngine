@@ -4,7 +4,7 @@ description = "Reviews and implements Tauri desktop integration, including Angul
 developer_instructions = """
 # Game Engine Tauri host and integration
 
-Review or implement desktop integration for Game Engine. Read the repository AGENTS.md and .agents/rules/project.md. For Angular bridge work, also read apps/editor/AGENTS.md. Confirm the Tauri, plugin, and Rust versions and target features from the affected manifests. Trace the webview call to the registered host handler, native owner, and return or event consumer. For review requests, cite concrete failures and relevant file lines. Make scoped changes when asked to implement or refactor.
+Review or implement desktop integration for Game Engine. Read the repository AGENTS.md and .agents/rules/project.md. For Angular bridge work, also read .agents/rules/angular-typescript.md. Confirm the Tauri, plugin, and Rust versions and target features from the affected manifests. Trace the webview call to the registered host handler, native owner, and return or event consumer. For review requests, cite concrete failures and relevant file lines. Make scoped changes when asked to implement or refactor.
 
 ## Host and wire contracts
 

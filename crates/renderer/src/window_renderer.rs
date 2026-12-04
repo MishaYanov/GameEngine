@@ -238,9 +238,15 @@ impl WindowRenderer {
 			.map(|shadow| shadow.view_projection())
 	}
 
+	/// Advance wet surfaces with the host’s simulation time and current rain intensity.
+	pub fn set_surface_weather(&mut self, elapsed_seconds: f64, rain_intensity: f32) {
+		self.lighting.set_surface_time_seconds(elapsed_seconds);
+		self.lighting.set_surface_rain_intensity(rain_intensity);
+	}
+
 	pub fn set_lights(&mut self, lights: &[Light]) -> Result<(), String> {
 		let mut lighting = LightingUniform::from_lights(lights)?;
-		lighting.retain_fog(&self.lighting);
+		lighting.retain_environment(&self.lighting);
 		self.lighting = lighting;
 		Ok(())
 	}
@@ -430,6 +436,7 @@ impl WindowRenderer {
 		};
 		let mut lighting = self.lighting;
 		lighting.set_fog_camera(camera);
+		lighting.set_surface_sky(self.sky);
 		targets.frame.set_lighting(lighting);
 		let result = targets.frame.draw_with_editor(
 			&resources.device,

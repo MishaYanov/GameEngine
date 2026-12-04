@@ -86,6 +86,8 @@ fn selection_bounds(
 fn collider_bounds(collider: Option<&ColliderData>) -> Option<Result<Bounds3, String>> {
 	collider.map(|collider| {
 		let (half, offset) = match collider {
+			ColliderData::ParticleSurface(surface) => return surface.local_bounds(),
+			ColliderData::Heightfield(field) => return field.local_bounds(),
 			ColliderData::Box {
 				half_extents,
 				offset,

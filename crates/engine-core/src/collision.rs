@@ -5,9 +5,14 @@
 
 mod foot_support;
 mod geometry;
+mod heightfield;
+mod particle_surface;
+pub(crate) use heightfield::TerrainSurface;
 mod matrix;
 mod movement;
 mod projectile;
+mod particles;
+pub(crate) use particles::ParticleQueries;
 
 use geometry::{
 	Shape, WorldCollider, bounds_overlap, collider_geometry, contact_geometry, world_colliders,
@@ -38,6 +43,7 @@ const CAMERA_CLEARANCE: f64 = 0.001;
 /// Persistent broad-phase ordering and cached world geometry. The stateless
 /// helpers below remain available for authored-data queries.
 pub struct CollisionWorld {
+	particle_index: std::sync::OnceLock<particles::ParticleIndex>,
 	matrix: InteractionMatrix,
 	records: Vec<CachedCollider>,
 	indices: HashMap<EntityKey, usize>,
@@ -129,7 +135,7 @@ impl CachedCollider {
 			entity: &self.key,
 			entity_index: self.entity_index,
 			bounds: self.bounds,
-			shape: self.shape,
+			shape: self.shape.clone(),
 			interaction: self.interaction,
 		}
 	}
@@ -197,6 +203,7 @@ impl CollisionWorld {
 			.collect();
 		let updated_colliders = records.len() as u64;
 		Ok(Self {
+			particle_index: Default::default(),
 			matrix,
 			records,
 			indices,
@@ -261,6 +268,11 @@ impl CollisionWorld {
 					.matrix
 					.allows_pair(interaction, actor_collider.interaction)
 				&& obstacle.bounds.ray_distance(from, delta, 1.0).is_some()
+				&& match &obstacle.shape {
+					Shape::ParticleSurface(_) => false,
+					Shape::Heightfield(field)=>field.sweep(from.as_dvec3(),delta.as_dvec3(),0.).is_some(),
+					_=>true,
+				}
 			{
 				return false;
 			}
@@ -321,6 +333,9 @@ impl CollisionWorld {
 		}
 		for (index, replacement) in replacements {
 			let old = &self.records[index];
+			if let Some(grid)=self.particle_index.get_mut() {
+				grid.replace(index,old.bounds,replacement.bounds);
+			}
 			self.ordered.remove(&SortEntry {
 				x: old.bounds.min()[0],
 				key: old.key.as_str().into(),
@@ -423,11 +438,19 @@ impl CollisionWorld {
 				.get(obstacle.entity_index)
 				.ok_or_else(|| "Camera collider has a stale entity index".to_owned())?;
 			if excluded
+				|| matches!(obstacle.shape, Shape::ParticleSurface(_))
 				|| obstacle.interaction.sensor
 				|| obstacle.interaction.layers & probe.obstruction_mask == 0
 				|| (0..3)
 					.any(|axis| max[axis] < ray.swept_min[axis] || min[axis] > ray.swept_max[axis])
 			{
+				continue;
+			}
+			if let Shape::Heightfield(field)=&obstacle.shape {
+				if let Some((t,_))=field.sweep(ray.start,ray.delta,ray.padding)
+					&& earliest.is_none_or(|(old,key)|t<old || t==old && obstacle.key<*key) {
+					earliest=Some((t,&obstacle.key));
+				}
 				continue;
 			}
 			// Expand in the pivot's frame. At huge world coordinates adding a small
@@ -555,6 +578,12 @@ fn sort_contacts(contacts: &mut [Contact]) {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DebugShape {
+	ParticleSurface { entity: EntityKey, min: [f32; 3], max: [f32; 3] },
+	Heightfield {
+		entity: EntityKey,
+		min: [f32; 3],
+		max: [f32; 3],
+	},
 	Box {
 		entity: EntityKey,
 		min: [f32; 3],
@@ -632,10 +661,17 @@ pub fn debug_shape(
 	collider: &ColliderData,
 	world_matrix: Mat4,
 ) -> Result<DebugShape, String> {
+	if let ColliderData::ParticleSurface(data) = collider {
+		data.validate()?;
+		let bounds = data.local_bounds()?.transformed(world_matrix)?;
+		return Ok(DebugShape::ParticleSurface { entity: entity.clone(), min: bounds.min(), max: bounds.max() });
+	}
 	let (bounds, shape) = collider_geometry(collider, world_matrix)?;
 	let min = bounds.min();
 	let max = bounds.max();
 	Ok(match shape {
+		Shape::ParticleSurface(_) => DebugShape::ParticleSurface { entity: entity.clone(), min, max },
+		Shape::Heightfield(_) => DebugShape::Heightfield { entity: entity.clone(), min, max },
 		Shape::Box => DebugShape::Box {
 			entity: entity.clone(),
 			min,

@@ -155,6 +155,16 @@ impl StandaloneProbe {
 impl GameCameraController {
 	/// Standalone controllers maintain a probe for the supplied world. Simulation shares its own collision cache.
 	pub fn new(world: &RuntimeWorld) -> Result<Self, String> {
+		if let Some(settings) = &world.data().camera.first_person {
+			let lifecycle = RuntimeLifecycle::new(world);
+			return Self::first_person_from_world(
+				world,
+				&lifecycle,
+				world.data().camera.to_camera(),
+				settings,
+				0,
+			);
+		}
 		if world.data().camera.orbit.is_none() {
 			return Self::fixed_or_follow(world, &world.data().camera);
 		}
@@ -210,6 +220,15 @@ impl GameCameraController {
 			f32,
 		) -> Result<OrbitArmLimit, String>,
 	) -> Result<Self, String> {
+		if let Some(settings) = &authored.first_person {
+			return Self::first_person_from_world(
+				world,
+				lifecycle,
+				authored.to_camera(),
+				settings,
+				tick,
+			);
+		}
 		let Some(settings) = &authored.orbit else {
 			return Self::fixed_or_follow(world, authored);
 		};
@@ -230,6 +249,14 @@ impl GameCameraController {
 	pub fn update(&mut self, world: &RuntimeWorld, elapsed: f32) -> Result<(), String> {
 		if !elapsed.is_finite() || elapsed < 0.0 {
 			return Err("Camera elapsed time must be finite and nonnegative".into());
+		}
+		if let Some(rig) = &mut self.first_person {
+			let tick = rig
+				.state
+				.tick
+				.checked_add(1)
+				.ok_or("Camera tick counter exhausted")?;
+			return rig.update_standalone(&mut self.camera, world, elapsed, tick);
 		}
 		let Some(rig) = self.orbit.as_ref() else {
 			return follow::step(
@@ -263,6 +290,7 @@ impl GameCameraController {
 			elapsed,
 			CameraIntent::default(),
 			tick,
+			false,
 			obstruction_query(
 				world,
 				&candidate.lifecycle,
@@ -284,6 +312,7 @@ impl GameCameraController {
 		elapsed: f32,
 		intent: CameraIntent,
 		tick: u64,
+		grounded: bool,
 		mut query: impl FnMut(
 			&RuntimeEntityHandle,
 			&OrbitCameraSettings,
@@ -294,6 +323,9 @@ impl GameCameraController {
 	) -> Result<bool, String> {
 		if !elapsed.is_finite() || elapsed < 0.0 {
 			return Err("Camera elapsed time must be finite and nonnegative".into());
+		}
+		if self.first_person.is_some() {
+			return self.step_first_person(world, lifecycle, grounded, elapsed, intent, tick);
 		}
 		let Some(rig) = &mut self.orbit else {
 			follow::step(
@@ -360,6 +392,7 @@ impl GameCameraController {
 		Ok(Self {
 			camera: resolved.pose,
 			follow: None,
+			first_person: None,
 			orbit: Some(OrbitRig {
 				standalone: None,
 				settings: Arc::new(settings.clone()),
@@ -532,7 +565,7 @@ fn smooth_scalar(previous: f32, desired: f32, alpha: f64) -> f32 {
 	}
 }
 
-fn normalize_yaw(value: f64) -> Result<f32, String> {
+pub(super) fn normalize_yaw(value: f64) -> Result<f32, String> {
 	if !value.is_finite() {
 		return Err("Camera yaw is not finite".into());
 	}

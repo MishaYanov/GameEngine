@@ -22,7 +22,8 @@ mod picking;
 
 pub use camera::{project, EditorCamera};
 pub use camera_frustum::camera_frustum;
-pub use gizmo::{Gizmo, GizmoDrag, Handle, TransformTarget};
+pub use gizmo::{Gizmo, GizmoDrag, GizmoDragTargets, Handle, SingleScaleTarget, TransformTarget};
+pub(crate) use picking::snap_in_plane;
 pub use picking::{
 	adaptive_grid_spacing, pick_contact, pick_nearest, placement_point, plane_basis, PickTarget,
 	Ray,

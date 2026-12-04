@@ -29,7 +29,7 @@ pub use light::{LightComponent, LightSettings};
 pub use native_behavior::{NativeBehaviorComponent, NativeBehaviorSpec};
 pub(crate) use particle_emitter::MAX_PARTICLES_PER_EMITTER;
 pub use particle_emitter::{
-	ParticleBurstSettings, ParticleEmissionDirection, ParticleEmitterComponent,
+	ParticleBurstSettings, ParticleCollisionSettings, ParticleEmissionDirection, ParticleEmitterComponent,
 	ParticleEmitterSettings, ParticleSimulationSpace, MAX_ENABLED_PARTICLE_EMITTERS,
 };
 pub use player_controller::{

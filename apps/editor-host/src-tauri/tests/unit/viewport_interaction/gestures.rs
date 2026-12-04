@@ -99,6 +99,109 @@ fn one_completed_gizmo_drag_creates_exactly_one_undo_action() {
 }
 
 #[test]
+fn framing_a_new_near_clipped_mesh_keeps_rotate_and_scale_handles_usable() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut view = controller(&mut workspace);
+	view.settings.projection = ViewportProjection::Perspective;
+	view.camera.distance = 0.01;
+	select(&mut workspace, &["entity-0"]);
+	command(
+		&mut workspace,
+		Command::DuplicateSelection { offset: [0.0; 3] },
+	);
+	let created_key = selection(&workspace).remove(0);
+	let saved_original = workspace.backend.session().authored_document().entities[0]
+		.transform
+		.clone();
+	cache_targets(&mut view, &workspace);
+	let bounds = view.targets[view.target_indices[&created_key]].bounds;
+	view.frame_if_near_clipped(bounds, EXTENT).unwrap();
+	assert!(view.camera.distance > 1.0);
+	let framed = view.camera.position();
+	view.frame_if_near_clipped(bounds, EXTENT).unwrap();
+	assert_eq!(view.camera.position(), framed);
+
+	view.action(
+		ViewportActionDto::SetTool {
+			tool: ViewportTool::Rotate,
+		},
+		&mut workspace,
+		EXTENT,
+	)
+	.unwrap();
+	let gizmo = view.gizmo(&workspace, EXTENT, 1.0).unwrap().unwrap();
+	let rotate_start = pixel(&view, gizmo.pivot + Vec3::X * gizmo.size);
+	let rotate_end = pixel(
+		&view,
+		gizmo.pivot + (Vec3::X + Vec3::Y).normalize() * gizmo.size,
+	);
+	send(
+		&mut view,
+		&mut workspace,
+		event("pointer_down", rotate_start, Some("left")),
+	);
+	assert!(workspace.backend.session().has_transaction());
+	send(
+		&mut view,
+		&mut workspace,
+		event("pointer_up", rotate_end, Some("left")),
+	);
+	let before_scale = workspace.backend.session().authored_document();
+	let created_index = before_scale
+		.entities
+		.iter()
+		.position(|entity| entity.key.as_str() == created_key)
+		.unwrap();
+	let rotated = &before_scale.entities[created_index].transform;
+	assert!((rotated.rotation[2].abs() - std::f32::consts::FRAC_PI_4).abs() < 1e-4);
+
+	view.action(
+		ViewportActionDto::SetTool {
+			tool: ViewportTool::Scale,
+		},
+		&mut workspace,
+		EXTENT,
+	)
+	.unwrap();
+	let gizmo = view.gizmo(&workspace, EXTENT, 1.0).unwrap().unwrap();
+	let scale_axis = gizmo.axes[0] * gizmo.size;
+	let scale_start = pixel(&view, gizmo.pivot + scale_axis);
+	let scale_middle = pixel(&view, gizmo.pivot + scale_axis * 1.25);
+	let scale_end = pixel(&view, gizmo.pivot + scale_axis * 1.5);
+	send(
+		&mut view,
+		&mut workspace,
+		event("pointer_down", scale_start, Some("left")),
+	);
+	assert!(workspace.backend.session().has_transaction());
+	send(
+		&mut view,
+		&mut workspace,
+		event("pointer_move", scale_middle, None),
+	);
+	send(
+		&mut view,
+		&mut workspace,
+		event("pointer_up", scale_end, Some("left")),
+	);
+
+	let scene = workspace.backend.session().authored_document();
+	assert_eq!(scene.entities[0].transform, saved_original);
+	let scaled = &scene.entities[created_index].transform;
+	assert_eq!(scaled.position, rotated.position);
+	assert_eq!(scaled.rotation, rotated.rotation);
+	assert_eq!(scaled.scale[1..], rotated.scale[1..]);
+	assert!((scaled.scale[0] - 1.5).abs() < 1e-4);
+	assert!(!workspace.backend.session().has_transaction());
+	command(&mut workspace, Command::Undo);
+	assert_eq!(
+		*workspace.backend.session().authored_document(),
+		*before_scale
+	);
+}
+
+#[test]
 fn selected_bounds_draw_short_corner_brackets_instead_of_full_edges() {
 	let fixture = Fixture::new(1);
 	let mut workspace = fixture.open();
@@ -381,6 +484,55 @@ fn changing_tool_with_a_shortcut_cancels_its_active_transform() {
 }
 
 #[test]
+fn losing_pointer_capture_rolls_back_the_drag_and_preserves_scene_keyboard_focus() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut controller = controller(&mut workspace);
+	focus_keyboard(&mut controller, &mut workspace);
+	let original = workspace.backend.session().authored_document().entities[0]
+		.transform
+		.clone();
+	let start = axis_drag_start(&mut controller, &mut workspace);
+	let end = [start[0] + 20.0, start[1]];
+	send(
+		&mut controller,
+		&mut workspace,
+		event("pointer_move", end, None),
+	);
+	assert!(workspace.backend.session().has_transaction());
+	assert!(controller.cancel_pointer_gesture(&mut workspace).unwrap());
+	assert!(controller.keyboard_focused());
+	assert!(!controller.captured());
+	assert!(!workspace.backend.session().has_transaction());
+
+	// A release after cancellation cannot commit the stale edit or create Undo history.
+	send(
+		&mut controller,
+		&mut workspace,
+		event("pointer_up", end, Some("left")),
+	);
+	assert_eq!(
+		workspace.backend.session().authored_document().entities[0].transform,
+		original
+	);
+	assert!(!workspace.backend.session().state().can_undo);
+	assert!(!controller.cancel_pointer_gesture(&mut workspace).unwrap());
+
+	// Genuine button-up continues to commit the next independent gesture.
+	let start = axis_drag_start(&mut controller, &mut workspace);
+	send(
+		&mut controller,
+		&mut workspace,
+		event("pointer_up", [start[0] + 25.0, start[1]], Some("left")),
+	);
+	assert!(workspace.backend.session().state().can_undo);
+	assert_ne!(
+		workspace.backend.session().authored_document().entities[0].transform,
+		original
+	);
+}
+
+#[test]
 fn resizing_or_changing_dpi_cancels_capture_and_does_not_commit() {
 	let fixture = Fixture::new(1);
 	let mut workspace = fixture.open();
@@ -657,39 +809,7 @@ fn native_move_under_a_nonuniform_rotated_parent_preserves_the_childs_authored_b
 	let fixture = Fixture::new(2);
 	let mut workspace = fixture.open();
 	let mut controller = controller(&mut workspace);
-	command(
-		&mut workspace,
-		Command::SetTransforms {
-			edits: vec![
-				TransformEditDto {
-					key: "entity-0".into(),
-					transform: TransformDto {
-						position: [0.0; 3],
-						rotation: [0.0, 0.35, 0.0],
-						scale: [2.0, 1.0, 0.5],
-					},
-				},
-				TransformEditDto {
-					key: "entity-1".into(),
-					transform: TransformDto {
-						position: [1.5, 0.0, 0.0],
-						rotation: [0.0, 0.7, 0.0],
-						scale: [1.0; 3],
-					},
-				},
-			],
-			space: TransformSpace::Local,
-			snap: false,
-		},
-	);
-	command(
-		&mut workspace,
-		Command::Reparent {
-			key: "entity-1".into(),
-			parent: Some("entity-0".into()),
-			keep_world: false,
-		},
-	);
+	parent_child_with_rotations_and_nonuniform_scale(&mut workspace);
 	cache_targets(&mut controller, &workspace);
 	select(&mut workspace, &["entity-1"]);
 	let before = workspace.backend.session().authored_document();
@@ -728,4 +848,87 @@ fn native_move_under_a_nonuniform_rotated_parent_preserves_the_childs_authored_b
 	);
 	command(&mut workspace, Command::Undo);
 	assert_eq!(*workspace.backend.session().authored_document(), *before);
+}
+
+#[test]
+fn native_uniform_scale_preserves_an_offset_center_under_a_sheared_parent() {
+	let fixture = Fixture::new(2);
+	let mut workspace = fixture.open();
+	parent_child_with_rotations_and_nonuniform_scale(&mut workspace);
+	select(&mut workspace, &["entity-1"]);
+	let mut view = controller(&mut workspace);
+	view.settings.tool = ViewportTool::Scale;
+	view.settings.pivot = ViewportPivot::Center;
+
+	let before = workspace.backend.session().authored_document();
+	let child_world = before.world_matrices().unwrap()[1];
+	assert!(TransformData::from_matrix(child_world).is_err());
+	let local_center = Vec3::new(0.25, -0.125, 0.125);
+	let world_center = child_world.transform_point3(local_center);
+	let half_size = Vec3::splat(0.5);
+	let child_target = view.target_indices["entity-1"];
+	view.targets[child_target].bounds = Bounds3::new(
+		(world_center - half_size).to_array(),
+		(world_center + half_size).to_array(),
+	)
+	.unwrap();
+	let [x, y] = pixel(&view, world_center);
+	send(
+		&mut view,
+		&mut workspace,
+		event("pointer_down", [x, y], Some("left")),
+	);
+	assert!(workspace.backend.session().has_transaction());
+	send(
+		&mut view,
+		&mut workspace,
+		event("pointer_up", [x + 30.0, y], Some("left")),
+	);
+	let after = workspace.backend.session().authored_document();
+	assert_eq!(after.entities[0].transform, before.entities[0].transform);
+	assert_eq!(
+		after.entities[1].transform.rotation,
+		before.entities[1].transform.rotation
+	);
+	assert_eq!(after.entities[1].transform.scale, [1.25; 3]);
+	let new_world_center = after.world_matrices().unwrap()[1].transform_point3(local_center);
+	assert!(new_world_center.abs_diff_eq(world_center, 1e-4));
+	command(&mut workspace, Command::Undo);
+	assert_eq!(*workspace.backend.session().authored_document(), *before);
+}
+
+fn parent_child_with_rotations_and_nonuniform_scale(workspace: &mut EditorWorkspace) {
+	command(
+		workspace,
+		Command::SetTransforms {
+			edits: vec![
+				TransformEditDto {
+					key: "entity-0".into(),
+					transform: TransformDto {
+						position: [0.0; 3],
+						rotation: [0.0, 0.35, 0.0],
+						scale: [2.0, 1.0, 0.5],
+					},
+				},
+				TransformEditDto {
+					key: "entity-1".into(),
+					transform: TransformDto {
+						position: [1.5, 0.0, 0.0],
+						rotation: [0.0, 0.7, 0.0],
+						scale: [1.0; 3],
+					},
+				},
+			],
+			space: TransformSpace::Local,
+			snap: false,
+		},
+	);
+	command(
+		workspace,
+		Command::Reparent {
+			key: "entity-1".into(),
+			parent: Some("entity-0".into()),
+			keep_world: false,
+		},
+	);
 }

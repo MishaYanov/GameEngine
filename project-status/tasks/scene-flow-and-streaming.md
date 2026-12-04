@@ -39,7 +39,7 @@ and the map overview are in `D:/Builds/qa/Greatwood Streamed Forest`.
 ## World authoring milestones
 
 Planned November 30, 2026 on the local main checkout at 9126d81. The
-[World authoring plan](../../history/roadmaps/world-authoring-289-304.md) defines milestones 289–304.
+[World authoring plan](../roadmaps/world-authoring-289-304.md) defines milestones 289–304.
 They cover map navigation, double-click framing, neighboring cell previews, Play From Here, streaming
 diagnostics, grid creation, foliage and trails, cross-cell search and grouped edits, Agent proposals,
 and Editor/Player replay. The implementation uses the same scene navigation, draft review, and history

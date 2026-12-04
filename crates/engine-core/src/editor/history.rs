@@ -149,6 +149,7 @@ impl Patch {
 				if let Some(follow) = &camera.follow {
 					bytes = bytes.saturating_add(follow.target.as_str().len());
 				}
+				if let Some(rig) = &camera.first_person { bytes = bytes.saturating_add(rig.target.as_str().len()); }
 				if let Some(orbit) = &camera.orbit {
 					bytes = bytes.saturating_add(orbit.target.as_str().len());
 				}

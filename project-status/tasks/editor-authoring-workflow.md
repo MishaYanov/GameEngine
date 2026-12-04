@@ -163,7 +163,7 @@ navigation-fixed-desktop.log, cold-menu-fixed.log, and held-input-catalog-before
 ## Agent-first Editor roadmap
 
 Designed on 2026-11-29 in the local main worktree based on 18b6c51. The
-[20 milestones](../../history/roadmaps/editor-agent-first-269-288.md) cover a faster workspace, grounded Agent intent,
+[20 milestones](../roadmaps/editor-agent-first-269-288.md) cover a faster workspace, grounded Agent intent,
 preview and approval, Play checks, and export. The design reuses the scoped Inspector references, local Agent worker,
 typed Editor commands, viewport, and Windows acceptance harness.
 
@@ -214,6 +214,34 @@ The installed Editor executable now matches the verified Castle and Metrics port
 is backed up beside it. Repeating the test on the actual shortcut target returned the toolbar to Play
 at revision 16. The first Play and Stop clicks succeeded at 17 and 18. Hashes of the original Castle scene,
 manifest, catalog, HUD, pause menu and draft recovery file matched before and after testing.
+
+## November 30 Editor and Tauri review hotfix
+
+Implemented the eight review fixes in the local `main` worktree based on `5c8b8c1`. The Hierarchy measures
+its rendered height after creation feedback. Problems and Find Usages show the requested dock. Create keeps
+the visible Hierarchy on compact layouts. Save Scene tracks the active scene, and the toolbar displays save
+conflicts when the Inspector is hidden. Escape returns Scene keyboard focus after menu dismissal. Unexpected
+mouse capture loss rolls back the drag, and the Layout popover allows Play to continue. Surface Snap uses
+retained static mesh vertices for contact and uses bounds when that geometry is unavailable.
+
+The portable build is at `D:/Builds/Game Engine/Hotfix-20261130-Editor-Review/Editor`. Eight packaged Windows
+checks passed in disposable Cinder Oath projects, including angled mesh contact and Undo, save scope and a
+real disk conflict, the timed intro with Layout open, and Escape followed by E in the native Scene. The
+focused Angular suites passed 259 tests, the native Editor library passed 179 tests with one ignored, and
+the renderer picking suite passed four tests. Evidence is under `D:/Builds/Game Engine Hotfix QA`.
+
+### Installer and light guides
+
+The November 30 installer follow-up adds selection guides in Scene Edit. Point lights show their configured
+range and directional lights show their aim. The guides follow parent transforms and the light's enabled and
+active state. All 87 focused native viewport tests passed, including the two guide tests.
+
+The installer and portable Editor are under `D:/Builds/Game Engine/Hotfix-20261130-Light-Guides`. The previous
+per-user installation and its shortcuts are backed up in `Previous installation` next to setup. The updated
+Start menu target matches the portable Editor after accounting for Tauri's NSIS bundle marker. The player,
+sample, Agent resources, and optional Dashboard matched the packaged files. Five desktop regressions passed
+against that shortcut's target on disposable project copies. The user confirmed the manual transform workflow.
+An unrelated Windows Firewall prompt for Unreal Insights blocked the independent foreground repeat.
 
 ## December 1 Agent context and MCP connection
 
@@ -270,3 +298,11 @@ The focused Angular suite passed 79 tests. The offline shared Agent and worker s
 and strict Clippy passed. The native Editor suite passed 183 tests with one ignored. It used the actual
 portable worker for MCP and request cancellation checks. The local model transport used a simulated
 Ollama endpoint in tests. Generation quality with a live local model remains unverified.
+
+### December 1 external client guide
+
+The [Editor MCP connection guide](../../docs/editor-mcp-clients.md) covers local Codex, Claude, Cursor,
+and Gemini clients, including setup examples and grant renewal. It is linked from the Editor Workspace
+and Windows quickstart. The docs site built 30 pages, all eight site tests passed, and all five native MCP
+host tests passed against the packaged worker. Client steps were reviewed against official documentation.
+Live connections from the individual clients remain unverified.

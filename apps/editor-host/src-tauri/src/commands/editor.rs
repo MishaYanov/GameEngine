@@ -74,6 +74,8 @@ mod document_recovery;
 pub use document_recovery::*;
 mod world_grid;
 pub use world_grid::*;
+mod terrain;
+pub use terrain::*;
 mod project_object_index;
 pub use project_object_index::*;
 mod foliage;

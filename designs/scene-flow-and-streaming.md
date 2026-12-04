@@ -188,7 +188,7 @@ with a shared coordinate system and explicit collision, navigation, lighting, an
 levels cannot fit at once and the game accepts a full loading break, consider a tiny transition world after a verified
 checkpoint. That mode releases the outgoing world early and needs a recovery route. Keep both features behind evidence
 from replacement
-routes. [Unreal transition map example](https://dev.epicgames.com/documentation/en-us/unreal-engine/travelling-in-multiplayer-in-unreal-engine) [Prepared activation ADR](../history/adr/resolved/0004-state-lifetimes-and-prepared-activation.md) · [Native Player scene install](../apps/game/src/play.rs) · [Editor Play install](../apps/editor-host/src-tauri/src/viewport/windows/play.rs) · [Unity asynchronous scene loading](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/SceneManagement.SceneManager.LoadSceneAsync.html)
+routes. [Unreal transition map example](https://dev.epicgames.com/documentation/en-us/unreal-engine/travelling-in-multiplayer-in-unreal-engine) [Prepared activation ADR](../docs/adr/resolved/0004-state-lifetimes-and-prepared-activation.md) · [Native Player scene install](../apps/game/src/play.rs) · [Editor Play install](../apps/editor-host/src-tauri/src/viewport/windows/play.rs) · [Unity asynchronous scene loading](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/SceneManagement.SceneManager.LoadSceneAsync.html)
 
 ## What a Timeline owns
 
@@ -283,7 +283,7 @@ budget, peak memory stays within an explicit platform budget, and repeated cycle
 counters. Calibrate those budgets from the baseline. Milestone 216 established CPU decode costs for several fixtures,
 and its measurements do not include native first presentation.
 
-Sources [Smoke loop](../apps/game/src/play.rs) · [Timing records](../crates/runtime/src/scene_load_timing.rs) · [Renderer counters](../crates/renderer/src/window_renderer.rs) · [Metrics setting](../crates/renderer/src/metrics.rs) · [Scene load report](../scripts/measure_scene_load.py) · [Prefetch comparison](../scripts/measure_scene_prefetch.py) · [Milestone 216 measurements](../history/reviews/milestone-216-derived-cache.md).
+Sources [Smoke loop](../apps/game/src/play.rs) · [Timing records](../crates/runtime/src/scene_load_timing.rs) · [Renderer counters](../crates/renderer/src/window_renderer.rs) · [Metrics setting](../crates/renderer/src/metrics.rs) · [Scene load report](../scripts/measure_scene_load.py) · [Prefetch comparison](../scripts/measure_scene_prefetch.py) · [Milestone 216 measurements](../project-status/verification/milestone-216-derived-cache.md).
 
 ### 234. Author and validate routes in core
 
@@ -385,7 +385,7 @@ Gate to Memory → Activate on interact → Gate Exit → Memory Start
 Preload at 12 m → Release beyond 16 m → Open Memory Reveal Timeline
 ```
 
-Sources [Typed Editor contracts](../apps/editor/src/app/core/editor/editor.models.ts) · [Timeline editor](../apps/editor/src/app/modules/editor/workspace/animation/timeline.ts) · [Editor command pipeline ADR](../history/adr/0001-editor-command-pipeline.md).
+Sources [Typed Editor contracts](../apps/editor/src/app/core/editor/editor.models.ts) · [Timeline editor](../apps/editor/src/app/modules/editor/workspace/animation/timeline.ts) · [Editor command pipeline ADR](../docs/adr/0001-editor-command-pipeline.md).
 
 ### 240. Choose the retention policy from measured results
 

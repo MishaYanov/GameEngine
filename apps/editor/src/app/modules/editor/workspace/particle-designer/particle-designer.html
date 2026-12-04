@@ -77,6 +77,7 @@
                                                (picked)="fields.sprite_asset_id().value.set($event)"/>
                 <label class="trail-option"><input [formField]="fields.linger_on_despawn" type="checkbox"> Keep trail
                     after despawn</label>
+                <editor-particle-collision-fields [fields]="fields.physics"/>
                 @for (field of numberFields; track field.key) {
                     @let error = fieldError(field);
                     <label>

@@ -53,6 +53,7 @@ impl Fixture {
 			],
 			camera: CameraData {
 				follow: None,
+				first_person: None,
 				orbit: None,
 				position: camera.position,
 				yaw: camera.yaw,

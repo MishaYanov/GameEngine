@@ -39,6 +39,10 @@ impl ImageResource {
 }
 
 impl Resources {
+	pub(in crate::assets) fn geometry(&self) -> (&gltf::Document, &[gltf::buffer::Data]) {
+		(&self.document, &self.buffers)
+	}
+
 	pub(in crate::assets) fn is_embedded_static(&self) -> bool {
 		self.document.animations().next().is_none()
 			&& self.document.skins().next().is_none()

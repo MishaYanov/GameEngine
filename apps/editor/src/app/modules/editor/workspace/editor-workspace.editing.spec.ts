@@ -59,6 +59,7 @@ import {ContextMenuService} from '../../../shared/components/context-menu/contex
 import {Drawer} from '../../../shared/components/drawer/drawer';
 import {AnimationWorkspaceService} from './animation/animation-workspace.service';
 import {WorkspaceViewService} from './scene-viewport/workspace-view.service';
+import {WorkspaceLayoutPreferences} from './workspace-layout-preferences';
 
 vi.mock('@tauri-apps/api/core', () => ({invoke: vi.fn(), isTauri: vi.fn(() => true)}));
 vi.mock('@tauri-apps/api/event', () => ({listen: vi.fn()}));
@@ -234,6 +235,13 @@ describe('Workspace live editing flow', () => {
     let authoringGeneration: number;
     let replaceProjectAfterPrimitive: boolean;
 
+    function refreshSceneDirty(): void {
+        const activeDirty = JSON.stringify(nativeState.document) !== JSON.stringify(savedDocument);
+        const scenes = nativeState.scenes.map(scene => scene.id === nativeState.active_scene_id
+            ? {...scene, dirty: activeDirty} : scene);
+        nativeState = {...nativeState, scenes, dirty: nativeState.project_dirty || scenes.some(scene => scene.dirty)};
+    }
+
     beforeEach(async () => {
         localStorage.clear();
         nativeState = initialSnapshot();
@@ -315,14 +323,16 @@ describe('Workspace live editing flow', () => {
             if (operation === 'editor_save') {
                 expect(nativeState.transaction).toBeNull();
                 savedDocument = structuredClone(nativeState.document);
-                nativeState = {...nativeState, revision: nativeState.revision + 1, dirty: false};
+                nativeState = {...nativeState, revision: nativeState.revision + 1};
+                refreshSceneDirty();
                 return structuredClone(nativeState);
             }
             if (operation === 'editor_save_all') {
                 expect(nativeState.transaction).toBeNull();
                 savedDocument = structuredClone(nativeState.document);
                 savedProject = structuredClone(nativeState.project);
-                nativeState = {...nativeState, revision: nativeState.revision + 1, dirty: false, project_dirty: false};
+                nativeState = {...nativeState, revision: nativeState.revision + 1, dirty: false, project_dirty: false,
+                    scenes: nativeState.scenes.map(scene => ({...scene, dirty: false}))};
                 return structuredClone(nativeState);
             }
             if (operation === 'editor_snapshot') return structuredClone(nativeState);
@@ -368,6 +378,7 @@ describe('Workspace live editing flow', () => {
                         }]
                     },
                 };
+                refreshSceneDirty();
                 return structuredClone(nativeState);
             }
             if (operation === 'editor_check_scenes') return {
@@ -548,6 +559,13 @@ describe('Workspace live editing flow', () => {
                     };
                     return viewportEditorState;
                 }
+                if (action.type === 'set_tool') {
+                    viewportEditorState = {
+                        ...viewportEditorState, revision: viewportEditorState.revision + 1,
+                        settings: {...viewportEditorState.settings, tool: action.tool},
+                    };
+                    return viewportEditorState;
+                }
                 if (action.type === 'restart_run' && restartReply) return restartReply();
                 if (action.type === 'align_camera_to_scene_view') {
                     expect(action.expected_revision).toBe(nativeState.revision);
@@ -559,6 +577,7 @@ describe('Workspace live editing flow', () => {
                         revision: nativeState.revision + 1, scene_revision: nativeState.scene_revision + 1,
                         document: {...nativeState.document, entities: nativeState.document.entities.map(entity =>
                             entity.key === action.key ? {...entity, transform: {...entity.transform, position: [2, 3, 5]}} : entity)}};
+                    refreshSceneDirty();
                     viewportEditorState = {...viewportEditorState, revision: viewportEditorState.revision + 1};
                     return viewportEditorState;
                 }
@@ -743,6 +762,7 @@ describe('Workspace live editing flow', () => {
             }
             nativeState = {...nativeState, revision: nativeState.revision + 1,
                 scene_revision: nativeState.scene_revision + (command.type === 'select' ? 0 : 1)};
+            refreshSceneDirty();
             const receipt = {
                 revision: nativeState.revision, scene_revision: nativeState.scene_revision,
                 change_cursor: nativeState.revision, active_scene_id: nativeState.active_scene_id,
@@ -1013,7 +1033,7 @@ describe('Workspace live editing flow', () => {
         menu.close(false);
     });
 
-    it('routes the native Scene menu without hiding the viewport and guards stale choices', async () => {
+    it('keeps transform shortcuts available after Scene menu creation and guards stale choices', async () => {
         const root: HTMLElement = fixture.nativeElement;
         const viewport = fixture.debugElement.injector.get(ViewportEditorService);
         await viewport.start();
@@ -1022,6 +1042,8 @@ describe('Workspace live editing flow', () => {
         authoringGeneration = viewport.state()?.workspace_generation ?? -1;
         expect(authoringGeneration).toBeGreaterThan(0);
         expect(viewportMenuListener).toBeDefined();
+        const panel = root.querySelector<HTMLElement>('.workspace-center [role="tabpanel"]')!;
+        panel.focus();
         const surface = root.querySelector<HTMLElement>('scene-viewport .surface')!;
         vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 700, 400));
         const menu = TestBed.inject(ContextMenuService);
@@ -1058,6 +1080,15 @@ describe('Workspace live editing flow', () => {
         await fixture.whenStable();
         expect(editor.document()?.entities.find(entity => entity.key === 'cube-object')?.transform.position)
             .toEqual(nativeClick.position);
+        const tree = root.querySelector('[data-editor-shortcut-scope="hierarchy"] [role="tree"]')!;
+        expect(tree.getAttribute('aria-activedescendant')).toBe(tree.querySelector('[data-key="cube-object"]')?.id);
+        expect(document.activeElement).toBe(panel);
+        for (const [code, tool] of [['KeyE', 'rotate'], ['KeyR', 'scale']] as const) {
+            const event = new KeyboardEvent('keydown', {code, bubbles: true, cancelable: true});
+            document.activeElement?.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+            await vi.waitFor(() => expect(viewport.state()?.settings.tool).toBe(tool));
+        }
 
         sendMenu({...nativeClick, revision: editor.snapshot()!.revision});
         expect(present).toHaveBeenCalledTimes(2);
@@ -1422,7 +1453,11 @@ describe('Workspace live editing flow', () => {
             await fixture.whenStable();
         };
         await setParent('robot');
+        const layout = fixture.debugElement.injector.get(WorkspaceLayoutPreferences);
+        layout.select('focus');
+        await fixture.whenStable();
         const hierarchy = fixture.debugElement.query(By.directive(SceneEntitiesPanel)).injector.get(SceneEntitiesPanel);
+        expect(layout.hierarchy()).toBe(false);
         hierarchy.usagesRequested.emit('robot');
         await fixture.whenStable();
         const root: HTMLElement = fixture.nativeElement;
@@ -1432,6 +1467,8 @@ describe('Workspace live editing flow', () => {
         await vi.waitFor(() => expect(editor.selection()).toEqual(['crate']));
         await fixture.whenStable();
         expect(root.querySelector('editor-find-usages dialog[open]')).toBeNull();
+        expect(layout.hierarchy()).toBe(true);
+        expect(root.querySelector('scene-entities-panel')?.hasAttribute('hidden')).toBe(false);
 
         await setParent('removed');
         const views = fixture.debugElement.injector.get(WorkspaceViewService);
@@ -1439,6 +1476,7 @@ describe('Workspace live editing flow', () => {
         const review = vi.fn(async () => false);
         const release = fixture.debugElement.injector.get(AnimationWorkspaceService).registerDraftReview(review);
         const button = root.querySelector<HTMLButtonElement>('.problems-button')!;
+        layout.select('focus');
         button.click();
         await fixture.whenStable();
         root.querySelector<HTMLButtonElement>('editor-problems-panel dialog[open] li button')!.click();
@@ -1455,6 +1493,7 @@ describe('Workspace live editing flow', () => {
         expect(root.querySelector('editor-problems-panel dialog[open]')).toBeNull();
         await vi.waitFor(() => {
             expect(views.activeViewKind()).toBe('scene-viewport');
+            expect(layout.hierarchy()).toBe(true);
             expect(document.activeElement).toBe(root.querySelector('.entity-list'));
         });
         await setParent('robot');
@@ -1515,6 +1554,9 @@ describe('Workspace live editing flow', () => {
             },
         }];
         await editor.loadCapabilities();
+        const layout = fixture.debugElement.injector.get(WorkspaceLayoutPreferences);
+        layout.select('focus');
+        expect(layout.details()).toBe(false);
         expect(fixture.componentInstance.openSceneInformation()).toBe(true);
         await fixture.whenStable();
         const root = fixture.nativeElement as HTMLElement;
@@ -1530,6 +1572,9 @@ describe('Workspace live editing flow', () => {
         await vi.waitFor(() => expect(editor.selection()).toEqual(['robot']));
         await fixture.whenStable();
         expect(modal()).toBeNull();
+        expect(layout.details()).toBe(true);
+        expect(root.querySelector('.workspace-authoring-drawer')?.classList.contains('workspace-authoring-hidden'))
+            .toBe(false);
         expect(document.activeElement).toBe(root.querySelector('[data-reference-entity]'));
     });
 
@@ -2321,6 +2366,34 @@ describe('Workspace live editing flow', () => {
             expectedRevision: revision + 1,
         });
         expect(viewport.state()?.workspace_generation ?? null).toBeNull();
+    });
+
+    it('keeps the compact Hierarchy visible and opens the Inspector when neither side is shown', async () => {
+        const layout = fixture.debugElement.injector.get(WorkspaceLayoutPreferences);
+        layout.compact.set(true);
+        await editor.loadCapabilities();
+        await fixture.whenStable();
+        const root = fixture.nativeElement as HTMLElement;
+        const inspectorHidden = () => root.querySelector('.workspace-authoring-drawer')!
+            .classList.contains('workspace-authoring-hidden');
+        expect(layout.hierarchy()).toBe(true);
+        expect(inspectorHidden()).toBe(true);
+
+        await fixture.componentInstance.runObjectAction('create_cube');
+        await fixture.whenStable();
+        expect(editor.selection()).toEqual(['cube-object']);
+        expect(layout.hierarchy()).toBe(true);
+        expect(inspectorHidden()).toBe(true);
+        expect(root.querySelector('.hierarchy-status')?.textContent?.trim()).toBe('Created Cube. Open Inspector to edit it.');
+
+        layout.select('focus');
+        await fixture.whenStable();
+        expect(layout.hierarchy()).toBe(false);
+        await fixture.componentInstance.runObjectAction('create_camera');
+        await fixture.whenStable();
+        expect(editor.selection()).toEqual(['camera-1']);
+        expect(inspectorHidden()).toBe(false);
+        expect(root.querySelector('inspector-panel .selection-title h3')?.textContent).toContain('Camera');
     });
 
     it('guards primitive placement after an intervening native workspace replacement', async () => {

@@ -1,4 +1,4 @@
-//! CPU-only orbit preview for a frozen scene and a candidate camera definition.
+//! CPU-only previews for target-bound cameras on a frozen scene.
 use std::sync::Arc;
 
 use crate::{
@@ -12,6 +12,60 @@ use crate::{
 	simulation_session::SimulationSession,
 	world::RuntimeWorld,
 };
+
+/// Draft first-person preview. The target remains still while look input rotates the view.
+#[derive(Clone)]
+pub struct FrozenFirstPersonPreview {
+	scene: Arc<(RuntimeWorld, RuntimeLifecycle)>,
+	camera: GameCameraController,
+	fixed_seconds: f32,
+}
+
+impl FrozenFirstPersonPreview {
+	pub fn from_document(
+		document: Arc<SceneData>,
+		settings: crate::game_camera::FirstPersonCameraSettings,
+		template: Camera,
+		fixed_seconds: f32,
+	) -> Result<Self, String> {
+		if !fixed_seconds.is_finite() || fixed_seconds <= 0.0 || fixed_seconds > 1.0 {
+			return Err("Preview needs a finite fixed interval in (0, 1] seconds".into());
+		}
+		let world = RuntimeWorld::new(document)?;
+		let lifecycle = RuntimeLifecycle::new(&world);
+		let camera = GameCameraController::first_person_from_world(
+			&world, &lifecycle, template, &settings, 0,
+		)?;
+		Ok(Self {
+			scene: Arc::new((world, lifecycle)),
+			camera,
+			fixed_seconds,
+		})
+	}
+	pub fn advance(&self, intent: CameraIntent) -> Result<Self, String> {
+		intent.validate()?;
+		let tick = self
+			.first_person_state()
+			.tick
+			.checked_add(1)
+			.filter(|tick| *tick <= 9_007_199_254_740_991)
+			.ok_or("Preview tick exceeds the safe JSON integer range")?;
+		let mut next = self.clone();
+		let (world, lifecycle) = &*self.scene;
+		next.camera
+			.step_first_person(world, lifecycle, false, self.fixed_seconds, intent, tick)?;
+		Ok(next)
+	}
+
+	pub fn pose(&self) -> &Camera {
+		self.camera.camera()
+	}
+	pub fn first_person_state(&self) -> &crate::game_camera::FirstPersonRuntimeState {
+		self.camera
+			.first_person_state()
+			.expect("preview owns a first-person rig")
+	}
+}
 
 struct FrozenScene {
 	world: RuntimeWorld,
@@ -98,6 +152,7 @@ impl FrozenOrbitPreview {
 			self.fixed_seconds,
 			intent,
 			tick,
+			false,
 			obstruction_query(
 				world,
 				lifecycle,

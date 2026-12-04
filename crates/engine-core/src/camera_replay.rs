@@ -1,7 +1,10 @@
 //! Stable camera-only projection for deterministic same-build replay comparison.
 use crate::camera_input::CameraIntent;
 use crate::runtime_lifecycle::RuntimeEntityHandle;
-use crate::{Camera, EntityKey, game_camera::OrbitRuntimeState};
+use crate::{
+	Camera, EntityKey,
+	game_camera::{FirstPersonRuntimeState, OrbitRuntimeState},
+};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -10,6 +13,7 @@ pub enum CameraReplayMode {
 	Fixed,
 	Follow,
 	Orbit,
+	FirstPerson,
 }
 
 #[derive(Debug, Serialize)]
@@ -53,6 +57,20 @@ pub struct OrbitReplay {
 }
 
 #[derive(Debug, Serialize)]
+pub struct FirstPersonReplay {
+	pub target: CameraTargetReplay,
+	pub target_lost: bool,
+	pub yaw: f32,
+	pub pitch: f32,
+	pub previous_position: [f32; 3],
+	pub grounded: bool,
+	pub step_offset: f32,
+	pub stride_phase: f32,
+	pub bob_offset: [f32; 2],
+	pub tick: u64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct PendingCameraReplay {
 	pub yaw_delta: f64,
 	pub pitch_delta: f64,
@@ -65,6 +83,8 @@ pub struct CameraReplayProjection {
 	pub mode: CameraReplayMode,
 	pub pose: CameraPoseReplay,
 	pub orbit: Option<OrbitReplay>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub first_person: Option<FirstPersonReplay>,
 	pub pending_intent: PendingCameraReplay,
 }
 
@@ -157,14 +177,19 @@ impl CameraReplayProjection {
 	pub(crate) fn from_committed(
 		camera: &Camera,
 		orbit: Option<&OrbitRuntimeState>,
+		first_person: Option<&FirstPersonRuntimeState>,
 		follow: bool,
 		intent: CameraIntent,
 		current_world_id: &str,
 	) -> Result<Self, String> {
-		let mode = match (orbit, follow) {
-			(Some(_), _) => CameraReplayMode::Orbit,
-			(None, true) => CameraReplayMode::Follow,
-			(None, false) => CameraReplayMode::Fixed,
+		let mode = if first_person.is_some() {
+			CameraReplayMode::FirstPerson
+		} else {
+			match (orbit, follow) {
+				(Some(_), _) => CameraReplayMode::Orbit,
+				(None, true) => CameraReplayMode::Follow,
+				(None, false) => CameraReplayMode::Fixed,
+			}
 		};
 		Ok(Self {
 			schema_version: 1,
@@ -173,6 +198,18 @@ impl CameraReplayProjection {
 			orbit: orbit
 				.map(|state| replay_orbit(state, current_world_id))
 				.transpose()?,
+			first_person: first_person.map(|state| FirstPersonReplay {
+				target: replay_target(&state.target, current_world_id),
+				target_lost: state.target_lost,
+				yaw: state.yaw,
+				pitch: state.pitch,
+				previous_position: state.previous_position,
+				grounded: state.grounded,
+				step_offset: state.step_offset,
+				stride_phase: state.stride_phase,
+				bob_offset: state.bob_offset,
+				tick: state.tick,
+			}),
 			pending_intent: replay_pending(intent)?,
 		})
 	}

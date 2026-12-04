@@ -55,6 +55,58 @@ describe('ViewportToolbar', () => {
         expect(view.withCommittedEdit).not.toHaveBeenCalled();
     });
 
+    it('shows the shortcut for a disabled tool on hover and can show it again after dismissal', async () => {
+        const view = await create();
+        view.playing.set(true);
+        await view.fixture.whenStable();
+        const rotate = view.button('Rotate');
+        const trigger = rotate.parentElement!;
+        const tooltip = rotate.ownerDocument.getElementById(rotate.getAttribute('aria-describedby')!)!;
+        vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(110, 100, 24, 24));
+        vi.spyOn(tooltip, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 90, 24));
+
+        expect(rotate.disabled).toBe(true);
+        expect(tooltip.parentElement).toBe(rotate.ownerDocument.body);
+        expect(tooltip.getAttribute('role')).toBe('tooltip');
+        vi.useFakeTimers();
+        try {
+            trigger.dispatchEvent(new PointerEvent('pointerenter', {pointerType: 'mouse'}));
+            vi.advanceTimersByTime(400);
+            expect(tooltip.hidden).toBe(false);
+            expect(tooltip.textContent).toBe('Rotate (E)');
+            expect(tooltip.style.top).toBe('70px');
+
+            trigger.dispatchEvent(new PointerEvent('pointerleave', {pointerType: 'mouse'}));
+            tooltip.dispatchEvent(new PointerEvent('pointerenter', {pointerType: 'mouse'}));
+            vi.advanceTimersByTime(200);
+            expect(tooltip.hidden).toBe(false);
+            rotate.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+            expect(tooltip.hidden).toBe(true);
+
+            trigger.dispatchEvent(new PointerEvent('pointerenter', {pointerType: 'mouse'}));
+            vi.advanceTimersByTime(400);
+            expect(tooltip.hidden).toBe(false);
+            view.fixture.destroy();
+            expect(tooltip.isConnected).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('shows the tool shortcut on keyboard focus', async () => {
+        const view = await create();
+        const scale = view.button('Scale');
+        const trigger = scale.parentElement!;
+        const tooltip = scale.ownerDocument.getElementById(scale.getAttribute('aria-describedby')!)!;
+        vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 100, 24, 24));
+        vi.spyOn(scale, 'matches').mockImplementation(selector => selector === ':focus-visible');
+        scale.dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
+        expect(tooltip.hidden).toBe(false);
+        expect(tooltip.textContent).toBe('Scale (R)');
+        scale.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+        expect(tooltip.hidden).toBe(true);
+    });
+
     it('provides cancel during native gestures and preserves text-field key ownership', async () => {
         const view = await create();
         view.button('View').click();

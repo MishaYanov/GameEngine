@@ -50,7 +50,7 @@ fn hidden_player(
 
 fn route_checkpoints(project: &Path, dir: &Path) -> Vec<Value> {
 	let route: Value = serde_json::from_slice(include_bytes!(
-		"../../../../history/verification/milestone-10-camera-route.json"
+		"../../../../tests/fixtures/camera-replay/milestone-10-camera-route.json"
 	))
 	.unwrap();
 	let actions = route["actions"].as_array().unwrap();
@@ -508,8 +508,8 @@ fn cinder_oath_native_player_completes_intro_and_sword_duel() {
 			// The window is hidden so capture ownership is supplied without moving the
 			// user's pointer. Mouse deltas and buttons still use the Player mapping.
 			let start_eye = app.editor.play_rig_camera().unwrap();
-			app.orbit_capture = app.editor.camera_input_owner();
-			assert!(app.orbit_capture.is_some());
+			app.game_camera_capture = app.editor.camera_input_owner();
+			assert!(app.game_camera_capture.is_some());
 			app.mouse_captured = true;
 			app.captured_motion(40.0, 0.0);
 			step(&mut app, 1);

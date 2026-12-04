@@ -534,11 +534,7 @@ impl GameSession {
 	}
 
 	fn camera_input_active(&self) -> bool {
-		!self.active.paused()
-			&& self
-				.active
-				.orbit_state()
-				.is_some_and(|rig| !rig.target_lost)
+		!self.active.paused() && self.active.accepts_camera_look()
 	}
 
 	/// Switch a running presentation camera without modifying its authored scene.

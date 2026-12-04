@@ -48,10 +48,10 @@ impl EditorSession {
 			.ok_or("Play From Here requires an enabled Character Controller")?;
 		validate_character_body(player, &controller.settings)?;
 		let Some(ColliderData::Box {
-			         half_extents,
-			         offset,
-			         ..
-		         }) = player.collider
+			half_extents,
+			offset,
+			..
+		}) = player.collider
 		else {
 			return Err("Play From Here requires a player box collider".into());
 		};
@@ -158,8 +158,11 @@ fn apply_spawn_heading(document: &mut SceneData, heading_radians: Option<f32>) {
 	else {
 		return;
 	};
-	if let CameraRig::Orbit(settings) = &mut camera.settings.rig {
-		settings.initial_yaw = (heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
-			- std::f32::consts::PI;
+	let yaw =
+		(heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+	match &mut camera.settings.rig {
+		CameraRig::Orbit(settings) => settings.initial_yaw = yaw,
+		CameraRig::FirstPerson(settings) => settings.initial_yaw = yaw,
+		CameraRig::Fixed | CameraRig::Follow(_) => {}
 	}
 }

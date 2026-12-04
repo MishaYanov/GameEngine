@@ -16,6 +16,16 @@ export class CameraRigFields {
     readonly disabled = input(false);
     readonly focusTarget = input(false);
     protected readonly axes = ['x', 'y', 'z'] as const;
+    protected readonly firstPersonNumbers = [
+        {key: 'stepSeconds', label: 'Stair smoothing (s)'},
+        {key: 'bobHeight', label: 'Vertical head movement (m)'},
+        {key: 'bobSway', label: 'Side-to-side head movement (m)'},
+        {key: 'strideLength', label: 'Stride length (m)'},
+        {key: 'yawDegrees', label: 'Initial yaw (°)'},
+        {key: 'pitchDegrees', label: 'Initial pitch (°)'},
+        {key: 'minimumPitchDegrees', label: 'Minimum pitch (°)'},
+        {key: 'maximumPitchDegrees', label: 'Maximum pitch (°)'},
+    ] as const;
     protected readonly groups = [
         {name: 'offset', label: 'Camera offset'},
         {name: 'look_offset', label: 'Look offset'},

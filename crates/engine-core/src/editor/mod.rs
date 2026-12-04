@@ -48,6 +48,13 @@ use std::{
 
 const MAX_SELECTION: usize = 4096;
 
+/// Simulation inputs shared by wet surface materials in the editor and Player.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SurfaceWeather {
+	pub elapsed_seconds: f64,
+	pub rain_intensity: f32,
+}
+
 pub struct EditorSession {
 	active_scene_id: SceneId,
 	saved_path: Option<String>,
@@ -347,6 +354,7 @@ impl EditorSession {
 			.as_ref()
 			.map_or_else(|| Arc::clone(&self.data), |play| play.active().document())
 	}
+	pub fn first_person_state(&self) -> Option<&crate::game_camera::FirstPersonRuntimeState> { self.play.as_ref()?.active().first_person_state() }
 	pub fn orbit_state(&self) -> Option<&crate::game_camera::OrbitRuntimeState> {
 		self.play.as_ref()?.active().orbit_state()
 	}

@@ -3,7 +3,6 @@ import {
     afterRenderEffect,
     Component,
     computed,
-    DestroyRef,
     effect,
     ElementRef,
     inject,
@@ -165,7 +164,6 @@ export class SceneEntitiesPanel {
     private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
     private readonly newFolder = viewChild<ElementRef<HTMLButtonElement>>('newFolder');
     private readonly injector = inject(Injector);
-    private destroyed = false;
     private previousContext: string | null = null;
     private previousSelectionIdentity = '';
     private previousRowParents: ReadonlyMap<HierarchyKey, HierarchyKey | null> = new Map();
@@ -467,7 +465,6 @@ export class SceneEntitiesPanel {
     }
 
     constructor() {
-        inject(DestroyRef).onDestroy(() => this.destroyed = true);
         effect(() => {
             const context = this.contextKey();
             const forest = this.forest();
@@ -498,10 +495,11 @@ export class SceneEntitiesPanel {
                     const focused = this.focusKey();
                     const acceptsFocused = selection.some(key => entityHierarchyKey(key) === focused);
                     if (!acceptsFocused) this.focusKey.set(selectedRow);
-                    queueMicrotask(() => {
+                    afterNextRender(() => {
+                        if (this.previousSelectionIdentity !== identity) return;
                         const key = this.activeKey();
-                        if (!this.destroyed && key) this.reveal(key);
-                    });
+                        if (key) this.reveal(key);
+                    }, {injector: this.injector});
                 }
                 this.previousSelectionIdentity = identity;
                 this.restoreRemovedFocus(forest.items);
@@ -534,7 +532,7 @@ export class SceneEntitiesPanel {
         return `${this.treeId}-${encodeURIComponent(key)}`;
     }
 
-    revealEntity(key: EntityKey): void {
+    revealEntity(key: EntityKey, {focus = true}: {focus?: boolean} = {}): void {
         const forest = this.forest();
         if (!forest.byKey.has(key)) return;
         const context = this.contextKey();
@@ -545,7 +543,13 @@ export class SceneEntitiesPanel {
         this.collapsed.set(collapsed);
         this.search.set('');
         afterNextRender(() => {
-            if (context === this.contextKey() && this.forest().byKey.has(key)) this.focus(rowKey);
+            if (context !== this.contextKey() || !this.forest().byKey.has(key)) return;
+            if (focus) {
+                this.focus(rowKey);
+            } else {
+                this.focusKey.set(rowKey);
+                this.reveal(rowKey);
+            }
         }, {injector: this.injector});
     }
 
@@ -1022,14 +1026,14 @@ export class SceneEntitiesPanel {
 
     private reveal(key: HierarchyKey): void {
         const index = this.rowIndices().get(key);
-        if (index === undefined) return;
-        const current = this.scrollTop();
-        const next = hierarchyScrollTop(index, this.rowHeight, current, this.viewportHeight());
-        if (next !== current) {
-            const scrollTop = Math.max(0, next);
-            this.scrollTop.set(scrollTop);
-            if (this.tree()) this.tree()!.nativeElement.scrollTop = scrollTop;
-        }
+        const element = this.tree()?.nativeElement;
+        if (index === undefined || !element) return;
+        // Status text can shrink the rendered tree before its resize notification arrives.
+        const height = element.clientHeight || this.viewportHeight();
+        const current = element.scrollTop;
+        const next = hierarchyScrollTop(index, this.rowHeight, current, height);
+        if (next !== current) element.scrollTop = next;
+        this.scrollTop.set(element.scrollTop);
     }
 
     private canReparent(key: EntityKey, parent: EntityKey | null): boolean {

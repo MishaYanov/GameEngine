@@ -186,3 +186,25 @@ fieldset {
     border-block-start: var(--border-width) solid var(--color-pane-edge);
   }
 }
+
+:host-context(inspector-panel) {
+  .component-heading {
+    align-items: center;
+  }
+
+  .component-heading h4 {
+    min-inline-size: 0;
+    color: var(--color-text);
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .component .primary-action:enabled {
+    border-color: var(--color-selection-edge);
+    background: var(--color-selected);
+  }
+
+  .component .primary-action:enabled:hover {
+    background: var(--color-selected-hover);
+  }
+}

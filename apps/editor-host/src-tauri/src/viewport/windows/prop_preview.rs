@@ -255,6 +255,7 @@ impl Worker {
 			.gpu
 			.as_mut()
 			.ok_or("Viewport renderer is not initialized")?;
+		gpu.renderer.set_surface_weather(0.0, 0.0);
 		if gpu.prop_preview.as_ref().is_none_or(|preview| {
 			&preview.token != token || preview.content_revision != frame.content_revision
 		}) {

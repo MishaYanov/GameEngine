@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::Cell;
 use windows_sys::Win32::{
 	Foundation::{POINT, RECT},
 	Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, HRGN, RGN_DIFF},
@@ -7,7 +8,8 @@ use windows_sys::Win32::{
 		WindowsAndMessaging::{
 			ClipCursor, GetClipCursor, GetCursorPos, GetSystemMetrics, GetWindowRect,
 			WindowFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-			SM_YVIRTUALSCREEN,
+			SM_YVIRTUALSCREEN, WM_CAPTURECHANGED, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP,
+			WM_XBUTTONUP,
 		},
 	},
 };
@@ -244,40 +246,57 @@ fn same_rect(a: &RECT, b: &RECT) -> bool {
 	[a.left, a.top, a.right, a.bottom] == [b.left, b.top, b.right, b.bottom]
 }
 
-pub(super) struct KeyboardFocusHook {
+pub(super) struct NativeInputHook {
 	hwnd: HWND,
-	_control: Arc<Control>,
+	_state: Box<NativeInputHookState>,
 }
-impl KeyboardFocusHook {
+
+struct NativeInputHookState {
+	control: Arc<Control>,
+	button_up: Cell<bool>,
+}
+
+impl NativeInputHook {
 	pub(super) fn new(window: &Window, control: Arc<Control>) -> Result<Self, String> {
-		let hwnd = window_handle(window)?;
-		// SAFETY: Installed on the child owner thread. The hook retains the
-		// control pointer until removal, and is dropped before the window.
+		Self::attach(window_handle(window)?, control)
+	}
+
+	fn attach(hwnd: HWND, control: Arc<Control>) -> Result<Self, String> {
+		let state = Box::new(NativeInputHookState {
+			control,
+			button_up: Cell::new(false),
+		});
+		// SAFETY: Installed on the child owner thread. The pointer stays valid
+		// until this guard removes the hook and drops its boxed state.
 		if unsafe {
 			SetWindowSubclass(
 				hwnd,
-				Some(keyboard_focus_proc),
+				Some(native_input_proc),
 				0,
-				Arc::as_ptr(&control) as usize,
+				&*state as *const NativeInputHookState as usize,
 			)
 		} == 0
 		{
-			return Err("Could not monitor keyboard focus for the native viewport".into());
+			return Err("Could not monitor focus and capture for the native viewport".into());
 		}
 		Ok(Self {
 			hwnd,
-			_control: control,
+			_state: state,
 		})
 	}
 }
-impl Drop for KeyboardFocusHook {
+impl Drop for NativeInputHook {
 	fn drop(&mut self) {
 		// SAFETY: The worker drops its own hook on the child owner thread.
-		unsafe { RemoveWindowSubclass(self.hwnd, Some(keyboard_focus_proc), 0) };
+		unsafe { RemoveWindowSubclass(self.hwnd, Some(native_input_proc), 0) };
 	}
 }
 
-unsafe extern "system" fn keyboard_focus_proc(
+fn pointer_capture_interrupted(hwnd: HWND, next_owner: HWND, button_up: bool) -> bool {
+	next_owner != hwnd && !(next_owner == 0 && button_up)
+}
+
+unsafe extern "system" fn native_input_proc(
 	hwnd: HWND,
 	message: u32,
 	wparam: WPARAM,
@@ -285,17 +304,42 @@ unsafe extern "system" fn keyboard_focus_proc(
 	id: usize,
 	context: usize,
 ) -> LRESULT {
-	if message == WM_KILLFOCUS {
-		// SAFETY: The installed hook owns the Arc backing this reference.
-		let control = unsafe { &*(context as *const Control) };
-		control.keyboard_blurred.store(true, Ordering::Release);
-		control.wake();
-	} else if message == WM_NCDESTROY {
-		// SAFETY: A destroying HWND can detach its own subclass procedure.
-		unsafe { RemoveWindowSubclass(hwnd, Some(keyboard_focus_proc), id) };
+	// SAFETY: The registered hook retains this state on the child owner thread.
+	let state = unsafe { &*(context as *const NativeInputHookState) };
+	match message {
+		WM_KILLFOCUS => {
+			state
+				.control
+				.keyboard_blurred
+				.store(true, Ordering::Release);
+			state.control.wake();
+		}
+		WM_CAPTURECHANGED if pointer_capture_interrupted(hwnd, lparam, state.button_up.get()) => {
+			state
+				.control
+				.pointer_capture_lost
+				.store(true, Ordering::Release);
+			state.control.wake();
+		}
+		WM_NCDESTROY => {
+			// SAFETY: A destroying HWND can detach its own subclass procedure.
+			unsafe { RemoveWindowSubclass(hwnd, Some(native_input_proc), id) };
+		}
+		_ => {}
 	}
+	// Winit calls ReleaseCapture during WM_*BUTTONUP, before it sends its pointer-up event.
+	// The nested notification belongs to a normal release and must leave that event to commit the drag.
+	let previous = matches!(
+		message,
+		WM_LBUTTONUP | WM_MBUTTONUP | WM_RBUTTONUP | WM_XBUTTONUP
+	)
+	.then(|| state.button_up.replace(true));
 	// SAFETY: Forward every message through the existing subclass chain.
-	unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+	let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+	if let Some(previous) = previous {
+		state.button_up.set(previous);
+	}
+	result
 }
 
 impl Worker {
@@ -303,10 +347,10 @@ impl Worker {
 		if let Some(window) = self.window.as_ref() {
 			if self.active() && !self.failed {
 				if self.focus_hook.is_none() {
-					match KeyboardFocusHook::new(window, Arc::clone(&self.control)) {
+					match NativeInputHook::new(window, Arc::clone(&self.control)) {
 						Ok(hook) => self.focus_hook = Some(hook),
 						Err(error) => {
-							self.fail("window_keyboard_focus", error);
+							self.fail("window_input_hook", error);
 							return;
 						}
 					}
@@ -357,9 +401,35 @@ impl Worker {
 			self.emit_input(event, None, None, false, None);
 		}
 	}
-	pub(super) fn drain_native_blur(&mut self) {
+	pub(super) fn drain_native_input_loss(&mut self) {
 		if self.control.keyboard_blurred.swap(false, Ordering::AcqRel) {
 			self.note_keyboard_focus(false);
+		}
+		if !self
+			.control
+			.pointer_capture_lost
+			.swap(false, Ordering::AcqRel)
+		{
+			return;
+		}
+		let mut cancelled = false;
+		if let Some(navigation) = &mut self.prop_navigation {
+			cancelled = navigation.captured();
+			navigation.cancel();
+		} else if let Ok(mut slot) = self.shared.lock() {
+			if let Some(workspace) = slot.as_mut() {
+				match self.interaction.cancel_pointer_gesture(workspace) {
+					Ok(interrupted) => cancelled = interrupted,
+					Err(error) => self.interaction.report(error),
+				}
+			}
+		}
+		if cancelled {
+			self.pending_motion = None;
+			self.pending_fly_motion = [0.0; 2];
+			self.dirty = true;
+			self.update_capture();
+			self.publish_editor(true);
 		}
 	}
 	pub(super) fn focus_keyboard(&mut self) {
@@ -448,5 +518,96 @@ impl Worker {
 			self.game_focus_pending = false;
 			self.focus_keyboard();
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use windows_sys::Win32::UI::WindowsAndMessaging::{
+		CreateWindowExW, DestroyWindow, SendMessageW, HWND_MESSAGE,
+	};
+
+	struct MessageWindow(HWND);
+
+	impl Drop for MessageWindow {
+		fn drop(&mut self) {
+			// SAFETY: The fixture creates and destroys its window on the test thread.
+			unsafe { DestroyWindow(self.0) };
+		}
+	}
+
+	unsafe extern "system" fn release_during_button_up(
+		hwnd: HWND,
+		message: u32,
+		wparam: WPARAM,
+		lparam: LPARAM,
+		id: usize,
+		_: usize,
+	) -> LRESULT {
+		if message == WM_LBUTTONUP {
+			// SAFETY: Simulate the nested ReleaseCapture notification on this test window.
+			unsafe { SendMessageW(hwnd, WM_CAPTURECHANGED, 0, 0) };
+		} else if message == WM_NCDESTROY {
+			unsafe { RemoveWindowSubclass(hwnd, Some(release_during_button_up), id) };
+		}
+		unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+	}
+
+	#[test]
+	fn viewport_capture_loss_ignores_only_retained_capture_and_normal_release() {
+		let child = 4;
+		assert!(!pointer_capture_interrupted(child, child, false));
+		assert!(!pointer_capture_interrupted(child, 0, true));
+		assert!(pointer_capture_interrupted(child, 0, false));
+		assert!(pointer_capture_interrupted(child, 8, false));
+		assert!(pointer_capture_interrupted(child, 8, true));
+	}
+
+	#[test]
+	fn viewport_native_subclass_signals_unexpected_capture_loss() {
+		let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+		// SAFETY: The built-in STATIC class and a message-only parent require no visible desktop window.
+		let window = MessageWindow(unsafe {
+			CreateWindowExW(
+				0,
+				class.as_ptr(),
+				std::ptr::null(),
+				0,
+				0,
+				0,
+				0,
+				0,
+				HWND_MESSAGE,
+				0,
+				0,
+				std::ptr::null(),
+			)
+		});
+		assert_ne!(window.0, 0);
+		assert_ne!(
+			unsafe { SetWindowSubclass(window.0, Some(release_during_button_up), 0, 0) },
+			0
+		);
+		let control = Arc::new(
+			Control::new(
+				ViewportBoundsDto {
+					x: 0.0,
+					y: 0.0,
+					width: 1.0,
+					height: 1.0,
+					visible: false,
+					popover: None,
+				},
+				1.0,
+			)
+			.unwrap(),
+		);
+		let _hook = NativeInputHook::attach(window.0, Arc::clone(&control)).unwrap();
+		// SAFETY: Send synchronous messages to this fixture's own inert window.
+		unsafe { SendMessageW(window.0, WM_LBUTTONUP, 0, 0) };
+		assert!(!control.pointer_capture_lost.load(Ordering::Acquire));
+		unsafe { SendMessageW(window.0, WM_CAPTURECHANGED, 0, 0) };
+		assert!(control.pointer_capture_lost.load(Ordering::Acquire));
 	}
 }

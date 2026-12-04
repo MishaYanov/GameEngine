@@ -557,8 +557,11 @@ export class LinkedPrefabInspector {
 		const enabled = component.enabled ? 'Enabled' : 'Disabled';
 		if (data.kind === 'mesh_renderer')
 			return `${enabled} · ${data.model_path} · Mesh ${data.mesh_index ?? 'default'}${data.material ? ' · Color ' + data.material.base_color_factor.join(', ') : ''}`;
-		if (data.kind === 'collider')
+        if (data.kind === 'collider') {
+            if (data.collider.kind === 'heightfield') return `${enabled} · Terrain ${data.collider.columns} × ${data.collider.rows} · Maximum slope ${data.collider.max_walkable_slope_degrees}°`;
+            if (data.collider.kind === 'particle_surface') return `${enabled} · Particle collision surface · ${data.collider.indices.length / 3} triangles`;
 			return `${enabled} · ${data.collider.kind === 'box' ? 'Box ' + data.collider.half_extents.join(', ') : 'Sphere radius ' + data.collider.radius} · Offset ${data.collider.offset.join(', ')}`;
+        }
 		if (data.kind === 'character_controller')
 			return `${enabled} · Walk ${data.settings.walk_speed} · Jump ${data.settings.jump_action}`;
 		if (data.kind === 'animation')

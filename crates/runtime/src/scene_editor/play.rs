@@ -54,6 +54,12 @@ impl SceneEditor {
 	pub fn play_status(&self) -> Option<engine_core::command::PlayStatusDto> {
 		self.session.as_ref()?.play_status()
 	}
+	pub fn surface_weather(&self) -> engine_core::editor::SurfaceWeather {
+		self.session
+			.as_ref()
+			.map(EditorSession::surface_weather)
+			.unwrap_or_default()
+	}
 	pub fn render_camera(&self) -> Option<Camera> {
 		self.session.as_ref().map(EditorSession::render_camera)
 	}

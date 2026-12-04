@@ -6,8 +6,10 @@ use std::{
 	process::Command,
 };
 
-const ROUTE: &str = include_str!("../../../history/verification/milestone-10-camera-route.json");
-const WALL: &str = include_str!("../../../history/verification/milestone-10-camera-wall.json");
+const ROUTE: &str =
+	include_str!("../../../tests/fixtures/camera-replay/milestone-10-camera-route.json");
+const WALL: &str =
+	include_str!("../../../tests/fixtures/camera-replay/milestone-10-camera-wall.json");
 
 struct Scratch(PathBuf);
 

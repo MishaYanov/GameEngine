@@ -1,8 +1,11 @@
 //! Committed world-space particle presentation, independent of renderer resources.
 
 mod exclusion;
+mod pool;
 
 use self::exclusion::{ExclusionBox, MAX_EXCLUSION_BOXES};
+use self::pool::ParticlePool;
+use crate::collision::ParticleQueries;
 use crate::{
 	EntityKey,
 	asset_catalog::AssetId,
@@ -32,7 +35,7 @@ pub struct ParticleSample {
 	pub sprite_down: Option<[f32; 3]>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Particle {
 	origin: Vec3,
 	velocity: Vec3,
@@ -75,6 +78,10 @@ struct EmitterPose {
 	rotation: Quat,
 }
 
+fn world_point(pose: Option<EmitterPose>, p: Vec3) -> Vec3 {
+	pose.map_or(p, |s| s.origin + s.rotation * p)
+}
+
 #[derive(Clone)]
 struct Emitter {
 	settings: ParticleEmitterSettings,
@@ -84,7 +91,7 @@ struct Emitter {
 	/// The last live pose stays available to an Object-space trail after despawn.
 	object_pose: Option<EmitterPose>,
 	exclusions: Vec<ExclusionBox>,
-	particles: Vec<Particle>,
+	particles: ParticlePool,
 }
 
 impl Emitter {
@@ -96,27 +103,40 @@ impl Emitter {
 			exclusions: Vec::new(),
 			settings: settings.clone(),
 			sprite_asset_id: settings.sprite_asset_id.clone().map(Arc::new),
-			particles: Vec::new(),
+			particles: ParticlePool::new(settings.pool_capacity),
 		}
 	}
 
-	fn age(&mut self, fixed_hz: u32) {
+	fn age(
+		&mut self,
+		fixed_hz: u32,
+		next_pose: Option<EmitterPose>,
+		queries: &mut ParticleQueries<'_>,
+	) {
+		let previous_pose = self.object_pose;
+		self.object_pose = next_pose;
 		self.particles.retain_mut(|particle| {
 			particle.age_steps += 1;
 			let age = particle.age_steps as f32 / fixed_hz as f32;
 			if age >= self.settings.lifetime_seconds {
 				return false;
 			}
-			if self.exclusions.is_empty() {
+			if self.exclusions.is_empty() && self.settings.collision.is_none() {
 				return true;
 			}
 			let previous_age = (particle.age_steps - 1) as f32 / fixed_hz as f32;
 			let start = particle.position_at_age(previous_age, self.settings.gravity);
 			let end = particle.position_at_age(age, self.settings.gravity);
+			let start = world_point(previous_pose, start);
+			let end = world_point(next_pose, end);
 			!self
-				.exclusions
-				.iter()
-				.any(|volume| volume.intersects_segment(start, end))
+				.settings
+				.collision
+				.is_some_and(|s| queries.blocked(s, start, end, false))
+				&& !self
+					.exclusions
+					.iter()
+					.any(|volume| volume.intersects_segment(start, end))
 		});
 	}
 
@@ -125,16 +145,26 @@ impl Emitter {
 		self.birth_credit += f64::from(self.settings.rate_per_second);
 		let births = (self.birth_credit / fixed_hz).floor() as usize;
 		self.birth_credit -= births as f64 * fixed_hz;
-		births
-			.min(free)
-			.min(MAX_PARTICLES_PER_EMITTER - self.particles.len())
+		births.min(free).min(self.particles.available())
 	}
 
-	fn emit(&mut self, births: usize, origin: Vec3, rotation: Quat) {
+	fn emit(
+		&mut self,
+		births: usize,
+		origin: Vec3,
+		rotation: Quat,
+		queries: &mut ParticleQueries<'_>,
+	) {
 		for _ in 0..births {
 			let velocity = self.velocity(rotation);
 			let origin = origin + rotation * self.spawn_offset();
-			if self.exclusions.iter().any(|volume| volume.contains(origin)) {
+			let world = world_point(self.object_pose, origin);
+			if self.exclusions.iter().any(|volume| volume.contains(world))
+				|| self
+					.settings
+					.collision
+					.is_some_and(|s| queries.blocked(s, world, world, s.require_open_sky))
+			{
 				continue;
 			}
 			self.particles.push(Particle {
@@ -253,11 +283,11 @@ impl ParticleBank {
 	pub(crate) fn needs_tick(&self) -> bool {
 		!self.retired.is_empty()
 			|| self.emitters.values().any(|emitter| {
-			emitter.settings.rate_per_second > 0.0 || !emitter.particles.is_empty()
-		})
+				emitter.settings.rate_per_second > 0.0 || !emitter.particles.is_empty()
+			})
 	}
 
-	pub(crate) fn samples(&self, fixed_hz: u32) -> impl Iterator<Item=ParticleSample> + '_ {
+	pub(crate) fn samples(&self, fixed_hz: u32) -> impl Iterator<Item = ParticleSample> + '_ {
 		self.emitters
 			.values()
 			.chain(&self.retired)
@@ -274,6 +304,7 @@ impl ParticleBank {
 		&mut self,
 		position: [f32; 3],
 		burst: &ParticleBurstSettings,
+		queries: &mut ParticleQueries<'_>,
 	) -> Result<bool, String> {
 		burst.validate()?;
 		let origin = Vec3::from_array(position);
@@ -287,8 +318,15 @@ impl ParticleBank {
 		let mut emitter = Emitter::new(&burst.settings);
 		// A one-shot burst has no owner frame and uses the original facing behavior.
 		emitter.settings.simulation_space = None;
-		emitter.particles.reserve_exact(count);
-		emitter.emit(count, origin, Quat::IDENTITY);
+		emitter.emit(
+			count.min(emitter.particles.available()),
+			origin,
+			Quat::IDENTITY,
+			queries,
+		);
+		if emitter.particles.is_empty() {
+			return Ok(false);
+		}
 		self.retired.push(emitter);
 		Ok(true)
 	}
@@ -301,19 +339,35 @@ impl ParticleBank {
 			.sum()
 	}
 
-	pub(crate) fn step(&mut self, world: &RuntimeWorld, fixed_hz: u32) -> bool {
+	pub(crate) fn step(
+		&mut self,
+		world: &RuntimeWorld,
+		fixed_hz: u32,
+		queries: &mut ParticleQueries<'_>,
+	) -> bool {
 		let had_particles = !self.retired.is_empty()
 			|| self
-			.emitters
-			.values()
-			.any(|emitter| !emitter.particles.is_empty());
+				.emitters
+				.values()
+				.any(|emitter| !emitter.particles.is_empty());
 		self.retired.retain_mut(|emitter| {
-			emitter.age(fixed_hz);
+			emitter.age(fixed_hz, emitter.object_pose, queries);
 			!emitter.particles.is_empty()
 		});
+		let mut rotations = BirthRotations::default();
 		for (_, mut emitter) in self.emitters.extract_if(.., |key, emitter| {
-			emitter.age(fixed_hz);
-			world.entity_index(key).is_none()
+			let index = world.entity_index(key);
+			let mut pose = emitter.object_pose;
+			if let Some(i) = index
+				&& emitter.settings.simulation_space == Some(ParticleSimulationSpace::Object)
+			{
+				pose = Some(EmitterPose {
+					origin: world.world_matrices()[i].w_axis.truncate(),
+					rotation: rotations.get(world, i),
+				});
+			}
+			emitter.age(fixed_hz, pose, queries);
+			index.is_none()
 		}) {
 			if emitter.settings.linger_on_despawn && !emitter.particles.is_empty() {
 				// Retired groups never add births. Keep their motion/texture settings.
@@ -322,7 +376,6 @@ impl ParticleBank {
 			}
 		}
 		let mut active = self.particle_count();
-		let mut rotations = BirthRotations::default();
 		for (key, emitter) in &mut self.emitters {
 			let births = emitter.accepted_births(fixed_hz, MAX_PARTICLES - active);
 			let follows_object =
@@ -337,16 +390,12 @@ impl ParticleBank {
 			let previous_count = emitter.particles.len();
 			match emitter.settings.simulation_space {
 				Some(ParticleSimulationSpace::World) => {
-					emitter.emit(births, origin, Quat::IDENTITY);
+					emitter.emit(births, origin, Quat::IDENTITY, queries);
 				}
 				Some(ParticleSimulationSpace::Object) => {
-					emitter.object_pose = Some(EmitterPose {
-						origin,
-						rotation: rotations.get(world, index),
-					});
-					emitter.emit(births, Vec3::ZERO, Quat::IDENTITY);
+					emitter.emit(births, Vec3::ZERO, Quat::IDENTITY, queries);
 				}
-				None => emitter.emit(births, origin, rotations.get(world, index)),
+				None => emitter.emit(births, origin, rotations.get(world, index), queries),
 			}
 			active += emitter.particles.len() - previous_count;
 		}

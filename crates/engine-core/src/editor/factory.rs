@@ -249,6 +249,7 @@ impl CommandFactory {
 					entities: Vec::new(),
 					camera: CameraData {
 						follow: None,
+						first_person: None,
 						orbit: None,
 						position: camera.position,
 						yaw: camera.yaw,
@@ -719,7 +720,7 @@ impl CommandFactory {
 			),
 			(
 				"set_play_camera_input",
-				"Set orbit camera input",
+				"Set camera look input",
 				"simulation",
 				false,
 				true,

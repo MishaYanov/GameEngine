@@ -92,7 +92,7 @@ impl ViewportInteraction {
 					let mut transform = target.transform.clone();
 					transform.position = (Vec3::from_array(transform.position)
 						+ target.parent_inverse.transform_vector3(delta))
-						.to_array();
+					.to_array();
 					TransformEditDto {
 						key: target.key.clone(),
 						transform,
@@ -101,7 +101,12 @@ impl ViewportInteraction {
 				.collect();
 			(edits, TransformSpace::Local)
 		} else {
-			(drag.preview(point)?, TransformSpace::World)
+			let space = if drag.scales_one_object() {
+				TransformSpace::Local
+			} else {
+				TransformSpace::World
+			};
+			(drag.preview(point)?, space)
 		};
 		if !edits.is_empty() {
 			self.execute(
@@ -164,16 +169,17 @@ impl ViewportInteraction {
 			.map(|(entity, matrix)| (entity.key.as_str(), *matrix))
 			.collect();
 		let selected: HashSet<_> = session.selection().iter().map(|key| key.as_str()).collect();
-		let parents: HashMap<_, _> = document
+		let entities: HashMap<_, _> = document
 			.entities
 			.iter()
-			.map(|entity| {
-				(
-					entity.key.as_str(),
-					entity.parent.as_ref().map(|parent| parent.as_str()),
-				)
-			})
+			.map(|entity| (entity.key.as_str(), entity))
 			.collect();
+		let parent_entity = |entity: &runtime::scene_data::EntityData| {
+			entity
+				.parent
+				.as_ref()
+				.and_then(|key| entities.get(key.as_str()).copied())
+		};
 		let roots: Vec<_> = document
 			.entities
 			.iter()
@@ -182,12 +188,12 @@ impl ViewportInteraction {
 				if !selected.contains(entity.key.as_str()) {
 					return false;
 				}
-				let mut parent = entity.parent.as_ref().map(|parent| parent.as_str());
-				while let Some(key) = parent {
-					if selected.contains(key) {
+				let mut parent = parent_entity(entity);
+				while let Some(ancestor) = parent {
+					if selected.contains(ancestor.key.as_str()) {
 						return false;
 					}
-					parent = parents.get(key).copied().flatten();
+					parent = parent_entity(ancestor);
 				}
 				true
 			})
@@ -242,16 +248,25 @@ impl ViewportInteraction {
 			.and_then(|key| worlds.get(key.as_str()))
 			.copied()
 			.unwrap_or(Mat4::IDENTITY);
-		let active_camera = if session.selection().len() == 1 {
-			roots
-				.first()
-				.and_then(|(entity, _)| entity.camera.as_ref())
-				.filter(|camera| camera.enabled)
-				.map(|camera| camera.settings.from_world_matrix(active_world))
-				.transpose()?
+		let active_entity = if session.selection().len() == 1 {
+			roots.first().map(|(entity, _)| *entity)
 		} else {
 			None
 		};
+		let active_camera = active_entity
+			.and_then(|entity| entity.camera.as_ref())
+			.filter(|camera| camera.enabled)
+			.map(|camera| camera.settings.from_world_matrix(active_world))
+			.transpose()?;
+		let active_light = active_entity.and_then(|entity| {
+			let light = entity.light.as_ref().filter(|light| light.enabled)?;
+			let mut ancestry = std::iter::successors(Some(entity), |entity| parent_entity(entity));
+			ancestry.all(|entity| entity.active).then(|| {
+				light
+					.settings
+					.project(&entity.key, &entity.name, active_world)
+			})
+		});
 		*self.transform_cache.borrow_mut() = Some(TransformCache {
 			generation: workspace.generation,
 			revision: session.scene_revision(),
@@ -263,6 +278,7 @@ impl ViewportInteraction {
 			targets,
 			active_world,
 			active_camera,
+			active_light,
 			move_targets,
 		});
 		Ok(Ref::map(self.transform_cache.borrow(), |cache| {
@@ -310,12 +326,30 @@ impl ViewportInteraction {
 		} else {
 			Quat::IDENTITY
 		};
-		Ok(Some(Gizmo::new(
+		let mut gizmo = Gizmo::new(
 			pivot,
 			basis,
 			self.camera
 				.gizmo_size(pivot, extent, self.settings.projection, 80.0 * dpi as f32),
-		)))
+		);
+		if let Some(target) = targets
+			.move_targets
+			.first()
+			.filter(|_| self.settings.tool == ViewportTool::Scale && targets.selection.len() == 1)
+		{
+			// Matching the authored axes lets Scale preserve rotation under nonuniform parents.
+			let columns = [active.x_axis, active.y_axis, active.z_axis];
+			for (axis, (column, scale)) in gizmo
+				.axes
+				.iter_mut()
+				.zip(columns.into_iter().zip(target.transform.scale))
+			{
+				if let Some(direction) = column.truncate().try_normalize() {
+					*axis = direction * scale.signum();
+				}
+			}
+		}
+		Ok(Some(gizmo))
 	}
 
 	pub(super) fn select_click(

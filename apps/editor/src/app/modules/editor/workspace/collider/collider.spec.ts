@@ -1,9 +1,18 @@
 import {
-    changeColliderInteraction, colliderLayerEnabled, defaultCollider, DEFAULT_COLLIDER_INTERACTION,
+    changeColliderInteraction, changeColliderNumber, colliderLayerEnabled, defaultCollider, DEFAULT_COLLIDER_INTERACTION,
     normalizeCollider, normalizeColliderInteraction, parseColliderNumber, sameCollider,
 } from './collider';
 
 describe('collider values', () => {
+    it('edits the grade while preserving baked terrain samples and triangle diagonals', () => {
+        const terrain = {kind: 'heightfield', columns: 2, rows: 2, heights: [0, 1, 2, 3], diagonals: [1],
+            offset: [0, 0, 0], cell_size: [1, 1], max_walkable_slope_degrees: 45} as const;
+        const steeper = changeColliderNumber(terrain, 'max_walkable_slope_degrees', 0, 50);
+        expect(normalizeCollider(steeper)).toEqual({...terrain, max_walkable_slope_degrees: 50});
+        expect(sameCollider(terrain, steeper)).toBe(false);
+        expect(sameCollider(terrain, {...terrain, heights: [...terrain.heights]})).toBe(true);
+        expect(() => normalizeCollider({...terrain, max_walkable_slope_degrees: 90})).toThrow();
+    });
     it.each(['', '-', '1e-', 'NaN', 'Infinity', '1e40', '1e-50', '1e-999'])('rejects incomplete or unrepresentable input %s', raw => {
         expect(parseColliderNumber(raw)).toBeNull();
     });

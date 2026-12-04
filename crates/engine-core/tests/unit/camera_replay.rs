@@ -26,6 +26,7 @@ fn orbit_projection_exposes_settling_retained_pose_and_instance_identity() {
 		let p = CameraReplayProjection::from_committed(
 			&camera,
 			Some(state),
+			None,
 			false,
 			CameraIntent::default(),
 			"session-a",
@@ -64,6 +65,7 @@ fn fixed_and_follow_publish_finite_poses_and_normalize_negative_zero() {
 		let replay = CameraReplayProjection::from_committed(
 			&camera,
 			None,
+			None,
 			follow,
 			CameraIntent::default(),
 			"world",
@@ -77,6 +79,7 @@ fn fixed_and_follow_publish_finite_poses_and_normalize_negative_zero() {
 	assert!(
 		CameraReplayProjection::from_committed(
 			&camera,
+			None,
 			None,
 			false,
 			CameraIntent::default(),

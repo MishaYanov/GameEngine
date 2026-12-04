@@ -2,8 +2,8 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: var(--space-8);
-  height: var(--space-8);
+  width: max(24px, var(--layout-subject-control-height));
+  height: max(24px, var(--layout-subject-control-height));
   min-height: 0;
   padding: 0;
   border: var(--border-width) solid transparent;

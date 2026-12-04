@@ -4,7 +4,7 @@ mod lights;
 mod organization;
 pub use crate::collider::{ColliderData, ColliderInteraction};
 pub use crate::components::SceneEnvironment;
-pub use crate::game_camera::{FollowCameraSettings, OrbitCameraSettings};
+pub use crate::game_camera::{FirstPersonCameraSettings, FollowCameraSettings, OrbitCameraSettings};
 pub use crate::scene_format::parse_json;
 use crate::{Transform, entity_key::EntityKey};
 use glam::{EulerRot, Mat4};
@@ -481,6 +481,8 @@ pub struct CameraData {
 	pub follow: Option<crate::game_camera::FollowCameraSettings>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub orbit: Option<crate::game_camera::OrbitCameraSettings>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub first_person: Option<crate::game_camera::FirstPersonCameraSettings>,
 	pub position: [f32; 3],
 	pub yaw: f32,
 	pub pitch: f32,
@@ -496,6 +498,7 @@ impl Default for CameraData {
 		let camera = crate::Camera::default();
 		Self {
 			follow: None,
+			first_person: None,
 			orbit: None,
 			position: camera.position,
 			yaw: camera.yaw,
@@ -579,8 +582,15 @@ impl SceneData {
 		};
 		let mut keys = HashSet::new();
 		for (index, entity) in self.entities.iter().enumerate() {
+			// A single primitive only stores its transform and collider record.
+			// Allow for the longest component ID, f32 literals and pretty indentation.
+			let primitive_only = !entity.has_mesh_component()
+				&& matches!(entity.collider, Some(ColliderData::Box { .. } | ColliderData::Sphere { .. }))
+				&& entity.linked_prefab.is_none()
+				&& entity.foliage_instance.is_none()
+				&& entity.component_records().len() == 1;
 			charge(
-				2048,
+				if primitive_only { 1_408 } else { 2_048 },
 				&[
 					entity.key.as_str(),
 					&entity.name,
@@ -625,6 +635,13 @@ impl SceneData {
 					.map_err(|error| format!("{context}: {error}"))?;
 			}
 			if let Some(collider) = &entity.collider {
+				if let ColliderData::ParticleSurface(surface) = collider {
+					charge(surface.authored_bytes(), &[])?;
+				}
+				if let ColliderData::Heightfield(field) = collider {
+					let bytes = field.heights.len().saturating_mul(4).saturating_add(field.diagonals.len());
+					charge(bytes, &[])?;
+				}
 				collider
 					.validate()
 					.map_err(|error| format!("{context}: {error}"))?;
@@ -641,6 +658,7 @@ impl SceneData {
 				.as_ref()
 				.map(|camera| &camera.target)
 				.or_else(|| self.camera.orbit.as_ref().map(|camera| &camera.target))
+				.or_else(|| self.camera.first_person.as_ref().map(|camera| &camera.target))
 			{
 				charge(256, &[target.as_str()])?;
 				if !keys.contains(target.as_str()) {
@@ -679,6 +697,10 @@ impl SceneData {
 			self.camera_index(key)?;
 		}
 		for (entity, matrix) in self.entities.iter().zip(&world) {
+			if let Some(ColliderData::Heightfield(field))=&entity.collider {
+				crate::collider::HeightfieldData::world_scale(*matrix)?;
+				field.local_bounds()?.transformed(*matrix)?;
+			}
 			if let Some(camera) = &entity.camera {
 				if let Some(target) = camera.settings.rig.target() {
 					charge(256, &[target.as_str()])?;
@@ -799,6 +821,9 @@ impl CameraData {
 		{
 			self.orbit = None;
 		}
+		if self.first_person.as_ref().is_some_and(|rig| removed.contains(&rig.target)) {
+			self.first_person = None;
+		}
 	}
 
 	pub fn validate(&self) -> Result<(), String> {
@@ -806,6 +831,10 @@ impl CameraData {
 			return Err("Choose either Follow or Orbit camera mode, not both".into());
 		}
 
+		if let Some(fps) = &self.first_person {
+			if self.follow.is_some() || self.orbit.is_some() { return Err("Choose a single game camera rig".into()); }
+			fps.validate()?;
+		}
 		if let Some(follow) = &self.follow {
 			follow.validate()?;
 		}

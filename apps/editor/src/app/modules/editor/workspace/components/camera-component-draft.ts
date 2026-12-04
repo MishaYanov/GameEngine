@@ -53,6 +53,7 @@ export function cameraComponentFromDraft(
     const {lens, errors} = validateCameraLens(draft.lens, original?.lens);
     if (!lens) throw new Error(errors.fovDegrees ?? errors.near ?? errors.far ?? 'Enter a valid camera lens.');
     const camera = cameraFromDraft(cameraProjection(lens), draft.rig, targets);
+    if (camera.first_person) return {lens, rig: {mode: 'first_person', settings: camera.first_person}};
     if (camera.follow) return {lens, rig: {mode: 'follow', settings: camera.follow}};
     if (camera.orbit) return {lens, rig: {mode: 'orbit', settings: camera.orbit}};
     return {lens, rig: {mode: 'fixed'}};
@@ -62,6 +63,7 @@ function cameraProjection(lens: CameraLens, rig?: CameraComponentSettings['rig']
     return {
         ...CAMERA_POSITION, ...lens,
         follow: rig?.mode === 'follow' ? rig.settings : null,
+        first_person: rig?.mode === 'first_person' ? rig.settings : null,
         orbit: rig?.mode === 'orbit' ? rig.settings : null,
     };
 }

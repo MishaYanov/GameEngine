@@ -5,8 +5,18 @@
             <option value="none" [selected]="kind() === 'none'">None</option>
             <option value="box" [selected]="kind() === 'box'">Box</option>
             <option value="sphere" [selected]="kind() === 'sphere'">Sphere</option>
+            @if (kind() === 'heightfield') {
+                <option value="heightfield" selected>Terrain heightfield</option>
+            }
+            @if (kind() === 'particle_surface') {
+                <option value="particle_surface" selected>Particle collision surface</option>
+            }
         </select>
     </label>
+    @if (bakeMeshKey()) {
+        <button type="button" [disabled]="!editable() || baking()" (click)="bake()">Bake terrain from mesh</button>
+        @if (bakeMessage()) { <p role="status">{{ bakeMessage() }}</p> }
+    }
     <div class="numbers">
         @for (field of fields(); track field.key) {
             <label>
@@ -24,13 +34,13 @@
         }
     </div>
     @if (active()?.invalid) {
-        <p class="error" [id]="errorId" role="status">{{ numberError }}</p>
+        <p class="error" [id]="errorId" role="status">{{ numberError() }}</p>
     }
     @if (collider()) {
         <label class="shape">Interaction
             <select #interactionMode [disabled]="!editable()" (change)="changeMode(interactionMode)">
                 <option value="blocking" [selected]="!interaction().sensor">Blocking</option>
-                <option value="sensor" [selected]="interaction().sensor">Sensor</option>
+                <option value="sensor" [selected]="interaction().sensor" [disabled]="kind() === 'heightfield' || kind() === 'particle_surface'">Sensor</option>
             </select>
         </label>
         <p class="hint">Sensors detect overlaps without blocking movement. Sensor outlines are dashed pink. Blocking outlines are cyan.</p>
@@ -44,7 +54,7 @@
                 </select>
             </label>
         }
-        @if (triggerLayer(); as layer) {
+        @if (kind() !== 'heightfield' && kind() !== 'particle_surface' && triggerLayer(); as layer) {
             @if (reviewingTrigger()) {
                 <p class="hint" role="status">Set membership to {{ layer.label }} and make this collider a Sensor. Its mask is preserved.</p>
                 <div class="filter-actions">

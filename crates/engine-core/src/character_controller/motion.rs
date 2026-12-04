@@ -91,6 +91,19 @@ pub(super) fn solve(
 		requested.z =
 			requested.z * (1.0 - motion.motor_weight) + motion.displacement.y * motion.motor_weight;
 	}
+	let terrain_grade = pre
+		.contact
+		.as_ref()
+		.and_then(|c| collisions.terrain_grade(c))
+		.filter(|g| g.0);
+	if grounded
+		&& !jump
+		&& terrain_grade.is_some()
+		&& let Some(c) = &pre.contact
+	{
+		let n = Vec3::from_array(c.normal);
+		requested.y = -(n.x * requested.x + n.z * requested.z) / n.y + requested.y.min(0.);
+	}
 	let requested_movement = region_movement.clamp(body, requested);
 	requested = requested_movement.delta;
 	let (applied, contacts) = collisions.slide_body(world, key, requested, budget)?;
@@ -99,6 +112,16 @@ pub(super) fn solve(
 	let wall = contacts.iter().any(|c| c.normal[1].abs() < 0.01);
 	for contact in &contacts {
 		let normal = Vec3::from_array(contact.normal);
+		if let Some((walkable, _)) = collisions.terrain_grade(contact) {
+			if walkable {
+				if velocity.y <= 0. {
+					velocity.y = 0.;
+				}
+				continue;
+			}
+			let uphill = Vec3::new(normal.x, 0., normal.z).normalize_or_zero();
+			velocity -= uphill * velocity.dot(uphill).max(0.);
+		}
 		velocity -= normal * velocity.dot(normal).max(0.);
 	}
 	let mut step_support = None;
@@ -136,12 +159,32 @@ pub(super) fn solve(
 		next.grounded = true;
 		next.support = Some(support);
 	} else if !jump && velocity.y <= 0. {
-		let post = collisions.cast_body(world, key, applied, -Vec3::Y * s.ground_probe, budget)?;
+		let follow = if grounded {
+			terrain_grade.map_or(0., |(_, grade)| grade * planar.length())
+		} else {
+			0.
+		};
+		let mut probe_depth = s.ground_probe + follow;
+		// The walk motor can follow a lower tread by the same height it can step up.
+		// Count height from the previous body position, including any descent already swept.
+		if grounded && applied.x.hypot(applied.z) > 0.0001 {
+			probe_depth = probe_depth.max(s.step_height + applied.y + 0.0001);
+		}
+		let post = collisions.cast_body(
+			world,
+			key,
+			applied,
+			-Vec3::Y * probe_depth,
+			budget,
+		)?;
 		if !region_movement
 			.clamp(body, applied + post.applied)
 			.blocked()
 			&& supported(&post, body, applied)
-			&& (grounded || contacts.iter().any(|c| c.normal[1] < -0.999) || !old.initialized)
+			&& (grounded
+				|| contacts.iter().any(|c| {
+					c.normal[1] < -0.999 || collisions.terrain_grade(c).is_some_and(|g| g.0)
+				}) || !old.initialized)
 		{
 			applied += post.applied;
 			next.grounded = true;
@@ -159,7 +202,7 @@ pub(super) fn solve(
 	if jump
 		&& applied.y <= 0.0
 		&& (requested_movement.blocks_vertical_motion()
-		|| accepted_movement.blocks_vertical_motion())
+			|| accepted_movement.blocks_vertical_motion())
 	{
 		next.jumped_at_tick = old.jumped_at_tick;
 		next.jump_available = old.jump_available;

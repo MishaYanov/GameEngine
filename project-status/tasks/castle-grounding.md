@@ -28,6 +28,6 @@ bridge
 rail still lands 9.7 to 9.8 m below the visible bank. Use those replays as terrain-heightfield acceptance cases. They
 also need a probe for falling off the real cliff at z=-47.6 and for clearance beneath the bridge.
 
-The next design is [Terrain collision milestones 257-268](../../history/roadmaps/terrain-collision-257-268.md).
+The next design is [Terrain collision milestones 257-268](../roadmaps/terrain-collision-257-268.md).
 Start with the deterministic synthetic and Castle replay fixtures. The live map and executable still use the verified
 box-based repair described above.

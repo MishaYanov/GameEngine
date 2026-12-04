@@ -301,7 +301,10 @@ impl VulkanFrame {
 				let material = object.material();
 				let object_flags = object.transform().flags[0];
 				let overlay = object_flags & (2 | 8) != 0;
-				if (shadow && (!object.shadow_caster() || object_flags & (1 | 2 | 4 | 8) != 0))
+				if (shadow
+					&& (!object.shadow_caster()
+						|| material.surface().wet_surface
+						|| object_flags & (1 | 2 | 4 | 8) != 0))
 					|| (!shadow && !object.visible())
 				{
 					continue;
@@ -313,6 +316,9 @@ impl VulkanFrame {
 				};
 				let mesh_pass = match pass {
 					MeshPass::Surface if wireframe && edges.is_some() => MeshPass::WireSurface,
+					MeshPass::Surface if material.surface().wet_surface && !overlay => {
+						MeshPass::WetSurface
+					}
 					MeshPass::WireEdges if edges.is_none() => continue,
 					MeshPass::VertexMarkers if overlay => continue,
 					pass => pass,
@@ -340,7 +346,7 @@ impl VulkanFrame {
 				let pipeline_layout = pipeline.layout();
 				let reflected = object.reflected() && !overlay && !markers;
 				let normal_map = (view.normal_maps
-					&& mesh_pass == MeshPass::Surface
+					&& matches!(mesh_pass, MeshPass::Surface | MeshPass::WetSurface)
 					&& !overlay && !wireframe
 					&& view.shading != Some(EditorShadingMode::Unlit)
 					&& object_flags & (1 | 4) == 0)
@@ -470,6 +476,12 @@ impl VulkanFrame {
 						push_constants.flags[0] |= 16;
 					}
 					match mesh_pass {
+						MeshPass::WetSurface => {
+							push_constants.flags[0] |= ModelPushConstants::WET_SURFACE;
+							if material.surface().wet_vertex_coverage {
+								push_constants.flags[0] |= ModelPushConstants::WET_VERTEX_COVERAGE;
+							}
+						}
 						MeshPass::WireSurface => push_constants.flags[0] |= WIREFRAME_SURFACE_COLOR,
 						MeshPass::WireEdges => push_constants.flags[0] |= WIREFRAME_EDGE_COLOR,
 						MeshPass::VertexMarkers => {

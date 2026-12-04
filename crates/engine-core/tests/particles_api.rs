@@ -1,4 +1,6 @@
 mod support;
+#[path="particles_api/contact.rs"]
+mod contact;
 
 use engine_core::{
 	asset_catalog::AssetId,

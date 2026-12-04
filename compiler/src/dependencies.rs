@@ -93,15 +93,16 @@ impl<'a> Closure<'a> {
 		}
 	}
 	fn generate(&mut self, path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
+		self.generate_bounded(path, bytes, 16 * 1024 * 1024)
+	}
+	fn generate_bounded(&mut self, path: PathBuf, bytes: Vec<u8>, file_limit: usize) -> Result<(), String> {
 		let prior = self
 			.generated_files
 			.get(&path)
 			.map_or(0, |bytes| bytes.len() as u64);
 		let total = self.generated_bytes - prior + bytes.len() as u64;
-		if bytes.len() > 16 * 1024 * 1024 || total > 512 * 1024 * 1024 {
-			return Err(
-				"Generated asset output exceeds its 16 MiB file or 512 MiB aggregate budget".into(),
-			);
+		if bytes.len() > file_limit || total > 512 * 1024 * 1024 {
+			return Err(format!("Generated asset output exceeds its {} MiB file or 512 MiB aggregate budget", file_limit / (1024 * 1024)));
 		}
 		self.generated_bytes = total;
 		self.generated_files.insert(path, bytes);
@@ -128,6 +129,9 @@ impl<'a> Closure<'a> {
 	}
 	fn file(&mut self, relative: &Path) -> Result<Vec<u8>, String> {
 		self.file_for_kind(relative, None)
+	}
+	fn scene_file(&mut self, relative: &Path) -> Result<Vec<u8>, String> {
+		self.file_for_kind(relative, Some(AssetKind::Scene))
 	}
 	fn file_for_kind(
 		&mut self,
@@ -196,9 +200,14 @@ impl<'a> Closure<'a> {
 		{
 			return Err("Controls Graph asset exceeds 128 KiB".into());
 		}
+		let json_limit = if kind == Some(AssetKind::Scene) {
+			engine_core::scene_data::MAX_SCENE_BYTES as u64
+		} else {
+			16 * 1024 * 1024
+		};
 		if !metadata.is_file()
 			|| metadata.len() > 64 * 1024 * 1024
-			|| (extension == "json" && metadata.len() > 16 * 1024 * 1024)
+			|| (extension == "json" && metadata.len() > json_limit)
 		{
 			return Err(format!(
 				"Dependency {} exceeds its regular-file size limit",
@@ -507,7 +516,7 @@ pub(super) fn prepare(project: &ProjectData, root: &Path) -> Result<DependencySn
 	let mut truncated = false;
 	for entry in ordered_scenes(project) {
 		let result = (|| {
-			let bytes = closure.file(Path::new(entry.asset_path()))?;
+			let bytes = closure.scene_file(Path::new(entry.asset_path()))?;
 			let scene = SceneData::from_json(
 				std::str::from_utf8(&bytes).map_err(|error| error.to_string())?,
 			)?;
@@ -526,7 +535,7 @@ pub(super) fn prepare(project: &ProjectData, root: &Path) -> Result<DependencySn
 				let runtime = engine_core::linked_prefab::resolve_scene(&scene);
 				closure.entities(&runtime.entities)?;
 				let key = closure.key(Path::new(entry.asset_path()))?;
-				closure.generate(key, runtime.to_json()?.into_bytes())?;
+				closure.generate_bounded(key, runtime.to_json()?.into_bytes(), engine_core::scene_data::MAX_SCENE_BYTES)?;
 			} else {
 				closure.entities(&scene.entities)?;
 			}
@@ -581,9 +590,6 @@ pub(super) fn prepare(project: &ProjectData, root: &Path) -> Result<DependencySn
 	}
 	let source_files: Vec<_> = closure.files.values().cloned().collect();
 	for (relative, bytes) in &closure.generated_files {
-		if bytes.len() > 16 * 1024 * 1024 {
-			return Err("Generated asset exceeds the 16 MiB package limit".into());
-		}
 		closure.files.insert(
 			relative.clone(),
 			PackageAsset {

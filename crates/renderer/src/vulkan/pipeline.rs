@@ -12,6 +12,7 @@ struct PipelineOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MeshPass {
 	Surface,
+	WetSurface,
 	Shadow,
 	WireSurface,
 	WireEdges,
@@ -20,7 +21,10 @@ pub(crate) enum MeshPass {
 
 impl MeshPass {
 	fn depth_read_only(self) -> bool {
-		matches!(self, Self::WireEdges | Self::VertexMarkers)
+		matches!(
+			self,
+			Self::WetSurface | Self::WireEdges | Self::VertexMarkers
+		)
 	}
 }
 
@@ -48,6 +52,7 @@ pub struct VulkanMaterialPipelines {
 	single_sided: VulkanGraphicsPipeline,
 	double_sided: VulkanGraphicsPipeline,
 	overlay: VulkanGraphicsPipeline,
+	wet: (VulkanGraphicsPipeline, VulkanGraphicsPipeline),
 	skinned_single: VulkanGraphicsPipeline,
 	skinned_double: VulkanGraphicsPipeline,
 	wire_surface: Option<EditorMeshPipelines>,
@@ -72,6 +77,7 @@ impl VulkanMaterialPipelines {
 			single_sided: pipeline(),
 			double_sided: pipeline(),
 			overlay: pipeline(),
+			wet: (pipeline(), pipeline()),
 			skinned_single: pipeline(),
 			skinned_double: pipeline(),
 			wire_surface: None,
@@ -140,6 +146,22 @@ impl VulkanMaterialPipelines {
 				pass: MeshPass::Surface,
 			},
 		)?;
+		let wet = |skinned| {
+			VulkanGraphicsPipeline::new_kind(
+				device,
+				color_format,
+				depth_format,
+				camera_layout,
+				texture_layout,
+				PipelineOptions {
+					double_sided: true,
+					overlay: false,
+					skinned,
+					pass: MeshPass::WetSurface,
+				},
+			)
+		};
+		let wet = (wet(false)?, wet(true)?);
 		let shadow = |skinned, double_sided| {
 			VulkanGraphicsPipeline::new_kind(
 				device,
@@ -173,6 +195,7 @@ impl VulkanMaterialPipelines {
 			wire_surface: None,
 			wire_edges: None,
 			vertex_markers: None,
+			wet,
 			shadows: Some(shadows),
 		})
 	}
@@ -237,6 +260,13 @@ impl VulkanMaterialPipelines {
 		overlay: bool,
 	) -> &VulkanGraphicsPipeline {
 		match pass {
+			MeshPass::WetSurface => {
+				if skinned {
+					&self.wet.1
+				} else {
+					&self.wet.0
+				}
+			}
 			MeshPass::Shadow => self
 				.shadows
 				.as_ref()
@@ -538,7 +568,7 @@ impl VulkanGraphicsPipeline {
 			.stencil_test_enable(false);
 
 		let color_blend_attachment = [vk::PipelineColorBlendAttachmentState::default()
-			.blend_enable(overlay)
+			.blend_enable(overlay || pass == MeshPass::WetSurface)
 			.src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
 			.dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
 			.color_blend_op(vk::BlendOp::ADD)
