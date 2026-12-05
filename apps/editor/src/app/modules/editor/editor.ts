@@ -3,7 +3,6 @@ import {Router, RouterOutlet} from "@angular/router";
 import type {ProjectTemplate} from "../../core/project/project.service";
 import {EditorHeader} from "./components/editor-header/editor-header";
 import {EditorWorkspace} from './workspace/editor-workspace';
-import {EditorFooter} from "./components/editor-footer/editor-footer";
 import {EditorPortal} from "./components/editor-portal/editor-portal";
 import {EditorClientError, EditorService} from "../../core/editor/editor.service";
 import {EditorSettingsService} from '../../core/editor/settings/editor-settings.service';
@@ -27,7 +26,6 @@ enum OpenMessages {
         RouterOutlet,
         EditorHeader,
         EditorWorkspace,
-        EditorFooter,
         EditorPortal,
         EditorSettingsDialog,
         EditorContextMenu,

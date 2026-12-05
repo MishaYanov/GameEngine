@@ -1,29 +1,37 @@
 <section aria-label="Components" class="components">
+    @if (clipboardMessage(); as message) { <p class="binding" role="status">{{ message }}</p> }
     @if (!focusedComponent()) {
         <h3 #componentHeading tabindex="-1">Components</h3>
         <div class="component-list" [hidden]="open()">
-            @if (choices().length) {
-                <div class="actions component-add">
-                    <editor-search-picker (picked)="chooseKind($event)" [disabled]="!available() || open()"
-                                          [options]="typeOptions()" [value]="canAdd() ? selectedKind() : null"
-                                          label="Component type"
-                                          placeholder="Search component types…"/>
-                    <button #addComponent type="button" [disabled]="!available() || open() || !canAdd()"
-                            (click)="start(undefined, addComponent)">
-                        Add Component
-                    </button>
-                </div>
-            }
     @for (component of orderedComponents(); track component.id) {
         <article [attr.aria-label]="label(component)" [attr.data-reference-component]="component.id" class="component"
                  tabindex="-1">
             <header class="component-heading">
-                <h4>{{ label(component) }}</h4>
-                <span class="component-state">{{ component.enabled ? 'Enabled' : 'Disabled' }}</span>
+                <h4>
+                    <button type="button" class="fold" [attr.aria-expanded]="!collapsed().has(component.id)"
+                            (click)="fold(component.id)">
+                        <editor-icon name="expand"/>{{ label(component) }}
+                    </button>
+                </h4>
+                <button type="button" class="favorite" [attr.aria-label]="'Favorite ' + label(component)"
+                        title="Keep this component type at the top"
+                        [attr.aria-pressed]="favoriteKinds().includes(component.data.kind)"
+                        (click)="favorite(component.data.kind)"><editor-icon name="star"/></button>
+                @if (componentChangesAllowed(component.data.kind)) {
+                    <button class="component-state" role="switch" type="button" [attr.aria-checked]="component.enabled"
+                            [disabled]="!available() || open()" (click)="toggle(component)"
+                            [attr.aria-label]="(component.enabled ? 'Disable ' : 'Enable ') + label(component)">
+                        {{ component.enabled ? 'Enabled' : 'Disabled' }}
+                    </button>
+                } @else {
+                    <span class="component-state">{{ component.enabled ? 'Enabled' : 'Disabled' }}</span>
+                }
             </header>
+            <div class="component-body" [hidden]="collapsed().has(component.id)">
             @switch (component.data.kind) {
                 @case ('mesh_renderer') {
                     <p class="binding" [title]="component.data.model_path">{{ modelLabel(component.data.model_path, component.data.asset_id) }}</p>
+
                 }
                 @case ('collider') {
                     <p class="binding">{{ colliderLabels[component.data.collider.kind] }}</p>
@@ -58,6 +66,7 @@
                 @case ('camera') {
                     <p class="binding">{{ component.data.settings.rig.mode.replaceAll('_', ' ') }}</p>
                 }
+
                 @case ('sky') {
                     @if (component.data.settings.background; as background) {
                         @if (background.kind === 'panorama') {
@@ -120,10 +129,12 @@
                                         (click)="start(component, editBinding)">Edit Binding
                                 </button>
                             }
-                            <button type="button" [disabled]="!available() || open()" (click)="toggle(component)"
-                                    [attr.aria-label]="(component.enabled ? 'Disable ' : 'Enable ') + label(component)">
-                                {{ component.enabled ? 'Disable' : 'Enable' }}
-                            </button>
+                            <button type="button" [disabled]="!!clipboard.restriction(component)"
+                                    [title]="clipboard.restriction(component) ?? 'Copy saved component values'"
+                                    (click)="copyValues(component)">Copy values</button>
+                            <button #paste type="button" [disabled]="!available() || open() || !clipboard.compatible(component)"
+                                    [title]="clipboard.restriction(component) ?? (clipboard.compatible(component) ? 'Review copied values before applying' : 'Copy a compatible component in this scene first')"
+                                    (click)="pasteValues(component, paste)">Paste values…</button>
                             <button type="button" [disabled]="!available() || open()" (click)="remove(component)"
                                     [attr.aria-label]="'Remove ' + label(component)">Remove</button>
                         </div>
@@ -131,10 +142,27 @@
                     </details>
                 </div>
             }
+            </div>
         </article>
 	} @empty {
-		<p>No components attached.</p>
+		<p>{{ query() ? 'No matching components.' : 'No components attached.' }}</p>
 	}
+            @if (choices().length && !query()) {
+                <div class="component-add" (keydown.escape)="$event.stopPropagation(); adding.set(false); addComponent.focus()">
+                    <button #addComponent type="button" [disabled]="!available() || open() || !canAdd()"
+                            [attr.aria-expanded]="choices().length > 1 ? adding() : null"
+                            (click)="toggleCatalog(addComponent)">
+                        <editor-icon name="plus"/>Add Component
+                    </button>
+                    @if (adding()) {
+                        <editor-search-picker (picked)="chooseKind($event, addComponent)" [disabled]="!available() || open()"
+                                              [options]="typeOptions()" [value]="null" [autofocus]="true" [expanded]="true" [revealResults]="true"
+                                              label="Component type" placeholder="Search by name or category…"/>
+                    } @else if (!canAdd()) {
+                        <small class="binding">{{ choices()[0].unavailableReason }}</small>
+                    }
+                </div>
+            }
         </div>
     }
 	@if (error(); as message) {
@@ -154,8 +182,10 @@
                                                    [disabled]="!available()"
                                                    (picked)="fields.particle.sprite_asset_id().value.set($event)"/>
                     <editor-particle-collision-fields [fields]="fields.particle.physics"/>
-                    <label class="check"><input [formField]="fields.particle.linger_on_despawn" type="checkbox"/>Keep
-                        trail after despawn</label>
+                    <editor-property property="particle.linger_on_despawn" [defaultValue]="defaults().particle.linger_on_despawn">
+                        <label class="check"><input [formField]="fields.particle.linger_on_despawn" type="checkbox"/>Keep
+                            trail after despawn</label>
+                    </editor-property>
                     <label>
                         Simulation Space
                         <select [attr.aria-describedby]="particleSpaceHintId"
@@ -169,37 +199,47 @@
                     </label>
                     <p [id]="particleSpaceHintId"
                        class="particle-hint">{{ particleSpaceHint(draft().particle.motion.simulation_space) }}</p>
-                    <label>
-                        Launch Direction
-                        <select [formField]="fields.particle.motion.emission_direction">
-                            <option value="up">Up (+Y)</option>
-                            <option value="down">Down (−Y)</option>
-                        </select>
-                    </label>
-                    <label>
-                        Spawn Shape
-                        <select [formField]="fields.particle.spawn.shape">
-                            <option value="point">Point</option>
-                            <option value="disc">Disc</option>
-                        </select>
-                    </label>
-                    @if (draft().particle.spawn.shape === 'disc') {
-                        <label>Radius (m)
-                            <input [formField]="fields.particle.spawn.radius" inputmode="decimal" type="text"/>
+                    <editor-property property="particle.motion.emission_direction" [defaultValue]="defaults().particle.motion.emission_direction">
+                        <label>
+                            Launch Direction
+                            <select [formField]="fields.particle.motion.emission_direction">
+                                <option value="up">Up (+Y)</option>
+                                <option value="down">Down (−Y)</option>
+                            </select>
                         </label>
+                    </editor-property>
+                    <editor-property property="particle.spawn.shape" [defaultValue]="defaults().particle.spawn.shape">
+                        <label>
+                            Spawn Shape
+                            <select [formField]="fields.particle.spawn.shape">
+                                <option value="point">Point</option>
+                                <option value="disc">Disc</option>
+                            </select>
+                        </label>
+                    </editor-property>
+                    @if (draft().particle.spawn.shape === 'disc') {
+                        <editor-property property="particle.spawn.radius" [defaultValue]="defaults().particle.spawn.radius">
+                            <label>Radius (m)
+                                <input [formField]="fields.particle.spawn.radius" inputmode="decimal" type="text"/>
+                            </label>
+                        </editor-property>
                     }
                     @for (field of particleFields; track field.key) {
-                        <label>{{ field.label }}
-                            <input [attr.inputmode]="field.key === 'seed' ? 'numeric' : 'decimal'" [formField]="fields.particle[field.key]"
-                                   type="text"/>
-                        </label>
+                        <editor-property [property]="'particle.' + field.key" [defaultValue]="defaults().particle[field.key]">
+                            <label>{{ field.label }}
+                                <input [attr.inputmode]="field.key === 'seed' ? 'numeric' : 'decimal'" [formField]="fields.particle[field.key]"
+                                       type="text"/>
+                            </label>
+                        </editor-property>
                     }
                     <fieldset>
                         <legend>Color (0–1)</legend>
                         @for (channel of particleChannels; track channel.key) {
-                            <label>{{ channel.label }}
-                                <input [formField]="fields.particle[channel.key]" inputmode="decimal" type="text"/>
-                            </label>
+                            <editor-property [property]="'particle.' + channel.key" [defaultValue]="defaults().particle[channel.key]">
+                                <label>{{ channel.label }}
+                                    <input [formField]="fields.particle[channel.key]" inputmode="decimal" type="text"/>
+                                </label>
+                            </editor-property>
                         }
                     </fieldset>
                 }
@@ -210,94 +250,127 @@
                             [value]="draft().audioSource.clipId || null" [options]="audioClipOptions()"
                             [clearable]="true" [disabled]="!available()" (picked)="chooseAudioClip($event)"/>
                     </div>
-                    <label>Gain<input type="text" inputmode="decimal" [formField]="fields.audioSource.gain"/></label>
-                    <label class="check"><input type="checkbox" [formField]="fields.audioSource.loop"/>Loop</label>
-                    <label>Audio mode
-                        <select [formField]="fields.audioSource.spatial">
-                            <option value="two_d">2D</option>
-                            <option value="spatial">Spatial</option>
-                        </select>
-                    </label>
-                    @if (draft().audioSource.spatial === 'spatial') {
-                        <label>Near distance<input inputmode="decimal" [formField]="fields.audioSource.near"/></label>
-                        <label>Far distance<input inputmode="decimal" [formField]="fields.audioSource.far"/></label>
-                    }
-                    <label>Playback
-                        <select [formField]="fields.audioSource.playback">
-                            <option value="on_scene_enter">On Scene Enter</option>
-                            <option value="on_event">On Event</option>
-                        </select>
-                    </label>
-                    @if (draft().audioSource.playback === 'on_event') {
-                        <label>Event source
-                            <select [formField]="fields.audioSource.eventKind">
-                                <option value="none">Unassigned</option>
-                                <option value="gameplay_signal">Gameplay signal</option>
-                                <option value="animation_marker">Animation marker</option>
+                    <editor-property property="audioSource.gain" [defaultValue]="defaults().audioSource.gain">
+                        <label>Gain<input type="text" inputmode="decimal" [formField]="fields.audioSource.gain"/></label>
+                    </editor-property>
+                    <editor-property property="audioSource.loop" [defaultValue]="defaults().audioSource.loop">
+                        <label class="check"><input type="checkbox" [formField]="fields.audioSource.loop"/>Loop</label>
+                    </editor-property>
+                    <editor-property property="audioSource.spatial" [defaultValue]="defaults().audioSource.spatial">
+                        <label>Audio mode
+                            <select [formField]="fields.audioSource.spatial">
+                                <option value="two_d">2D</option>
+                                <option value="spatial">Spatial</option>
                             </select>
                         </label>
-                        @if (draft().audioSource.eventKind === 'gameplay_signal') {
-                            <label>Local state machine signal
-                                <select [formField]="fields.audioSource.signal">
-                                    @for (signal of audioGameplaySignals; track signal) {
-                                        <option [value]="signal">{{ signal }}</option>
-                                    }
+                    </editor-property>
+                    @if (draft().audioSource.spatial === 'spatial') {
+                        <editor-property property="audioSource.near" [defaultValue]="defaults().audioSource.near">
+                            <label>Near distance<input inputmode="decimal" [formField]="fields.audioSource.near"/></label>
+                        </editor-property>
+                        <editor-property property="audioSource.far" [defaultValue]="defaults().audioSource.far">
+                            <label>Far distance<input inputmode="decimal" [formField]="fields.audioSource.far"/></label>
+                        </editor-property>
+
+                    }
+                    <editor-property property="audioSource.playback" [defaultValue]="defaults().audioSource.playback">
+                        <label>Playback
+                            <select [formField]="fields.audioSource.playback">
+                                <option value="on_scene_enter">On Scene Enter</option>
+                                <option value="on_event">On Event</option>
+                            </select>
+                        </label>
+                    </editor-property>
+                    @if (draft().audioSource.playback === 'on_event') {
+                        <editor-property property="audioSource.eventKind" [defaultValue]="defaults().audioSource.eventKind">
+                            <label>Event source
+                                <select [formField]="fields.audioSource.eventKind">
+                                    <option value="none">Unassigned</option>
+                                    <option value="gameplay_signal">Gameplay signal</option>
+                                    <option value="animation_marker">Animation marker</option>
                                 </select>
                             </label>
+                        </editor-property>
+                        @if (draft().audioSource.eventKind === 'gameplay_signal') {
+                            <editor-property property="audioSource.signal" [defaultValue]="defaults().audioSource.signal">
+                                <label>Local state machine signal
+                                    <select [formField]="fields.audioSource.signal">
+                                        @for (signal of audioGameplaySignals; track signal) {
+                                            <option [value]="signal">{{ signal }}</option>
+                                        }
+                                    </select>
+                                </label>
+                            </editor-property>
                         } @else if (draft().audioSource.eventKind === 'animation_marker') {
                             <editor-audio-marker-fields [clipId]="draft().audioSource.eventClip" [markerId]="draft().audioSource.eventMarker"
                                 [navigationEnabled]="!focusedComponent()"
                                 (clipChange)="chooseAudioEventClip($event)" (markerChange)="fields.audioSource.eventMarker().value.set($event)"/>
                         }
                         @if (draft().audioSource.eventKind !== 'none') {
-                            <label>Replace legacy combat cue
-                                <select [formField]="fields.audioSource.replacesCue">
-                                    <option value="">None</option>
-                                    @for (cue of legacyCombatCues; track cue) { <option [value]="cue">{{ cue }}</option> }
-                                </select>
-                            </label>
+                            <editor-property property="audioSource.replacesCue" [defaultValue]="defaults().audioSource.replacesCue">
+                                <label>Replace legacy combat cue
+                                    <select [formField]="fields.audioSource.replacesCue">
+                                        <option value="">None</option>
+                                        @for (cue of legacyCombatCues; track cue) { <option [value]="cue">{{ cue }}</option> }
+                                    </select>
+                                </label>
+                            </editor-property>
                         }
                     }
-                    <label>Bus
-                        <select [formField]="fields.audioSource.bus">
-                            <option value="effects">Effects</option>
-                            <option value="music">Music</option>
-                        </select>
-                    </label>
+                    <editor-property property="audioSource.bus" [defaultValue]="defaults().audioSource.bus">
+                        <label>Bus
+                            <select [formField]="fields.audioSource.bus">
+                                <option value="effects">Effects</option>
+                                <option value="music">Music</option>
+                            </select>
+                        </label>
+                    </editor-property>
                 }
 				@case ('camera') {
 					<fieldset>
 						<legend>Lens</legend>
+
 						@for (field of cameraLensFields; track field.key) {
-							<label>{{ field.label }}
-								<input type="text" inputmode="decimal" [formField]="fields.camera.lens[field.key]"
-								       [attr.aria-invalid]="!!cameraLensErrors()[field.key]"/>
-								@if (cameraLensErrors()[field.key]; as message) {
-									<small class="error" role="status">{{ message }}</small>
-								}
-							</label>
+							<editor-property [property]="'camera.lens.' + field.key" [defaultValue]="defaults().camera.lens[field.key]">
+								<label>{{ field.label }}
+									<input type="text" inputmode="decimal" [formField]="fields.camera.lens[field.key]"
+									       [attr.aria-invalid]="!!cameraLensErrors()[field.key]"/>
+									@if (cameraLensErrors()[field.key]; as message) {
+										<small class="error" role="status">{{ message }}</small>
+									}
+								</label>
+							</editor-property>
 						}
 					</fieldset>
 					<editor-camera-rig-fields [draft]="draft().camera.rig" [fields]="fields.camera.rig"
 					                          [targets]="cameraOptions()" [disabled]="!available()"/>
 				}
                 @case ('light') {
-                    <label>Light type
-                        <select [formField]="fields.light.kind">
-                            <option value="point">Point</option>
-                            <option value="directional">Sun (directional)</option>
-                        </select>
-                    </label>
-                    <div class="vector">
+                    <editor-property property="light.kind" [defaultValue]="defaults().light.kind">
+                        <label>Light type
+                            <select [formField]="fields.light.kind">
+                                <option value="point">Point</option>
+                                <option value="directional">Sun (directional)</option>
+
+                            </select>
+                        </label>
+                    </editor-property>
+                    <div class="channel-grid">
                         @for (channel of skyChannels; track channel.key) {
-                            <label>{{ channel.label }}
-                                <input inputmode="decimal" [formField]="fields.light.color[channel.key]"/>
-                            </label>
+                            <editor-property [property]="'light.color.' + channel.key" [defaultValue]="defaults().light.color[channel.key]">
+                                <label>{{ channel.label }}
+                                    <input inputmode="decimal" [formField]="fields.light.color[channel.key]"/>
+                                </label>
+                            </editor-property>
                         }
                     </div>
-                    <label>Intensity<input inputmode="decimal" [formField]="fields.light.intensity"/></label>
+                    <editor-property property="light.intensity" [defaultValue]="defaults().light.intensity">
+                        <label>Intensity<input inputmode="decimal" [formField]="fields.light.intensity"/></label>
+                    </editor-property>
                     @if (draft().light.kind === 'point') {
-                        <label>Range (metres)<input inputmode="decimal" [formField]="fields.light.range"/></label>
+                        <editor-property property="light.range" [defaultValue]="defaults().light.range">
+                            <label>Range (metres)<input inputmode="decimal" [formField]="fields.light.range"/></label>
+                        </editor-property>
                     } @else {
                         <p>Rotate this light to aim the sun and its shadows.</p>
                     }
@@ -306,16 +379,22 @@
 					<fieldset>
 						<legend>Zenith color (linear RGB)</legend>
 						@for (channel of skyChannels; track channel.key) {
-							<label>{{ channel.label }}<input inputmode="decimal" [formField]="fields.sky.zenith[channel.key]"/></label>
+							<editor-property [property]="'sky.zenith.' + channel.key" [defaultValue]="defaults().sky.zenith[channel.key]">
+							    <label>{{ channel.label }}<input inputmode="decimal" [formField]="fields.sky.zenith[channel.key]"/></label>
+							</editor-property>
 						}
 					</fieldset>
 					<fieldset>
 						<legend>Horizon color (linear RGB)</legend>
 						@for (channel of skyChannels; track channel.key) {
-							<label>{{ channel.label }}<input inputmode="decimal" [formField]="fields.sky.horizon[channel.key]"/></label>
+							<editor-property [property]="'sky.horizon.' + channel.key" [defaultValue]="defaults().sky.horizon[channel.key]">
+							    <label>{{ channel.label }}<input inputmode="decimal" [formField]="fields.sky.horizon[channel.key]"/></label>
+							</editor-property>
 						}
 					</fieldset>
-					<label>Yaw (degrees)<input inputmode="decimal" [formField]="fields.sky.yawDegrees"/></label>
+					<editor-property property="sky.yawDegrees" [defaultValue]="defaults().sky.yawDegrees">
+					    <label>Yaw (degrees)<input inputmode="decimal" [formField]="fields.sky.yawDegrees"/></label>
+					</editor-property>
 					@if (skyPanoramaAssetsEnabled()) {
 						<editor-sky-panorama-picker [image]="draft().sky.panorama" [editable]="available()"
 							[context]="contextKey() + ':' + draft().id" (picked)="chooseSkyPanorama($event)"/>
@@ -332,26 +411,35 @@
                                               (picked)="chooseMeshIdentity($event)"/>
                     }
                     @if (!draft().mesh_id) {
-                        <label>Mesh index
-                            <input [formField]="fields.mesh_index" inputmode="numeric" placeholder="Default mesh"/>
-                        </label>
+                        <editor-property property="mesh_index" [defaultValue]="defaults().mesh_index">
+                            <label>Mesh index
+                                <input [formField]="fields.mesh_index" inputmode="numeric" placeholder="Default mesh"/>
+                            </label>
+                        </editor-property>
                     }
 					@if (draftUsesMaterialGraph()) {
 						<p>Material Graph controls RGB.</p>
-						<label>Opacity <input [formField]="fields.color.a" inputmode="decimal" aria-label="Material A"/></label>
+						<editor-property property="color.a" [defaultValue]="defaults().color.a">
+						    <label>Opacity <input [formField]="fields.color.a" inputmode="decimal" aria-label="Material A"/></label>
+						</editor-property>
 					} @else {
-						<label class="check"><input type="checkbox" [formField]="fields.tint"/>Override material color</label>
+						<editor-property property="tint" [defaultValue]="defaults().tint">
+						    <label class="check"><input type="checkbox" [formField]="fields.tint"/>Override material color</label>
+						</editor-property>
 						@if (draft().tint) {
-							<div class="vector">
+							<div class="channel-grid">
 								@for (channel of colors; track channel) {
-									<label>{{ channel.toUpperCase() }}
-										<input [formField]="fields.color[channel]" inputmode="decimal"
-											   [attr.aria-label]="'Material ' + channel.toUpperCase()"/>
-									</label>
+									<editor-property [property]="'color.' + channel" [defaultValue]="defaults().color[channel]">
+									    <label>{{ channel.toUpperCase() }}
+											<input [formField]="fields.color[channel]" inputmode="decimal"
+												   [attr.aria-label]="'Material ' + channel.toUpperCase()"/>
+										</label>
+									</editor-property>
 								}
 							</div>
 						}
 					}
+
 				}
 				@case ('collider') {
 					<editor-collider-inspector
@@ -557,12 +645,16 @@
 						detachment to the scene root before Play.
 					</p>
 					@for (field of controllerFields; track field.key) {
-						<label
-							>{{ field.label
-							}}<input [formField]="fields.controller[field.key]" inputmode="decimal"
-						/></label>
+						<editor-property [property]="'controller.' + field.key" [defaultValue]="defaults().controller[field.key]">
+							<label
+								>{{ field.label
+								}}<input [formField]="fields.controller[field.key]" inputmode="decimal"
+							/></label>
+						</editor-property>
 					}
-					<label>Jump action ID<input [formField]="fields.controller.jump_action" /></label>
+					<editor-property property="controller.jump_action" [defaultValue]="defaults().controller.jump_action">
+					    <label>Jump action ID<input [formField]="fields.controller.jump_action" /></label>
+					</editor-property>
 					<p>
 						Add this action in Game Input and bind it to your chosen key. Movement uses the XZ
 						ground plane.
@@ -578,25 +670,31 @@
 					} @else {
 						<p>Input source: Project Input</p>
 					}
-					<label>Movement space
-						<select [formField]="fields.playerController.space">
-							<option value="world">World</option>
-							<option value="camera_relative">Camera Relative</option>
-						</select>
-					</label>
+					<editor-property property="playerController.space" [defaultValue]="defaults().playerController.space">
+					    <label>Movement space
+							<select [formField]="fields.playerController.space">
+								<option value="world">World</option>
+								<option value="camera_relative">Camera Relative</option>
+							</select>
+						</label>
+					</editor-property>
 				}
                 @case ('interactable') {
-                    <label>Game action ID
-                        <input [attr.list]="actionListId" [formField]="fields.interactable.action" autocomplete="off"/>
-                    </label>
+                    <editor-property property="interactable.action" [defaultValue]="defaults().interactable.action">
+                        <label>Game action ID
+                            <input [attr.list]="actionListId" [formField]="fields.interactable.action" autocomplete="off"/>
+                        </label>
+                    </editor-property>
                     <datalist [id]="actionListId">
                         @for (action of gameActions(); track action) {
                             <option [value]="action"></option>
                         }
                     </datalist>
-                    <label>Reach (metres)
-                        <input [formField]="fields.interactable.reach" inputmode="decimal"/>
-                    </label>
+                    <editor-property property="interactable.reach" [defaultValue]="defaults().interactable.reach">
+                        <label>Reach (metres)
+                            <input [formField]="fields.interactable.reach" inputmode="decimal"/>
+                        </label>
+                    </editor-property>
                     <p>Enter a positive reach of up to 3 metres.</p>
                 }
 				@case ('animation') {

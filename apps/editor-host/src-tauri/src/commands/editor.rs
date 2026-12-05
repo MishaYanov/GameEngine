@@ -32,6 +32,8 @@ mod mcp_access;
 pub use mcp_access::*;
 mod asset_authoring;
 pub use asset_authoring::*;
+mod asset_thumbnail;
+pub use asset_thumbnail::*;
 mod audio_audition;
 pub use audio_audition::*;
 mod feedback_audio;
@@ -95,7 +97,14 @@ pub use viewport_menu::*;
 mod play_from_here;
 pub use play_from_here::*;
 
-pub(super) fn trusted_window(window: &WebviewWindow) -> Result<(), String> {
+#[tauri::command]
+pub fn editor_close_detached_panel(window: WebviewWindow, label: String) -> Result<(), String> {
+	use tauri::Manager;
+	trusted_window(&window)?;
+	crate::panel_windows::close(window.app_handle(), &label)
+}
+
+pub(crate) fn trusted_window(window: &WebviewWindow) -> Result<(), String> {
 	let url = window.url().map_err(|e| e.to_string())?;
 	let packaged = (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
 		|| (matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost"));
@@ -185,6 +194,7 @@ fn capabilities(demo_project: bool) -> EditorCapabilitiesDto {
 		scene_warming_supported: cfg!(target_os = "windows"),
 		scene_verification_supported: true,
 		document_recovery_supported: true,
+		asset_thumbnails: true,
 		animator_assets: true,
 		controls_graph_assets: true,
 		input_action_assets: true,

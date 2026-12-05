@@ -28,7 +28,16 @@ import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/co
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import type {Config} from '../../../../shared/models/config.model';
 import type {DrawerSettings} from '../../../../shared/components/drawer/drawer-settings';
-import type {SceneEntitiesModel} from './scene-entities.model';
+import {hierarchyIcon, hierarchyTypes, matchesHierarchyType, type SceneEntitiesModel} from './scene-entities.model';
+import {HierarchyMeshVisibility} from './hierarchy-mesh-visibility';
+import {EditorComponentService} from '../../../../shared/services/editor-component.service';
+import {folderColors, HierarchyPreferences, type HierarchyFilter} from './hierarchy-preferences';
+import {HierarchySavedFilters} from './hierarchy-saved-filters';
+import {SceneIsolation} from './scene-isolation-status';
+import {SelectionHistory} from './selection-history';
+import {CommandBuilder} from '../../../../core/editor/editor.models';
+import {EditorThemeService} from '../../../../core/editor/settings/editor-theme.service';
+import {SceneEditingService} from '../scene-editing.service';
 import {
     buildHierarchy,
     canReparentEntity,
@@ -101,12 +110,14 @@ let nextHierarchyId = 0;
 
 @Component({
     selector: 'scene-entities-panel',
-    imports: [EditorPane, Drawer, EditorIcon, EditorDialog, EditorSearchPicker, EditorContextMenuTrigger, HierarchyFolderEditor],
+    imports: [EditorPane, Drawer, EditorIcon, EditorDialog, EditorSearchPicker, EditorContextMenuTrigger, HierarchyFolderEditor, HierarchySavedFilters],
     templateUrl: './scene-entities-panel.html',
-    styleUrls: ['./scene-entities-panel.scss', './hierarchy-actions.scss'],
+    providers: [HierarchyMeshVisibility, EditorComponentService, HierarchyPreferences],
+    styleUrls: ['./scene-entities-panel.scss', './hierarchy-actions.scss', './hierarchy-rows.scss'],
 })
 export class SceneEntitiesPanel {
     readonly scene = input.required<SceneEntitiesModel>();
+    readonly drawerSide = input<'left' | 'right'>('left');
     readonly drawerMaxWidth = input('60%');
     readonly selectedKeys = input<readonly EntityKey[]>([]);
     readonly disabled = input(false);
@@ -128,7 +139,23 @@ export class SceneEntitiesPanel {
     readonly folderRequested = output<HierarchyFolderCommand>();
     readonly creationRequested = output<HierarchyCreateRequest>();
 
-    protected readonly rowHeight = 28;
+    private readonly theme = inject(EditorThemeService, {optional: true});
+    private readonly editing = inject(SceneEditingService, {optional: true});
+    protected readonly meshes = inject(HierarchyMeshVisibility);
+    protected readonly preferences = inject(HierarchyPreferences);
+    protected readonly isolation = inject(SceneIsolation, {optional: true});
+    protected readonly isolated = computed(() => this.isolation?.active() && this.isolation.available()
+        ? hierarchySubtreeKeys(this.forest(), this.isolation.roots()) : null);
+    protected readonly history = new SelectionHistory();
+    protected readonly filtersOpen = signal(false);
+    protected readonly folderColors = folderColors;
+    protected readonly hierarchyIcon = hierarchyIcon;
+    protected readonly types = Object.entries(hierarchyTypes);
+    protected readonly typeFilter = signal('');
+    protected readonly filtering = computed(() => !!this.search().trim() || !!this.typeFilter());
+    protected readonly rowHeight = computed(() => this.theme?.density?.() === 'compact' ? 24 : 28);
+    protected readonly rename = signal<{key: EntityKey; name: string; generation: number; scene: string} | null>(null);
+    private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
     protected readonly treeId = `editor-hierarchy-${nextHierarchyId++}`;
     protected readonly selection = computed(() => new Set(this.selectedKeys()));
     protected readonly collapsed = signal<ReadonlySet<HierarchyKey>>(new Set());
@@ -176,7 +203,7 @@ export class SceneEntitiesPanel {
     protected readonly renderedRows = computed(() => {
         const active = this.activeKey();
         const activeIndex = active ? this.rowIndices().get(active) : undefined;
-        return renderHierarchyWindow(this.rows(), this.rowHeight, this.scrollTop(), this.viewportHeight(), activeIndex);
+        return renderHierarchyWindow(this.rows(), this.rowHeight(), this.scrollTop(), this.viewportHeight(), activeIndex);
     });
     private readonly forest = computed(() => {
         const scene = this.scene();
@@ -193,12 +220,19 @@ export class SceneEntitiesPanel {
     protected readonly primary = computed(() => this.forest().byKey.get(this.selectedKeys()[0]) ?? null);
     protected readonly hiddenSelection = computed(() => {
         const selected = this.primary();
-        return selected && this.search().trim() && !this.rowIndices().has(entityHierarchyKey(selected.key)) ? selected : null;
+        return selected && this.filtering() && !this.rowIndices().has(entityHierarchyKey(selected.key)) ? selected : null;
     });
-    protected readonly totalHeight = computed(() => this.rows().length * this.rowHeight);
-    protected readonly rows = computed(() => visibleHierarchyRows(this.forest(), this.collapsed(), this.search()));
+    protected readonly totalHeight = computed(() => this.rows().length * this.rowHeight());
+    protected readonly rows = computed(() => {
+        const type = this.typeFilter();
+        const matches = (item: HierarchyItem) => item.kind === 'entity' && (
+            type === 'hidden' ? this.meshes.hidden().has(item.entity.key) :
+                type === 'locked' ? this.meshes.locked().has(item.entity.key) : matchesHierarchyType(item.entity, type)
+        );
+        return visibleHierarchyRows(this.forest(), this.collapsed(), this.search(), type ? matches : undefined);
+    });
     protected readonly canCollapseAll = computed(() =>
-        !this.disabled() && (this.search().trim()
+        !this.disabled() && (this.filtering()
             ? this.forest().rowChildren.size > 1
             : this.rows().some(row => row.expanded)),
     );
@@ -296,6 +330,10 @@ export class SceneEntitiesPanel {
                 this.focus(entityHierarchyKey(context.key));
                 this.selectionRequested.emit(context.key);
             }).build())
+        .action(ContextActionBuilder.create<EntityMenuContext>('entity.rename', 'Rename…')
+            .when(() => !!this.editor)
+            .enabledWhen(context => this.canUseEntityMenu(context) && this.editor?.snapshot()?.mode === 'edit')
+            .run(context => this.beginRename(context.key)).build())
         .action(ContextActionBuilder.create<EntityMenuContext>('entity.ask-agent', 'Ask Agent')
             .icon('agent')
             .enabledWhen(context => this.canUseEntityMenu(context))
@@ -328,6 +366,16 @@ export class SceneEntitiesPanel {
             .enabledWhen(context => this.canUseEntityMenu(context) && this.canExpandBranch(entityHierarchyKey(context.key)))
             .run(context => this.expandBranch(entityHierarchyKey(context.key))).build())
         .submenu('entity.selection', 'Selection', menu => menu
+            .action(ContextActionBuilder.create<EntityMenuContext>('entity.isolate', 'Isolate Selection')
+                .icon('locate').shortcut('/')
+                .when(context => !!this.isolation?.available() && !this.isolation.active() && this.selection().has(context.key))
+                .enabledWhen(context => this.canUseEntityMenu(context) && !!this.isolation?.enabled())
+                .run(() => this.isolation?.toggle()).build())
+            .action(ContextActionBuilder.create<EntityMenuContext>('entity.restore', 'Exit Isolation')
+                .icon('eye').shortcut('/')
+                .when(() => !!this.isolation?.available() && this.isolation.active())
+                .enabledWhen(context => this.canUseEntityMenu(context) && !!this.isolation?.enabled())
+                .run(() => this.isolation?.toggle()).build())
             .action(ContextActionBuilder.create<EntityMenuContext>('entity.select-parent', 'Select Parent')
                 .enabledWhen(context => this.canUseEntityMenu(context) && !!this.forest().parents.get(context.key))
                 .run(context => {
@@ -376,6 +424,15 @@ export class SceneEntitiesPanel {
         .action(ContextActionBuilder.create<FolderMenuContext>('folder.rename', 'Rename Folder…')
             .enabledWhen(context => this.canUseFolderMenu(context))
             .run(context => this.editFolder(context.id, 'rename')).build())
+        .submenu('folder.color', 'Folder Color', menu => {
+            for (const color of Object.keys(folderColors) as (keyof typeof folderColors)[]) {
+                menu.action(ContextActionBuilder.create<FolderMenuContext>('folder.color.' + color, color)
+                    .icon('folder')
+                    .enabledWhen(context => this.canUseFolderMenu(context))
+                    .run(context => this.preferences.setColor(context.id, color)).build());
+            }
+            return menu;
+        })
         .action(ContextActionBuilder.create<FolderMenuContext>('folder.move', 'Move Folder…')
             .enabledWhen(context => this.canUseFolderMenu(context))
             .run(context => this.editFolder(context.id, 'move-folder')).build())
@@ -474,17 +531,21 @@ export class SceneEntitiesPanel {
             untracked(() => {
                 if (this.previousContext !== context) {
                     this.previousContext = context;
+                    this.history.clear();
+                    this.filtersOpen.set(false);
+                    this.rename.set(null);
                     this.previousSelectionIdentity = '';
                     this.collapsed.set(new Set());
                     this.focusKey.set(null);
                     this.scrollTop.set(0);
-                    this.search.set('');
+                    this.clearFilters();
                     this.folderEdit.set(null);
                     this.selectionAnchor = null;
                     this.previousRowParents = new Map();
                     if (this.tree()) this.tree()!.nativeElement.scrollTop = 0;
                     this.cancelParenting();
                 }
+                this.history.record(selection, forest.byKey);
                 const selectedRow = selected ? entityHierarchyKey(selected) : null;
                 const ancestors = selectedRow ? hierarchyAncestors(forest, selectedRow) : [];
                 const identity = JSON.stringify([context, selected, ancestors]);
@@ -516,7 +577,7 @@ export class SceneEntitiesPanel {
         afterRenderEffect(onCleanup => {
             const element = this.tree()?.nativeElement;
             if (!element) return;
-            const updateHeight = (height: number) => this.viewportHeight.set(Math.max(this.rowHeight, height || 280));
+            const updateHeight = (height: number) => this.viewportHeight.set(Math.max(this.rowHeight(), height || 280));
             updateHeight(element.clientHeight);
             const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => updateHeight(entries[0]?.contentRect.height ?? element.clientHeight));
             observer?.observe(element);
@@ -541,7 +602,7 @@ export class SceneEntitiesPanel {
         const rowKey = entityHierarchyKey(key);
         for (const ancestor of hierarchyAncestors(forest, rowKey)) collapsed.delete(ancestor);
         this.collapsed.set(collapsed);
-        this.search.set('');
+        this.clearFilters();
         afterNextRender(() => {
             if (context !== this.contextKey() || !this.forest().byKey.has(key)) return;
             if (focus) {
@@ -589,7 +650,7 @@ export class SceneEntitiesPanel {
         const forest = this.forest();
         const active = this.activeKey();
         this.collapsed.set(new Set([...forest.rowChildren.keys()].filter(key => key !== null)));
-        this.search.set('');
+        this.clearFilters();
         const visible = this.rowIndices();
         const target = active && (visible.has(active) ? active :
             hierarchyAncestors(forest, active).find(key => visible.has(key))) || this.activeKey();
@@ -605,7 +666,7 @@ export class SceneEntitiesPanel {
     }
 
     private canExpandBranch(key: HierarchyKey): boolean {
-        return this.scene().projectOpen && !this.disabled() && !this.search().trim() &&
+        return this.scene().projectOpen && !this.disabled() && !this.filtering() &&
             this.forest().rowChildren.has(key);
     }
 
@@ -616,10 +677,79 @@ export class SceneEntitiesPanel {
     }
 
     private setExpanded(row: HierarchyRow, expanded: boolean): void {
-        if (this.search().trim()) return;
+        if (this.filtering()) return;
         const next = new Set(this.collapsed());
         if (expanded) next.delete(row.key); else next.add(row.key);
         this.collapsed.set(next);
+    }
+
+    protected clearFilters(): void {
+        this.search.set('');
+        this.typeFilter.set('');
+    }
+
+    protected async toggleMesh(event: Event, key: EntityKey, picking: boolean): Promise<void> {
+        event.stopPropagation();
+        if (this.disabled()) return;
+        this.localError.set(null);
+        const context = this.contextKey();
+        try {
+            await this.meshes.toggle(key, picking);
+        } catch (error) {
+            if (this.contextKey() === context) this.localError.set(String(error));
+        }
+    }
+
+    private beginRename(key: EntityKey): void {
+        const snapshot = this.editor?.snapshot();
+        const entity = this.forest().byKey.get(key);
+        if (!this.editor || this.disabled() || snapshot?.mode !== 'edit' || !entity) return;
+        this.focus(entityHierarchyKey(key));
+        this.localError.set(null);
+        this.rename.set({key, name: entity.name, generation: this.editor.workspaceGeneration(), scene: snapshot.active_scene_id});
+        afterNextRender(() => {
+            const input = this.nameInput()?.nativeElement;
+            input?.focus();
+            input?.select();
+        }, {injector: this.injector});
+    }
+
+    protected renameKey(event: KeyboardEvent, name: string): void {
+        event.stopPropagation();
+        if (event.isComposing || !['Escape', 'Enter'].includes(event.key)) return;
+        event.preventDefault();
+        if (event.key === 'Escape') this.rename.set(null);
+        else void this.finishRename(name);
+        this.tree()?.nativeElement.focus({preventScroll: true});
+    }
+
+    protected async finishRename(value: string): Promise<void> {
+        const edit = this.rename();
+        this.rename.set(null);
+        const name = value.trim();
+        if (!edit || !this.editor || this.disabled() || name === edit.name) return;
+        if (!name || new TextEncoder().encode(name).length > 1024 || /[\x00-\x1f\x7f]/.test(name)) {
+            this.localError.set('Enter a name of up to 1024 bytes without control characters.');
+            return;
+        }
+        const editor = this.editor;
+        const apply = async () => {
+            const snapshot = editor.snapshot();
+            if (editor.workspaceGeneration() !== edit.generation || snapshot?.active_scene_id !== edit.scene ||
+                snapshot.mode !== 'edit') return;
+            if (snapshot.document.entities.find(entity => entity.key === edit.key)?.name !== edit.name) {
+                throw new Error('This object changed. Check its name and try again.');
+            }
+            await editor.execute(CommandBuilder.rename(edit.key, name), edit.generation, snapshot.revision);
+        };
+        try {
+            if (!this.editing) await apply();
+            else if (!await this.editing.withCommittedEdit(apply)) {
+                this.localError.set(this.editing.error() ?? 'Finish the current edit and try again.');
+            }
+        } catch (error) {
+            this.localError.set(String(error));
+        }
     }
 
     protected keydown(event: KeyboardEvent): void {
@@ -670,10 +800,16 @@ export class SceneEntitiesPanel {
                     const dragged = this.dragSession();
                     this.cancelParenting();
                     this.status.set(dragged ? 'Drag cancelled.' : 'Parenting cancelled.');
-                } else if (this.search()) this.search.set('');
+                } else if (this.filtering()) this.clearFilters();
                 break;
             case 'F2':
             case 'Delete':
+                if (event.key === 'F2' && row.item.kind === 'entity' && this.editor) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.beginRename(row.item.entity.key);
+                    break;
+                }
                 if (row.item.kind === 'folder' && this.canEditFolders()) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -979,6 +1115,21 @@ export class SceneEntitiesPanel {
         this.selectionRequested.emit(key);
     }
 
+    protected navigateSelection(direction: 'previous' | 'next'): void {
+        if (this.disabled()) return;
+        const keys = this.history.request(direction);
+        if (keys) this.selectRelated(keys);
+    }
+
+    protected applyFilter(filter: HierarchyFilter): void {
+        this.search.set(filter.query);
+        this.typeFilter.set(filter.type);
+        this.scrollTop.set(0);
+        if (this.tree()) this.tree()!.nativeElement.scrollTop = 0;
+        this.filtersOpen.set(false);
+        this.searchBox()?.nativeElement.focus();
+    }
+
     private selectRelated(keys: readonly EntityKey[]): void {
         const primary = keys[0];
         if (!primary) return;
@@ -1031,7 +1182,7 @@ export class SceneEntitiesPanel {
         // Status text can shrink the rendered tree before its resize notification arrives.
         const height = element.clientHeight || this.viewportHeight();
         const current = element.scrollTop;
-        const next = hierarchyScrollTop(index, this.rowHeight, current, height);
+        const next = hierarchyScrollTop(index, this.rowHeight(), current, height);
         if (next !== current) element.scrollTop = next;
         this.scrollTop.set(element.scrollTop);
     }

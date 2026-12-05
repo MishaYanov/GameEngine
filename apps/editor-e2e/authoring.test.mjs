@@ -16,7 +16,7 @@ test('New Scene creates, opens and saves a blank scene', desktop, () =>
         await view.resize(1080, 720);
         const original = await view.invoke('editor_snapshot');
         await view.click('button[popovertarget="editor-game-menu"]');
-            await view.click('#editor-game-menu button', {label: 'New SceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
+        await view.click('#editor-game-menu button', {label: 'New Scene…'});
         await view.click('#new-scene-name');
         await view.type('Acceptance Scene');
         const path = await view.waitFor('document.querySelector("#new-scene-path strong")?.innerText', 'an accepted scene name');
@@ -33,9 +33,64 @@ test('New Scene creates, opens and saves a blank scene', desktop, () =>
         await view.capture(join(root, 'blank-scene.png'));
     }));
 
+test('A detached Assets window keeps Angular state and docks on close', desktop, () =>
+    withEditor('detached-assets', async ({view, root}) => {
+        await view.fill('#project-name', 'Panel test');
+        await view.fill('#destination', root);
+        await view.click('app-project-setup button[type=submit]');
+        // Exercise early interactions while project-scoped preferences are still resolving.
+        await view.waitFor('!!document.querySelector("editor-workspace")', 'workspace');
+        await view.openAssets();
+        await view.click('button[popovertarget="editor-workspace-docks"]');
+        await view.evaluate('window.originalAssets = document.querySelector("editor-assets-panel"); true');
+        await view.click('#editor-workspace-docks button', {label: 'Detach Assets'});
+        await view.waitFor('originalAssets.ownerDocument !== document && originalAssets.isConnected', 'detached Assets');
+        await view.evaluate('window.panel = originalAssets.ownerDocument.defaultView; true');
+        await view.waitFor('panel.getComputedStyle(panel.document.body).display === "flex" && ' +
+            'originalAssets.querySelector("app-drawer").offsetHeight > panel.innerHeight * 0.8', 'detached styles');
+        assert.equal(await view.evaluate('panel.__TAURI_INTERNALS__ ? panel.__TAURI_INTERNALS__.invoke("editor_snapshot")' +
+            '.then(() => false, () => true) : true'), true, 'the secondary window cannot dispatch editor commands');
+        await view.evaluate('originalAssets.querySelector(\'button[aria-label="Compact list"]\').click(); true');
+        const compact = 'originalAssets.querySelector(\'button[aria-label="Compact list"]\').getAttribute("aria-pressed") === "true"';
+        await view.waitFor(compact, 'live Angular selection');
+        await view.evaluate('panel.close(); true');
+        await view.waitFor('document.querySelector("editor-assets-panel") === originalAssets', 'redocking on window close');
+        await view.waitFor('window.__TAURI_INTERNALS__.invoke("plugin:window|get_all_windows").then(labels => ' +
+            '!labels.some(label => label.startsWith("editor-panel-")))', 'release of the native panel frame');
+        assert.match(await view.evaluate('window.__TAURI_INTERNALS__.invoke("editor_close_detached_panel", ' +
+            '{label: "main"}).then(() => "", String)'), /Expected a detached panel/);
+        assert.equal(await view.evaluate(compact), true);
+    }, {openSample: false}));
+
+test('Assets renders model thumbnails and switches to a compact list', desktop, () =>
+    withEditor('asset-previews', async ({view, root}) => {
+        await view.evaluate(`(() => {
+            const select = document.querySelector('#project-template');
+            select.value = 'first_playable';
+            select.dispatchEvent(new Event('change', {bubbles: true}));
+            return true;
+        })()`);
+        await view.fill('#project-name', 'Preview test');
+        await view.fill('#destination', root);
+        await view.click('app-project-setup button[type=submit]');
+        await view.waitFor('!!document.querySelector("editor-workspace")', 'workspace');
+        await view.openAssets();
+        await view.fill('input[aria-label="Search Assets"]', 'models/block.glb');
+        const model = '.asset-file[title="models/block.glb"] button';
+        await view.waitFor(`document.querySelector('${model} img')?.naturalWidth === 160`, 'native mesh thumbnail');
+        await view.click(model);
+        await view.click('.asset-details details:has(.swatch) summary');
+        await view.waitFor('document.querySelector(".swatch img")?.naturalWidth === 160', 'base material preview');
+        await view.capture(join(root, 'asset-previews.png'));
+        await view.click('editor-assets-panel button', {label: 'Compact list'});
+        await view.waitFor(`document.querySelector('${model}[aria-pressed="true"]') && !document.querySelector('${model} img')`,
+            'compact row retaining selection');
+    }, {openSample: false}));
+
 test('Assets and workspace actions fit a narrow Editor window', desktop, () =>
     withEditor('narrow-assets', async ({view, root}) => {
         await view.resize(760, 540);
+        await view.openAssets();
         await view.click('editor-assets-panel button[data-asset-kind="scene"]');
         await view.waitFor('document.querySelector("editor-assets-panel button[data-asset-kind=scene]").getAttribute("aria-pressed") === "true"', 'the active Scenes filter');
         assert.equal(await view.evaluate('document.querySelectorAll(".asset-browser select").length'), 0);
@@ -56,7 +111,7 @@ test('Assets and workspace actions fit a narrow Editor window', desktop, () =>
         await view.send('Input.dispatchMouseEvent', {type: 'mouseMoved', ...point});
         await view.send('Input.dispatchMouseEvent', {type: 'mousePressed', button: 'right', clickCount: 1, ...point});
         await view.send('Input.dispatchMouseEvent', {type: 'mouseReleased', button: 'right', clickCount: 1, ...point});
-        await view.waitFor('[...document.querySelectorAll("[role=menuitem]")].some(item => item.textContent.includes("Build Game"))', 'the workspace project menu');
+        await view.waitFor('[...document.querySelectorAll("[role=menuitem]")].some(item => item.textContent.includes("Export Game"))', 'the workspace project menu');
         assert.equal(await view.evaluate('(() => {const panel=document.querySelector(".menu-panel").getBoundingClientRect(); return panel.left >= 0 && panel.top >= 0 && panel.right <= innerWidth && panel.bottom <= innerHeight;})()'), true);
         await view.key('Escape', {code: 'Escape'});
         await view.waitFor('!document.querySelector("[role=menuitem]")', 'the menu closing');
@@ -242,6 +297,7 @@ test('Inspector numeric edits keep focus across native preview and commit', desk
 test('Project assets expose the game soundtrack during Edit and Play', desktop, () =>
     withEditor('game-assets', async ({view, root}) => {
         await view.resize(760, 540);
+        await view.openAssets();
         await view.click('editor-assets-panel button', {label: 'Entire project'});
         await view.fill('input[aria-label="Search Assets"]', 'the-vault.wav');
         const soundtrack = 'editor-assets-panel li[title="audio/the-vault.wav"] button';
@@ -253,6 +309,7 @@ test('Project assets expose the game soundtrack during Edit and Play', desktop, 
         await view.waitFor('document.querySelector(".game-status")?.textContent.includes("Running")', 'live Game Preview');
         const before = await view.invoke('editor_snapshot');
         assert.equal(before.mode, 'play');
+        await view.openAssets();
         await view.fill('input[aria-label="Search Assets"]', 'blade-hit.wav');
         const effect = 'editor-assets-panel li[title="audio/blade-hit.wav"] button';
         await view.waitFor('document.querySelector(\'[aria-label="Asset file results"] li\')?.title === "audio/blade-hit.wav"',
@@ -297,7 +354,7 @@ test('An existing visual clip reopens by identity from Animation and Assets', de
         await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13});
         await view.waitFor(textAt(animationHeading, heading), 'existing Clip Timeline');
         assert.equal(await view.evaluate(textAt('.clip-file', path)), true);
-            assert.equal(await view.evaluate('!!document.querySelector(\'input[placeholder="Find a visible child objectÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"]\')'), false);
+        assert.equal(await view.evaluate('!!document.querySelector(\'input[placeholder="Find a visible child object…"]\')'), false);
         assert.equal(await readFile(clipFile, 'utf8'), contents);
         const openClip = await view.invoke('editor_animation_clips');
         const original = openClip.find(asset => asset.path === path);
@@ -320,6 +377,7 @@ test('An existing visual clip reopens by identity from Animation and Assets', de
         assert.notEqual(updatedClip.fingerprint, original.fingerprint);
 
         await view.click('workspace-tabs [role="tab"]', {label: 'Scene'});
+        await view.openAssets();
         await view.fill('input[aria-label="Search Assets"]', path);
         const asset = '.asset-file[title=' + JSON.stringify(path) + '] button';
         await view.click('editor-assets-panel .more-filters > summary', {label: 'More types'});
@@ -340,7 +398,7 @@ test('Long scene names remain readable and selectable with the keyboard', deskto
         await view.resize(640, 500);
         const original = await view.invoke('editor_snapshot');
         await view.click('button[popovertarget="editor-game-menu"]');
-            await view.click('#editor-game-menu button', {label: 'New SceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
+        await view.click('#editor-game-menu button', {label: 'New Scene…'});
         await view.fill('#new-scene-name', 'Western Approach Observatory Above the Valley of the Burning Citadel');
         const path = await view.waitFor('document.querySelector("#new-scene-path strong")?.innerText', 'the long scene path');
         assert.ok(path.length > 68);
@@ -350,15 +408,15 @@ test('Long scene names remain readable and selectable with the keyboard', deskto
         await view.click('workspace-toolbar button', {label: 'Save All'});
         await view.waitFor(predicate('scene', '!scene.dirty && !scene.project_dirty'), 'a saved scene catalog');
         await view.click('button[popovertarget="editor-game-menu"]');
-            await view.click('#editor-game-menu button', {label: 'Scene InformationÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
-            const picker = 'dialog[open] input[placeholder="Find a sceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"]';
+        await view.click('#editor-game-menu button', {label: 'Scene Information…'});
+        const picker = 'dialog[open] input[placeholder="Find a scene…"]';
         await view.fill(picker, 'oath.json');
         await view.waitFor(textAt('[aria-label="Scene results"] [aria-selected="true"] > span', 'scenes/oath.json'), 'the startup scene result');
         await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13});
         await view.waitFor(predicate('scene', 'scene.active_scene_id === ' + JSON.stringify(original.active_scene_id)), 'original scene restored');
-            if (!await view.evaluate('!!document.querySelector(\'dialog[open] input[placeholder="Find a sceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"]\')')) {
+        if (!await view.evaluate('!!document.querySelector(\'dialog[open] input[placeholder="Find a scene…"]\')')) {
             await view.click('button[popovertarget="editor-game-menu"]');
-                    await view.click('#editor-game-menu button', {label: 'Scene InformationÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
+            await view.click('#editor-game-menu button', {label: 'Scene Information…'});
         }
         await view.fill(picker, path.slice(-24));
         const listed = '[aria-label="Scene results"] [aria-selected="true"] > span';
@@ -412,8 +470,10 @@ test('Material Graph edit review stays visible and restores focus in a short win
 
 test('Maximize Scene expands the native viewport and restores the ordinary docks', desktop, () =>
     withEditor('maximize-scene', async ({view, root}) => {
-        await view.resize(640, 540);
+        await view.resize(1280, 840);
         const selected = await chooseKnight(view);
+        await view.openAssets();
+        await view.click('button[aria-label="Pin Assets"]');
         const bounds = () => view.evaluate('(() => { const viewport = document.querySelector("scene-viewport").getBoundingClientRect();' +
             'return {width: viewport.width, height: viewport.height}; })()');
         const original = await bounds();
@@ -431,6 +491,17 @@ test('Maximize Scene expands the native viewport and restores the ordinary docks
         assert.ok(Math.abs(restored.width - original.width) < 1 && Math.abs(restored.height - original.height) < 1,
             JSON.stringify({original, restored}));
         assert.deepEqual((await view.invoke('editor_snapshot')).selection, [selected]);
+        await view.click('.assets-trigger');
+        await view.resize(640, 540);
+        await view.waitFor('document.querySelector(".assets-trigger").ariaExpanded === "false" && ' +
+            '!!document.querySelector("[aria-label=\'Side panel tabs\']")', 'compact workspace');
+        const compact = await bounds();
+        assert.ok(compact.width >= 240 && compact.height >= 95, JSON.stringify(compact));
+        await view.click('editor-viewport-toolbar button', {label: 'Maximize Scene'});
+        await view.waitFor('!!document.querySelector(".scene-maximized")', 'maximized compact scene');
+        const expanded = await bounds();
+        assert.ok(expanded.width > compact.width && expanded.height >= compact.height, JSON.stringify({compact, expanded}));
+        await view.click('editor-viewport-toolbar button', {label: 'Restore Scene Panels'});
         await view.waitFor(textAt('inspector-panel .object-identity h3', knightName), 'selected Knight restored');
     }));
 
@@ -438,6 +509,16 @@ test('Maximize Scene expands the native viewport and restores the ordinary docks
 test('The packaged Editor builds a standalone game with its declared assets', desktop, () =>
     withEditor('standalone-game-export', async ({view, root, project}) => {
         const current = await view.invoke('editor_snapshot');
+        await view.click('button[popovertarget="editor-project-menu"]');
+        await view.waitFor('document.querySelector("#editor-project-menu:popover-open .export-trigger:enabled") !== null',
+            'the Project menu to offer Export Game');
+        await view.key('Tab', {code: 'Tab', windowsVirtualKeyCode: 9});
+        await view.key('Tab', {code: 'Tab', windowsVirtualKeyCode: 9});
+        await view.waitFor('document.activeElement?.matches("#editor-project-menu .export-trigger")',
+            'keyboard focus on Export Game');
+        await view.key('Escape', {code: 'Escape', windowsVirtualKeyCode: 27});
+        await view.waitFor('!document.querySelector("#editor-project-menu:popover-open")',
+            'the Project menu to close');
         const destination = join(root, 'game-exports');
         await mkdir(destination);
         // The paired Angular test covers the workspace menu and native folder picker call.
@@ -456,6 +537,9 @@ test('The packaged Editor builds a standalone game with its declared assets', de
         assert.equal((await view.invoke('editor_snapshot')).revision, current.revision);
         await view.waitFor('document.querySelector("editor-project-build")?.textContent.includes("Export complete")',
             'the completed export in the Editor');
+        await view.click('editor-project-build .export-status');
+        await view.waitFor('document.querySelector("#editor-export-status:popover-open")?.textContent.includes("Run Exported Game")',
+            'the completed build actions');
     }));
 
 
@@ -467,6 +551,7 @@ test('Windows Back and Forward traverse Assets and workspace views without leavi
         const locationIs = label => view.waitFor(textAt('.folder-location [aria-current="location"]', label), 'Assets / ' + label);
         const tabs = 'workspace-tabs [role="tab"]';
         const activeTab = label => view.waitFor(textAt(tabs + '[aria-selected="true"]', label), label + ' workspace');
+        await view.openAssets();
         const folders = '.asset-grid li button';
         const header = 'editor-header [aria-label="Editor navigation"] button';
         await view.click(folders, {label: 'actors'});
@@ -522,12 +607,21 @@ test('Cold startup creates a project without leaving the setup screen in Back hi
         assert.equal((await view.invoke('editor_snapshot')).revision, before.revision);
 
         await view.click('editor-file-menu button[popovertarget]');
-            await view.click('editor-file-menu button', {label: 'New ProjectÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦'});
+        await view.click('editor-file-menu button', {label: 'New Project…'});
         await view.waitFor('location.pathname === "/setup" && document.querySelector(".back-to-editor")',
             'the explicit New Project screen');
         await view.click('app-project-setup .back-to-editor');
         await view.waitFor('location.pathname === "/editor" && document.querySelector("editor-workspace")',
             'explicit Back to Editor');
+        assert.equal((await view.invoke('editor_snapshot')).project.name, 'Desktop Navigation Test');
+
+        // Reload the launcher while the native workspace still owns the project revision.
+        await view.evaluate('location.replace("/setup"); true');
+        await view.waitFor('document.querySelector("app-project-setup .resume")?.textContent.includes("Desktop Navigation Test")',
+            'the saved recent project');
+        await view.click('app-project-setup .resume');
+        await view.waitFor('location.pathname === "/editor" && !!document.querySelector("editor-workspace")',
+            'the project reopened from history');
         assert.equal((await view.invoke('editor_snapshot')).project.name, 'Desktop Navigation Test');
     }, {openSample: false}));
 
@@ -554,7 +648,7 @@ test('Right-clicking empty workspace chrome offers creation and project actions'
         await view.waitFor('!!document.querySelector(' + JSON.stringify(menu) + ')', 'workspace context menu');
         const list = await view.evaluate('[...document.querySelectorAll(' + JSON.stringify(menu + ' [role="menuitem"]') +
             ')].map(button => button.textContent.trim())');
-            for (const action of ['Create Object', 'Build GameÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦', 'New SceneÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦', 'Play']) {
+        for (const action of ['Create Object', 'Export Game…', 'New Scene…', 'Play']) {
             assert.ok(list.includes(action), 'Missing workspace action ' + action + ' in ' + JSON.stringify(list));
         }
         await view.click(menu + ' [role="menuitem"]', {label: 'Create Object'});
@@ -574,6 +668,7 @@ test('Editor Back returns to the previous scene and reviews unsaved edits', desk
         const before = await view.invoke('editor_snapshot');
         const other = before.scenes.find(scene => scene.id !== before.active_scene_id);
         assert.ok(other);
+        await view.openAssets();
         await view.fill('input[aria-label="Search Assets"]', other.asset_path);
         await view.click('.asset-file[title=' + JSON.stringify(other.asset_path) + '] button');
         await view.click('.asset-detail-actions button', {label: 'Open Scene'});
@@ -606,6 +701,7 @@ test('Save Scene follows the current scene and surfaces a conflict with the Insp
         const saveAll = 'workspace-toolbar button[aria-label="Save All"]';
         await view.waitFor('!document.querySelector(' + JSON.stringify(saveScene) + ').disabled', 'the dirty scene can be saved');
 
+        await view.openAssets();
         await view.fill('input[aria-label="Search Assets"]', other.asset_path);
         await view.click('.asset-file[title=' + JSON.stringify(other.asset_path) + '] button');
         await view.click('.asset-detail-actions button', {label: 'Open Scene'});

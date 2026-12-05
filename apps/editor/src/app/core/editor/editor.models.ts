@@ -498,6 +498,7 @@ export interface EditorCapabilities {
     readonly scene_warming_supported?: boolean;
     readonly scene_verification_supported?: boolean;
     readonly document_recovery_supported?: boolean;
+    readonly asset_thumbnails?: boolean;
     readonly incremental_commands?: boolean;
     readonly resumable_changes?: boolean;
     readonly gameplay_modules?: readonly GameplayModuleDescriptor[];
@@ -602,7 +603,7 @@ export interface CollisionSnapshot {
 export interface ViewportBounds extends ViewportRectangle {
     readonly visible: boolean;
     /** Viewport-local CSS pixels for clipping around WebView popovers. */
-    readonly popover?: { readonly rectangles: readonly ViewportRectangle[] };
+    readonly popover?: { readonly tools_only?: boolean; readonly rectangles: readonly ViewportRectangle[] };
 }
 
 export interface ViewportRectangle {

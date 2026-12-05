@@ -206,6 +206,64 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
     }, null, 2));
 }));
 
+test('Hierarchy mesh controls hide geometry and let native picks pass through locked meshes', {
+    skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
+    timeout: 90_000,
+}, () => withEditor('native-mesh-controls', async ({view, root, pid}) => {
+    await view.resize(1200, 820);
+    await view.fill('#project-name', 'Mesh Controls QA');
+    await view.fill('#destination', root);
+    await view.click('app-project-setup button[type=submit]');
+    await view.waitFor(snapshotCall + '.then(s => s.project.name === "Mesh Controls QA")', 'a stock project');
+    const {front, rear} = await createCubeFixture(view);
+    await setTransform(view, rear, [0, 0, -1.25], [0.7, 0.7, 0.7]);
+    const select = keys => editScene(view, {type: 'select', keys});
+    await select([front]);
+    const status = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_status")';
+    await view.waitFor(status + '.then(s => s.visible && s.scene_load?.stage === "presented")', 'the native scene');
+    await viewportAction(view, {type: 'frame_selection'});
+    await viewportAction(view, {type: 'orient', orientation: 'front'});
+    await viewportAction(view, {type: 'set_projection', projection: 'orthographic'});
+    const {width, height} = await pointer(pid, 'info');
+    const pick = async key => {
+        await select([]);
+        await pointer(pid, 'click', Math.floor(width / 2), Math.floor(height / 2));
+        await view.waitFor(snapshotCall + '.then(s => s.selection[0] === ' + JSON.stringify(key) + ')', 'pick ' + key);
+    };
+    const toggle = async (label, field, expected) => {
+        const before = await view.invoke('editor_snapshot');
+        await view.click('scene-entities-panel .hierarchy-actions button[aria-label="' + label + ' in Scene view"]');
+        await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state").then(s => s.' +
+            field + '.includes(' + JSON.stringify(front) + ') === ' + expected + ')', label);
+        assert.equal((await view.invoke('editor_snapshot')).revision, before.revision);
+    };
+    await pick(front);
+    await toggle('Lock picking', 'pick_locked_meshes', true);
+    await pick(rear);
+    await select([front]);
+    await toggle('Allow picking', 'pick_locked_meshes', false);
+    await pick(front);
+    const shown = await view.invoke('editor_viewport_status');
+    await toggle('Hide mesh', 'hidden_meshes', true);
+    await view.waitFor(status + '.then(s => s.instances < ' + shown.instances + ')', 'hidden foreground geometry');
+    await pick(rear);
+    await select([front]);
+    await toggle('Show mesh', 'hidden_meshes', false);
+    await view.waitFor(status + '.then(s => s.instances === ' + shown.instances + ')', 'restored foreground geometry');
+    await pick(front);
+    await select([rear]);
+    await view.waitFor('document.querySelector(\'scene-entities-panel [aria-selected="true"]\')?.dataset.key === ' +
+        JSON.stringify(rear), 'the hierarchy to select the rear mesh');
+    const revision = (await view.invoke('editor_snapshot')).revision;
+    await view.click('scene-entities-panel button[aria-label="Isolate selection"]');
+    await view.waitFor(status + '.then(s => s.instances === 1)', 'only the isolated rear mesh');
+    assert.equal((await view.invoke('editor_snapshot')).revision, revision);
+    await pick(rear);
+    await view.click('editor-isolation-status button[aria-label="Exit isolation"]');
+    await view.waitFor(status + '.then(s => s.instances === ' + shown.instances + ')', 'restored Scene visibility');
+    await pick(front);
+}, {openSample: false}));
+
 test('Escape dismisses the native Scene menu and returns keyboard focus to the viewport', {
     skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
     timeout: 100_000,

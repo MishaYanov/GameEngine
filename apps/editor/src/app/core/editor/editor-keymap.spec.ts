@@ -15,6 +15,15 @@ function resolve(scope: string, init: KeyboardEventInit, tag = 'button', claimed
 }
 
 describe('Editor keymap ownership', () => {
+    it('keeps Assets available when focus falls back to the document without enabling scene edits', () => {
+        const actions: (EditorActionId | undefined)[] = [];
+        for (const code of ['Space', 'KeyZ']) {
+            document.body.addEventListener('keydown', event => actions.push(resolveEditorShortcut(event)), {once: true});
+            document.body.dispatchEvent(new KeyboardEvent('keydown', {code, ctrlKey: true, bubbles: true}));
+        }
+        expect(actions).toEqual(['workspace.toggle-assets', undefined]);
+    });
+
     it('resolves only the actions allowed by the focused pane and exact modifier chord', () => {
         expect(resolve('scene', {code: 'KeyW', key: 'w'})).toBe('scene.tool.move');
         expect(resolve('hierarchy', {code: 'KeyW', key: 'w'})).toBeUndefined();
@@ -52,6 +61,13 @@ describe('Editor keymap ownership', () => {
             modifiers: {control: true, super_key: false, alt: false, shift: false}, delta: null,
         };
         expect(resolveNativeEditorShortcut(input)).toBe('document.save');
+        expect(resolveNativeEditorShortcut({...input, code: 'Space'})).toBe('workspace.toggle-assets');
+        for (const code of ['Slash', 'NumpadDivide']) {
+            expect(resolve('hierarchy', {code, key: '/'})).toBe('scene.isolate');
+            expect(resolve('hierarchy', {code, key: '/'}, 'input')).toBeUndefined();
+            expect(resolveNativeEditorShortcut({...input, code, modifiers: {...input.modifiers, control: false}}))
+                .toBe('scene.isolate');
+        }
         expect(resolveNativeEditorShortcut({...input, code: 'KeyP'})).toBeUndefined();
         expect(resolveNativeEditorShortcut({...input, code: 'KeyP', modifiers: {...input.modifiers, shift: true}}))
             .toBe('palette.open');

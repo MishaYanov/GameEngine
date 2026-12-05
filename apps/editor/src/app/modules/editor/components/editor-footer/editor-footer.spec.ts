@@ -16,18 +16,28 @@ describe('EditorFooter', () => {
         await fixture.whenStable();
     });
 
-    it('shows the empty state until a project is open', () => {
+    it('keeps the current mode and selection beside contextual shortcuts', async () => {
         expect(component).toBeTruthy();
-        expect(fixture.nativeElement.textContent).toContain('No project open');
+        expect(fixture.nativeElement.textContent).toContain('Edit');
+        fixture.componentRef.setInput('playing', true);
+        fixture.componentRef.setInput('selectionCount', 2);
+        fixture.componentRef.setInput('hint', 'Esc releases input');
+        await fixture.whenStable();
+        expect(fixture.nativeElement.textContent).toContain('Play mode');
+        expect(fixture.nativeElement.textContent).toContain('2 selected');
+        expect(fixture.nativeElement.textContent).toContain('Esc releases input');
     });
 
-    it('tracks the open project and returns to the empty state when closed', async () => {
-        fixture.componentRef.setInput('projectName', 'Robot workshop');
+    it('reports only available measurements from a visible viewport', async () => {
+        fixture.componentRef.setInput('viewport', {visible: true, triangles: 120, gpu_time_ms: null});
         await fixture.whenStable();
-        expect(fixture.nativeElement.textContent).toContain('Robot workshop');
-        expect(fixture.nativeElement.textContent).not.toContain('No project open');
-        fixture.componentRef.setInput('projectName', null);
+        expect(fixture.nativeElement.textContent).toContain('120 triangles');
+        expect(fixture.nativeElement.textContent).not.toContain('GPU');
+        fixture.componentRef.setInput('viewport', {visible: true, triangles: 240, gpu_time_ms: 8.24});
         await fixture.whenStable();
-        expect(fixture.nativeElement.textContent).toContain('No project open');
+        expect(fixture.nativeElement.textContent).toContain('GPU 8.2 ms');
+        fixture.componentRef.setInput('viewport', {visible: false});
+        await fixture.whenStable();
+        expect(fixture.nativeElement.textContent).not.toContain('triangles');
     });
 });

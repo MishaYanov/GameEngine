@@ -1302,7 +1302,7 @@ impl ApplicationHandler<Wake> for Worker {
 				self.process_input("pointer_leave", None, None, false, None);
 				self.emit_input("pointer_leave", None, None, false, None);
 			}
-			WindowEvent::MouseInput { state, .. } if self.bounds.popover.is_some() => {
+			WindowEvent::MouseInput { state, .. } if self.bounds.popover_blocks_input() => {
 				// Outside clicks land on the native child, beyond the clipped hole. Close the
 				// menu without passing this click through to Game or Scene tools.
 				if state == ElementState::Pressed {
@@ -1370,7 +1370,7 @@ impl ApplicationHandler<Wake> for Worker {
 					None,
 				);
 			}
-			WindowEvent::MouseWheel { delta, .. } if self.bounds.popover.is_none() => {
+			WindowEvent::MouseWheel { delta, .. } if !self.bounds.popover_blocks_input() => {
 				if self.game_camera_capture.is_some() {
 					let sample = match delta {
 						MouseScrollDelta::LineDelta(_, y) => WheelSample::Lines(y as f64),

@@ -179,6 +179,47 @@ async function createPanel(options: PanelOptions = {}) {
 }
 
 describe('AssetsPanel', () => {
+    it('switches presentation, filters favorites and preserves the asset identity across folders', async () => {
+        const panel = await createPanel({models: [robot, bell]});
+        panel.button('Entire project').click();
+        await panel.fixture.whenStable();
+        panel.file(robot.path).click();
+        await panel.fixture.whenStable();
+        panel.button('Favorite asset').click();
+        panel.button('Compact list').click();
+        panel.button('Favorites').click();
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelector('.asset-grid.tiles')).toBeNull();
+        expect(panel.root.querySelectorAll('.asset-file')).toHaveLength(1);
+        expect(panel.file(robot.path).getAttribute('aria-pressed')).toBe('true');
+        panel.button('Show in Folder').click();
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelector('[aria-current="location"]')?.textContent).toBe('props');
+        panel.button('Thumbnail grid').click();
+        await panel.fixture.whenStable();
+        expect(panel.file(robot.path).querySelector('editor-asset-thumbnail')).toBeTruthy();
+    });
+
+    it('supports personal collections and recent selections without changing scene data', async () => {
+        const panel = await createPanel({models: [robot, bell]});
+        const original = panel.current();
+        panel.button('Entire project').click();
+        await panel.fixture.whenStable();
+        panel.file(bell.path).click();
+        await panel.fixture.whenStable();
+        panel.root.querySelector<HTMLInputElement>('[aria-label="New collection name"]')!.value = 'Sounds';
+        panel.button('Create and add').click();
+        await panel.fixture.whenStable();
+        panel.file(robot.path).click();
+        panel.button('Recent').click();
+        await panel.fixture.whenStable();
+        expect([...panel.root.querySelectorAll<HTMLElement>('.asset-file')].map(file => file.title)).toEqual([robot.path, bell.path]);
+        panel.button('Sounds').click();
+        await panel.fixture.whenStable();
+        expect([...panel.root.querySelectorAll<HTMLElement>('.asset-file')].map(file => file.title)).toEqual([bell.path]);
+        expect(panel.current()).toBe(original);
+    });
+
     it('keeps the rendered catalog bounded while keeping all matches searchable', async () => {
         const models = Array.from({length: 150}, (_, index) => {
             const name = 'Prop ' + String(index).padStart(3, '0');

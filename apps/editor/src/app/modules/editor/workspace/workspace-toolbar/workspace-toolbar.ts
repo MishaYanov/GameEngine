@@ -7,7 +7,6 @@ import type {WorkspaceViewKind} from '../../../../core/editor/workspace/workspac
 import {EditorIcon, type EditorIconName} from '../../../../shared/icons/editor-icon';
 import {SceneEditingService} from '../scene-editing.service';
 import {WorkspaceDraftReview} from '../workspace-draft-review';
-import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 
 interface ToolbarEdit {
     readonly action: WorkspaceAction;
@@ -40,10 +39,6 @@ const SELECTION_EDITS: readonly ToolbarEdit[] = [
         shortcut: editorShortcutLabel('selection.duplicate'), empty: 'Select an object'
     },
     {action: 'deleteSelection', label: 'Delete', icon: 'trash', keys: 'Delete', empty: 'Select an object'},
-    {
-        action: 'frameSelection', label: 'Frame Selection', icon: 'locate', keys: 'F',
-        shortcut: 'F in the Scene view', empty: 'Select an object'
-    },
 ];
 
 @Component({
@@ -68,7 +63,6 @@ export class WorkspaceToolbar {
     protected readonly sceneEditing = inject(SceneEditingService, {optional: true});
     private readonly drafts = inject(WorkspaceDraftReview);
     private readonly injector = inject(Injector);
-    private readonly viewportEditor = inject(ViewportEditorService, {optional: true});
     protected readonly actionError = signal<string | null>(null);
     protected readonly playAction = computed(() => this.editorService.playing() ? 'stop' : 'play');
     protected readonly unsaved = computed(() =>
@@ -106,6 +100,21 @@ export class WorkspaceToolbar {
         (!this.editorService.busy() || this.sceneEditing?.ready() === true),
     );
 
+    protected async togglePause(): Promise<void> {
+        const snapshot = this.editorService.snapshot();
+        if (!snapshot || !this.editorService.playing() || !this.canRunAction()) return;
+        this.pendingAction.set(true);
+        this.actionError.set(null);
+        try {
+            await this.editorService.execute({type: 'set_paused', paused: !snapshot.paused},
+                this.editorService.workspaceGeneration(), snapshot.revision);
+        } catch (error) {
+            this.actionError.set(error instanceof Error ? error.message : String(error));
+        } finally {
+            this.pendingAction.set(false);
+        }
+    }
+
     dispatch(action: WorkspaceAction): boolean {
         if (!this.canPerform(action)) return false;
         void this.runAction(action);
@@ -129,7 +138,6 @@ export class WorkspaceToolbar {
                 return !!this.editorService.document()?.entities.length;
             case 'duplicate':
             case 'deleteSelection':
-            case 'frameSelection':
                 return this.editorService.selection().length > 0;
             case 'play':
                 return true;
@@ -157,10 +165,6 @@ export class WorkspaceToolbar {
                 if (action !== 'stop' && (snapshot?.mode !== 'edit' || snapshot.transaction !== null)) return;
                 if (action === 'save' || action === 'saveAll') {
                     await this.editorService[action]();
-                    return;
-                }
-                if (action === 'frameSelection') {
-                    if (this.viewportEditor) await this.viewportEditor.action({type: 'frame_selection'});
                     return;
                 }
                 if (action === 'selectAll') {

@@ -121,7 +121,7 @@ input[type='checkbox']:disabled {
   display: none !important;
 }
 
-:host-context(html[data-theme='workbench']) {
+:host-context(html[data-density='compact']) {
   gap: var(--space-1);
 
   legend {
@@ -149,7 +149,7 @@ input[type='checkbox']:disabled {
 
   input:not([type='checkbox']):enabled,
   select:enabled {
-    background: var(--color-control);
+    background: var(--color-input);
   }
 
   input:not([type='checkbox']):enabled:hover,

@@ -267,6 +267,21 @@ describe('EditorService native command and viewport queues', () => {
         TestBed.configureTestingModule({providers: [EditorService]});
     });
 
+    it('requests bounded previews only from a capable host and sends its own workspace generation', async () => {
+        const service = TestBed.inject(EditorService);
+        vi.mocked(invoke).mockResolvedValueOnce(snapshot(2));
+        await service.open('assets', 'scenes/main.json');
+        expect(await service.assetThumbnail('mesh.glb')).toBeNull();
+        const image = 'data:image/png;base64,AA==';
+        vi.mocked(invoke).mockResolvedValueOnce({...capabilities, asset_thumbnails: true})
+            .mockResolvedValueOnce({workspace_generation: 91, revision: 2}).mockResolvedValueOnce(image);
+        await service.loadCapabilities();
+        expect(await service.assetThumbnail('mesh.glb', true)).toBe(image);
+        expect(invoke).toHaveBeenLastCalledWith('editor_asset_thumbnail', {
+            expectedGeneration: 91, path: 'mesh.glb', material: true,
+        });
+    });
+
     it('publishes a clip catalog change for both accepted clip saves and skips ordinary snapshots and failed saves', async () => {
         const asset = {
             asset_id: '90000000-0000-4000-8000-000000000053', path: 'animations/bell.clip.json',

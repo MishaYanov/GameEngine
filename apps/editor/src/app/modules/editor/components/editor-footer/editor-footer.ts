@@ -1,11 +1,14 @@
+import type {ViewportStatus} from '../../../../core/editor/editor.models';
 import {Component, input} from '@angular/core';
 
 @Component({
     selector: 'editor-footer',
-    imports: [],
     templateUrl: './editor-footer.html',
     styleUrl: './editor-footer.scss',
 })
 export class EditorFooter {
-    readonly projectName = input<string | null>(null);
+    readonly selectionCount = input(0);
+    readonly viewport = input<ViewportStatus | null | undefined>(null);
+    readonly hint = input('');
+    readonly playing = input(false);
 }

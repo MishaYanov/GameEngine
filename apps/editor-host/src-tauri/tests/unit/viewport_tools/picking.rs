@@ -7,12 +7,14 @@ fn world_bounds_picking_chooses_the_nearest_and_has_stable_ties() {
 		direction: -Vec3::Z,
 		max_distance: 100.0,
 	};
-	let targets = vec![
+	let mut targets = vec![
 		PickTarget::new("far".into(), bounds([-1.0, -1.0, -3.0], [1.0, 1.0, -2.0])),
 		PickTarget::new("near".into(), bounds([-1.0, -1.0, 1.0], [1.0, 1.0, 2.0])),
 		PickTarget::new("tie".into(), bounds([-1.0, -1.0, 1.0], [1.0, 1.0, 2.0])),
 	];
 	assert_eq!(pick_nearest(ray, &targets), Some("near"));
+	targets[1].pickable = false;
+	assert_eq!(pick_nearest(ray, &targets), Some("tie"));
 }
 
 #[test]

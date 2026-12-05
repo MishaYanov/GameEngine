@@ -156,7 +156,7 @@ user.GetMenuState.restype = W.UINT
 
 def foreground_editor():
     parent = user.GetAncestor(target, 2)
-    if not belongs_to_test(parent) or title(parent) != 'GameEngine2':
+    if not belongs_to_test(parent) or title(parent) != 'Game Engine':
         raise RuntimeError('Expected the disposable Editor main window')
     if user.GetForegroundWindow() != parent:
         user.SetForegroundWindow(parent)
@@ -237,26 +237,24 @@ def menu_select(label):
     highlighted_flag = 0x80
     matching = []
     for _, menu in visible_editor_menus():
-        rows = []
-        highlighted = None
         for index in range(user.GetMenuItemCount(menu)):
             state = user.GetMenuState(menu, index, by_position)
             if state & disabled_flags:
                 continue
             name = C.create_unicode_buffer(256)
             user.GetMenuStringW(menu, index, name, len(name), by_position)
-            if name.value:
-                if state & highlighted_flag:
-                    highlighted = len(rows)
-                rows.append(name.value)
-        if label in rows:
-            index = rows.index(label)
-            matching.append(index + 1 if highlighted is None else (index - highlighted) % len(rows))
+            if name.value == label:
+                matching.append((menu, index))
     if len(matching) != 1:
         raise RuntimeError(f'Expected one owned popup row with label {label!r}, found {len(matching)}')
-    # Down moves from the current highlight and skips separators and disabled rows.
-    # Enter opens a submenu or activates a command.
-    send_menu_keys([0x28] * matching[0] + [0x0D])
+    menu, index = matching[0]
+    # Observe the actual Windows highlight instead of assuming which rows Down skips.
+    for _ in range(user.GetMenuItemCount(menu) + 1):
+        if user.GetMenuState(menu, index, by_position) & highlighted_flag:
+            send_menu_keys([0x0D])
+            return
+        send_menu_keys([0x28])
+    raise RuntimeError(f'Could not highlight owned popup row {label!r}')
 
 
 # Device state is needed for the one-time sample when focus transfers to the child.
@@ -353,6 +351,12 @@ elif ACTION == 'menu-open-create':
     menu_select('Create Object')
 elif ACTION == 'menu-pick-cube':
     menu_select('Cube')
+elif ACTION == 'menu-start-measurement':
+    menu_select('Start Measurement')
+elif ACTION == 'menu-measure-to-here':
+    menu_select('Measure to Here')
+elif ACTION == 'menu-clear-measurement':
+    menu_select('Clear Measurement')
 elif ACTION == 'menu-escape':
     send_menu_keys([0x1B])
 elif ACTION == 'flight-held-keys':

@@ -52,6 +52,7 @@ async function openScene(view, sceneId, path) {
 }
 
 async function openSoundtrack(view) {
+    await view.openAssets();
     await view.fill('input[aria-label="Search Assets"]', 'the-vault.wav');
     const row = '.asset-file[title="audio/the-vault.wav"] button';
     await view.waitFor('document.querySelectorAll(\'[aria-label="Asset file results"] li\').length === 1', 'a single soundtrack result');

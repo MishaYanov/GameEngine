@@ -1,5 +1,6 @@
 import {Component, computed, input, output, signal} from '@angular/core';
-import {formatInspectorNumber, MAX_AUTHORING_NUMBER_LENGTH, parseF32} from '../../../../core/editor/authoring-number';
+import {formatInspectorNumber, MAX_AUTHORING_NUMBER_LENGTH} from '../../../../core/editor/authoring-number';
+import {numericExpression} from '../../../../shared/components/vector3-field/numeric-expression';
 import type {SceneEntity} from '../../../../core/editor/editor.models';
 import type {TransformField, TransformFieldEdit} from '../scene-editing.service';
 
@@ -44,7 +45,7 @@ export class BatchTransformInspector {
         const text = element.value.trim();
         this.reset(element, display);
         if (!text || text === display || !this.editable()) return;
-        const parsed = parseF32(text);
+        const parsed = numericExpression(text);
         const value = parsed === null ? null : field === 'rotation' ? parsed / DEGREES_PER_RADIAN : parsed;
         if (value === null || !Number.isFinite(Math.fround(value)) || value !== 0 && Math.fround(value) === 0) {
             this.error.set('Enter a number that fits the selected transform axis.');

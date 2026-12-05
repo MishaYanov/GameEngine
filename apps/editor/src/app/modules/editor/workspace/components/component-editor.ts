@@ -1,3 +1,5 @@
+import {ComponentProperty} from './component-property';
+import {InspectorClipboard} from './inspector-clipboard';
 import {
     addComponentCatalog,
     type AddComponentChoice,
@@ -13,13 +15,18 @@ import {
     inject,
     Injector,
     input,
+    model,
     output,
     signal,
     untracked,
     viewChild,
 } from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
-import type {ComponentData, ComponentRecord, ComponentTypeDescriptor,} from '../../../../core/editor/editor-components';
+import {EditorIcon} from '../../../../shared/icons/editor-icon';
+import {matchesComponentProperty} from './component-property-search';
+import {
+    type ComponentData, type ComponentRecord, type ComponentTypeDescriptor,
+} from '../../../../core/editor/editor-components';
 import type {Collider, ModelAsset} from '../../../../core/editor/editor.models';
 import {ColliderInspector} from '../collider/collider-inspector';
 import {ParticleCollisionFields} from '../particle-designer/particle-collision-fields';
@@ -73,16 +80,40 @@ let nextComponentEditorId = 0;
 
 @Component({
 	selector: 'editor-component-editor',
-    imports: [FormField, ColliderInspector, MachineEditor, AnimationEditor, EditorSearchPicker, CameraRigFields, AudioSourceInspector, AudioMarkerFields, SkyPanoramaPicker, EditorParticleSpritePicker, ParticleCollisionFields],
+    imports: [FormField, ColliderInspector, MachineEditor, AnimationEditor, EditorSearchPicker, CameraRigFields,
+        AudioSourceInspector, AudioMarkerFields, SkyPanoramaPicker, EditorParticleSpritePicker, ParticleCollisionFields,
+        EditorIcon, ComponentProperty],
 	templateUrl: './component-editor.html',
-	styleUrl: './component-editor.scss',
+	styleUrls: ['./component-editor.scss', './component-editor-theme.scss'],
 })
 export class ComponentEditor {
     protected readonly colliderLabels = {box: 'Box shape', sphere: 'Sphere shape', heightfield: 'Terrain heightfield', particle_surface: 'Particle collision surface'};
 	readonly components = input<readonly ComponentRecord[]>([]);
-    protected readonly orderedComponents = computed(() => [...this.components()].sort(
-        (a, b) => a.data.kind.localeCompare(b.data.kind) || a.id.localeCompare(b.id),
-    ));
+    readonly query = input('');
+    readonly favoriteKinds = model<readonly string[]>([]);
+    protected readonly collapsed = signal<ReadonlySet<string>>(new Set());
+    protected readonly orderedComponents = computed(() => {
+        const favorites = this.favoriteKinds();
+        const query = this.query();
+        return this.components()
+            .filter(component => !query || matchesComponentProperty(component, this.label(component), query))
+            .sort((a, b) => Number(favorites.includes(b.data.kind)) - Number(favorites.includes(a.data.kind)) ||
+                a.data.kind.localeCompare(b.data.kind) || a.id.localeCompare(b.id));
+    });
+
+    protected favorite(kind: string): void {
+        this.favoriteKinds.update(kinds => kinds.includes(kind)
+            ? kinds.filter(current => current !== kind) : [...kinds, kind]);
+    }
+
+    protected fold(id: string): void {
+        if (this.collapsed().has(id)) this.expand(id);
+        else this.collapsed.update(hidden => new Set([...hidden, id]));
+    }
+
+    expand(id: string): void {
+        this.collapsed.update(hidden => new Set([...hidden].filter(current => current !== id)));
+    }
 	readonly types = input<readonly ComponentTypeDescriptor[]>([]);
     readonly attachmentCount = input<number | null>(null);
     readonly specialistAttachments = input<readonly SpecialistAttachmentChoice[]>([]);
@@ -124,6 +155,11 @@ export class ComponentEditor {
     private readonly editor = inject(EditorService, {optional: true});
     private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
     private readonly injector = inject(Injector);
+    protected readonly clipboard = inject(InspectorClipboard);
+    protected readonly defaults = computed(() => componentDraft(this.draftKind(), '', this.ownerKey()));
+    private readonly draftKind = computed(() => this.draft().kind);
+    protected readonly adding = signal(false);
+    protected readonly clipboardMessage = signal('');
     private readonly heading = viewChild<ElementRef<HTMLElement>>('componentHeading');
     private readonly draftForm = viewChild<ElementRef<HTMLElement>>('draftForm');
     private draftTrigger: { readonly button: HTMLButtonElement | null; readonly context: string } | null = null;
@@ -374,6 +410,10 @@ export class ComponentEditor {
 	constructor() {
         effect(() => {
             const context = this.contextKey();
+            if (context !== this.draftScope?.context) {
+                this.adding.set(false);
+                this.clipboardMessage.set('');
+            }
             const acknowledged = this.acknowledged();
             const waitingForEditor = this.draftTrigger !== null && !this.available();
             if (this.draftScope?.context === context &&
@@ -391,9 +431,22 @@ export class ComponentEditor {
 		});
 	}
 
-	protected chooseKind(value: string): void {
+	protected toggleCatalog(button: HTMLButtonElement): void {
+        if (!this.available() || this.open()) return;
+        if (this.choices().length === 1) {
+            this.start(undefined, button);
+            return;
+        }
+        this.adding.update(visible => !visible);
+    }
+
+    protected chooseKind(value: string, button: HTMLButtonElement): void {
         const choice = this.choices().find(candidate => candidate.id === value && !candidate.unavailableReason);
-        if (choice) this.selectedKind.set(choice.id);
+        if (!choice || !this.available() || this.open()) return;
+        this.selectedKind.set(choice.id);
+        this.adding.set(false);
+        button.focus();
+        this.start(undefined, button);
 	}
 
 	protected readonly skyChannels = skyColorChannels;
@@ -443,6 +496,10 @@ export class ComponentEditor {
 
     protected pinned(kind: ComponentData['kind']): boolean {
         return (kind === 'interactable' || kind === 'audio_source') && this.interactablePinned();
+    }
+
+    protected componentChangesAllowed(kind: ComponentData['kind']): boolean {
+        return !this.pinned(kind);
     }
 
     protected modelLabel(path: string, id?: string | null): string {
@@ -512,6 +569,23 @@ export class ComponentEditor {
         this.chooseAudioClip(id);
     }
 
+    protected copyValues(component: ComponentRecord): void {
+        this.clipboard.copy(component);
+        this.clipboardMessage.set(this.label(component) + ' values copied');
+    }
+
+    protected pasteValues(target: ComponentRecord, button: HTMLButtonElement): void {
+        const source = this.clipboard.compatible(target);
+        if (!source || this.open() || !this.available() || !this.componentChangesAllowed(target.data.kind)) return;
+        this.start(target, button);
+        if (!this.open() || this.original() !== target) return;
+        // Keep the target as the optimistic concurrency guard and the owner of the attachment.
+        const pasted = componentDraft(target.data.kind, target.id, this.ownerKey(), structuredClone(source));
+        this.draft.set({...pasted, enabled: target.enabled});
+        if (source.data.kind === 'collider') this.changeCollider(structuredClone(source.data.collider));
+        this.clipboardMessage.set('Review the pasted values and apply or discard this draft.');
+    }
+
     protected start(component?: ComponentRecord, button?: HTMLButtonElement): void {
 		if (!this.available() || this.open()) return;
         const choice = this.selectedChoice();
@@ -523,8 +597,10 @@ export class ComponentEditor {
             this.specialistAttachmentRequested.emit(kind);
             return;
         }
-        if (this.pinned(kind)) return;
+        if (!this.componentChangesAllowed(kind)) return;
         const context = this.contextKey();
+        this.adding.set(false);
+        this.clipboardMessage.set('');
         this.draftTrigger = {button: button ?? null, context};
         this.initializeDraft(kind, component);
         if (button) {
@@ -542,15 +618,16 @@ export class ComponentEditor {
         this.original.set(component);
         const draft = componentDraft(kind, component?.id ?? crypto.randomUUID(), this.ownerKey(), component);
         this.draft.set(draft);
-        this.draftBaseline.set(JSON.stringify(draft));
 		this.collider.set(
 			component?.data.kind === 'collider' ? component.data.collider : this.initialCollider() ?? defaultCollider('box')!,
 		);
 		this.colliderInvalid.set(false);
+        this.draftBaseline.set(this.draftSnapshot());
 		this.open.set(true);
 	}
 
     revealReference(id: string, field: string): void {
+        this.expand(id);
         const component = this.components().find(record => record.id === id);
         if (!component) return;
         const context = this.contextKey();
@@ -574,11 +651,17 @@ export class ComponentEditor {
         }, {injector: this.injector});
     }
 
+    private draftSnapshot(): string {
+        const draft = this.draft();
+        return JSON.stringify(draft.kind === 'collider' ? [draft, this.collider()] : draft);
+    }
+
     draftDirty(): boolean {
-        return this.open() && JSON.stringify(this.draft()) !== this.draftBaseline();
+        return this.open() && (this.colliderInvalid() || this.draftSnapshot() !== this.draftBaseline());
     }
 
     discardDraft(): void {
+        this.clipboardMessage.set('');
         const focused = this.focusedComponent();
         if (focused) {
             this.initializeDraft(focused.data.kind, focused);
@@ -606,7 +689,7 @@ export class ComponentEditor {
 
     prepareEdit(): ComponentEditIntent | null {
         const component = this.candidate().value;
-        if (!component || this.pinned(component.data.kind) || !this.available() || !this.open()) return null;
+        if (!component || !this.componentChangesAllowed(component.data.kind) || !this.available() || !this.open()) return null;
         const original = this.original();
         return {kind: original ? 'replace' : 'add', component, expected: original ? JSON.stringify(original) : null};
     }
@@ -617,7 +700,7 @@ export class ComponentEditor {
     }
 
 	protected toggle(component: ComponentRecord): void {
-        if (this.available() && !this.open() && !this.pinned(component.data.kind))
+        if (this.available() && !this.open() && this.componentChangesAllowed(component.data.kind))
 			this.actionRequested.emit({
 				kind: 'enabled',
 				component_id: component.id,
@@ -627,7 +710,7 @@ export class ComponentEditor {
 	}
 
 	protected remove(component: ComponentRecord): void {
-        if (this.available() && !this.open() && !this.pinned(component.data.kind))
+        if (this.available() && !this.open() && this.componentChangesAllowed(component.data.kind))
 			this.actionRequested.emit({
 				kind: 'remove',
 				component_id: component.id,

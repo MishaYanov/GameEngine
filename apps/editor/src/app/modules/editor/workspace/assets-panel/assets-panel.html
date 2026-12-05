@@ -4,10 +4,15 @@
         label="Assets"
         preferenceKey="editor.assets"
         resizeLabel="Resize Assets"
-        type="bottom"
+        [type]="dock()"
 >
     <editor-pane icon="folder" title="Assets">
         <div pane-actions class="asset-pane-actions" role="group" aria-label="Asset drawer actions">
+            <button type="button" aria-label="Pin Assets" [attr.aria-pressed]="pinned()"
+                    [title]="pinned() ? 'Unpin Assets to close it when returning to the scene' : 'Keep Assets open when returning to the scene'"
+                    class="asset-icon-button" (click)="pinRequested.emit(!pinned())">
+                <editor-icon name="pin"/>
+            </button>
             <button (click)="newSceneRequested.emit()" [disabled]="!canCreateScene()" aria-label="New Scene…"
                     title="New Scene…" class="asset-icon-button" aria-haspopup="dialog" type="button">
                 <editor-icon name="plus"/>
@@ -28,6 +33,10 @@
                 <p>Open a project to browse its assets.</p>
             } @else {
                 <div class="asset-toolbar">
+                    <button type="button" class="asset-icon-button" aria-label="Folders and collections" title="Folders and collections"
+                            [attr.aria-pressed]="library.state().sidebar" (click)="library.update({sidebar: !library.state().sidebar})">
+                        <editor-icon name="folder"/>
+                    </button>
                     <label class="asset-search">
                         <editor-icon name="search"/>
                         <input #search aria-label="Search Assets" placeholder="Search project assets…" type="search"
@@ -38,6 +47,16 @@
                         <editor-asset-authoring [opening]="opening()" [selected]="selectedCatalogAsset()"
                                                 [selectedScript]="selectedRustScript()"/>
                         <editor-prefab-authoring [opening]="opening()" [selected]="selectedCatalogAsset()"/>
+                    </div>
+                    <div class="view-tools" role="group" aria-label="Asset display">
+                        @if (library.state().tiles) {
+                            <input #size aria-label="Thumbnail size" title="Thumbnail size" type="range" min="72" max="160" step="8"
+                                   [value]="library.state().size" (input)="library.update({size: size.valueAsNumber})"/>
+                        }
+                        <button type="button" class="asset-icon-button" aria-label="Thumbnail grid" title="Thumbnail grid"
+                                [attr.aria-pressed]="library.state().tiles" (click)="library.update({tiles: true})"><editor-icon name="grid"/></button>
+                        <button type="button" class="asset-icon-button" aria-label="Compact list" title="Compact list"
+                                [attr.aria-pressed]="!library.state().tiles" (click)="library.update({tiles: false})"><editor-icon name="list"/></button>
                     </div>
                 </div>
                 <div class="asset-navigation">
@@ -79,7 +98,7 @@
                         <button type="button" [attr.aria-pressed]="browseScope() === 'folder'"
                                 (click)="setBrowseScope('folder')">Current folder
                         </button>
-                        <button type="button" [attr.aria-pressed]="browseScope() === 'project'"
+                        <button type="button" [attr.aria-pressed]="browseScope() === 'project' && !library.filter()"
                                 (click)="setBrowseScope('project')">Entire project
                         </button>
                         <button type="button" [attr.aria-pressed]="browseScope() === 'used'"
@@ -117,14 +136,23 @@
                     <p role="status">{{ message }}</p>
                 }
                 <div class="asset-workspace" [attr.aria-busy]="loading()">
+                    @if (library.state().sidebar) {
+                        <editor-asset-collections [current]="browseScope() === 'folder' ? folder() : null"
+                                                  [folders]="folderTree()" (navigate)="browseFolder($event)"/>
+                    }
                     <div class="asset-list">
+                        @if (library.filter(); as filter) {
+                            <button type="button" class="collection-filter" (click)="library.filter.set(null)">
+                                Clear filter · {{ filter.replace('collection:', '') }}
+                            </button>
+                        }
 
                         <ul [attr.aria-label]="searching() ? 'Asset file results' : 'Folder contents'"
-                            class="asset-grid" role="list">
+                            class="asset-grid" [class.tiles]="library.state().tiles" [style.--tile.px]="library.state().size" role="list">
                             @for (folder of pagedContents().folders; track folder[1]) {
                                 <li>
-                                    <button (click)="openFolder(folder[1])" type="button">
-                                        <editor-icon name="folder"/>
+                                    <button class="folder-tile" (click)="openFolder(folder[1])" type="button">
+                                        <span class="preview"><editor-icon name="folder"/></span>
                                         <span class="asset-name">{{ folder[0] }}</span>
                                     </button>
                                 </li>
@@ -147,14 +175,21 @@
                                         [title]="canDrag(file) ? 'Drag into the Scene viewport' : file.path"
                                         type="button"
                                     >
-                                        <editor-icon [name]="assetIcons[file.kind]"/>
+                                        @if (library.state().tiles && previewKinds.has(file.kind)) {
+                                            <editor-asset-thumbnail class="preview" [path]="file.path" [icon]="assetIcons[file.kind]"/>
+                                        } @else {
+                                            <span class="preview"><editor-icon [name]="assetIcons[file.kind]"/></span>
+                                        }
                                         <span class="asset-entry">
-                                            <span class="asset-name">{{ file.name }}</span>
+                                            <span class="asset-name">{{ assetLabel(file.name) }}</span>
                                             @if (searching() || browseScope() !== 'folder') {
                                                 <span class="asset-path">{{ file.path }}</span>
                                             }
                                         </span>
                                         <span class="asset-kind">{{ assetLabels[file.kind] }}</span>
+                                        @if (library.state().favorites.includes(assetRowKey(file))) {
+                                            <editor-icon class="favorite-mark" name="star"/>
+                                        }
                                         @if (isActiveScene(file)) {
                                             <span class="active-scene">Active</span>
                                         }
@@ -189,13 +224,17 @@
                         }
                     </div>
                     @if (selected(); as file) {
+                        @let id = assetRowKey(file);
                         <section aria-label="Selected asset" class="asset-details">
                             <div class="asset-details-header">
                                 <div class="asset-details-identity">
-                                    <strong>{{ file.name }}</strong>
+                                    <strong>{{ assetLabel(file.name) }}</strong>
                                     <span class="asset-path">{{ file.path }}</span>
                                 </div>
                                 <div class="asset-detail-actions" role="group" aria-label="Selected asset actions">
+                                    <button type="button" class="asset-icon-button" aria-label="Favorite asset" title="Favorite asset"
+                                            [attr.aria-pressed]="library.state().favorites.includes(id)"
+                                            (click)="library.favorite(id)"><editor-icon name="star"/></button>
                                     @if (file.kind !== 'scene' && file.asset_id) {
                                         <button type="button" (click)="askAgent(file)">Ask Agent</button>
                                     }
@@ -229,6 +268,31 @@
                                     }
                                 </div>
                             </div>
+                            <details class="manage-collections">
+                                <summary>Collections</summary>
+                                @for (item of library.state().collections; track item.name) {
+                                    <div>
+                                        <label><input type="checkbox" [checked]="item.ids.includes(id)"
+                                                      (change)="library.assign(item.name, id)"/>{{ item.name }}</label>
+                                        @if (!item.ids.length) {
+                                            <button type="button" [attr.aria-label]="'Delete empty collection ' + item.name"
+                                                    (click)="library.remove(item.name)">Delete</button>
+                                        }
+                                    </div>
+                                }
+                                <div>
+                                    <input #collection aria-label="New collection name" placeholder="New collection" maxlength="48"
+                                           (keydown.enter)="newCollection(collection, id)"/>
+                                    <button type="button" (click)="newCollection(collection, id)">Create and add</button>
+                                </div>
+                                @if (collectionError(); as error) { <p role="alert">{{ error }}</p> }
+                            </details>
+                            @if (materialPreview()) {
+                                <details>
+                                    <summary>First mesh · Base material</summary>
+                                    <editor-asset-thumbnail class="swatch" [path]="file.path" [material]="true" icon="image"/>
+                                </details>
+                            }
                             @if (selectedUses().length) {
                                 <details class="asset-usages">
                                     <summary>{{ selectedUses().length }} authored references in this scene and project screens</summary>

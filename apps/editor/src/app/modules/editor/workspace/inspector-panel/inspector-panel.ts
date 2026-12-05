@@ -17,6 +17,7 @@ import {NgTemplateOutlet} from '@angular/common';
 import {EditorIcon, type EditorIconName} from '../../../../shared/icons/editor-icon';
 import {AUTHORING_DRAWER_CONFIG} from '../agent-drawer/authoring-drawer';
 import type {Collider, EntityKey, SceneEntity, Vec3} from '../../../../core/editor/editor.models';
+import {formatInspectorNumber} from '../../../../core/editor/authoring-number';
 import {EditorService, type WorkspaceAssetScope} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {type Vector3Change, Vector3Field} from '../../../../shared/components/vector3-field/vector3-field';
@@ -57,7 +58,7 @@ let nextInspectorId = 0;
         LinkedPrefabInspector,
     ],
     templateUrl: './inspector-panel.html',
-    styleUrl: './inspector-panel.scss',
+    styleUrls: ['./inspector-panel.scss', './inspector-toolbar.scss'],
 })
 export class InspectorPanel {
     readonly entity = input<SceneEntity | null>(null);
@@ -73,10 +74,10 @@ export class InspectorPanel {
         if (object?.camera) return {label: 'Camera', icon: 'camera'};
         if (object?.light) {
             const label = object.light.settings.kind === 'directional' ? 'Directional Light' : 'Point Light';
-            return {label, icon: 'object'};
+            return {label, icon: 'light'};
         }
-        if (object?.sky) return {label: 'Sky', icon: 'object'};
-        if (object?.particle_emitter) return {label: 'Particle Emitter', icon: 'object'};
+        if (object?.sky) return {label: 'Sky', icon: 'sky'};
+        if (object?.particle_emitter) return {label: 'Particle Emitter', icon: 'particle'};
         return object?.renderable ? {label: 'Mesh object', icon: 'cube'} : {label: 'Scene object', icon: 'object'};
     });
     protected readonly objectLocation = computed(() => {
@@ -231,6 +232,47 @@ export class InspectorPanel {
     protected readonly rotationLinked = signal(false);
     protected readonly scaleLinked = signal(false);
     protected readonly drawerConfig = AUTHORING_DRAWER_CONFIG;
+    protected readonly search = signal('');
+    protected readonly query = computed(() => this.search().trim().toLowerCase());
+    protected readonly favoriteKinds = signal<readonly string[]>([]);
+    protected readonly transformOpen = signal(true);
+    protected readonly transformVisible = computed(() =>
+        this.matches('position') || this.matches('rotation') || this.matches('scale'));
+    protected readonly modified = computed(() => {
+        const value = this.entity()?.transform;
+        return {
+            position: value?.position.some(n => n !== 0) ?? false,
+            rotation: value?.rotation.some(n => n !== 0) ?? false,
+            scale: value?.scale.some(n => n !== 1) ?? false,
+        };
+    });
+
+    protected matches(field: TransformProperty): boolean {
+        return ('local transform ' + field).includes(this.query());
+    }
+
+    // A pin is a live reference only. Every editable control still targets the current selection.
+    private readonly pin = signal<{key: EntityKey; identity: string} | null>(null);
+    protected readonly pinned = computed(() => {
+        const pin = this.pin();
+        if (!pin || pin.identity !== this.identityFor(pin.key)) return null;
+        return this.snapshot()?.document.entities.find(entity => entity.key === pin.key) ?? null;
+    });
+    protected readonly canPin = computed(() => !!this.snapshot());
+    protected readonly comparison = computed(() => {
+        const transform = this.pinned()?.transform;
+        if (!transform) return [];
+        const format = (values: readonly number[]) => values.map(formatInspectorNumber).join('   ');
+        return [
+            ['Position · m', format(transform.position)],
+            ['Rotation · °', format(transform.rotation.map(value => value * 180 / Math.PI))],
+            ['Scale', format(transform.scale)],
+        ];
+    });
+
+    protected togglePin(key: EntityKey): void {
+        this.pin.set(this.pinned()?.key === key ? null : {key, identity: this.identityFor(key)});
+    }
 
     focus(): void {
         const target = this.element.querySelector<HTMLElement>('[data-reference-entity], .placeholder, [aria-label="Selected objects"]');
@@ -303,6 +345,9 @@ export class InspectorPanel {
     }
 
     revealReference(key: string, componentId?: string, section?: 'prefab', slot?: string, field?: string): void {
+        this.search.set('');
+        this.transformOpen.set(true);
+        if (componentId) this.components()?.expand(componentId);
         const identity = this.identityFor(key);
         const focus = () => {
             if (this.selectionIdentity() !== identity) return;

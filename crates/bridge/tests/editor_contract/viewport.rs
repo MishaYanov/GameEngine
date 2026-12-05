@@ -2,6 +2,24 @@ use bridge::editor::{ViewportBoundsDto, ViewportPopoverDto, ViewportPopoverRectD
 use serde_json::json;
 
 #[test]
+fn viewport_navigation_preserves_older_preferences_and_bounds_speed() {
+	use bridge::viewport::{ViewportActionDto, ViewportSettingsDto};
+	let mut old = serde_json::to_value(ViewportSettingsDto::default()).unwrap();
+	let settings = old.as_object_mut().unwrap();
+	settings.remove("fly_speed");
+	settings.remove("hide_overlays");
+	let restored: ViewportSettingsDto = serde_json::from_value(old).unwrap();
+	assert_eq!(restored.fly_speed, 1.0);
+	assert!(!restored.hide_overlays);
+	for multiplier in [0.1, 1.0, 16.0] {
+		ViewportActionDto::SetFlySpeed { multiplier }.validate().unwrap();
+	}
+	for multiplier in [0.0, 17.0, f32::NAN] {
+		assert!(ViewportActionDto::SetFlySpeed { multiplier }.validate().is_err());
+	}
+}
+
+#[test]
 fn runtime_status_and_restart_use_separate_play_and_run_identities() {
 	use bridge::editor::{GameplayStatus, PlayStatusDto};
 	use bridge::viewport::{ViewportActionDto, ViewportEditorStateDto};
@@ -97,7 +115,13 @@ fn viewport_popovers_stay_within_the_native_surface() {
 		serde_json::from_str(r#"{"x":100,"y":50,"width":300,"height":200,"visible":true}"#)
 			.unwrap();
 	assert!(bounds.popover.is_none());
+	assert!(!bounds.popover_blocks_input());
+	bounds.popover = Some(serde_json::from_str(r#"{"rectangles":[]}"#).unwrap());
+	assert!(bounds.popover_blocks_input());
+	bounds.popover.as_mut().unwrap().tools_only = true;
+	assert!(!bounds.popover_blocks_input());
 	bounds.popover = Some(ViewportPopoverDto {
+		tools_only: false,
 		rectangles: Vec::new(),
 	});
 	assert!(bounds.validate().is_ok());
@@ -108,10 +132,12 @@ fn viewport_popovers_stay_within_the_native_surface() {
 		height: 170.0,
 	};
 	bounds.popover = Some(ViewportPopoverDto {
+		tools_only: false,
 		rectangles: vec![rect],
 	});
 	assert!(bounds.validate().is_ok());
 	bounds.popover = Some(ViewportPopoverDto {
+		tools_only: false,
 		rectangles: vec![ViewportPopoverRectDto {
 			height: rect.height + 0.01,
 			..rect
@@ -119,6 +145,7 @@ fn viewport_popovers_stay_within_the_native_surface() {
 	});
 	assert!(bounds.validate().is_err());
 	bounds.popover = Some(ViewportPopoverDto {
+		tools_only: false,
 		rectangles: vec![rect; 9],
 	});
 	assert!(bounds.validate().is_err());

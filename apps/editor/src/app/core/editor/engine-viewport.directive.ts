@@ -216,7 +216,10 @@ export class EngineViewportDirective {
             y,
             width,
             height,
-            ...(popovers.length > 0 && {popover: {rectangles}}),
+            ...(popovers.length > 0 && {popover: {
+                rectangles,
+                ...(popovers.every(element => element.hasAttribute('data-viewport-tool')) && {tools_only: true}),
+            }}),
             visible:
                 this.engineViewport() &&
                 this.intersecting &&
@@ -308,6 +311,7 @@ function sameRectangle(a: ViewportRectangle, b: ViewportRectangle): boolean {
 
 function sameBounds(a: ViewportBounds, b: ViewportBounds): boolean {
     if (a.visible !== b.visible || !sameRectangle(a, b)) return false;
+    if (a.popover?.tools_only !== b.popover?.tools_only) return false;
     const first = a.popover?.rectangles;
     const second = b.popover?.rectangles;
     if (!first || !second) return first === second;

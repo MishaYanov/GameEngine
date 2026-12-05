@@ -5,6 +5,7 @@ import {vi} from 'vitest';
 import {invoke, isTauri} from '@tauri-apps/api/core';
 import axe from 'axe-core';
 import {ProjectSetup} from './project-setup';
+import {RecentProjectsService} from '../../core/project/recent-projects.service';
 import {EditorService} from '../../core/editor/editor.service';
 import type {EditorSnapshot} from '../../core/editor/editor.models';
 
@@ -19,9 +20,11 @@ describe('Project setup', () => {
     const chooseManifest = vi.fn<() => Promise<string | null>>();
     const confirmDiscard = vi.fn<() => Promise<boolean>>();
     const openProject = vi.fn();
+    const restoreWorkspace = vi.fn();
     const created = {path: 'D:\\Projects\\Demo', manifestPath: 'D:\\Projects\\Demo\\project.json'};
 
     beforeEach(async () => {
+        localStorage.removeItem('game-engine.editor.recent-projects');
         current.set(null);
         demoAvailable.set(false);
         editorBusy.set(false);
@@ -29,6 +32,7 @@ describe('Project setup', () => {
         chooseManifest.mockReset().mockResolvedValue(null);
         confirmDiscard.mockReset().mockResolvedValue(true);
         openProject.mockReset().mockResolvedValue(null);
+        restoreWorkspace.mockReset().mockResolvedValue(null);
         vi.mocked(isTauri).mockReturnValue(true);
         vi.mocked(invoke).mockReset();
         vi.mocked(invoke).mockResolvedValue(null);
@@ -37,7 +41,7 @@ describe('Project setup', () => {
             providers: [provideRouter([]), {
                 provide: EditorService,
                 useValue: {
-                    snapshot: current, busy: editorBusy, workspaceGeneration,
+                    snapshot: current, busy: editorBusy, workspaceGeneration, restoreWorkspace,
                     capabilities: () => ({demo_project: demoAvailable()}),
                     loadCapabilities: async () => ({demo_project: demoAvailable()}),
                     chooseProjectManifest: chooseManifest, confirmProjectDiscard: confirmDiscard, openProject,
@@ -73,6 +77,48 @@ describe('Project setup', () => {
         expect(root.querySelectorAll('input').length).toBe(2);
         expect(root.querySelector<HTMLSelectElement>('#project-template')?.value).toBe('blank');
         expect(root.querySelector('#project-template option[value="cinder_oath"]')).toBeNull();
+    });
+
+    it('opens recent projects through the same revision and discard checks and removes unavailable entries locally', async () => {
+        const history = TestBed.inject(RecentProjectsService);
+        history.remember(created.manifestPath, 'Demo', Promise.resolve(null));
+        const fixture = TestBed.createComponent(ProjectSetup);
+        await fixture.whenStable();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelector('h2')?.textContent).toBe('Recent projects');
+        expect(root.querySelector('form')).toBeNull();
+        current.set(session({dirty: true}));
+        confirmDiscard.mockResolvedValueOnce(false);
+        root.querySelector<HTMLButtonElement>('.resume')!.click();
+        await fixture.whenStable();
+        expect(openProject).not.toHaveBeenCalled();
+        openProject.mockRejectedValueOnce(new Error('Missing manifest'));
+        root.querySelector<HTMLButtonElement>('.resume')!.click();
+        await fixture.whenStable();
+        expect(openProject).toHaveBeenCalledWith(created.manifestPath, {
+            expectedGeneration: 7, expectedRevision: 4, discardUnsaved: true,
+        });
+        expect(root.querySelector('[role=alert]')?.textContent).toContain('Locate project');
+        root.querySelector<HTMLButtonElement>('.forget')!.click();
+        expect(history.projects()).toHaveLength(0);
+        expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it('reviews the retained native revision after a launcher reload before reopening a recent project', async () => {
+        TestBed.inject(RecentProjectsService).remember(created.manifestPath, 'Demo', Promise.resolve(null));
+        restoreWorkspace.mockImplementationOnce(async () => {
+            current.set(session({dirty: true}));
+            workspaceGeneration.set(8);
+            return current();
+        });
+        const fixture = TestBed.createComponent(ProjectSetup);
+        await fixture.whenStable();
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.resume')!.click();
+        await fixture.whenStable();
+        expect(confirmDiscard).toHaveBeenCalledOnce();
+        expect(openProject).toHaveBeenCalledWith(created.manifestPath, {
+            expectedGeneration: 8, expectedRevision: 4, discardUnsaved: true,
+        });
     });
 
     it('opens a selected manifest from startup without creating a project', async () => {

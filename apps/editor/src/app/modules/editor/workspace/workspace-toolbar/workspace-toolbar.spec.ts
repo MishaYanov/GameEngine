@@ -104,7 +104,7 @@ describe('Workspace Toolbar presentation', () => {
         expect(action('Redo').getAttribute('aria-keyshortcuts')).toContain('Control+Shift+Z');
         expect(action('Duplicate').disabled).toBe(true);
         expect(action('Delete').getAttribute('aria-keyshortcuts')).toBe('Delete');
-        expect(action('Frame Selection').title).toContain('Scene view');
+        expect(action('Frame Selection')).toBeNull();
         expect(action('Commands').getAttribute('aria-haspopup')).toBe('dialog');
 
         dirty.set(true);

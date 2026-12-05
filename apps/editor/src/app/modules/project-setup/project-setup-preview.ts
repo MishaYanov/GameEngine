@@ -1,28 +1,54 @@
-import {Component, input} from '@angular/core';
+import {Component, input, output} from '@angular/core';
+import type {ProjectTemplate} from '../../core/project/project.service';
+
+const templates = [
+    {id: 'blank', name: 'Blank project', description: 'An empty scene with a game camera.'},
+    {id: 'first_playable', name: 'First Playable', description: 'A room, a key, a gate and an editable HUD.'},
+    {id: 'cinder_oath', name: 'Cinder Oath', description: 'An editable copy of the demo game.'},
+] as const;
 
 @Component({
-    selector: 'aside[app-project-setup-preview]',
+    selector: 'app-project-setup-preview',
     template: `
-        <div class="preview" role="group" aria-label="Starter project contents">
-            <span>YOUR AUTHORING PROJECT</span>
-            <ul class="project-contents">
-                <li>project.json</li>
-                <li>assets/
-                    <ul>
-                        <li>scenes/ <small>Saved scenes</small></li>
-                    </ul>
-                </li>
-            </ul>
-        </div>
-        <h2>Project choices</h2>
-        <p><strong>Blank project</strong> starts with one scene and a Game Camera.</p>
-        <p><strong>First Playable</strong> starts with a walkable room, a key, a gate, and an editable HUD.</p>
-        @if (demoAvailable()) {
-            <p><strong>Cinder Oath demo</strong> creates an editable copy of the game with its scenes and assets.</p>
+        @for (template of templates; track template.id) {
+            @if (template.id !== 'cinder_oath' || demoAvailable()) {
+                <button type="button" [disabled]="disabled()" [attr.aria-pressed]="selected() === template.id"
+                        (click)="picked.emit(template.id)">
+                    <svg viewBox="0 0 260 108" aria-hidden="true" [class]="template.id">
+                        <path class="horizon" d="M0 62h260v46H0z"/>
+                        <path class="grid" d="M0 62h260M0 68h260M0 79h260M0 97h260M130 62v46M99 62l-52 46m114-46 52 46M69 62 0 94m191-32 69 32M39 62 0 73m221-11 39 11"/>
+                        @switch (template.id) {
+                            @case ('blank') {
+                                <path class="shade" d="m130 82 30-16 42 7-30 17z"/>
+                                <path class="face" d="m130 16 30 16v34l-30 16-30-16V32z"/>
+                                <path class="shade" d="m130 48 30-16v34l-30 16z"/>
+                                <path class="line" d="m130 16 30 16v34l-30 16-30-16V32zm0 66V48l30-16m-30 16-30-16"/>
+                            }
+                            @case ('first_playable') {
+                                <path class="face" d="M87 73V19h77v54h-14V31h-49v42z"/>
+                                <path class="shade" d="M164 19l11 7v47h-11zm-63 12h49v42h-49z"/>
+                                <path class="line" d="M87 73V19h77v54m0-54 11 7v47M101 73V31h49v42"/>
+                                <path class="key" d="M132 45a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-7 7v15m0-8h5m-5 6h4"/>
+                            }
+                            @case ('cinder_oath') {
+                                <path class="face" d="M64 66V42l10-11 10 11v9h15V25l9-11 9 11v16h20V21l10-13 10 13v29h18v-8l9-11 10 11v24z"/>
+                                <path class="shade" d="M0 84l94-29 53 13 48-7 65 25v22H0z"/>
+                                <path class="key" d="M110 39v-7m38 7V27m-22 57V66"/>
+                            }
+                        }
+                    </svg>
+                    <strong>{{ template.name }}</strong>
+                    <span>{{ template.description }}</span>
+                </button>
+            }
         }
     `,
     styleUrl: './project-setup-preview.scss',
 })
 export class ProjectSetupPreview {
     readonly demoAvailable = input(false);
+    readonly selected = input.required<ProjectTemplate>();
+    readonly disabled = input(false);
+    readonly picked = output<ProjectTemplate>();
+    protected readonly templates = templates;
 }

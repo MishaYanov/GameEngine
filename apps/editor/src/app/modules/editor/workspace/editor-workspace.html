@@ -1,4 +1,4 @@
-<section #workspaceLayout class="workspace-layout" [attr.data-layout]="layout.preset()" [class.scene-maximized]="sceneMaximized()" [editorContextMenu]="workspaceContextMenu"
+<section (dragstart)="docking.start($event)" (dragend)="docking.dragging.set(null)" (dblclick)="docking.zoom($event)" #workspaceLayout class="workspace-layout" [class.playing]="editorService.playing()" [attr.data-layout]="layout.preset()" [class.scene-maximized]="sceneMaximized()" [editorContextMenu]="workspaceContextMenu"
          [editorContextMenuWhen]="canOpenWorkspaceMenu" editorContextMenuLabel="Workspace actions">
     <div class="workspace-primary" aria-label="Create, play, and get help" role="group">
         <button #createTrigger class="workspace-action create-action" type="button"
@@ -10,10 +10,29 @@
         <workspace-toolbar (paletteRequested)="openPalette()"
                            [sceneActionsVisible]="!workspaceView.uiView() && !workspaceView.propView() && !workspaceView.animationView() && !workspaceView.animatorView() && !workspaceView.controlsGraphView() && !componentPaneActive()"
                            [opening]="workspaceActionBlocked()" [paletteAvailable]="canOpenPalette()"/>
-        <button class="workspace-action ask-action" type="button" title="Ask about the current selection or scene"
+        <workspace-tabs #tabs (viewSelected)="requestWorkspaceView($event)"
+                    [availableViews]="workspaceView.availableViews()"
+                    [activeViewKind]="workspaceView.activeViewKind()"/>
+        <button aria-label="Ask Agent" class="workspace-action ask-action" type="button" title="Ask about the current selection or scene"
                 [disabled]="!canAskAgent()" (click)="openAgentForInspection()">
-            <editor-icon name="agent"/> Ask Agent
+            <editor-icon name="ask"/> <span>Ask Agent</span>
         </button>
+        @if (editorService.snapshot() && !editorService.playing() && !workspaceView.uiView()) {
+            <div aria-label="Right drawer" class="drawer-mode-switch" role="group">
+                <button type="button" aria-label="Inspector" title="Show Inspector"
+                        [attr.aria-pressed]="rightDrawerMode() === 'inspector'" [disabled]="rightDrawerSwitchDisabled()"
+                        (click)="requestRightDrawer('inspector')">
+                    <editor-icon name="inspector"/>
+                    <span>Inspector</span>
+                </button>
+                <button type="button" aria-label="Agent" title="Show Agent"
+                        [attr.aria-pressed]="rightDrawerMode() === 'agent'" [disabled]="rightDrawerSwitchDisabled()"
+                        (click)="requestRightDrawer('agent')">
+                    <editor-icon name="agent"/>
+                    <span>Agent</span>
+                </button>
+            </div>
+        }
         <button class="workspace-action layout-trigger" type="button" aria-label="Workspace layout"
                 title="Workspace layout and visible panels" popovertarget="editor-workspace-docks">
             <editor-icon name="layers"/> <span>Layout</span>
@@ -37,96 +56,70 @@
                         [attr.aria-pressed]="layout.assets() && !sceneMaximized()"
                         (click)="layout.toggle('assets'); maximizeScene.set(false)">Assets</button>
             </div>
-        </div>
-    </div>
-    <div class="workspace-controls">
-        <editor-scene-actions [opening]="opening()" (repairRequested)="repairSceneDependency($event)"/>
-        <editor-scene-flow [opening]="workspaceActionBlocked()"/>
-        <editor-game-input [opening]="workspaceActionBlocked()"/>
-        <editor-camera-settings [opening]="workspaceActionBlocked()"/>
-        <editor-physics-layers [opening]="workspaceActionBlocked()"/>
-        <editor-scene-lights [opening]="workspaceActionBlocked()"/>
-        <editor-project-build [opening]="workspaceActionBlocked()"/>
-        @if (editorService.snapshot()) {
-            <button (click)="openProblems()" [disabled]="workspaceActionBlocked()" aria-haspopup="dialog"
-                    aria-label="Problems" title="Problems" class="problems-button" type="button">
-                <editor-icon name="warning"/>
-                <span>Problems</span>
-            </button>
-        }
-        @if (editorService.snapshot() && !editorService.playing() && !workspaceView.uiView()) {
-            <div aria-label="Right drawer" class="drawer-mode-switch" role="group">
-                <button type="button" aria-label="Inspector" title="Show Inspector"
-                        [attr.aria-pressed]="rightDrawerMode() === 'inspector'" [disabled]="rightDrawerSwitchDisabled()"
-                        (click)="requestRightDrawer('inspector')">
-                    <editor-icon name="inspector"/>
-                    <span>Inspector</span>
-                </button>
-                <button type="button" aria-label="Agent" title="Show Agent"
-                        [attr.aria-pressed]="rightDrawerMode() === 'agent'" [disabled]="rightDrawerSwitchDisabled()"
-                        (click)="requestRightDrawer('agent')">
-                    <editor-icon name="agent"/>
-                    <span>Agent</span>
-                </button>
+            <div class="dock-options">
+                <button type="button" class="workspace-action" (click)="layout.swapSides()">Swap side panels</button>
+                <button type="button" class="workspace-action" (click)="panels.closeAll(); docking.maximized.set(null); layout.reset(); maximizeScene.set(false)">Reset layout</button>
             </div>
-        }
-        @if (workspaceView.gameView() && editorService.playing()) {
-            <section aria-label="Game status" class="game-status">
-                @if (workspaceView.gameStatus(); as status) {
-                    <span>Runtime scene: <strong>{{ status.scene_id }}</strong></span>
-                    @if (status.pending_scene_id; as destination) {
-                        <span role="status">Preparing {{ destination }}</span>
+            <div class="dock-options">
+                <button type="button" class="workspace-action" [attr.aria-pressed]="layout.grouped()"
+                        (click)="layout.groupSides(!layout.grouped())">Group side tabs</button>
+                <label>Dock Assets
+                    <select #edge [value]="layout.assetEdge()" (change)="dockAssets(edge.value)">
+                        @for (side of docking.edges; track side) { <option [value]="side">{{ side }}</option> }
+                    </select>
+                </label>
+            </div>
+            <div class="dock-options" role="group" aria-label="Separate windows">
+                <button type="button" class="workspace-action" [disabled]="!panels.detached('hierarchy') && (!layout.hierarchy() || workspaceView.uiView() || workspaceView.animationView() || sceneMaximized())"
+                        (click)="panels.toggle('hierarchy', workspaceLayout)">{{ panels.detached('hierarchy') ? 'Redock' : 'Detach' }} Hierarchy</button>
+                <button type="button" class="workspace-action" [disabled]="!panels.detached('details') && (!showingAuthoringDrawer() || rightDrawerView() === 'runtime-inspector' || sceneMaximized())"
+                        (click)="panels.toggle('details', workspaceLayout)">{{ panels.detached('details') ? 'Redock' : 'Detach' }} Details</button>
+                <button type="button" class="workspace-action" [disabled]="!panels.detached('assets') && (!layout.assets() || workspaceView.animationView() || sceneMaximized())"
+                        (click)="panels.toggle('assets', workspaceLayout)">{{ panels.detached('assets') ? 'Redock' : 'Detach' }} Assets</button>
+            </div>
+            @if (panels.notice(); as message) { <p role="status">{{ message }}</p> }
+            <form class="layout-name" (submit)="$event.preventDefault(); layout.save(layoutName.value); layoutName.value = ''">
+                <input #layoutName aria-label="Layout name" placeholder="Layout name" maxlength="40" required/>
+                <button class="workspace-action" type="submit">Save layout</button>
+            </form>
+            @if (layout.saved().length) {
+                <div class="saved-layouts" role="group" aria-label="Saved layouts">
+                    @for (item of layout.saved(); track item.name) {
+                        <div class="saved-layout">
+                            <button type="button" class="workspace-action" (click)="layout.restore(item); maximizeScene.set(false)">{{ item.name }}</button>
+                            <button type="button" class="workspace-action" [attr.aria-label]="'Remove layout ' + item.name" (click)="layout.remove(item.name)"><editor-icon name="trash"/></button>
+                        </div>
                     }
-                    @if (status.resident_regions?.length; as count) {
-                        <span>Active regions: {{ count }}</span>
-                    }
-                    @if (status.sequence?.subtitle; as subtitle) {
-                        <strong role="status">{{ subtitle }}</strong>
-                    }
-                    <strong>{{ status.gameplay?.completed ? 'Completed' : status.paused ? 'Paused' : 'Running' }}</strong>
-                    @if (viewportEditor.state()?.orbit_status; as orbit) {
-                        @if (orbit.target_lost) {
-                            <span>Camera target lost</span>
-                        } @else if (orbit.blocker) {
-                            <span>Camera blocked by {{ orbit.blocker }}</span>
-                        } @else if (orbit.recovering) {
-                            <span>Camera returning to zoom distance</span>
-                        }
-                    }
-                    @if (status.gameplay; as gameplay) {
-                        <span role="status">{{ gameplay.objective }}</span>
-                        @if (gameplay.detail; as detail) {
-                            <span>{{ detail }}</span>
-                        }
-                        @if (gameplay.score !== null) {
-                            <span>Score: {{ gameplay.score }}</span>
-                        }
-                    }
-                }
-                <button (click)="workspaceView.restartRun(workspaceActionBlocked())"
-                        [disabled]="workspaceActionBlocked() || !workspaceView.restartAvailable()" type="button">Restart
-                    Run
-                </button>
-                <button type="button" [disabled]="!playObservationTarget() || playObservationPending() || workspaceActionBlocked()"
-                        [title]="playObservationTarget() ? 'Attach the selected object to your next Agent request' : 'Select an object in Runtime Inspector'"
-                        (click)="capturePlayObservation()">Use This Play Moment</button>
-                @if (playObservationRequested() && agentSession.taskNotice(); as notice) {
-                    <span role="status">{{ notice }}</span>
-                }
-            </section>
-            @if (workspaceView.gameError(); as error) {
-                <p class="game-error" role="alert">{{ error }}</p>
+                </div>
             }
-        }
+        </div>
     </div>
     <editor-first-playable (inspectRequested)="inspectSceneObject($event)"
                            (askRequested)="inspectSceneObject($event, true)"/>
-    <workspace-tabs #tabs (viewSelected)="requestWorkspaceView($event)"
-                    [availableViews]="workspaceView.availableViews()"
-                    [activeViewKind]="workspaceView.activeViewKind()"/>
+    @if (docking.dragging(); as panel) {
+        <div class="dock-targets" aria-label="Dock panel">
+            @for (side of docking.edges; track side) {
+                @if (panel === 'assets' || side === 'left' || side === 'right') {
+                    <div (dragover)="$event.preventDefault()" (drop)="docking.drop($event, side)">Dock {{ side }}</div>
+                }
+            }
+        </div>
+    }
+    @if (docking.maximized()) {
+        <button class="workspace-action" type="button" (click)="restoreWorkspace()">Restore workspace</button>
+    }
+    @if (layout.grouped() || layout.compact()) {
+        <div class="dock-options" role="group" aria-label="Side panel tabs">
+            <button class="workspace-action" type="button" [attr.aria-pressed]="layout.hierarchy()" (click)="layout.show('hierarchy')">Hierarchy</button>
+            <button class="workspace-action" type="button" [attr.aria-pressed]="layout.details()" (click)="layout.show('details')">Details</button>
+        </div>
+    }
+    <div class="dock-area" [attr.data-assets]="layout.assetEdge()" [attr.data-zoom]="docking.maximized()">
+    <div class="workspace-frame">
 
-    <div [class.animation-active]="workspaceView.animationView()" class="workspace-main">
-        <scene-entities-panel
+
+    <div [class.animation-active]="workspaceView.animationView()" class="workspace-main" [class.reversed]="reverseRow()">
+        <scene-entities-panel [drawerSide]="reverseRow() ? 'right' : 'left'"
                 [hidden]="!layout.hierarchy() || workspaceView.animationView() || workspaceView.uiView()"
                 data-editor-shortcut-scope="hierarchy"
                 drawerMaxWidth="var(--workspace-hierarchy-max)"
@@ -156,6 +149,7 @@
                 <editor-viewport-toolbar [opening]="workspaceActionBlocked()" [maximized]="sceneMaximized()"
                                          [neighborPreviewAvailable]="activeRegion()"
                                          (maximizeRequested)="maximizeScene.set(!sceneMaximized())"/>
+
             }
             <div
                     [attr.aria-labelledby]="tabs.activeTabId()"
@@ -165,6 +159,7 @@
                     tabindex="0"
             >
                 <editor-pane
+                        [showHeader]="workspaceView.activeViewKind() !== 'scene-viewport' || !!selectedCameraPreview.active() || previewingCamera() || !!sceneProgress() || !!assetDrag.message() || componentPaneActive()"
                         [icon]="workspaceView.worldView() ? 'grid' : workspaceView.uiView() ? 'layers' : workspaceView.animationView() || workspaceView.animatorView() || workspaceView.controlsGraphView() ? 'graph' : workspaceView.propView() ? 'object' : workspaceView.gameView() ? 'play' : 'cube'"
                         [title]="workspaceView.worldView() ? 'World Map' : workspaceView.uiView() ? 'Game UI Editor' : workspaceView.behaviorView() ? 'Behavior' : workspaceView.audioView() ? 'Audio' : workspaceView.controlsGraphView() ? 'Controls Graph' : workspaceView.animatorView() ? 'Animator' : workspaceView.animationView() ? 'Animation' : workspaceView.propView() ? 'Prop Workspace' : selectedCameraPreview.active() ? 'Camera Preview' : previewingCamera() ? 'Orbit Camera Preview' : workspaceView.gameView() ? 'Game Preview' : 'Scene'">
                     @if (!workspaceView.propView() && !workspaceView.animationView() && sceneProgress(); as progress) {
@@ -313,13 +308,13 @@
             </div>
         </section>
         @if (rightDrawerView() === 'runtime-inspector') {
-            <editor-runtime-inspector [hidden]="!layout.details()" [opening]="workspaceActionBlocked()" drawerMaxWidth="var(--workspace-inspector-max)"/>
+            <editor-runtime-inspector [drawerSide]="reverseRow() ? 'left' : 'right'" [hidden]="!layout.details()" [opening]="workspaceActionBlocked()" drawerMaxWidth="var(--workspace-inspector-max)"/>
         } @else {
             <app-drawer #authoringDrawer class="workspace-authoring-drawer"
                         [class.workspace-authoring-hidden]="!showingAuthoringDrawer()"
                         [config]="authoringDrawerConfig" [icon]="rightDrawerView() === 'agent' ? 'layers' : 'object'"
                         [label]="rightDrawerLabel()" preferenceKey="editor.object-inspector"
-                        [resizeLabel]="'Resize ' + rightDrawerLabel()" type="right"
+                        [resizeLabel]="'Resize ' + rightDrawerLabel()" [type]="reverseRow() ? 'left' : 'right'"
                         maxWidth="var(--workspace-inspector-max)">
                 <inspector-panel
                         [hidden]="rightDrawerView() !== 'inspector' || !sceneInspectorVisible()"
@@ -350,7 +345,8 @@
             </app-drawer>
         }
     </div>
-    <editor-assets-panel [hidden]="!layout.assets() || workspaceView.animationView()" (folderNavigated)="recordAssetFolder($event)"
+    </div>
+    <editor-assets-panel [pinned]="layout.assetsPinned()" (pinRequested)="layout.pinAssets($event)" [dock]="layout.assetEdge()" id="workspace-assets" [hidden]="!layout.assets() || workspaceView.animationView()" (folderNavigated)="recordAssetFolder($event)"
                          (askAssetRequested)="openAgentForAsset($event)" (inspectOwnerRequested)="inspectSceneObject($event)"
                          (newSceneRequested)="openNewScene()" [canCreateScene]="canCreateScene()"
                          [opening]="workspaceActionBlocked()"
@@ -359,6 +355,77 @@
                          (newUiDocumentRequested)="openUiEditor(undefined, $event)"
                          [inputActionsAvailable]="canOpenInputActionsAsset()"
                          (inputActionsRequested)="openInputActionsAsset($event)"/>
+    </div>
+    <div class="workspace-controls">
+        <button class="workspace-action assets-trigger" type="button" aria-keyshortcuts="Control+Space"
+                [disabled]="workspaceView.animationView()" [attr.aria-expanded]="layout.assets() && !sceneMaximized() && !workspaceView.animationView()"
+                aria-controls="workspace-assets" aria-keyshortcuts="Control+Space" title="Toggle Assets (Ctrl+Space)" (click)="toggleAssets()">
+            <editor-icon name="folder"/> Assets <kbd>Ctrl Space</kbd>
+        </button>
+        <editor-footer [viewport]="editorService.viewport()" [selectionCount]="editorService.selection().length" [hint]="panels.notice() || statusHint()" [playing]="editorService.playing()"/>
+        <editor-scene-actions [opening]="opening()" (repairRequested)="repairSceneDependency($event)"/>
+        <editor-scene-flow [opening]="workspaceActionBlocked()"/>
+        <editor-game-input [opening]="workspaceActionBlocked()"/>
+        <editor-camera-settings [opening]="workspaceActionBlocked()"/>
+        <editor-physics-layers [opening]="workspaceActionBlocked()"/>
+        <editor-scene-lights [opening]="workspaceActionBlocked()"/>
+        <editor-project-build [showTrigger]="false" [opening]="workspaceActionBlocked()"/>
+        @if (editorService.snapshot()) {
+            <button (click)="openProblems()" [disabled]="workspaceActionBlocked()" aria-haspopup="dialog"
+                    aria-label="Problems" title="Problems" class="problems-button" type="button">
+                <editor-icon name="warning"/>
+                <span>Problems</span> @if (problems().length) { {{ problems().length }} }
+            </button>
+        }
+        @if (workspaceView.gameView() && editorService.playing()) {
+            <section aria-label="Game status" class="game-status">
+                @if (workspaceView.gameStatus(); as status) {
+                    <span>Runtime scene: <strong>{{ status.scene_id }}</strong></span>
+                    @if (status.pending_scene_id; as destination) {
+                        <span role="status">Preparing {{ destination }}</span>
+                    }
+                    @if (status.resident_regions?.length; as count) {
+                        <span>Active regions: {{ count }}</span>
+                    }
+                    @if (status.sequence?.subtitle; as subtitle) {
+                        <strong role="status">{{ subtitle }}</strong>
+                    }
+                    <strong>{{ status.gameplay?.completed ? 'Completed' : status.paused ? 'Paused' : 'Running' }}</strong>
+                    @if (viewportEditor.state()?.orbit_status; as orbit) {
+                        @if (orbit.target_lost) {
+                            <span>Camera target lost</span>
+                        } @else if (orbit.blocker) {
+                            <span>Camera blocked by {{ orbit.blocker }}</span>
+                        } @else if (orbit.recovering) {
+                            <span>Camera returning to zoom distance</span>
+                        }
+                    }
+                    @if (status.gameplay; as gameplay) {
+                        <span role="status">{{ gameplay.objective }}</span>
+                        @if (gameplay.detail; as detail) {
+                            <span>{{ detail }}</span>
+                        }
+                        @if (gameplay.score !== null) {
+                            <span>Score: {{ gameplay.score }}</span>
+                        }
+                    }
+                }
+                <button (click)="workspaceView.restartRun(workspaceActionBlocked())"
+                        [disabled]="workspaceActionBlocked() || !workspaceView.restartAvailable()" type="button">Restart
+                    Run
+                </button>
+                <button type="button" [disabled]="!playObservationTarget() || playObservationPending() || workspaceActionBlocked()"
+                        [title]="playObservationTarget() ? 'Attach the selected object to your next Agent request' : 'Select an object in Runtime Inspector'"
+                        (click)="capturePlayObservation()">Use This Play Moment</button>
+                @if (playObservationRequested() && agentSession.taskNotice(); as notice) {
+                    <span role="status">{{ notice }}</span>
+                }
+            </section>
+            @if (workspaceView.gameError(); as error) {
+                <p class="game-error" role="alert">{{ error }}</p>
+            }
+        }
+    </div>
 </section>
 <editor-particle-designer/>
 <editor-dialog title="Unsaved UI changes" [open]="uiWorkspace.confirming()" [renderFields]="false"

@@ -17,7 +17,7 @@ impl ViewportInteraction {
 		extent: [u32; 2],
 		dpi: f64,
 	) -> Result<EditorVisuals, String> {
-		if self.camera_preview_active || self.settings.view == ViewportView::Game {
+		if self.camera_preview_active || self.settings.view == ViewportView::Game || self.settings.hide_overlays {
 			return Ok(EditorVisuals::default());
 		}
 		let mut visuals = EditorVisuals::default();
@@ -41,7 +41,9 @@ impl ViewportInteraction {
 		}
 		let session = workspace.backend.session();
 		let selection = session.selection();
-		if selection.len() == 1 {
+		let excluded_selection = self.isolating()
+			&& selection.iter().any(|key| self.scene_exclusions().contains(key));
+		if selection.len() == 1 && !excluded_selection {
 			let cache = self.transform_targets(workspace)?;
 			let segments = runtime::GameContentRect::fit(extent[0], extent[1]).and_then(|rect| {
 				tools::camera_frustum(cache.active_camera.as_ref()?, rect.aspect())
@@ -218,7 +220,7 @@ impl ViewportInteraction {
 				}
 			}
 		}
-		if self.settings.colliders {
+		if self.settings.colliders && !excluded_selection {
 			self.collider_visuals.append(&mut visuals, dpi);
 		}
 		self.append_agent_preview(workspace, &mut visuals, dpi);

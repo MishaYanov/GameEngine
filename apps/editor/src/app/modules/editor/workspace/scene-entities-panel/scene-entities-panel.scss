@@ -32,8 +32,7 @@
 }
 
 .scene-root span,
-.entity-name,
-.entity-button small {
+.entity-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -73,7 +72,7 @@
   align-items: center;
   gap: var(--space-1);
   width: 100%;
-  height: 28px;
+  height: var(--row-height);
   min-width: 0;
   padding-block: 0;
   padding-inline-end: var(--space-2);
@@ -86,13 +85,6 @@
   font-size: var(--font-size-sm);
   text-align: left;
   cursor: var(--cursor-action);
-}
-
-.entity-button small {
-  max-inline-size: 45%;
-  margin-inline-start: auto;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
 :is(.entity-button, .scene-root, .hierarchy-actions button):where(:enabled:hover) {
@@ -139,7 +131,7 @@
   border-color: var(--color-border);
 }
 
-.entity-button:disabled :is(editor-icon, .disclosure.has-children, small),
+.entity-button:disabled :is(editor-icon, .disclosure.has-children),
 .scene-root:disabled :is(editor-icon, small) {
   color: inherit;
 }
@@ -201,6 +193,7 @@ editor-icon {
 }
 
 .drop-target:enabled, .scene-root.drop-target {
+  box-shadow: inset 3px 0 var(--color-drop-edge);
   background: var(--color-drop-target);
   border-color: var(--color-drop-edge);
 }

@@ -3,7 +3,7 @@ import type {ViewportAction, ViewportSettings} from './viewport-editor.models';
 
 export type WorkspaceAction =
     | 'save' | 'saveAll' | 'undo' | 'redo' | 'play' | 'stop'
-    | 'selectAll' | 'duplicate' | 'deleteSelection' | 'frameSelection';
+    | 'selectAll' | 'duplicate' | 'deleteSelection';
 
 type EditorActionDefinition =
     | { readonly target: 'editor'; readonly label: string; readonly aliases?: string }
@@ -31,6 +31,8 @@ export const EDITOR_ACTIONS = {
     'palette.open': {target: 'editor', label: 'Open Command Palette'},
     'workspace.ask-agent': {target: 'editor', label: 'Ask Agent', aliases: 'ai help assistant'},
     'workspace.find-object': {target: 'editor', label: 'Find Object', aliases: 'find scene entity search hierarchy'},
+    'scene.isolate': {target: 'editor', label: 'Toggle Selection Isolation', aliases: 'solo local view show only selection exit isolation'},
+    'workspace.toggle-assets': {target: 'editor', label: 'Toggle Assets', aliases: 'content browser drawer'},
     'workspace.find-asset': {target: 'editor', label: 'Find Asset', aliases: 'find file search catalog models props'},
     'workspace.find-project-object': {
         target: 'editor',

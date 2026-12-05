@@ -17,6 +17,7 @@ export interface SearchPickerOption {
     readonly id: string;
     readonly label: string;
     readonly description?: string;
+    readonly detailTitle?: string;
     readonly keywords?: string;
     readonly disabled?: boolean;
 }
@@ -50,7 +51,7 @@ export class EditorSearchPicker {
         [this.describedBy(), this.missing() ? this.id + '-missing' : null].filter(Boolean).join(' ') || null);
     protected readonly visible = computed(() => !this.disabled() && (this.expanded() || this.opened()));
     protected readonly display = computed(() => this.query() ?? this.selected()?.label ?? this.value() ?? '');
-    protected readonly displayTitle = computed(() => this.visible() ? null : this.selected()?.label ?? null);
+    protected readonly displayTitle = computed(() => this.visible() ? null : this.selected()?.detailTitle ?? this.selected()?.label ?? null);
     private readonly injector = inject(Injector);
     private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
     private readonly list = viewChild<ElementRef<HTMLElement>>('list');

@@ -64,6 +64,49 @@ describe('Project layout identity', () => {
 
 
 describe('Workspace layout presets', () => {
+    it('keeps early edits while resolving the project and drops them when switching projects', async () => {
+        const snapshot = signal({});
+        const workspaceGeneration = signal(1);
+        const viewport = signal<{workspace_generation: number} | null>(null);
+        vi.mocked(invoke).mockResolvedValueOnce('a'.repeat(64)).mockResolvedValueOnce('b'.repeat(64));
+        TestBed.configureTestingModule({providers: [
+            WORKSPACE_LAYOUT_SCOPE_PROVIDER, WorkspaceLayoutPreferences, EditorComponentService,
+            {provide: EditorService, useValue: {nativeAvailable: true, snapshot, workspaceGeneration}},
+            {provide: ViewportEditorService, useValue: {state: viewport}},
+            {provide: LAYOUT_PREFERENCES_STORAGE, useValue: {
+                load: async () => ({schema_version: 1, components: {}}), save: async () => undefined,
+            }},
+        ]});
+        const layout = TestBed.inject(WorkspaceLayoutPreferences);
+        const scope = TestBed.inject(WORKSPACE_LAYOUT_SCOPE);
+        TestBed.tick();
+        await vi.waitFor(() => expect(TestBed.inject(EditorComponentService).initialized()).toBe(true));
+        layout.show('assets');
+        viewport.set({workspace_generation: 1});
+        TestBed.tick();
+        await vi.waitFor(() => expect(scope()).toBe('a'.repeat(64)));
+        await vi.waitFor(() => expect(TestBed.inject(EditorComponentService).initialized()).toBe(true));
+        expect(layout.assets()).toBe(true);
+        viewport.set(null);
+        TestBed.tick();
+        expect(layout.assetsPinned()).toBe(false);
+        layout.dismissAssets();
+        expect(layout.assets()).toBe(false);
+        layout.show('assets');
+        layout.dock('assets', 'bottom');
+        expect(layout.assetsPinned()).toBe(true);
+        layout.dismissAssets();
+        expect(layout.assets()).toBe(true);
+        layout.pinAssets(false);
+        layout.swapSides();
+        workspaceGeneration.set(2);
+        viewport.set({workspace_generation: 2});
+        TestBed.tick();
+        await vi.waitFor(() => expect(scope()).toBe('b'.repeat(64)));
+        await vi.waitFor(() => expect(layout.assets()).toBe(false));
+        expect(layout.reversed()).toBe(false);
+    });
+
     it('restores the project preset and keeps compact side panels mutually exclusive', async () => {
         const scope = signal<string | null>('a'.repeat(64));
         const workspaceGeneration = signal(1);
@@ -94,7 +137,17 @@ describe('Workspace layout presets', () => {
         layout.show('details');
         expect(layout.details()).toBe(true);
         expect(layout.hierarchy()).toBe(false);
+        expect(layout.assets()).toBe(false);
+        layout.toggle('assets');
+        layout.swapSides();
+        layout.save('Lighting');
+        layout.select('focus');
+        expect(layout.reversed()).toBe(false);
+        layout.restore(layout.saved()[0]);
+        expect(layout.reversed()).toBe(true);
         expect(layout.assets()).toBe(true);
+        layout.remove('Lighting');
+        expect(layout.saved()).toEqual([]);
         layout.compact.set(false);
         expect(layout.hierarchy()).toBe(true);
         expect(layout.details()).toBe(true);
@@ -104,7 +157,7 @@ describe('Workspace layout presets', () => {
         TestBed.tick();
         await preferences.flush();
         expect(save).toHaveBeenCalledWith({schema_version: 1, components: {
-            [`project:${scope()}:editor.workspace-view`]: {preset: 'build'},
+            [`project:${scope()}:editor.workspace-view`]: {preset: 'build', reversed: true, preferred: 'details', docks: {details: true, assets: true}, saved: []},
         }});
         workspaceGeneration.set(2);
         scope.set('b'.repeat(64));

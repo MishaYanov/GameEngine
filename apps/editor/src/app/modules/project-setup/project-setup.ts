@@ -1,18 +1,28 @@
 import {Component, computed, DestroyRef, inject, signal} from '@angular/core';
+import {DatePipe} from '@angular/common';
+import {getCurrentWindow} from '@tauri-apps/api/window';
+import {isTauri} from '@tauri-apps/api/core';
+import {getVersion} from '@tauri-apps/api/app';
 import {FormControl, FormGroup, ReactiveFormsModule, Validators} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {EditorService} from '../../core/editor/editor.service';
 import {type ProjectCreationResult, ProjectService, type ProjectTemplate} from '../../core/project/project.service';
 import {ProjectSetupPreview} from './project-setup-preview';
+import {RecentProjectsService} from '../../core/project/recent-projects.service';
+import {EditorIcon} from '../../shared/icons/editor-icon';
+import {EditorMark} from '../../shared/icons/editor-mark';
+import {EditorThemePicker} from '../editor-settings/editor-theme-picker';
 
 @Component({
     selector: 'app-project-setup',
-    imports: [ReactiveFormsModule, RouterLink, ProjectSetupPreview],
+    imports: [DatePipe, ReactiveFormsModule, RouterLink, ProjectSetupPreview, EditorIcon, EditorMark, EditorThemePicker],
     templateUrl: './project-setup.html',
     styleUrl: './project-setup.scss',
 })
 export class ProjectSetup {
     private readonly projects = inject(ProjectService);
+    protected readonly recent = inject(RecentProjectsService);
+    protected readonly version = signal('');
     private readonly editor = inject(EditorService);
     private readonly router = inject(Router);
     private readonly creating = signal(false);
@@ -41,6 +51,10 @@ export class ProjectSetup {
         destination: new FormControl('', {nonNullable: true, validators: [Validators.required]}),
     });
     protected readonly fromEditor = this.entry.get('from') === 'editor';
+    protected readonly page = signal<'recent' | 'new' | 'appearance'>(
+        this.fromEditor || !this.recent.projects().length ? 'new' : 'recent',
+    );
+    protected readonly failedManifest = signal('');
     protected readonly buttonLabel = computed(() =>
         this.creating() ? 'Creating project…' : this.result() ? 'Project created' : 'Create project',
     );
@@ -50,6 +64,11 @@ export class ProjectSetup {
     constructor() {
         inject(DestroyRef).onDestroy(() => this.destroyed = true);
         if (!this.desktop) return;
+        // A full page navigation can leave the previous editor's custom frame in place.
+        if (isTauri() && /Windows/i.test(navigator.userAgent) && getCurrentWindow().label === 'main') {
+            void getCurrentWindow().setDecorations(true).catch(() => undefined);
+        }
+        void getVersion().then(version => this.version.set(version)).catch(() => undefined);
         void this.editor.loadCapabilities().then(() => {
             if (this.destroyed || !this.prefersDemo || !this.demoAvailable() || this.busy() || this.result()) return;
             const {template, name} = this.form.controls;
@@ -58,6 +77,30 @@ export class ProjectSetup {
                 name.setValue('Cinder Oath');
             }
         }).catch(() => undefined);
+    }
+
+    protected chooseTemplate(template: ProjectTemplate): void {
+        if (this.form.disabled || this.result()) return;
+        this.form.controls.template.setValue(template);
+        this.form.controls.template.markAsDirty();
+    }
+
+    protected show(page: 'recent' | 'new' | 'appearance'): void {
+        if (this.busy() || this.choosingDestination()) return;
+        this.page.set(page);
+        this.error.set('');
+        this.openMessage.set('');
+        this.failedManifest.set('');
+    }
+
+    protected resume(manifest: string): Promise<void> {
+        return this.openManifest(manifest, false);
+    }
+
+    protected forget(manifest: string): void {
+        if (this.openExistingUnavailable()) return;
+        this.recent.forget(manifest);
+        this.show('recent');
     }
 
     protected async chooseDestination(): Promise<void> {
@@ -116,28 +159,32 @@ export class ProjectSetup {
 
     protected async openCreatedProject(): Promise<void> {
         const project = this.result();
-        if (project) await this.openManifest(project.manifestPath);
+        if (project) await this.openManifest(project.manifestPath, true);
     }
 
-    private async openManifest(createdManifest?: string): Promise<void> {
+    private async openManifest(path?: string, created = false): Promise<void> {
         if (this.destroyed || this.openExistingUnavailable()) return;
-        const generation = this.editor.workspaceGeneration();
-        const created = createdManifest !== undefined;
+        this.failedManifest.set('');
         this.opening.set(true);
         this.form.disable();
         this.error.set('');
-        this.openMessage.set(created ? 'Opening your project in the editor…' : 'Choose an existing project.json file…');
+        this.openMessage.set(path ? 'Opening your project in the editor…' : 'Choose an existing project.json file…');
         try {
-            const manifest = createdManifest ?? await this.editor.chooseProjectManifest();
+            const pickerGeneration = this.editor.workspaceGeneration();
+            const manifest = path ?? await this.editor.chooseProjectManifest();
             if (this.destroyed) return;
             if (manifest === null) {
                 this.openMessage.set('');
                 return;
             }
-            if (generation !== this.editor.workspaceGeneration()) {
+            if (pickerGeneration !== this.editor.workspaceGeneration()) {
                 throw new Error('The current workspace changed. Choose a project again.');
             }
+            // Reloading the launcher can leave a live native workspace behind a fresh Angular session.
+            if (!this.editor.snapshot()) await this.editor.restoreWorkspace();
+            if (this.destroyed) return;
             // Keep the exact revision reviewed before an asynchronous discard decision.
+            const generation = this.editor.workspaceGeneration();
             const reviewed = this.editor.snapshot();
             if (reviewed?.mode === 'play') throw new Error('Stop Play in the editor before opening this project.');
             if (reviewed?.transaction) throw new Error('Finish the current edit in the editor before opening this project.');
@@ -169,6 +216,7 @@ export class ProjectSetup {
         } catch (error: unknown) {
             if (!this.destroyed) {
                 this.error.set(this.message(error));
+                this.failedManifest.set(created ? '' : path ?? '');
                 this.openMessage.set(created ? 'Your project was created and can be opened later.' : '');
             }
         } finally {

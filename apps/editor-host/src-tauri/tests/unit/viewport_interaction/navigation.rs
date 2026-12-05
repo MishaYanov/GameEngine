@@ -15,6 +15,9 @@ fn navigation_and_view_preferences_never_change_authored_camera_revision_or_hist
 			orientation: ViewportOrientation::Top,
 		},
 		ViewportActionDto::SetGrid { visible: false },
+		ViewportActionDto::SetFlySpeed { multiplier: 4.0 },
+		ViewportActionDto::SetOverlays { visible: false },
+		ViewportActionDto::SetOverlays { visible: true },
 		ViewportActionDto::SetGridSpacing { spacing: 0.25 },
 		ViewportActionDto::SetSnap { enabled: true },
 		ViewportActionDto::SetPlane {
@@ -190,6 +193,52 @@ fn scene_right_click_returns_a_scoped_work_plane_point_without_moving_the_camera
 	assert!(!controller.captured());
 	assert!(controller.take_context_click().is_none());
 	assert_eq!(workspace.backend.session().revision(), snapshot.revision);
+}
+
+#[test]
+fn scene_guides_restore_and_fly_speed_scales_the_same_input() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut view = controller(&mut workspace);
+	let guides = view.visuals(&workspace, EXTENT, 1.0).unwrap();
+	assert_ne!(guides, EditorVisuals::default());
+	for visible in [false, true] {
+		view.action(
+			ViewportActionDto::SetOverlays { visible },
+			&mut workspace,
+			EXTENT,
+		)
+		.unwrap();
+		let actual = view.visuals(&workspace, EXTENT, 1.0).unwrap();
+		if visible {
+			assert_eq!(actual, guides);
+		} else {
+			assert_eq!(actual, EditorVisuals::default());
+		}
+	}
+
+	let mut distance = |multiplier| {
+		let mut view = controller(&mut workspace);
+		view.action(
+			ViewportActionDto::SetFlySpeed { multiplier },
+			&mut workspace,
+			EXTENT,
+		)
+		.unwrap();
+		focus_keyboard(&mut view, &mut workspace);
+		send(
+			&mut view,
+			&mut workspace,
+			event("pointer_down", [320.0, 260.0], Some("right")),
+		);
+		send(&mut view, &mut workspace, key("KeyW"));
+		let initial = view.camera.position();
+		view.camera_tick(0.05);
+		view.camera.position().distance(initial)
+	};
+	let normal = distance(1.0);
+	assert!(normal > 0.0);
+	assert!((distance(4.0) / normal - 4.0).abs() < 0.001);
 }
 
 #[test]
@@ -502,6 +551,56 @@ fn walk_uses_wasd_and_mouse_look_and_only_explicit_cancel_restores_the_camera() 
 		}
 	}
 	assert!(!workspace.backend.session().is_dirty());
+}
+
+#[test]
+fn view_cube_keeps_the_orbit_target_and_rejects_invalid_angles() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut view = controller(&mut workspace);
+	view.settings.projection = ViewportProjection::Perspective;
+	let pivot = view.camera.pivot;
+	let distance = view.camera.distance;
+	let before = serde_json::to_value(workspace.backend.snapshot().unwrap()).unwrap();
+	for snap in [false, true] {
+		view.action(
+			ViewportActionDto::SetViewAngles {
+				yaw: -std::f32::consts::FRAC_PI_4,
+				pitch: -(1.0_f32 / 3.0_f32.sqrt()).asin(),
+				snap,
+			},
+			&mut workspace,
+			EXTENT,
+		)
+		.unwrap();
+		assert!(view
+			.camera
+			.forward()
+			.abs_diff_eq(-glam::Vec3::ONE.normalize(), 1.0e-5));
+		assert_eq!(
+			view.settings.projection == ViewportProjection::Orthographic,
+			snap
+		);
+	}
+	for (yaw, pitch) in [(f32::NAN, 0.0), (0.0, 2.0)] {
+		assert!(view
+			.action(
+				ViewportActionDto::SetViewAngles {
+					yaw,
+					pitch,
+					snap: false
+				},
+				&mut workspace,
+				EXTENT,
+			)
+			.is_err());
+	}
+	assert_eq!(view.camera.pivot, pivot);
+	assert_eq!(view.camera.distance, distance);
+	assert_eq!(
+		serde_json::to_value(workspace.backend.snapshot().unwrap()).unwrap(),
+		before
+	);
 }
 
 #[test]

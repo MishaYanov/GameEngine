@@ -133,6 +133,14 @@ describe('EngineViewportDirective', () => {
             width: 640, height: 480, visible: true, popover: {rectangles: [{x: 0, y: 10, width: 30, height: 25}]},
         }));
 
+        crossing.setAttribute('data-viewport-tool', '0,0');
+        fixture.componentRef.setInput('popovers', [crossing]);
+        fixture.detectChanges();
+        await vi.waitFor(() => expect(calls.at(-1)?.popover?.tools_only).toBe(true));
+        fixture.componentRef.setInput('popovers', [crossing, outside]);
+        fixture.detectChanges();
+        await vi.waitFor(() => expect(calls.at(-1)?.popover?.tools_only).toBeUndefined());
+
         fixture.componentRef.setInput('popovers', [outside]);
         fixture.detectChanges();
         await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({visible: true, popover: {rectangles: []}}));

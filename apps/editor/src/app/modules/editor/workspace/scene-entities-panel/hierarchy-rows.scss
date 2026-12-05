@@ -1,0 +1,84 @@
+.hierarchy-search {
+  flex-basis: 100%;
+}
+
+.type-filter, .inline-name {
+  min-width: 0;
+  height: max(24px, var(--layout-subject-control-height));
+  background: var(--color-control);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  padding-inline: var(--space-1);
+}
+
+.type-filter, .entity-name {
+  flex: 1;
+}
+
+.inline-name {
+  position: absolute;
+  right: 2px;
+  height: var(--row-height);
+  z-index: 1;
+}
+
+.branches {
+  position: absolute;
+  inset: 0 auto 0 13px;
+  pointer-events: none;
+  --guide: var(--color-border-strong);
+  background: linear-gradient(var(--guide), var(--guide)) calc(100% - 5px) center / 7px 1px no-repeat,
+    repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px 12px);
+}
+
+.entity-button [data-kind] {
+  color: color-mix(in srgb, var(--tint, var(--color-text-secondary)) 80%, var(--color-text));
+}
+
+[data-kind=light] {--tint: #e7ba70}
+:is([data-kind=camera], [data-kind=sky], [data-kind=water]) {--tint: #8abce9}
+:is([data-kind=layers], [data-kind=particle]) {--tint: #c0a3e7}
+:is([data-kind=terrain], [data-kind=player], [data-kind=collider]) {--tint: #91c990}
+
+:is(.mesh-hidden, .outside-isolation) .entity-name {
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+.mesh-actions {
+  display: flex;
+  margin-right: -6px;
+}
+
+.mesh-actions span {
+  display: none;
+  place-items: center;
+  height: var(--row-height);
+  width: 24px;
+}
+
+.entity-button:is(:hover, .selected, .focused) .mesh-actions span, .mesh-actions .restricted {
+  display: grid;
+}
+
+.mesh-actions .restricted editor-icon {
+  color: var(--color-focus);
+}
+
+.mesh-actions span:hover {
+  background: var(--color-control-hover);
+  border-radius: var(--radius-sm);
+}
+
+.mesh-actions .unavailable {
+  cursor: default;
+}
+
+@media (hover: none) {
+  .mesh-actions span {
+    display: grid;
+  }
+}

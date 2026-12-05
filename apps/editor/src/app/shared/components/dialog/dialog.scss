@@ -35,6 +35,7 @@ dialog.expanded {
 }
 
 header {
+  background: var(--color-chrome);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -58,7 +59,7 @@ h2 {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -150,6 +151,7 @@ form {
 }
 
 footer {
+  background: var(--color-chrome);
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -186,7 +188,7 @@ footer.resizable {
   outline-offset: calc(-1 * var(--focus-width));
 }
 
-:host-context(html[data-theme='workbench']) {
+:host-context(html[data-density='compact']) {
   .body {
     padding: 10px;
   }

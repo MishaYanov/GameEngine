@@ -35,8 +35,17 @@ it('projects the active scene, native generation, and content revision from the 
         contentRevision: 3, access: 'scene-edit',
     });
     inspector.revealReference(entity.key);
+    fixture.nativeElement.querySelector('[aria-label="Pin local transform for comparison"]').click();
+    const other = {...entity, key: 'other', name: 'Other'};
+    snapshot.update(current => ({...current, selection: [other.key], document: {entities: [entity, other]}}));
+    fixture.componentRef.setInput('entity', other);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.comparison strong')?.textContent).toBe(entity.name);
+    expect(fixture.nativeElement.querySelector('.name-field input')?.value).toBe(other.name);
+    expect(fixture.nativeElement.querySelector('.comparison input')).toBeNull();
     snapshot.update(current => ({...current, active_scene_id: 'right', revision: 13, scene_revision: 1}));
     await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.comparison')).toBeNull();
     expect(inspector.subject()).toMatchObject({address: {scene: 'right'}, contentRevision: 1});
     expect(document.activeElement).not.toBe(fixture.nativeElement.querySelector('[data-reference-entity]'));
 });
@@ -71,17 +80,30 @@ describe('InspectorPanel', () => {
         expect(fixture.nativeElement.textContent).toContain('Local space');
         const identity: HTMLElement = fixture.nativeElement.querySelector('[aria-label="Object identity"]');
         const transform: HTMLElement = fixture.nativeElement.querySelector('[aria-label="Local transform"]');
-        expect(identity.querySelector('h3')?.textContent).toBe('Robot');
+        expect(identity.querySelector<HTMLInputElement>('.selection-heading .name-field input')?.value).toBe('Robot');
         expect(identity.querySelector('.object-kind')?.textContent).toBe('Mesh object');
         expect(identity.querySelector('label')?.textContent?.trim()).toBe('Name');
         expect(identity.querySelector('details')?.open).toBe(false);
         expect(identity.querySelector('dt + dd')?.textContent).toContain('Copy Object ID');
         expect(identity.querySelector('input')).not.toBeNull();
         expect(identity.compareDocumentPosition(transform) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(transform.querySelector('h3')?.textContent).toBe('Transform');
+        expect(transform.querySelector('h3')?.textContent?.trim()).toBe('Transform');
         expect(input('Position X').value).toBe('1');
         expect(input('Rotation Y (degrees)').value).toBe('90');
         expect(input('Scale Z').value).toBe('1');
+    });
+
+    it('filters transform rows and restores all rows on Escape', async () => {
+        await select();
+        const filter: HTMLInputElement = fixture.nativeElement.querySelector('input[type="search"]');
+        filter.value = 'rotation';
+        filter.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        expect(input('Position X').closest('editor-vector3-field')?.hasAttribute('hidden')).toBe(true);
+        expect(input('Rotation Y (degrees)').closest('editor-vector3-field')?.hasAttribute('hidden')).toBe(false);
+        filter.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+        await fixture.whenStable();
+        expect(input('Position X').closest('editor-vector3-field')?.hasAttribute('hidden')).toBe(false);
     });
 
     it('rejects a deferred reveal when another scene reuses the same entity key', async () => {
@@ -176,7 +198,7 @@ describe('InspectorPanel', () => {
         const reset = vi.fn();
         fixture.componentInstance.transformResetRequested.subscribe(reset);
         const root: HTMLElement = fixture.nativeElement;
-        const buttons = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Reset local transform"] button')];
+        const buttons = [...root.querySelectorAll<HTMLButtonElement>('.transform button[aria-label^="Reset "]')];
         expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual([
             'Reset Transform', 'Reset Position', 'Reset Rotation', 'Reset Scale',
         ]);
@@ -286,7 +308,7 @@ describe('InspectorPanel', () => {
         fixture.componentRef.setInput('editable', false);
         fixture.componentRef.setInput('editError', 'The scene changed; try again.');
         await fixture.whenStable();
-        const fields: HTMLInputElement[] = [...fixture.nativeElement.querySelectorAll('input')];
+        const fields: HTMLInputElement[] = [...fixture.nativeElement.querySelectorAll('input:not([type="search"])')];
         expect(fields.every(field => field.matches(':disabled'))).toBe(true);
         const alert: HTMLElement = fixture.nativeElement.querySelector('[role="alert"]');
         const identity: HTMLElement = fixture.nativeElement.querySelector('[aria-label="Object identity"]');

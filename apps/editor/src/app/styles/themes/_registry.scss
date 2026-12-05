@@ -34,7 +34,7 @@ $themes: (
   --color-subject: var(--color-pane);
   --color-subject-edge: var(--color-border);
   --color-subject-toggle: var(--color-control);
-  --color-dialog: var(--color-surface-raised);
+  --color-dialog: var(--color-pane);
   --color-dialog-edge: var(--color-border);
   --color-dialog-backdrop: color-mix(in srgb, var(--color-shadow) 72%, transparent);
   --color-input: var(--color-canvas);

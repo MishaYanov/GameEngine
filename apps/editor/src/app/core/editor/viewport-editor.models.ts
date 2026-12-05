@@ -22,6 +22,8 @@ export interface SceneWarmingResult {
 }
 
 export interface ViewportSettings {
+    readonly fly_speed?: number;
+    readonly hide_overlays?: boolean;
     readonly tool: ViewportTool;
     readonly space: ViewportSpace;
     readonly pivot: ViewportPivot;
@@ -59,6 +61,9 @@ export interface WorldRegionRetryRequest {
 }
 
 export interface ViewportEditorState {
+    readonly hidden_meshes?: readonly string[];
+    readonly isolated_roots?: readonly string[];
+    readonly pick_locked_meshes?: readonly string[];
     readonly settings: ViewportSettings;
     readonly camera_position: readonly [number, number, number];
     readonly camera_target: readonly [number, number, number];
@@ -109,10 +114,16 @@ export interface PlayStatus {
 }
 
 export type ViewportAction =
+    | {readonly type: 'set_fly_speed'; readonly multiplier: number}
+    | {readonly type: 'set_overlays'; readonly visible: boolean}
     | {readonly type: 'set_tool'; readonly tool: ViewportTool}
     | {readonly type: 'set_space'; readonly space: ViewportSpace}
     | {readonly type: 'set_pivot'; readonly pivot: ViewportPivot}
     | {readonly type: 'set_grid'; readonly visible: boolean}
+    | {readonly type: 'set_selection_isolation'; readonly scene_id: string; readonly expected_generation: number;
+        readonly expected_revision: number; readonly enabled: boolean}
+    | {readonly type: 'set_mesh_restriction'; readonly key: string; readonly scene_id: string;
+       readonly expected_generation: number; readonly picking: boolean; readonly restricted: boolean;}
     | { readonly type: 'set_neighbor_preview'; readonly enabled: boolean }
     | ({ readonly type: 'retry_world_region' } & WorldRegionRetryRequest)
     | {readonly type: 'set_colliders'; readonly visible: boolean}
@@ -134,6 +145,7 @@ export type ViewportAction =
         readonly scene_id: import('./editor.models').SceneId;
     }
     | { readonly type: 'restart_run'; readonly run_id: string; readonly expected_revision: number }
+    | {readonly type: 'set_view_angles'; readonly yaw: number; readonly pitch: number; readonly snap: boolean}
     | {readonly type: 'orient'; readonly orientation: ViewportOrientation}
     | {readonly type: 'zoom'; readonly factor: number}
     | {readonly type: 'frame_selection'}

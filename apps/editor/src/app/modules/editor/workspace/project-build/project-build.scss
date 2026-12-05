@@ -1,5 +1,11 @@
 :host { display: block; flex: none; }
-section { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+section:not([popover]), section:popover-open {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
 button {
   min-height: 1.75rem;
   padding: var(--space-1) var(--space-2);
@@ -38,7 +44,7 @@ p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 }
 
 :host-context(html[data-theme='workbench']) {
-  section {
+  section:not([popover]) {
     gap: 5px;
     padding-block: 3px;
   }
@@ -48,7 +54,7 @@ p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
     padding-block: 1px;
   }
 
-  button:enabled {
+  :is(.export-status, .close):enabled {
     border-color: transparent;
     background: transparent;
   }
@@ -60,4 +66,41 @@ p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
   button:enabled:active {
     background: var(--color-control-pressed);
   }
+}
+
+.export-status {
+  anchor-name: --export-status;
+  min-height: var(--layout-statusbar-height);
+}
+
+:host-context(html[data-theme='workbench']) .export-status {
+  min-height: var(--layout-statusbar-height);
+}
+
+section[popover] {
+  position: fixed;
+  position-anchor: --export-status;
+  inset: auto;
+  bottom: anchor(top);
+  right: anchor(right);
+  position-try-fallbacks: flip-inline;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-3);
+  width: min(24rem, 95dvw);
+  max-height: 75dvh;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-dialog);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+}
+
+.close {margin-inline-start: auto}
+
+section[popover] .output {
+  flex-basis: 100%;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
 }

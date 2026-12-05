@@ -1,0 +1,20 @@
+:host, .axes { display: inline-flex; align-items: center; }
+:host:has(.large) { flex-direction: column; }
+[data-axis='0'] { --axis: var(--axis-x, #ff9395); }
+[data-axis='1'] { --axis: var(--axis-y, #92d899); }
+[data-axis='2'] { --axis: var(--axis-z, #8fc2ff); }
+button { border: 0; background: transparent; padding: 0; }
+button:disabled { opacity: .5; }
+.axes button { min-width: 24px; height: 24px; color: var(--axis); font-weight: 600; }
+.axes button:enabled:hover { background: var(--color-control-hover); }
+.cube { width: 32px; height: 32px; touch-action: none; user-select: none; cursor: grab; }
+.cube.large { width: 90px; height: 90px; }
+.cube:active { cursor: grabbing; }
+svg { width: 100%; height: 100%; display: block; }
+polygon { fill: color-mix(in srgb, var(--axis) 60%, #29323e); stroke: #222930; stroke-width: .85; }
+polygon.center { fill: var(--axis); }
+polygon.hot { fill: #fff; stroke: var(--color-selection-edge); }
+text {
+  pointer-events: none; text-anchor: middle; dominant-baseline: central;
+  fill: #111820; font-size: 14px; font-weight: 750;
+}

@@ -11,7 +11,9 @@ describe('Editor appearance preference', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         window.localStorage.removeItem(storageKey);
+        window.localStorage.removeItem('game-engine.editor.density');
         delete root.dataset['theme'];
+        delete root.dataset['density'];
     });
 
     it('applies a saved theme at startup and keeps later choices across app instances', () => {
@@ -36,6 +38,17 @@ describe('Editor appearance preference', () => {
         expect(root.dataset['theme']).toBe('workbench');
     });
 
+    it('keeps density independent of the theme, including across restarts', () => {
+        const preferences = TestBed.inject(EditorThemeService);
+        expect(preferences.density()).toBe('compact');
+        preferences.setDensity('comfortable');
+        preferences.setTheme('graphite');
+        preferences.setDensity('unknown');
+        expect(root.dataset['density']).toBe('comfortable');
+        TestBed.resetTestingModule();
+        expect(TestBed.inject(EditorThemeService).density()).toBe('comfortable');
+    });
+
     it('applies a theme for the session when storage is unavailable', () => {
         vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
             throw new DOMException('Storage is unavailable', 'SecurityError');
@@ -43,6 +56,8 @@ describe('Editor appearance preference', () => {
         const themes = TestBed.inject(EditorThemeService);
         expect(themes.theme()).toBe('workbench');
         themes.setTheme('graphite');
+        themes.setDensity('comfortable');
+        expect(root.dataset['density']).toBe('comfortable');
         expect(root.dataset['theme']).toBe('graphite');
     });
 });

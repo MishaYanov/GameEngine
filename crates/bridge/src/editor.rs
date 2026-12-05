@@ -43,6 +43,9 @@ pub struct ViewportPopoverRectDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewportPopoverDto {
+	/// Persistent tools need a hole in the native child but leave the rest of the scene interactive.
+	#[serde(default)]
+	pub tools_only: bool,
 	/// Empty when the open popover is entirely outside the viewport.
 	pub rectangles: Vec<ViewportPopoverRectDto>,
 }
@@ -59,6 +62,10 @@ pub struct ViewportBoundsDto {
 	pub popover: Option<ViewportPopoverDto>,
 }
 impl ViewportBoundsDto {
+	pub fn popover_blocks_input(&self) -> bool {
+		self.popover.as_ref().is_some_and(|popover| !popover.tools_only)
+	}
+
 	pub fn validate(&self) -> Result<(), String> {
 		if ![self.x, self.y, self.width, self.height]
 			.iter()

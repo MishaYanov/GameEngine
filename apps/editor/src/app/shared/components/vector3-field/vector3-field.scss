@@ -27,6 +27,7 @@ legend {
 
 .legend-content {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   min-height: var(--vector-legend-height, var(--space-6));
   gap: var(--space-1);
@@ -39,9 +40,9 @@ legend {
   width: max(24px, var(--space-6));
   height: max(24px, var(--space-6));
   padding: 0;
-  border: var(--border-width) solid var(--vector-lock-surface, var(--color-input-edge));
+  border: var(--border-width) solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--vector-lock-surface, var(--color-control));
+  background: transparent;
   color: var(--color-text-secondary);
 }
 
@@ -60,8 +61,7 @@ legend {
   background: var(--color-selected-hover);
 }
 
-.axis-lock:enabled:active,
-.axis-lock[aria-pressed='true']:enabled:active {
+.axis-lock:enabled:hover:active {
   background: var(--color-control-pressed);
 }
 
@@ -72,8 +72,8 @@ legend {
 }
 
 .unit {
-  display: var(--vector-unit-display, inline);
   font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 .axis-fields {
@@ -82,10 +82,56 @@ legend {
   gap: var(--space-1);
 }
 
+.axis-fields:has(.reset) {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 24px;
+}
+
+.reset,
+.axis-handle {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.reset {
+  display: grid;
+  place-items: center;
+  opacity: 0;
+}
+
+fieldset:is(.modified, :hover, :focus-within) .reset {
+  opacity: 1;
+}
+
+.modified .reset {
+  color: var(--color-action);
+}
+
+.reset:hover:enabled,
+.axis-handle:hover:enabled {
+  background: var(--color-control-hover);
+}
+
+.axis-handle {
+  flex: 0 0 18px;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.axis-field:nth-child(1) .axis-handle { color: var(--axis-x, #ff9395); }
+.axis-field:nth-child(2) .axis-handle { color: var(--axis-y, #92d899); }
+.axis-field:nth-child(3) .axis-handle { color: var(--axis-z, #8fc2ff); }
+
 .axis-field {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  background: var(--color-input);
+  border-radius: var(--radius-sm);
   min-width: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
@@ -98,8 +144,8 @@ input {
   width: 100%;
   min-width: 0;
   min-height: max(24px, var(--layout-control-height));
-  padding: 0 3px;
-  border: 0.5px solid var(--color-input-edge-subtle);
+  padding: 0 1px;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--vector-input-fill, var(--color-input));
   color: var(--color-text);
@@ -138,37 +184,26 @@ input:disabled, input[readonly] {
   font-size: var(--font-size-xs);
 }
 
-:host-context(html[data-theme='workbench']) {
-  --vector-lock-surface: transparent;
-  --vector-input-fill: var(--color-control);
-}
-
-@container vector-field (min-width: 18rem) {
+// Leave room for signed decimals and the reset action at Windows display scaling.
+@container vector-field (width > 21rem) {
+  .legend-content { justify-content: space-between; }
   fieldset {
-    --vector-legend-width: 4.75rem;
-    --vector-field-inset: calc(var(--vector-legend-width) + var(--space-2));
+    --vector-legend-width: 6rem;
+    --vector-field-inset: calc(var(--vector-legend-width) + var(--space-1));
     --vector-legend-position: absolute;
     --vector-legend-height: var(--layout-control-height);
     --vector-legend-margin: 0;
-    --vector-unit-display: block;
-  }
-
-  legend {
-    inset-block-start: auto;
-    inset-block-end: 0;
   }
 }
 
-@container vector-field (min-width: 21rem) or (max-width: 10rem) {
-  .axis-field {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-1);
-  }
+@media (pointer: coarse) {
+  fieldset .reset { opacity: 1; }
+  .axis-handle { flex-basis: 32px; min-height: 36px; }
 }
 
-@container vector-field (max-width: 10rem) {
-  .axis-fields {
+@container vector-field (max-width: 13rem) {
+  .axis-fields, .axis-fields:has(.reset) {
     grid-template-columns: minmax(0, 1fr);
   }
+  .reset { min-height: 24px; }
 }

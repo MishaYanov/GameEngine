@@ -42,6 +42,7 @@
                     (click)="choose(option)"
                     (mousedown)="$event.preventDefault()"
                     [attr.aria-disabled]="option.disabled || null"
+                    [attr.title]="option.detailTitle ?? null"
                     [attr.aria-selected]="option.id === active()"
                     [id]="optionId(option.id)"
                     role="option"

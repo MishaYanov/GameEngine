@@ -1,5 +1,6 @@
-<header>
+<header [class.integrated]="controls.active()">
     <div class="editor-menus">
+        <editor-mark title="Game Engine"/>
         <div class="navigation-history" role="group" aria-label="Editor navigation">
             <button type="button" aria-label="Back" title="Back (Alt+Left)" aria-keyshortcuts="Alt+ArrowLeft"
                     [disabled]="!canGoBack()" (click)="backRequested.emit()">
@@ -26,6 +27,7 @@
             <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); newSceneRequested.emit()"
                     [disabled]="!canCreateScene()" aria-haspopup="dialog" type="button">New Scene…
             </button>
+            <hr/>
             <button
                     (click)="gameMenu.hidePopover(); gameTrigger.focus(); sceneInformationRequested.emit()"
                     [disabled]="opening() || !editorService.snapshot()"
@@ -34,12 +36,6 @@
                     type="button"
             >Scene Information…
             </button>
-            <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); uiEditorRequested.emit()"
-                    [disabled]="opening() || !canOpenUiEditor()" type="button">UI Editor</button>
-            <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); sceneFlowRequested.emit()"
-                    [disabled]="opening() || !editorService.snapshot()"
-                    aria-haspopup="dialog" type="button">Scene Flow…
-            </button>
             <button
                     (click)="gameMenu.hidePopover(); gameTrigger.focus(); objectActionRequested.emit('edit_lights')"
                     [disabled]="opening() || !objectActionsEnabled() || !availableObjectActions().includes('edit_lights')"
@@ -47,39 +43,59 @@
                     type="button"
             >Scene Lighting…
             </button>
+            <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); sceneFlowRequested.emit()"
+                    [disabled]="opening() || !editorService.snapshot()"
+                    aria-haspopup="dialog" type="button">Scene Flow…
+            </button>
+            <hr/>
+            <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); uiEditorRequested.emit()"
+                    [disabled]="opening() || !canOpenUiEditor()" type="button">UI Editor</button>
         </div>
-        <button #controlsTrigger class="controls-trigger" type="button" aria-haspopup="dialog"
-                [disabled]="opening() || !canOpenControls()"
-                (click)="controlsTrigger.focus(); controlsRequested.emit()">Controls</button>
         <button #objectsTrigger (click)="openObjects(objectsTrigger)" (keydown)="openObjectsFromKeyboard($event, objectsTrigger)" [attr.aria-expanded]="contextMenu.request()?.owner === objectsTrigger"
                 [disabled]="opening() || !objectActionsEnabled() || !availableObjectActions().length"
                 aria-haspopup="menu"
                 class="objects-trigger"
-                type="button">Objects <span aria-hidden="true">▾</span></button>
+                type="button">Objects</button>
         <button #projectTrigger class="game-trigger project-trigger" popovertarget="editor-project-menu" type="button">Project</button>
         <div #projectMenu class="game-menu project-menu" id="editor-project-menu" popover>
             <button (click)="projectMenu.hidePopover(); projectTrigger.focus(); physicsLayersRequested.emit()"
                     [disabled]="opening() || editorService.snapshot()?.mode !== 'edit'"
                     aria-haspopup="dialog" autofocus type="button">Physics Layers…</button>
-            <button (click)="projectMenu.hidePopover(); projectTrigger.focus(); controlsRequested.emit()"
+            <button class="controls-trigger" (click)="projectMenu.hidePopover(); projectTrigger.focus(); controlsRequested.emit()"
                     [disabled]="opening() || !canOpenControls()"
                     aria-haspopup="dialog" type="button">Controls and Input Layouts…</button>
+            <hr/>
+            <button class="export-trigger" type="button" [disabled]="opening() || !canExport()"
+                    (click)="projectMenu.hidePopover(); projectTrigger.focus(); exportRequested.emit()">
+                <editor-icon name="build"/> Export Game…
+            </button>
+            @if (!canExport() && editorService.snapshot(); as snapshot) {
+                @if (snapshot.mode === 'play') {
+                    <small>Stop Play to export.</small>
+                } @else if (snapshot.dirty || snapshot.project_dirty) {
+                    <small>Save all changes to export.</small>
+                } @else {
+                    <small>Finish pending edits or exports first.</small>
+                }
+            }
         </div>
     </div>
 
-    <div class="breadcrumb" aria-label="Project and scene">
+    <div class="drag-space" data-tauri-drag-region></div>
+    <div data-tauri-drag-region class="breadcrumb" aria-label="Project and scene">
 
-        <h1 [title]="editorService.snapshot()?.project?.name ?? 'Editor'">
+        <h1 data-tauri-drag-region [title]="editorService.snapshot()?.project?.name ?? 'Editor'">
             {{ editorService.snapshot()?.project?.name ?? 'Editor' }}
         </h1>
 
         @if (activeSceneLabel(); as scene) {
-            <span aria-hidden="true" class="breadcrumb-divider">/</span>
-            <span class="scene-crumb" [title]="scene">{{ scene }}</span>
+            <editor-icon name="expand" class="breadcrumb-divider"/>
+            <span data-tauri-drag-region class="scene-crumb" [title]="scene">{{ scene }}</span>
         }
 
         @if (editorService.snapshot()?.dirty) {
             <span class="dirty-label">Unsaved changes</span>
         }
     </div>
+    <editor-window-controls #controls [canExit]="canExit()" (exitRequested)="exitRequested.emit()"/>
 </header>

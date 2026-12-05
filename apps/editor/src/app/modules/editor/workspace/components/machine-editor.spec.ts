@@ -134,6 +134,9 @@ describe('state-machine authoring', () => {
 		fixture.componentInstance.actionRequested.subscribe((event) => intents.push(event));
 		button(root, 'Add Component').click();
 		await fixture.whenStable();
+		Array.from(root.querySelectorAll<HTMLElement>('[role="option"]'))
+			.find(option => option.textContent?.includes('Native Behavior'))!.click();
+		await fixture.whenStable();
 		change(root, 'Native behavior', 'state_machine');
 		await fixture.whenStable();
 		change(root, 'State ID', 'closed');

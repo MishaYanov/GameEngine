@@ -40,6 +40,9 @@ import {ContextActionBuilder} from '../../../../shared/actions/context-action';
 import {ContextMenuBuilder, type ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
 import {type SceneAssetUse, sceneAssetUses} from './scene-asset-uses';
 import {EditorContextMenuTrigger} from '../../../../shared/components/context-menu/context-menu-trigger';
+import {AssetLibrary, assetFolders, assetLabel} from './asset-library';
+import {AssetThumbnail, AssetThumbnails} from './asset-thumbnail';
+import {AssetCollections} from './asset-collections';
 
 interface AssetFile {
     readonly path: string;
@@ -58,9 +61,9 @@ function isPlaceable(asset: AssetEntry): asset is PlaceableAsset {
 }
 
 const ASSET_ICONS: Readonly<Record<AssetEntry['kind'], EditorIconName>> = {
-    scene: 'cube', model: 'object', prefab: 'layers', audio_clip: 'audio', game_audio: 'audio',
+    scene: 'layers', model: 'cube', prefab: 'layers', audio_clip: 'audio', game_audio: 'audio',
     animation_clip: 'play', animator_graph: 'graph', controls_graph: 'graph', input_actions: 'graph',
-    sky_panorama: 'cube', texture: 'object', rust_script: 'script', ui_document: 'layers',
+    sky_panorama: 'image', texture: 'image', rust_script: 'script', ui_document: 'layers',
 };
 
 const ASSET_LABELS: Readonly<Record<AssetEntry['kind'], string>> = {
@@ -134,13 +137,17 @@ function parentFolder(path: string): string {
 
 @Component({
     selector: 'editor-assets-panel',
-    imports: [Drawer, EditorPane, EditorIcon, NgTemplateOutlet, AssetAuthoring, AudioClipDetails, PrefabAuthoring, EditorContextMenuTrigger],
+    imports: [Drawer, EditorPane, EditorIcon, NgTemplateOutlet, AssetAuthoring, AudioClipDetails, PrefabAuthoring, EditorContextMenuTrigger, AssetThumbnail, AssetCollections],
+    providers: [AssetLibrary, AssetThumbnails],
     templateUrl: './assets-panel.html',
-    styleUrls: ['./asset-browser-controls.scss', './assets-panel.scss'],
+    styleUrls: ['./asset-browser-controls.scss', './assets-panel.scss', './asset-tiles.scss'],
 })
 export class AssetsPanel {
     private readonly assetDrag = inject(ViewportAssetDragService, {optional: true});
     readonly opening = input(false);
+    readonly pinned = input(false);
+    readonly pinRequested = output<boolean>();
+    readonly dock = input<'left' | 'right' | 'top' | 'bottom'>('bottom');
     readonly askAssetRequested = output<{readonly id: string; readonly path: string; readonly label: string}>();
     readonly inspectOwnerRequested = output<string>();
     readonly canCreateScene = input(false);
@@ -163,11 +170,24 @@ export class AssetsPanel {
     protected readonly error = signal<string | null>(null);
     protected readonly status = signal<string | null>(null);
     protected readonly drawerConfig: Config<DrawerSettings> = {
-        height: '11rem',
+        width: '340px',
+        minWidth: '280px',
+        maxWidth: '420px',
+        height: '17rem',
         minHeight: '6rem',
-        maxHeight: '50%',
+        maxHeight: '42%',
     };
     private readonly editor = inject(EditorService);
+    protected readonly library = inject(AssetLibrary);
+    protected readonly assetLabel = assetLabel;
+    protected readonly collectionError = signal('');
+    protected readonly previewKinds = new Set<AssetEntry['kind']>(['scene', 'model', 'prefab', 'sky_panorama', 'texture']);
+    protected readonly folderTree = computed(() => assetFolders(this.entries().map(entry => entry.path))
+        .map(path => ({path, label: path.split('/').at(-1), depth: path.split('/').length})));
+    protected readonly materialPreview = computed(() => {
+        const kind = this.selected()?.kind;
+        return (kind === 'model' || kind === 'prefab') && this.editor.capabilities()?.asset_thumbnails === true;
+    });
     private readonly propAssetSelection = inject(PropAssetSelection, {optional: true});
     protected readonly propWorkspace = inject(PropWorkspaceService, {optional: true});
     private readonly animationWorkspace = inject(AnimationWorkspaceService, {optional: true});
@@ -216,7 +236,8 @@ export class AssetsPanel {
         source: this.editor.workspaceGeneration,
         computation: (): BrowseScope | null => null,
     });
-    protected readonly browseScope = computed(() => this.scopePreference() ?? (this.searching() ? 'project' : 'folder'));
+    protected readonly browseScope = computed(() => this.library.filter() ? 'project' :
+        this.scopePreference() ?? (this.searching() ? 'project' : 'folder'));
     protected readonly canShowInFolder = computed(() => this.searching() || this.browseScope() !== 'folder');
     protected readonly canRunAction = computed(() => {
         const snapshot = this.editor.snapshot();
@@ -342,19 +363,25 @@ export class AssetsPanel {
                 }
             }
         }
+        const members = this.library.members();
+        const order = members && new Map(members.map((id, index) => [id, index]));
         const files = this.visibleEntries().filter(entry => {
+            if (order && !order.has(this.assetRowKey(entry))) return false;
             if (used && !used.has(entry)) return false;
             if (!projectWide && !entry.path.startsWith(prefix)) return false;
-            if (query) return searchable(entry.name).includes(query) || searchable(entry.path).includes(query);
+            if (query) return searchable(entry.name).includes(query) || searchable(assetLabel(entry.name)).includes(query) ||
+                searchable(entry.path).includes(query);
             return projectWide || parentFolder(entry.path) === folder;
         });
         return {
             folders: [...folders].sort(([a], [b]) => a.localeCompare(b)),
-            files: files.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)),
+            files: files.sort((a, b) => order && this.library.filter() === 'recent'
+                ? order.get(this.assetRowKey(a))! - order.get(this.assetRowKey(b))!
+                : a.name.localeCompare(b.name) || a.path.localeCompare(b.path)),
         };
     });
     private readonly page = linkedSignal({
-        source: () => [this.folder(), this.query(), this.assetFilter(), this.browseScope(), this.editor.workspaceGeneration()],
+        source: () => [this.folder(), this.query(), this.assetFilter(), this.browseScope(), this.library.filter(), this.editor.workspaceGeneration()],
         computation: () => 0,
     });
     protected readonly pagedContents = computed(() => {
@@ -379,7 +406,7 @@ export class AssetsPanel {
         const selection = this.selection();
         return selection && this.folderContents().files.includes(selection) ? selection : null;
     });
-    protected readonly noMatches = computed(() => (this.searching() || this.assetFilter() !== 'all') &&
+    protected readonly noMatches = computed(() => (this.searching() || this.assetFilter() !== 'all' || !!this.library.filter()) &&
         !this.folderContents().files.length);
     private readonly assetMenuBuilder = ContextMenuBuilder.create<AssetMenuContext>()
         .action(ContextActionBuilder.create<AssetMenuContext>('asset.select', 'Select Asset')
@@ -522,6 +549,7 @@ export class AssetsPanel {
         this.drawer()?.config.update(config => ({...config, expanded: true, collapsed: false}));
         this.searchQuery.set('');
         this.visitFolder('');
+        this.library.filter.set(null);
         this.scopePreference.set(null);
         this.selection.set(null);
         this.assetFilter.set(filter);
@@ -570,6 +598,7 @@ export class AssetsPanel {
         const folder = parentFolder(file.path);
         this.searchQuery.set('');
         this.scopePreference.set(null);
+        this.library.filter.set(null);
         this.visitFolder(folder);
         this.selectFile(file);
         const {folders, files} = this.folderContents();
@@ -624,7 +653,25 @@ export class AssetsPanel {
     }
 
     protected setBrowseScope(scope: BrowseScope): void {
+        this.library.filter.set(null);
         this.scopePreference.set(scope);
+    }
+
+    protected newCollection(input: HTMLInputElement, id: string): void {
+        if (!this.library.create(input.value, id)) {
+            this.collectionError.set('Choose a unique collection name.');
+            input.focus();
+            return;
+        }
+        input.value = '';
+        this.collectionError.set('');
+    }
+
+    protected browseFolder(path: string): void {
+        this.library.filter.set(null);
+        this.scopePreference.set(null);
+        this.searchQuery.set('');
+        this.openFolder(path);
     }
 
     protected openFolder(path: string): void {
@@ -638,6 +685,7 @@ export class AssetsPanel {
 
     protected moveFolderHistory(offset: -1 | 1, trigger: HTMLButtonElement): void {
         if (!(offset === -1 ? this.canGoBack() : this.canGoForward())) return;
+        this.library.filter.set(null);
         const history = this.folderHistory();
         const previous = this.folder();
         const index = history.index + offset;
@@ -688,6 +736,8 @@ export class AssetsPanel {
     }
 
     protected selectFile(file: AssetEntry): void {
+        this.library.visit(this.assetRowKey(file));
+        this.collectionError.set('');
         this.selection.set(file);
         this.error.set(null);
         this.status.set(null);

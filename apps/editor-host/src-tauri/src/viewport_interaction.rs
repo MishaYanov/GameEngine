@@ -3,6 +3,7 @@ mod authoring;
 #[path = "collider_visuals.rs"]
 mod collider_visuals;
 mod game_input;
+mod isolation;
 mod light_visuals;
 mod navigation;
 mod overlays;
@@ -12,7 +13,7 @@ pub(crate) use game_input::GameCameraCapture;
 
 use std::{
 	cell::{Ref, RefCell},
-	collections::{HashMap, HashSet},
+	collections::{BTreeSet, HashMap, HashSet},
 	sync::Arc,
 	time::Instant,
 };
@@ -136,6 +137,10 @@ pub(crate) struct ViewportInteraction {
 	targets: Vec<PickTarget>,
 	target_indices: HashMap<String, usize>,
 	target_revision: Option<(u64, u64)>,
+	hidden_meshes: Arc<BTreeSet<runtime::EntityKey>>,
+	isolation: Option<isolation::SelectionIsolation>,
+	pick_locked_meshes: BTreeSet<runtime::EntityKey>,
+	restriction_revision: Option<u64>,
 	initial_frame: bool,
 	navigation: Option<Navigation>,
 	context_click: Option<SceneContextClick>,
@@ -186,6 +191,10 @@ impl Default for ViewportInteraction {
 			targets: Vec::new(),
 			target_indices: HashMap::new(),
 			target_revision: None,
+			hidden_meshes: Arc::default(),
+			isolation: None,
+			pick_locked_meshes: BTreeSet::new(),
+			restriction_revision: None,
 			initial_frame: true,
 			navigation: None,
 			context_click: None,
@@ -239,6 +248,9 @@ impl ViewportInteraction {
 	pub fn state(&self) -> ViewportEditorStateDto {
 		ViewportEditorStateDto {
 			settings: self.settings.clone(),
+			hidden_meshes: self.hidden_meshes.iter().cloned().collect(),
+			isolated_roots: self.isolation.as_ref().map_or_else(Vec::new, |view| view.roots.clone()),
+			pick_locked_meshes: self.pick_locked_meshes.iter().cloned().collect(),
 			camera_position: self.camera.position().to_array(),
 			camera_target: self.camera.pivot.to_array(),
 			camera_distance: self.camera.distance,
@@ -379,6 +391,10 @@ impl ViewportInteraction {
 			self.initial_frame = !self.bookmarks.contains_key(&scene_id);
 			self.generation = Some(generation);
 			self.scene_id = scene_id;
+			self.hidden_meshes = Arc::default();
+			self.isolation = None;
+			self.pick_locked_meshes.clear();
+			self.restriction_revision = None;
 			self.target_revision = None;
 			self.targets.clear();
 			self.target_indices.clear();
@@ -394,8 +410,42 @@ impl ViewportInteraction {
 		if self.playing != playing {
 			self.cancel(workspace)?;
 			self.playing = playing;
+			self.target_revision = None;
 			self.error = None;
 			self.changed();
+		}
+		let session = workspace.backend.session();
+		if self.restriction_revision != Some(session.scene_revision()) {
+			self.restriction_revision = Some(session.scene_revision());
+			if let Some(view) = &self.isolation {
+				self.isolation = isolation::SelectionIsolation::new(
+					&session.authored_document(),
+					&view.roots,
+					&self.hidden_meshes,
+				);
+				self.reset_restricted_targets();
+				self.changed();
+			}
+			if !self.hidden_meshes.is_empty() || !self.pick_locked_meshes.is_empty() {
+				let document = session.authored_document();
+				let live: HashSet<_> = document
+					.entities
+					.iter()
+					.filter(|e| {
+						e.renderable && (self.hidden_meshes.contains(&e.key)
+							|| self.pick_locked_meshes.contains(&e.key))
+					})
+					.map(|e| &e.key)
+					.collect();
+				let count = self.hidden_meshes.len() + self.pick_locked_meshes.len();
+				if !self.hidden_meshes.iter().all(|key| live.contains(key)) {
+					Arc::make_mut(&mut self.hidden_meshes).retain(|key| live.contains(key));
+				}
+				self.pick_locked_meshes.retain(|key| live.contains(key));
+				if count != self.hidden_meshes.len() + self.pick_locked_meshes.len() {
+					self.changed();
+				}
+			}
 		}
 		let preview_active = workspace.active_camera_preview().is_some();
 		if self.camera_preview_active != preview_active {
@@ -414,6 +464,14 @@ impl ViewportInteraction {
 		self.sync_scene_warming(workspace);
 		self.sync_colliders(workspace);
 		Ok(())
+	}
+
+	pub fn hidden_meshes(&self) -> Option<Arc<BTreeSet<runtime::EntityKey>>> {
+		if self.playing {
+			return None;
+		}
+		let hidden = self.scene_exclusions();
+		(!hidden.is_empty()).then(|| Arc::clone(hidden))
 	}
 
 	/// Called after the rendered scene has synchronized, never on every camera move.
@@ -448,8 +506,12 @@ impl ViewportInteraction {
 			else {
 				continue;
 			};
+			if !self.playing && self.scene_exclusions().contains(key) {
+				continue;
+			}
 			let model = instance.model();
 			let mut target = PickTarget::new(key.as_str().to_owned(), bounds);
+			target.pickable = self.playing || !self.pick_locked_meshes.contains(key);
 			let inverse = world.inverse();
 			if inverse.is_finite() {
 				let surface = model_surfaces
@@ -655,6 +717,68 @@ impl ViewportInteraction {
 			ViewportActionDto::SetSpace { space } => self.settings.space = space,
 			ViewportActionDto::SetPivot { pivot } => self.settings.pivot = pivot,
 			ViewportActionDto::SetGrid { visible } => self.settings.grid = visible,
+			ViewportActionDto::SetFlySpeed { multiplier } => self.settings.fly_speed = multiplier,
+			ViewportActionDto::SetOverlays { visible } => {
+				self.settings.hide_overlays = !visible;
+			}
+			ViewportActionDto::SetSelectionIsolation {
+				scene_id,
+				expected_generation,
+				expected_revision,
+				enabled,
+			} => {
+				if workspace.generation != expected_generation
+					|| workspace.backend.session().active_scene_id() != &scene_id
+					|| !self.can_author(workspace)
+					|| workspace.prop_preview_active()
+				{
+					return Err("Open the original Scene and stop Play to change isolation".into());
+				}
+				workspace.check_revision(expected_revision)?;
+				self.set_isolation(workspace, enabled)?;
+			}
+			ViewportActionDto::SetMeshRestriction {
+				key,
+				scene_id,
+				expected_generation,
+				picking,
+				restricted,
+			} => {
+				let session = workspace.backend.session();
+				if workspace.generation != expected_generation
+					|| session.active_scene_id() != &scene_id
+					|| !self.can_author(workspace)
+					|| workspace.prop_preview_active()
+				{
+					return Err("Open the original Scene and stop Play to change mesh visibility or picking".into());
+				}
+				if !session
+					.authored_document()
+					.entities
+					.iter()
+					.any(|entity| entity.key == key && entity.renderable)
+				{
+					return Err("The object no longer has a renderable mesh".into());
+				}
+				let restrictions = if picking {
+					&mut self.pick_locked_meshes
+				} else {
+					Arc::make_mut(&mut self.hidden_meshes)
+				};
+				if restricted {
+					restrictions.insert(key);
+				} else {
+					restrictions.remove(&key);
+				}
+				if let Some(view) = self.isolation.as_ref().filter(|_| !picking) {
+					self.isolation = isolation::SelectionIsolation::new(
+						&session.authored_document(),
+						&view.roots,
+						&self.hidden_meshes,
+					);
+				}
+				self.reset_restricted_targets();
+			}
 			ViewportActionDto::SetNeighborPreview { enabled } => {
 				self.neighbor_preview_enabled = enabled;
 			}
@@ -686,6 +810,16 @@ impl ViewportInteraction {
 			}
 			ViewportActionDto::SetShading { shading } => self.settings.shading = shading,
 			ViewportActionDto::SetShowVertices { visible } => self.settings.show_vertices = visible,
+			ViewportActionDto::SetViewAngles { yaw, pitch, snap } => {
+				if self.settings.view != ViewportView::Scene {
+					return Err("Open Scene view before turning the editor camera".into());
+				}
+				self.end_navigation();
+				self.camera.set_angles(yaw, pitch);
+				if snap {
+					self.settings.projection = ViewportProjection::Orthographic;
+				}
+			}
 			ViewportActionDto::Orient { orientation } => {
 				self.end_navigation();
 				self.camera.orient(orientation);

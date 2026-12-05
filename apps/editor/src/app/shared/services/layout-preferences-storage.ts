@@ -36,6 +36,7 @@ export function createLayoutPreferencesStorage(
 export type WorkspaceLayoutScope = string | null | undefined | false;
 
 export const WORKSPACE_LAYOUT_SCOPE = new InjectionToken<Signal<WorkspaceLayoutScope>>('WORKSPACE_LAYOUT_SCOPE');
+export const WORKSPACE_LAYOUT_GENERATION = new InjectionToken<Signal<number>>('WORKSPACE_LAYOUT_GENERATION');
 
 export async function readWorkspaceLayoutScope(workspaceGeneration: number): Promise<string> {
     const identity = await invoke<unknown>('editor_layout_preferences_project_scope', {workspaceGeneration});

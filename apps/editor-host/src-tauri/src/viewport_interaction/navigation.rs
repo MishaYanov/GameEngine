@@ -277,7 +277,8 @@ impl ViewportInteraction {
 			navigation.fly_boost_seconds = 0.0;
 			FLY_SPEED
 		};
-		self.camera.fly(movement, seconds.min(0.05), speed);
+		self.camera
+			.fly(movement, seconds.min(0.05), speed * self.settings.fly_speed);
 		self.changed();
 	}
 

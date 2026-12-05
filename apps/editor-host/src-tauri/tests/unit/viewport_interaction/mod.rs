@@ -14,6 +14,40 @@ use std::{
 
 const EXTENT: [u32; 2] = [800, 600];
 
+mod isolation;
+
+#[test]
+fn scene_mesh_restrictions_are_reversible_and_do_not_author_changes() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	select(&mut workspace, &["entity-0"]);
+	let mut view = controller(&mut workspace);
+	let key = workspace.backend.session().selection()[0].clone();
+	let scene_id = workspace.backend.session().active_scene_id().clone();
+	let generation = workspace.generation;
+	let revision = workspace.backend.session().revision();
+	let before = workspace.backend.session().authored_document();
+	let request = |expected_generation, picking, restricted| ViewportActionDto::SetMeshRestriction {
+		key: key.clone(),
+		scene_id: scene_id.clone(),
+		expected_generation,
+		picking,
+		restricted,
+	};
+	assert!(view.action(request(generation + 1, false, true), &mut workspace, EXTENT).is_err());
+	assert!(view.state().hidden_meshes.is_empty());
+	for restricted in [true, false] {
+		for picking in [false, true] {
+			view.action(request(generation, picking, restricted), &mut workspace, EXTENT)
+				.unwrap();
+		}
+		assert_eq!(view.state().hidden_meshes.contains(&key), restricted);
+		assert_eq!(view.state().pick_locked_meshes.contains(&key), restricted);
+		assert_eq!(workspace.backend.session().revision(), revision);
+		assert_eq!(workspace.backend.session().authored_document(), before);
+	}
+}
+
 #[test]
 fn camera_alignment_uses_the_owned_scene_view_and_draws_the_resized_game_frustum() {
 	let fixture = Fixture::new(1);

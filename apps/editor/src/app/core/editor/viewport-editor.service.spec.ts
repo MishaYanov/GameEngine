@@ -68,6 +68,12 @@ describe('ViewportEditorService', () => {
     function emit(name: string, payload: unknown): void {handlers.get(name)!({event: name, id: 1, payload});}
     function actions(): ViewportAction[] {return vi.mocked(invoke).mock.calls.filter(call => call[0] === 'editor_viewport_action').map(call => (call[1] as {action: ViewportAction}).action);}
 
+    it('coalesces unsent orbit angles without skipping a cube snap', async () => {
+        const move = (yaw: number, snap = false) => ({type: 'set_view_angles', yaw, pitch: 0, snap} as const);
+        await Promise.all([move(1), move(2), move(3, true), move(4), move(5)].map(action => service.action(action)));
+        expect(actions()).toEqual([move(2), move(3, true), move(5)]);
+    });
+
     it('subscribes once and camera/tool notifications never refresh authored documents', async () => {
         await Promise.all([service.start(), service.start()]);
         expect(listen).toHaveBeenCalledTimes(2);

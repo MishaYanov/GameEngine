@@ -5,6 +5,8 @@
             (backRequested)="navigateWorkspace('back')"
             (forwardRequested)="navigateWorkspace('forward')"
             (exitRequested)="exitEditor()"
+            [canExport]="workspace.canExport()"
+            (exportRequested)="workspace.exportGame()"
             (openProjectRequested)="openProject()"
             (objectActionRequested)="workspace.runObjectAction($event)"
             (sceneInformationRequested)="workspace.openSceneInformation()"
@@ -45,7 +47,6 @@
             [canOpenProject]="canOpenProject()"
             [opening]="opening()"
     />
-    <editor-footer [projectName]="editorService.snapshot()?.project.name ?? null"/>
 </main>
 
 <editor-portal>

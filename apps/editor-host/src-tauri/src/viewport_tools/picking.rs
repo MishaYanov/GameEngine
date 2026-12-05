@@ -37,6 +37,8 @@ impl Ray {
 pub struct PickTarget {
 	pub key: String,
 	pub bounds: Bounds3,
+	/// Locked meshes remain available to surface snapping and placement.
+	pub pickable: bool,
 	surface: Option<PickSurface>,
 }
 
@@ -52,6 +54,7 @@ impl PickTarget {
 		Self {
 			key,
 			bounds,
+			pickable: true,
 			surface: None,
 		}
 	}
@@ -164,7 +167,13 @@ pub fn pick_contact(
 }
 
 pub fn pick_nearest(ray: Ray, targets: &[PickTarget]) -> Option<&str> {
-	closest_target(ray, targets, PickTarget::surface_distance)
+	closest_target(ray, targets, |target, ray| {
+		if target.pickable {
+			target.surface_distance(ray)
+		} else {
+			None
+		}
+	})
 		.map(|(target, _)| target.key.as_str())
 }
 

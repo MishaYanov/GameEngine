@@ -33,6 +33,9 @@ export const EDITOR_KEYMAP: readonly EditorShortcut[] = [
         modifiers: 'primary-shift',
         label: 'Ctrl/Cmd + Shift + P'
     },
+    {action: 'workspace.toggle-assets', scopes: documentScopes, code: 'Space', key: ' ', modifiers: 'control', label: 'Ctrl + Space'},
+    {action: 'scene.isolate', scopes: selection, code: 'Slash', key: '/', label: '/'},
+    {action: 'scene.isolate', scopes: selection, code: 'NumpadDivide', label: 'Numpad /'},
     {action: 'scene.tool.hand', scopes: scene, code: 'KeyQ', key: 'q', label: 'Q'},
     {action: 'scene.tool.move', scopes: scene, code: 'KeyW', key: 'w', label: 'W'},
     {action: 'scene.tool.rotate', scopes: scene, code: 'KeyE', key: 'e', label: 'E'},
@@ -147,17 +150,24 @@ export function resolveEditorShortcut(event: KeyboardEvent): EditorActionId | un
     if (owner.querySelector('dialog[open], [role="dialog"][aria-modal="true"]:not([hidden])')) return;
     if (owner.defaultView?.CSS?.supports?.('selector(:popover-open)') && owner.querySelector(':popover-open')) return;
     const scope = target.closest('[data-editor-shortcut-scope]')?.getAttribute('data-editor-shortcut-scope');
-    return scope ? matchKeymap(event, scope) : undefined;
+    if (scope) return matchKeymap(event, scope);
+    // Removing a focused panel or transient button sends keyboard focus to the document.
+    if (target === owner.body) {
+        const action = matchKeymap(event, 'workspace');
+        if (action === 'workspace.toggle-assets' || action === 'palette.open') return action;
+    }
+    return undefined;
 }
 
 /** The native worker handles local navigation, tools, history, and selection itself. */
-export function resolveNativeEditorShortcut(input: ViewportInput): 'document.save' | 'palette.open' | undefined {
+export function resolveNativeEditorShortcut(input: ViewportInput): 'document.save' | 'palette.open' | 'workspace.toggle-assets' | 'scene.isolate' | undefined {
     if (input.kind !== 'key_down' || input.repeat || input.modifiers.alt) return;
     const action = matchKeymap({
         code: input.code ?? '', key: '', ctrlKey: input.modifiers.control,
         metaKey: input.modifiers.super_key, shiftKey: input.modifiers.shift,
     }, 'scene');
-    return action === 'document.save' || action === 'palette.open' ? action : undefined;
+    return action === 'document.save' || action === 'palette.open' || action === 'workspace.toggle-assets' ||
+        action === 'scene.isolate' ? action : undefined;
 }
 
 export function editorShortcutLabel(action: EditorActionId): string {

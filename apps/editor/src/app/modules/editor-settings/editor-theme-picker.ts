@@ -1,5 +1,5 @@
 import {Component, inject} from '@angular/core';
-import {EDITOR_THEMES, EditorThemeService} from '../../core/editor/settings/editor-theme.service';
+import {EDITOR_DENSITIES, EDITOR_THEMES, EditorThemeService} from '../../core/editor/settings/editor-theme.service';
 
 @Component({
     selector: 'editor-theme-picker',
@@ -12,8 +12,22 @@ import {EDITOR_THEMES, EditorThemeService} from '../../core/editor/settings/edit
                 }
             </select>
         </label>
+        <label>
+            <span>Density</span>
+            <select #density (change)="themes.setDensity(density.value)">
+                @for (option of densities; track option.id) {
+                    <option [value]="option.id" [selected]="option.id === themes.density()">{{ option.label }}</option>
+                }
+            </select>
+        </label>
     `,
     styles: `
+        :host {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--space-3);
+        }
+
         label {
             display: inline-flex;
             flex-wrap: wrap;
@@ -38,4 +52,5 @@ import {EDITOR_THEMES, EditorThemeService} from '../../core/editor/settings/edit
 export class EditorThemePicker {
     protected readonly themes = inject(EditorThemeService);
     protected readonly options = EDITOR_THEMES;
+    protected readonly densities = EDITOR_DENSITIES;
 }

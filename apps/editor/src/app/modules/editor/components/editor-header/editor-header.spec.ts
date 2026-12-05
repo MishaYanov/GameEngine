@@ -94,11 +94,12 @@ describe('EditorHeader', () => {
         expect(open).toHaveBeenCalledOnce();
     });
 
-    it('puts Controls next to Game and focuses the trigger before requesting its modal', async () => {
+    it('restores focus to Project before opening Controls', async () => {
+        const menu = root.querySelector<HTMLElement>('#editor-project-menu')!;
+        Object.defineProperty(menu, 'hidePopover', {value: vi.fn()});
         const trigger = root.querySelector<HTMLButtonElement>('.controls-trigger')!;
-        const open = vi.fn(() => expect(document.activeElement).toBe(trigger));
+        const open = vi.fn(() => expect(document.activeElement).toBe(root.querySelector('.project-trigger')));
         component.controlsRequested.subscribe(open);
-        expect(trigger.previousElementSibling?.id).toBe('editor-game-menu');
         expect(trigger.disabled).toBe(true);
         fixture.componentRef.setInput('canOpenControls', true);
         await fixture.whenStable();
@@ -107,6 +108,22 @@ describe('EditorHeader', () => {
         fixture.componentRef.setInput('opening', true);
         await fixture.whenStable();
         expect(trigger.disabled).toBe(true);
+    });
+
+    it('guards the Project export command and restores focus before launching the picker', async () => {
+        const menu = root.querySelector<HTMLElement>('#editor-project-menu')!;
+        const close = vi.fn();
+        Object.defineProperty(menu, 'hidePopover', {value: close});
+        const button = menu.querySelector<HTMLButtonElement>('.export-trigger')!;
+        const run = vi.fn(() => expect(document.activeElement).toBe(root.querySelector('.project-trigger')));
+        component.exportRequested.subscribe(run);
+        button.click();
+        expect(run).not.toHaveBeenCalled();
+        fixture.componentRef.setInput('canExport', true);
+        await fixture.whenStable();
+        button.click();
+        expect(close).toHaveBeenCalledOnce();
+        expect(run).toHaveBeenCalledOnce();
     });
 
     it('opens the keyboard menu for supported Objects actions and restores the trigger on selection', async () => {

@@ -175,6 +175,18 @@ pub fn load_mesh_metadata_in_root(
 	super::metadata_import::load_scene_metadata(path, root, Some(mesh_index), None)
 }
 
+/// Read a single static mesh with material pixels for CPU-only authoring tools.
+/// External resources use the same containment and import limits as rendering.
+pub fn load_mesh_in_root(
+	path: &Path,
+	root: &Path,
+	mesh_index: usize,
+) -> Result<Vec<ImportedPrimitive>, GltfLoaderError> {
+	let mut resources = load_resources_in_root(path, root)?;
+	resources.prepare_mesh_images(mesh_index)?;
+	resources.import_mesh(mesh_index)
+}
+
 pub(super) fn load_scene_in_root(
 	path: &Path,
 	root: &Path,

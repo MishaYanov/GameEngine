@@ -74,8 +74,8 @@
   height: var(--splitter-grip-thickness, var(--space-1));
 }
 
-// The guide gets narrower in Workbench, but the pointer and keyboard target stays the same.
-:host-context(html[data-theme='workbench']) {
+// Compact handles keep the same pointer target.
+:host-context(html[data-density='compact']) {
   --splitter-grip-thickness: var(--border-width);
   --splitter-grip-length: var(--space-4);
   --splitter-active-color: var(--color-selection-edge);

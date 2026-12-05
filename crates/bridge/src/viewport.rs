@@ -90,6 +90,10 @@ pub enum ViewportOrientation {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ViewportSettingsDto {
+	#[serde(default = "default_fly_speed")]
+	pub fly_speed: f32,
+	#[serde(default)]
+	pub hide_overlays: bool,
 	pub tool: ViewportTool,
 	pub space: ViewportSpace,
 	pub pivot: ViewportPivot,
@@ -111,10 +115,16 @@ pub struct ViewportSettingsDto {
 	#[serde(default)]
 	pub show_vertices: bool,
 }
+fn default_fly_speed() -> f32 {
+	1.0
+}
+
 impl Default for ViewportSettingsDto {
 	fn default() -> Self {
 		Self {
 			tool: ViewportTool::Move,
+			fly_speed: default_fly_speed(),
+			hide_overlays: false,
 			space: ViewportSpace::World,
 			pivot: ViewportPivot::Pivot,
 			grid: true,
@@ -222,6 +232,12 @@ pub struct WarmingSessionReportDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ViewportEditorStateDto {
 	pub settings: ViewportSettingsDto,
+	#[serde(default)]
+	pub hidden_meshes: Vec<engine_core::EntityKey>,
+	#[serde(default)]
+	pub isolated_roots: Vec<engine_core::EntityKey>,
+	#[serde(default)]
+	pub pick_locked_meshes: Vec<engine_core::EntityKey>,
 	pub camera_position: [f32; 3],
 	pub camera_target: [f32; 3],
 	pub camera_distance: f32,
@@ -299,6 +315,9 @@ impl Default for ViewportEditorStateDto {
 	fn default() -> Self {
 		Self {
 			settings: ViewportSettingsDto::default(),
+			hidden_meshes: Vec::new(),
+			isolated_roots: Vec::new(),
+			pick_locked_meshes: Vec::new(),
 			camera_position: [8.0, 6.0, 8.0],
 			camera_target: [0.0; 3],
 			camera_distance: 12.0,
@@ -350,6 +369,25 @@ pub enum ViewportActionDto {
 	SetGrid {
 		visible: bool,
 	},
+	SetFlySpeed {
+		multiplier: f32,
+	},
+	SetOverlays {
+		visible: bool,
+	},
+	SetSelectionIsolation {
+		scene_id: engine_core::scene_catalog::SceneId,
+		expected_generation: u64,
+		expected_revision: u64,
+		enabled: bool,
+	},
+	SetMeshRestriction {
+		key: engine_core::EntityKey,
+		scene_id: engine_core::scene_catalog::SceneId,
+		expected_generation: u64,
+		picking: bool,
+		restricted: bool,
+	},
 	SetNeighborPreview {
 		enabled: bool,
 	},
@@ -387,6 +425,11 @@ pub enum ViewportActionDto {
 	},
 	SetShowVertices {
 		visible: bool,
+	},
+	SetViewAngles {
+		yaw: f32,
+		pitch: f32,
+		snap: bool,
 	},
 	Orient {
 		orientation: ViewportOrientation,
@@ -439,6 +482,16 @@ impl ViewportActionDto {
 				}
 				engine_core::scene_catalog::SceneId::new(scene_id.as_str()).map(|_| ())
 			}
+			Self::SetSelectionIsolation { scene_id, .. } => {
+				engine_core::scene_catalog::SceneId::new(scene_id.as_str()).map(|_| ())
+			}
+			Self::SetMeshRestriction { key, scene_id, .. } => {
+				key.validate()?;
+				engine_core::scene_catalog::SceneId::new(scene_id.as_str()).map(|_| ())
+			}
+			Self::SetFlySpeed { multiplier } if !(0.1..=16.0).contains(multiplier) => {
+				Err("Fly speed must be between 0.1 and 16".into())
+			}
 			Self::SetGridSpacing { spacing } if !positive(*spacing) => {
 				Err("Grid spacing must be finite and positive".into())
 			}
@@ -451,6 +504,13 @@ impl ViewportActionDto {
 				scale,
 			} if !positive(*translation) || !positive(*rotation_degrees) || !positive(*scale) => {
 				Err("Snap increments must be finite and positive".into())
+			}
+			Self::SetViewAngles { yaw, pitch, .. }
+				if !yaw.is_finite()
+					|| !(-std::f32::consts::FRAC_PI_2..=std::f32::consts::FRAC_PI_2)
+						.contains(pitch) =>
+			{
+				Err("Scene view needs finite yaw and pitch within ±90 degrees".into())
 			}
 			Self::Zoom { factor } if !factor.is_finite() || !(0.01..=100.0).contains(factor) => {
 				Err("Zoom factor must be between 0.01 and 100".into())

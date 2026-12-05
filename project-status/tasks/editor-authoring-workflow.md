@@ -1,5 +1,37 @@
 # Editor authoring workflow
 
+## December 5, 2026 · Angular desktop workspace
+
+Both editor milestones are complete locally on `main`, based on `4c87fa9`. The goal was to keep
+the Scene usable while improving selection, layout and component editing. The commit was assembled
+and tested in an isolated checkout so concurrent world and renderer work can remain pending.
+The installed Windows package includes that local work, including the landscape rail. Rebuilding
+the commit alone gives the editor for the base engine. The developer site and castle data are unchanged.
+
+- `apps/editor` owns the theme, icons, Windows header, compact toolbars, project layouts, docking,
+  temporary or pinned Assets, and searchable Inspector. Numeric properties support draft copy,
+  paste and reset. Specialized subeditors retain their own controls. Whole-component paste needs Apply.
+- Hierarchy supports saved filters, folder colors, selection history and temporary isolation with
+  `/`. Isolation includes descendants and preserves previous visibility and picking restrictions.
+  Lighting and environment remain visible. Play is unaffected.
+- The Scene cube supports drag, keyboard orbit and 26 snap directions. Move the tool groups using
+  their grips or configure them under Scene view options. Narrow viewports dock them automatically.
+  `apps/editor-host/src-tauri`, `crates/bridge` and `crates/runtime` handle native input, clipping,
+  panel windows, mesh filtering and thumbnails. The thumbnail capability lives in `crates/engine-core`.
+- Both Angular production checks passed. The integrated suite passed 1,035 tests. The isolated
+  checkout passed 981 Angular tests, 194 host library tests and 16 bridge contract tests.
+  The host suite skips its opt-in release export test. The sample-enabled isolated build also
+  passed all four workspace and viewport popover desktop cases, including the timed Play transition.
+- All ten selected Windows checks in `apps/editor-e2e` covered startup, layouts, detached Assets, thumbnails, native
+  picking, isolation, gizmo drag and Undo. Inspector keyboard search, reset, paste and Ctrl+Z were
+  exercised in the packaged app. Cross-window drag and drop remains unverified.
+
+Updated the existing engine-only package at `D:/Builds/Game Engine/Editor` and verified its files.
+Editor SHA-256 is `4FC8DC6BF1A4046CDDF564BEC4896F3FA154C5A6A4F342E8F50050E138B30202`. The installed Player passed the Alderbrook smoke test.
+The editor rendered the unchanged scene at 1280 × 800, 1440 × 900 and 1920 × 1080. Local captures
+are under `target/editor-design-review/workspace-*.png`. No known blocker remains. When integrating
+the world changes, rerun the desktop layout and viewport tests with an isolated profile on D.
+
 Status on 2026-11-26 · Windows authoring update verified in the local checkout on main at cc0e6b9, with existing staged
 and working-tree changes preserved.
 

@@ -26,7 +26,7 @@
   color: var(--color-text-secondary);
 }
 
-.hierarchy-collapse-all {
+.hierarchy-tools button {
   flex: none;
   min-height: max(24px, var(--layout-subject-control-height));
   padding-inline: var(--space-2);
@@ -40,12 +40,12 @@
   cursor: var(--cursor-action);
 }
 
-.hierarchy-collapse-all:enabled:hover {
+.hierarchy-tools button:enabled:hover {
   border-color: var(--color-border-strong);
   background: var(--color-control-hover);
 }
 
-.hierarchy-collapse-all:enabled:active {
+.hierarchy-tools button:enabled:active {
   background: var(--color-control-pressed);
 }
 
@@ -54,9 +54,21 @@
   outline-offset: calc(-1 * var(--focus-width));
 }
 
-.hierarchy-collapse-all:disabled {
+.hierarchy-tools button:disabled {
   color: var(--color-text-disabled);
   cursor: default;
+}
+
+.hierarchy-tools .saved-filters {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: max(24px, var(--layout-subject-control-height));
+}
+
+.hierarchy-tools button[aria-expanded=true], .hierarchy-actions button[aria-pressed=true] {
+  background: var(--color-selected);
+  border-color: var(--color-selection-edge);
 }
 
 .hierarchy-actions {

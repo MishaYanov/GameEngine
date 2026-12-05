@@ -13,7 +13,7 @@
     background: var(--color-bg);
     color: var(--color-text);
     font-family: var(--font-family-sans);
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-sm);
     line-height: var(--font-line-height-normal);
   }
 
@@ -28,8 +28,68 @@
     cursor: var(--cursor-action);
   }
 
-  button:disabled, input:disabled, select:disabled {
+  button,
+  select,
+  textarea,
+  input:not(:where([type=checkbox], [type=radio], [type=file], [type=range], [type=image], [type=hidden])) {
+    min-width: 0;
+    min-height: var(--layout-control-height);
+    border: var(--border-width) solid var(--color-input-edge);
+    border-radius: var(--radius-sm);
+    color: var(--color-text);
+    background-color: var(--color-input);
+    padding: 2px var(--space-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  button {
+    background-color: var(--color-control);
+  }
+
+  button:hover:enabled {
+    background-color: var(--color-control-hover);
+  }
+
+  button:active:enabled {
+    background-color: var(--color-control-pressed);
+  }
+
+  button:disabled, input:disabled, select:disabled, textarea:disabled {
     cursor: not-allowed;
+    color: var(--color-text-disabled);
+    background-color: var(--color-control-disabled);
+    border-color: var(--color-border);
+  }
+
+  :where(input, textarea)::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+  }
+
+  input:is([type=checkbox], [type=radio]) {
+    vertical-align: middle;
+    width: 15px;
+    height: 15px;
+    margin: 0 var(--space-1) 0 0;
+  }
+
+  input[type=color] {
+    cursor: var(--cursor-action);
+    padding: 1px 3px;
+  }
+
+  fieldset {
+    min-inline-size: 0;
+    margin: 0;
+    padding: var(--space-3);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+
+  legend {
+    padding-inline: var(--space-1);
+    color: var(--color-text);
+    font-weight: var(--font-weight-semibold);
   }
 
   :focus-visible {
@@ -52,22 +112,18 @@
   }
 }
 
-:root[data-theme='workbench'] {
+:root {
   scrollbar-color: var(--color-border-strong) transparent;
   scrollbar-width: thin;
 }
 
-:root[data-theme='workbench'] :where(*) {
+:root :where(*) {
   scrollbar-width: thin;
 }
 
 $_editor-text-input: 'input:not(:where([type=button], [type=checkbox], [type=color], [type=file], [type=hidden], [type=image], [type=radio], [type=range], [type=reset], [type=submit]))';
 
-:root[data-theme='workbench'] :is(#{$_editor-text-input}, select, textarea) {
-  // Override component-local field chrome while keeping their fills and sizing.
-  border: 0 !important;
-  border-radius: 0 !important;
-
+:root :is(#{$_editor-text-input}, select, textarea) {
   &:focus-visible {
     outline-offset: calc(-1 * var(--focus-width));
   }
@@ -77,12 +133,22 @@ $_editor-text-input: 'input:not(:where([type=button], [type=checkbox], [type=col
   }
 }
 
-:root[data-theme='graphite'] :is(
-  #{$_editor-text-input},
-  select:where(:not([multiple], [size]), [size='1']:not([multiple]))
-) {
-  // Override field heights set by individual components and allow larger text to fit.
-  min-block-size: 1.75rem !important;
-  block-size: max(1.75rem, calc(1lh + 6px)) !important;
-  padding-block: 2px !important;
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+@layer base {
+  :where(button, select, input, summary, [role='tab'], [role='treeitem']):focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: -2px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :where(button, select, [role='tab'], [role='treeitem']) {
+      transition: background-color 90ms ease, border-color 90ms ease, color 90ms ease;
+    }
+  }
+  :where(button, input, select):disabled { cursor: default; }
+  ::selection { background: var(--color-action); color: var(--color-on-action); }
 }

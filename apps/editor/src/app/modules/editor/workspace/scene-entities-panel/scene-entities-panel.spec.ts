@@ -1,9 +1,14 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
+import {signal} from '@angular/core';
+import {EditorService} from '../../../../core/editor/editor.service';
+import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
+import {EditorThemeService} from '../../../../core/editor/settings/editor-theme.service';
 import {By} from '@angular/platform-browser';
 import axe from 'axe-core';
 import {vi} from 'vitest';
 import type {SceneEntity, SceneOrganization} from '../../../../core/editor/editor.models';
 import {SceneEntitiesPanel} from './scene-entities-panel';
+import {SceneIsolation} from './scene-isolation-status';
 import {EditorContextMenuTrigger} from '../../../../shared/components/context-menu/context-menu-trigger';
 import type {ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
 
@@ -17,6 +22,82 @@ const floorFolders: SceneOrganization = {
     folders: [{id: 'floor', name: 'Floor', parent: null}],
     root_membership: {},
 };
+
+describe('Hierarchy Scene view tools', () => {
+    const execute = vi.fn();
+    const action = vi.fn();
+    const state = signal({settings: {view: 'scene'}, isolated_roots: [] as string[], hidden_meshes: [] as string[], pick_locked_meshes: [] as string[]});
+    let fixture: ComponentFixture<SceneEntitiesPanel>;
+    let root: HTMLElement;
+
+    beforeEach(async () => {
+        execute.mockReset();
+        action.mockReset();
+        state.set({...state(), isolated_roots: [], hidden_meshes: [], pick_locked_meshes: []});
+        const entities = [{...entity('parent'), renderable: false}, entity('child', 'parent'), entity('other')];
+        const editor = {
+            execute, workspaceGeneration: () => 7, capabilities: () => null,
+            snapshot: () => ({mode: 'edit', revision: 11, active_scene_id: 'scene-a', selection: ['child'], document: {entities}}),
+        };
+        await TestBed.configureTestingModule({
+            imports: [SceneEntitiesPanel],
+            providers: [SceneIsolation, {provide: EditorService, useValue: editor}, {provide: ViewportEditorService, useValue: {state, action}}],
+        }).compileComponents();
+        fixture = TestBed.createComponent(SceneEntitiesPanel);
+        fixture.componentRef.setInput('scene', {projectOpen: true, entities});
+        fixture.componentRef.setInput('selectedKeys', ['child']);
+        root = fixture.nativeElement;
+        await fixture.whenStable();
+    });
+
+    it('renames the focused object once on Enter and cancels with Escape', async () => {
+        for (const key of ['Escape', 'Enter']) {
+            root.querySelector('[role=tree]')!.dispatchEvent(new KeyboardEvent('keydown', {key: 'F2'}));
+            await fixture.whenStable();
+            const input = root.querySelector<HTMLInputElement>('.inline-name')!;
+            expect(input.value).toBe('child');
+            input.value = 'Renamed';
+            input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
+            await fixture.whenStable();
+            expect(root.querySelector('.inline-name')).toBeNull();
+            if (key === 'Escape') expect(execute).not.toHaveBeenCalled();
+        }
+        expect(execute).toHaveBeenCalledExactlyOnceWith({type: 'rename', key: 'child', name: 'Renamed'}, 7, 11);
+    });
+
+    it('isolates through the native view, keeps descendants visible and restores without a document edit', async () => {
+        root.querySelector<HTMLButtonElement>('[aria-label="Isolate selection"]')!.click();
+        await fixture.whenStable();
+        expect(action).toHaveBeenCalledWith({type: 'set_selection_isolation', enabled: true,
+            expected_generation: 7, expected_revision: 11, scene_id: 'scene-a'});
+        state.set({...state(), isolated_roots: ['parent']});
+        await fixture.whenStable();
+        expect([...root.querySelectorAll('.outside-isolation')].map(row => row.getAttribute('data-key'))).toEqual(['other']);
+        root.querySelector<HTMLButtonElement>('[aria-label="Restore Scene visibility"]')!.click();
+        await fixture.whenStable();
+        expect(action).toHaveBeenLastCalledWith(expect.objectContaining({type: 'set_selection_isolation', enabled: false}));
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('uses editor-only restrictions and shows matching branches with their ancestors', async () => {
+        expect(root.querySelector('[data-key=parent] .mesh-actions')).toBeNull();
+        root.querySelector<HTMLElement>('[data-key=child] [title="Hide mesh in Scene view"]')!.click();
+        await fixture.whenStable();
+        expect(action).toHaveBeenCalledWith({type: 'set_mesh_restriction', key: 'child', picking: false,
+            restricted: true, expected_generation: 7, scene_id: 'scene-a'});
+        state.set({...state(), hidden_meshes: ['child']});
+        await fixture.whenStable();
+        const filter = root.querySelector('select.type-filter') as HTMLSelectElement;
+        filter.value = 'hidden';
+        filter.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        expect([...root.querySelectorAll('[data-key]')].map(node => node.getAttribute('data-key'))).toEqual(['parent', 'child']);
+        root.querySelector<HTMLButtonElement>('button[aria-label="Lock picking in Scene view"]')!.click();
+        await fixture.whenStable();
+        expect(action).toHaveBeenLastCalledWith(expect.objectContaining({key: 'child', picking: true, restricted: true}));
+        expect(execute).not.toHaveBeenCalled();
+    });
+});
 
 describe('SceneEntitiesPanel hierarchy', () => {
     const dialogPrototype = HTMLDialogElement.prototype;
@@ -169,6 +250,63 @@ describe('SceneEntitiesPanel hierarchy', () => {
         }
         throw new Error(`Missing entity context action: ${id}`);
     }
+
+    it('recalls ordered multi-selections, drops deleted entries and resets on a scene change', async () => {
+        await open(nested, ['parent', 'child']);
+        await open(nested, ['other']);
+        action('Previous selection').click();
+        expect(selectedSet).toHaveBeenLastCalledWith(['parent', 'child']);
+        await open(nested, ['parent', 'child']);
+        action('Next selection').click();
+        expect(selectedSet).toHaveBeenLastCalledWith(['other']);
+        await open(nested, ['other']);
+        await open(nested.filter(item => item.key !== 'child'), ['other']);
+        expect(action('Previous selection').disabled).toBe(true);
+        await open(nested, ['parent']);
+        expect(action('Previous selection').disabled).toBe(false);
+        fixture.componentRef.setInput('contextKey', 'another scene');
+        await fixture.whenStable();
+        expect(action('Previous selection').disabled).toBe(true);
+    });
+
+    it('restores personal folder colors and named search/type filters when reopening the panel', async () => {
+        await openFolders();
+        contextAction(folder('floor'), 'folder.color.Amber').execute();
+        action('Saved filters').click();
+        await fixture.whenStable();
+        expect(folder('floor').title).toContain('Amber');
+        const search = root.querySelector<HTMLInputElement>('.hierarchy-search')!;
+        search.value = 'Floor 2';
+        search.dispatchEvent(new Event('input'));
+        const type = root.querySelector<HTMLSelectElement>('.type-filter')!;
+        type.value = 'mesh';
+        type.dispatchEvent(new Event('change'));
+        const name = root.querySelector<HTMLInputElement>('[aria-label="Filter name"]')!;
+        name.value = 'Upstairs';
+        name.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        root.querySelector('editor-hierarchy-filters form')!.dispatchEvent(new Event('submit', {cancelable: true}));
+        await fixture.whenStable();
+        fixture.destroy();
+        fixture = TestBed.createComponent(SceneEntitiesPanel);
+        root = fixture.nativeElement;
+        await openFolders();
+        await vi.waitFor(() => expect(folder('floor').title).toContain('Amber'));
+        contextAction(folder('floor'), 'folder.color.Default').execute();
+        action('Saved filters').click();
+        await fixture.whenStable();
+        expect(folder('floor').title).not.toContain('Amber');
+        root.querySelector<HTMLButtonElement>('editor-hierarchy-filters .name')!.click();
+        await fixture.whenStable();
+        expect(root.querySelector<HTMLInputElement>('.hierarchy-search')!.value).toBe('Floor 2');
+        expect(root.querySelector<HTMLSelectElement>('.type-filter')!.value).toBe('mesh');
+        action('Saved filters').click();
+        await fixture.whenStable();
+        root.querySelector<HTMLButtonElement>('[aria-label="Remove filter Upstairs"]')!.click();
+        await fixture.whenStable();
+        expect(root.querySelector('editor-hierarchy-filters .name')).toBeNull();
+        expect(organized).not.toHaveBeenCalled();
+    });
 
     it('keeps a hidden selection visible as feedback and reveals it without selecting another object', async () => {
         await openFolders(floorFolders, ['floor1']);
@@ -324,7 +462,7 @@ describe('SceneEntitiesPanel hierarchy', () => {
         fixture.componentRef.setInput('creationStatus', message);
         component.revealEntity('cube', {focus: false});
         await fixture.whenStable();
-        expect(viewport.scrollTop + viewport.clientHeight).toBe(entities.length * 28);
+        expect(viewport.scrollTop + viewport.clientHeight).toBe(entities.length * 24);
         expect(document.activeElement).not.toBe(viewport);
 
         viewport.scrollTop = 56;
@@ -432,7 +570,11 @@ describe('SceneEntitiesPanel hierarchy', () => {
     it('bounds DOM rows for 12,000 entities and virtualizes scrolling and keyboard jumps', async () => {
         await open(Array.from({length: 12000}, (_, index) => entity(`item-${index}`)));
         expect(root.querySelectorAll('[role="treeitem"]').length).toBeLessThan(40);
-        expect((root.querySelector('.virtual-space') as HTMLElement).style.height).toBe('336000px');
+        const space = root.querySelector<HTMLElement>('.virtual-space')!;
+        expect(space.style.height).toBe('288000px');
+        TestBed.inject(EditorThemeService).setDensity('comfortable');
+        await fixture.whenStable();
+        expect(space.style.height).toBe('336000px');
         tree().scrollTop = 6000 * 28; tree().dispatchEvent(new Event('scroll')); await fixture.whenStable();
         expect(row('item-6000')).toBeTruthy();
         expect(tree().getAttribute('aria-activedescendant')).toBe(row('item-0').id);

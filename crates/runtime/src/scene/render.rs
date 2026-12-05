@@ -13,6 +13,8 @@ use crate::{
 /// Camera and directional-light frusta for a single scene submission.
 #[derive(Default)]
 pub struct RenderVisibility {
+	/// Per-view exclusions apply to mesh surfaces, occluders and shadow casters.
+	pub excluded_meshes: Option<std::sync::Arc<std::collections::BTreeSet<engine_core::EntityKey>>>,
 	camera: Option<Frustum>,
 	shadow: Option<Frustum>,
 }
@@ -30,6 +32,7 @@ impl RenderVisibility {
 			.map(Frustum::from_view_projection)
 			.transpose()?;
 		Ok(Self {
+			excluded_meshes: None,
 			camera: Some(camera_frustum),
 			shadow,
 		})
@@ -102,7 +105,8 @@ impl Scene {
 		eye: [f32; 3],
 		resident_regions: &[engine_core::scene_catalog::SceneId],
 	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
-		let hidden = self.hidden_world_lods(lods, eye, resident_regions);
+		let mut hidden = self.hidden_world_lods(lods, eye, resident_regions);
+		hidden.extend(visibility.excluded_meshes.as_deref().into_iter().flatten());
 		let selected = selected.iter().collect();
 		self.try_render_filtered(
 			visibility.camera.as_ref(),

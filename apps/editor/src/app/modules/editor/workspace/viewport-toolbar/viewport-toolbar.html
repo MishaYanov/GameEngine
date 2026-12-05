@@ -1,107 +1,151 @@
 <div class="viewport-tools" role="group" aria-label="Scene viewport tools">
-    <div class="tool-group" role="group" aria-label="Transform tools">
-        @for (tool of tools; track tool.command.tool) {
-            <span [editorTooltip]="tool.label + ' (' + tool.shortcut + ')'">
-                <button (click)="dispatch(tool.command)" [attr.aria-pressed]="settings().tool === tool.command.tool"
-                        [disabled]="tool.command.tool === 'hand' ? !available() : !authoringAvailable()"
-                        [attr.aria-label]="tool.label" class="tool-icon" type="button">
-                    <editor-icon [name]="tool.icon"/>
+    <editor-tool-palette group="transform">
+        <div class="tool-group" role="group" aria-label="Transform tools">
+            @for (tool of tools; track tool.command.tool) {
+                <span [editorTooltip]="tool.label + ' (' + tool.shortcut + ')'">
+                    <button (click)="dispatch(tool.command)" [attr.aria-pressed]="settings().tool === tool.command.tool"
+                            [disabled]="tool.command.tool === 'hand' ? !available() : !authoringAvailable()"
+                            [attr.aria-label]="tool.label" class="tool-icon" type="button">
+                        <editor-icon [name]="tool.icon"/>
+                    </button>
+                </span>
+            }
+        </div>
+        <label editorTooltip="Handle orientation. Scale uses the object's own axes for a single selection."><span class="control-caption">Space</span> <select aria-label="Space" #spaceInput [value]="settings().space" [disabled]="!authoringAvailable()" (change)="space(spaceInput.value)"><option value="world">World</option><option value="local">Local</option></select></label>
+        <label><span class="control-caption">Handle</span> <select aria-label="Handle" #pivotInput [value]="settings().pivot" [disabled]="!authoringAvailable()" (change)="pivot(pivotInput.value)"><option value="pivot">Pivot</option><option value="center">Center</option></select></label>
+    </editor-tool-palette>
+    <editor-tool-palette group="snap">
+        <span editorTooltip="Toggle grid">
+            <button class="tool-icon" (click)="dispatch({type: 'set_grid', visible: !settings().grid})"
+                    [attr.aria-pressed]="settings().grid" [disabled]="!available()" aria-label="Grid" type="button">
+                <editor-icon name="grid"/>
+            </button>
+        </span>
+        <div aria-label="Snapping tools" class="snap-controls" role="group">
+            <span editorTooltip="Toggle grid and transform increment snapping">
+                <button (click)="dispatch({type: 'set_snap', enabled: !settings().snap})" [attr.aria-pressed]="settings().snap"
+                        [disabled]="!authoringAvailable()" aria-label="Snap" class="tool-icon" type="button">
+                    <editor-icon name="snap"/>
+                </button>
+            </span>
+            @if (settings().tool === 'rotate' || settings().tool === 'scale') {
+                <label class="move-step">{{ settings().tool === 'rotate' ? 'Angle °' : 'Scale step' }}
+                    <input #increment type="number" min="0.0001" step="any" [disabled]="!authoringAvailable()"
+                           [value]="settings().tool === 'rotate' ? settings().rotation_snap_degrees : settings().scale_snap"
+                           (change)="activeIncrement(increment)"/>
+                </label>
+            } @else {
+            <span editorTooltip="Distance moved per step when the magnet is on">
+                <label class="move-step">
+                    <span>Move step</span>
+                    <input #moveSnap (change)="moveIncrement(moveSnap)" [disabled]="!authoringAvailable()"
+                           [value]="settings().move_snap" max="1000000"
+                           min="0.0001" step="any"
+                           type="number"/>
+                </label>
+            </span>
+            }
+            <span editorTooltip="Surface Snap. Drag the center Move handle to touch another mesh.">
+                <button (click)="dispatch({type: 'set_surface_snap', enabled: !settings().surface_snap})"
+                        [attr.aria-pressed]="settings().surface_snap" [disabled]="!authoringAvailable()"
+                        aria-label="Surface Snap" class="tool-icon" type="button">
+                    <editor-icon name="surfaceSnap"/>
+                </button>
+            </span>
+        </div>
+    </editor-tool-palette>
+    <editor-tool-palette group="view">
+        <span [editorTooltip]="'Frame Selection (' + frameKey + ')'" class="frame-selection">
+            <button class="tool-icon" (click)="dispatch(frame)" [disabled]="!available()" aria-label="Frame Selection"
+                    type="button">
+                <editor-icon name="locate"/>
+            </button>
+        </span>
+        @if (neighborPreviewAvailable() && authoringAvailable()) {
+            <span editorTooltip="Preview edge-adjacent cells without making them editable">
+                <button (click)="toggleNeighbors()" [attr.aria-pressed]="neighborPreview()?.enabled ?? false"
+                        [disabled]="viewport.pending() > 0" type="button">
+                    <editor-icon name="layers"/>
+                    Show Neighbors
+                </button>
+            </span>
+            @if (neighborPreview(); as preview) {
+                @if (preview.error) {
+                    <span class="tool-error" role="alert">{{ preview.error }}</span>
+                } @else if (preview.enabled) {
+                    <span class="neighbor-status" role="status">
+                        {{ preview.loading.length ? 'Loading neighbors…' : preview.loaded.length + ' neighbors visible' }}
+                    </span>
+                }
+            }
+        }
+        <button class="tool-icon" type="button" aria-label="Scene overlays" editorTooltip="Show grid, guides and handles"
+                [attr.aria-pressed]="!settings().hide_overlays" [disabled]="!available()"
+                (click)="dispatch({type: 'set_overlays', visible: !!settings().hide_overlays})">
+            <editor-icon [name]="settings().hide_overlays ? 'eyeOff' : 'eye'"/>
+        </button>
+        <span editorTooltip="Scene view options">
+            <button class="options-toggle" type="button" aria-controls="scene-viewport-options"
+                    [attr.aria-label]="'View options, ' + shadingLabel()"
+                    [attr.aria-expanded]="optionsOpen()" (click)="optionsOpen.set(!optionsOpen())">
+                <span class="view-prefix">View</span> <span class="shading-label">{{ shadingLabel() }}</span>
+            </button>
+        </span>
+        @if (editor.snapshot()) {
+            <span [editorTooltip]="maximized() ? 'Restore Scene Panels' : 'Maximize Scene'">
+                <button class="scene-size" type="button" [disabled]="opening()"
+                        [class.tool-icon]="!maximized()"
+                        [attr.aria-label]="maximized() ? 'Restore Scene Panels' : 'Maximize Scene'"
+                        (click)="maximizeRequested.emit()">
+                    <editor-icon [name]="maximized() ? 'restore' : 'maximize'"/>
+                    @if (maximized()) {
+                        <span>Restore panels</span>
+                    }
                 </button>
             </span>
         }
-    </div>
-    <span editorTooltip="Toggle grid">
-        <button class="tool-icon" (click)="dispatch({type: 'set_grid', visible: !settings().grid})"
-                [attr.aria-pressed]="settings().grid" [disabled]="!available()" aria-label="Grid" type="button">
-            <editor-icon name="grid"/>
-        </button>
-    </span>
-    <div aria-label="Snapping tools" class="snap-controls" role="group">
-        <span editorTooltip="Toggle grid and transform increment snapping">
-            <button (click)="dispatch({type: 'set_snap', enabled: !settings().snap})" [attr.aria-pressed]="settings().snap"
-                    [disabled]="!authoringAvailable()" aria-label="Snap" class="tool-icon" type="button">
-                <editor-icon name="snap"/>
-            </button>
-        </span>
-        <span editorTooltip="Distance moved per step when the magnet is on">
-            <label class="move-step">
-                <span>Move step</span>
-                <input #moveSnap (change)="moveIncrement(moveSnap)" [disabled]="!authoringAvailable()"
-                       [value]="settings().move_snap" max="1000000"
-                       min="0.0001" step="any"
-                       type="number"/>
-            </label>
-        </span>
-        <span editorTooltip="Surface Snap. Drag the center Move handle to touch another mesh.">
-            <button (click)="dispatch({type: 'set_surface_snap', enabled: !settings().surface_snap})"
-                    [attr.aria-pressed]="settings().surface_snap" [disabled]="!authoringAvailable()"
-                    aria-label="Surface Snap" class="tool-icon" type="button">
-                <editor-icon name="surfaceSnap"/>
-            </button>
-        </span>
-    </div>
-    <span [editorTooltip]="'Frame Selection (' + frameKey + ')'" class="frame-selection">
-        <button class="tool-icon" (click)="dispatch(frame)" [disabled]="!available()" aria-label="Frame Selection"
-                type="button">
-            <editor-icon name="locate"/>
-        </button>
-    </span>
-    @if (neighborPreviewAvailable() && authoringAvailable()) {
-        <span editorTooltip="Preview edge-adjacent cells without making them editable">
-            <button (click)="toggleNeighbors()" [attr.aria-pressed]="neighborPreview()?.enabled ?? false"
-                    [disabled]="viewport.pending() > 0" type="button">
-                <editor-icon name="layers"/>
-                Show Neighbors
-            </button>
-        </span>
-        @if (neighborPreview(); as preview) {
-            @if (preview.error) {
-                <span class="tool-error" role="alert">{{ preview.error }}</span>
-            } @else if (preview.enabled) {
-                <span class="neighbor-status" role="status">
-                    {{ preview.loading.length ? 'Loading neighbors…' : preview.loaded.length + ' neighbors visible' }}
-                </span>
+        <editor-isolation-status/>
+        @if (viewport.authoringGesture()) {
+            <button (click)="dispatch({type: 'cancel'})" type="button">Cancel Gesture <kbd>{{ cancelKey }}</kbd></button>
+        }
+    </editor-tool-palette>
+    <editor-tool-palette group="cube">
+        @if (viewport.state(); as camera) {
+            @if (camera.camera_position && camera.camera_target) {
+                <editor-view-axes [position]="camera.camera_position" [target]="camera.camera_target"
+                                  [floating]="!!palettes.position('cube')" [disabled]="!available()" (orient)="orient($event)" (move)="dispatch($event)"/>
             }
         }
-    }
-    <span editorTooltip="Scene view options">
-        <button class="options-toggle" type="button" aria-controls="scene-viewport-options"
-                [attr.aria-label]="'View options, ' + shadingLabel()"
-                [attr.aria-expanded]="optionsOpen()" (click)="optionsOpen.set(!optionsOpen())">
-            <span class="view-prefix">View</span> <span class="shading-label">{{ shadingLabel() }}</span>
-        </button>
-    </span>
-    @if (editor.snapshot()) {
-        <span [editorTooltip]="maximized() ? 'Restore Scene Panels' : 'Maximize Scene'">
-            <button class="scene-size" type="button" [disabled]="opening()"
-                    [class.tool-icon]="!maximized()"
-                    [attr.aria-label]="maximized() ? 'Restore Scene Panels' : 'Maximize Scene'"
-                    (click)="maximizeRequested.emit()">
-                <editor-icon [name]="maximized() ? 'restore' : 'maximize'"/>
-                @if (maximized()) {
-                    <span>Restore panels</span>
-                }
-            </button>
-        </span>
-    }
-    @if (viewport.authoringGesture()) {
-        <button (click)="dispatch({type: 'cancel'})" type="button">Cancel Gesture <kbd>{{ cancelKey }}</kbd></button>
-    }
+    </editor-tool-palette>
 </div>
 <div id="scene-viewport-options" class="viewport-options" [hidden]="!optionsOpen()"
      role="group" aria-label="Scene view options">
-    <label editorTooltip="Handle orientation. Scale uses the object's own axes for a single selection.">Space <select #spaceInput [value]="settings().space" [disabled]="!authoringAvailable()" (change)="space(spaceInput.value)"><option value="world">World</option><option value="local">Local</option></select></label>
-    <label>Handle <select #pivotInput [value]="settings().pivot" [disabled]="!authoringAvailable()" (change)="pivot(pivotInput.value)"><option value="pivot">Pivot</option><option value="center">Center</option></select></label>
+    <div class="palette-settings" role="group" aria-label="Viewport tool positions">
+        @for (group of groups; track group.id) {
+            <label>{{ group.label }}
+                <select #mode [value]="palettes.mode(group.id)" (change)="palettes.setMode(group.id, mode.value)">
+                    <option value="float">Float</option><option value="dock">Dock</option>
+                    @if (group.id !== 'view') { <option value="hide">Hide</option> }
+                </select>
+            </label>
+        }
+        <button type="button" (click)="palettes.reset()">Reset tools</button>
+        <small>Drag a grip to move a group. Tools dock automatically in small views.</small>
+    </div>
     <span editorTooltip="Show collision outlines for selected entities">
         <button (click)="dispatch({type: 'set_colliders', visible: !settings().colliders})"
                 [attr.aria-pressed]="settings().colliders" [disabled]="!available()" type="button">Colliders</button>
     </span>
     <label>Plane <select #planeInput [value]="settings().plane" [disabled]="!available()" (change)="plane(planeInput.value)"><option value="xz">XZ</option><option value="xy">XY</option><option value="yz">YZ</option></select></label>
     <label>Grid step <input #spacing type="number" min="0.0001" step="any" [value]="settings().grid_spacing" [disabled]="!available()" (change)="gridSpacing(spacing)"/></label>
-    <button (click)="dispatch(zoomIn)" [disabled]="!available()" aria-label="Zoom in" type="button">+</button>
-    <button (click)="dispatch(zoomOut)" [disabled]="!available()" aria-label="Zoom out" type="button">−</button>
+    <button (click)="dispatch(zoomIn)" [disabled]="!available()" aria-label="Zoom in" type="button"><editor-icon name="plus"/></button>
+    <button (click)="dispatch(zoomOut)" [disabled]="!available()" aria-label="Zoom out" type="button"><editor-icon name="minus"/></button>
+    <label>Fly speed <select #speed [value]="settings().fly_speed ?? 1" [disabled]="!available()"
+            (change)="dispatch({type:'set_fly_speed', multiplier:+speed.value})">
+        @for (rate of [0.1, 0.25, 0.5, 1, 2, 4, 8, 16]; track rate) { <option [value]="rate">{{ rate }}×</option> }
+    </select></label>
     <label>Projection <select #projectionInput [value]="settings().projection" [disabled]="!available()" (change)="projection(projectionInput.value)"><option value="perspective">Perspective</option><option value="orthographic">Orthographic</option></select></label>
-    <label>View <select #orientation [disabled]="!available()" (change)="orient(orientation.value)">@for (view of views; track view.value) { <option [value]="view.value">{{ view.label }}</option> }</select></label>
+    <label>View <select #orientation [disabled]="!available()" (change)="orient(orientation.value); orientation.value = ''"><option value="" selected disabled>Align…</option>@for (view of views; track view.value) { <option [value]="view.value">{{ view.label }}</option> } @for (item of diagonals; track item.key) { <option [value]="item.key">{{ item.name }}</option> }</select></label>
     <label>Shading
         <select #shadingInput [value]="settings().shading" [disabled]="!displayAvailable()"
                 (change)="setShading(shadingInput)">
@@ -120,6 +164,7 @@
     <div class="viewport-help">
         <p>Click the Scene viewport to give its keyboard shortcuts focus.</p>
         <p>With Surface Snap on, drag the center Move handle onto a mesh. Use the arrows for axis moves.</p>
+        <p>Right-click a point and choose Start Measurement. At the end point, choose Measure to Here.</p>
         <dl aria-label="Scene and editing shortcuts" class="shortcut-legend">
             @for (shortcut of shortcuts; track shortcut.id) {
                 <div>
@@ -139,6 +184,9 @@
                                 type="number"/></label>
         </div>
     </div>
+}
+@if (measurementStatus(); as message) {
+    <p class="scene-measurement" role="status" aria-label="Scene measurement">{{ message }}</p>
 }
 @if (viewport.error(); as message) { <p class="viewport-error" role="alert">{{ message }}</p> }
 @if (viewport.state()?.collider_error; as message) {

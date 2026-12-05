@@ -1,6 +1,27 @@
 import {Component, computed, input} from '@angular/core';
 
 export const EDITOR_ICONS = {
+    light: 'M9 17v-1.5C9 13 5.5 12 5.5 8.5a6.5 6.5 0 0 1 13 0C18.5 12 15 13 15 15.5V17ZM10 20h4m-3 2h2',
+    sky: 'M3 18h18M5 15a7 7 0 0 1 14 0M12 3v2M4 7l1.5 1.5M20 7l-1.5 1.5M7 21h10',
+    particle: 'm10 5 1.9 5.1L17 12l-5.1 1.9L10 19l-1.9-5.1L3 12l5.1-1.9L10 5Zm8-3v5m-2.5-2.5h5M18 16v5m-2.5-2.5h5',
+    star: 'm12 2 3.1 6.4 7 .9-5.1 5 1.2 7L12 18l-6.2 3.3 1.2-7-5.1-5 7-.9Z',
+    windowMinimize: 'M5 12h14',
+    windowMaximize: 'M5 5h14v14H5z',
+    windowRestore: 'M8 8h11v11H8zM5 16V5h11',
+    pin: 'm14 3 7 7-4 1-4 5-1 4-8-8 4-1 5-4 1-4ZM8 16l-6 6',
+    image: 'M3 4h18v16H3ZM4 18l6-6 4 4 3-3 4 4M15 8a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
+    list: 'M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1',
+    terrain: 'm2 19 7-13 4 7 3-5 6 11H2Zm4-7 3 1 2-2',
+    water: 'M2 9q2.5-3 5 0t5 0 5 0 5 0M2 15q2.5-3 5 0t5 0 5 0 5 0',
+    leaf: 'M5 18C0 7 11 5 20 3c1 11-3 18-13 16M3 21 15 9',
+    collider: 'M4 8V5l8-3 8 3v3m0 3v3m0 3v2l-8 3-8-3v-2m0-3v-3m1-5 7 3 7-3M12 9v4m0 4v4',
+    player: 'M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21v-2a8 6 0 0 1 16 0v2',
+    animation: 'M3 6h18v14H3ZM4 10h16M7 6l2 4m3-4 2 4m3-4 2 4m-9 3 4 2-4 2Z',
+    eye: 'M2 12q10-15 20 0-10 15-20 0Zm7 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+    eyeOff: 'M3 3l18 18M2 12q2-4 5-5m4-2q7-1 11 7l-3 4m-4 2q-8 3-13-6m8-2a3 3 0 0 0 4 4',
+    pause: 'M6 4h4v16H6ZM14 4h4v16h-4Z',
+    check: 'm4 12 5 5L20 6',
+    material: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M5 17Q18 17 17 5M7 10q1-3 4-3',
     cube: 'm12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9L4 7.5m8 4.5 8-4.5M12 12v9',
     play: 'm8 5 12 7-12 7V5Z',
     folder: 'M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Z',
@@ -36,6 +57,7 @@ export const EDITOR_ICONS = {
     object: 'M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M8 8h8v8H8Z',
     script: 'M6 3h8l4 4v14H6V3Zm8 0v5h4M10 11l-2 3 2 3m4-6 2 3-2 3',
     inspector: 'M3 5h18v14H3V5Zm10 0v14m3-10h2m-2 5h2',
+    ask: 'M12 4c1.2 5.1 2.9 6.8 8 8-5.1 1.2-6.8 2.9-8 8-1.2-5.1-2.9-6.8-8-8 5.1-1.2 6.8-2.9 8-8Zm7-2v5m-2.5-2.5h5',
     agent: 'M5 5h14v11h-7l-4 3v-3H5V5Zm4 6h.1m2.9 0h.1m2.9 0h.1',
     warning: 'M12 4 3 20h18L12 4Zm0 6v4m0 3h.01',
     camera: 'M3 6h12v12H3V6Zm12 4 6-4v12l-6-4',
@@ -60,7 +82,7 @@ export type EditorIconName = keyof typeof EDITOR_ICONS;
 		viewBox="0 0 24 24"
 		fill="none"
 		stroke="currentColor"
-		stroke-width="1.5"
+		stroke-width="1.7"
 		stroke-linecap="round"
 		stroke-linejoin="round"
 		aria-hidden="true"
@@ -78,6 +100,7 @@ export type EditorIconName = keyof typeof EDITOR_ICONS;
 		svg {
 			width: 100%;
 			height: 100%;
+            display: block;
 		}
 	`,
     host: {'aria-hidden': 'true'},

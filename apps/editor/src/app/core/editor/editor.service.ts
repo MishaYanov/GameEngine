@@ -23,6 +23,7 @@ import {
 } from './controls-graph.models';
 import {computed, DestroyRef, inject, linkedSignal, Service, signal} from '@angular/core';
 import {EDITOR_TRANSPORT} from './editor-transport';
+import {RecentProjectsService} from '../project/recent-projects.service';
 import type {UnlistenFn} from '@tauri-apps/api/event';
 import {
     type AnimatorActorValidation,
@@ -177,6 +178,7 @@ function isModelCatalogueAsset(asset: ModelAsset | ProjectAssetFile): asset is M
 @Service()
 export class EditorService {
     private readonly transport = inject(EDITOR_TRANSPORT);
+    private readonly recentProjects = inject(RecentProjectsService);
     readonly nativeAvailable = this.transport.available;
     private readonly commandOutcomeState = signal<readonly EditorCommandOutcome[]>([]);
     readonly commandOutcomes = this.commandOutcomeState.asReadonly();
@@ -348,7 +350,11 @@ export class EditorService {
             });
             this.assetsState.set(null);
             this.workspaceGenerationState.update(generation => generation + 1);
-            return this.accept(result);
+            const opened = this.accept(result);
+            const scene = opened.project.scenes.find(item => item.id === opened.active_scene_id);
+            this.recentProjects.remember(manifestPath, opened.project.name,
+                scene ? this.assetThumbnail(scene.asset_path) : Promise.resolve(null));
+            return opened;
         }, false, options.expectedGeneration);
     }
 
@@ -789,6 +795,24 @@ export class EditorService {
 
     reload(): Promise<EditorSnapshot> {
         return this.snapshotOperation('editor_reload', {policy: 'discard_unsaved'}, true);
+    }
+
+    closeDetachedPanel(label: string): Promise<void> {
+        return this.native<void>('editor_close_detached_panel', {label});
+    }
+
+    async assetThumbnail(path: string, material = false): Promise<string | null> {
+        if (!this.capabilities()?.asset_thumbnails || !this.snapshot()) return null;
+        const generation = this.workspaceGeneration();
+        // Local generations count Angular project replacements. Native generations
+        // survive webview reloads, so obtain the host identity independently.
+        const scope = await this.native<{workspace_generation: number}>('editor_authoring_scope');
+        if (this.destroyed || generation !== this.workspaceGeneration()) return null;
+        const image = await this.native<string | null>('editor_asset_thumbnail', {
+            path, material, expectedGeneration: scope.workspace_generation,
+        });
+        return !this.destroyed && generation === this.workspaceGeneration() && image?.startsWith('data:image/png;base64,')
+            ? image : null;
     }
 
     assets(refresh = false): Promise<readonly ModelAsset[]> {

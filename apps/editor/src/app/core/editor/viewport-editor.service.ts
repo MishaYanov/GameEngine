@@ -42,7 +42,9 @@ export class ViewportEditorService {
     private startRequest: Promise<void> | null = null;
     private readonly subscriptions: UnlistenFn[] = [];
     private destroyed = false;
-    private aperture: HTMLElement | null = null;
+    private readonly aperture = signal<HTMLElement | null>(null);
+    readonly surface = this.aperture.asReadonly();
+    private orbitUpdate: {action: ViewportAction; promise: Promise<ViewportEditorState>} | null = null;
     private placementUpdate: {action: Extract<ViewportAction, {type: 'update_placement'}>; promise: Promise<ViewportEditorState>} | null = null;
     private refreshRequest: Promise<void> | null = null;
     private requestedRevision = -1;
@@ -56,7 +58,7 @@ export class ViewportEditorService {
         inject(DestroyRef).onDestroy(() => {
             this.destroyed = true;
             for (const stop of this.subscriptions.splice(0)) this.stopListener(stop);
-            this.aperture = null;
+            this.aperture.set(null);
         });
     }
 
@@ -72,7 +74,25 @@ export class ViewportEditorService {
     }
 
     action(action: ViewportAction): Promise<ViewportEditorState> {
+        this.synchronizeContext();
         if (action.type === 'update_placement') return this.updatePlacement(action.normalized);
+        // Dragging the orientation cube supplies absolute angles. Keep just the latest
+        // unsent pose, preserving the order of clicks, snaps and other discrete actions.
+        if (action.type === 'set_view_angles' && !action.snap) {
+            this.placementUpdate = null;
+            if (this.orbitUpdate) {
+                this.orbitUpdate.action = action;
+                return this.orbitUpdate.promise;
+            }
+            const promise = this.enqueue(() => {
+                if (this.orbitUpdate === update) this.orbitUpdate = null;
+                return update.action;
+            });
+            const update = {action, promise};
+            this.orbitUpdate = update;
+            return promise;
+        }
+        this.orbitUpdate = null;
         // Semantic boundaries cannot be replaced by later pointer positions.
         this.placementUpdate = null;
         return this.enqueue(() => action);
@@ -100,12 +120,12 @@ export class ViewportEditorService {
     }
 
     registerSurface(element: HTMLElement): () => void {
-        this.aperture = element;
-        return () => {if (this.aperture === element) this.aperture = null;};
+        this.aperture.set(element);
+        return () => {if (this.aperture() === element) this.aperture.set(null);};
     }
 
     normalizedPoint(clientX: number, clientY: number): readonly [number, number] | null {
-        const bounds = this.aperture?.getBoundingClientRect();
+        const bounds = this.aperture()?.getBoundingClientRect();
         if (!bounds || bounds.width <= 0 || bounds.height <= 0) return null;
         const x = (clientX - bounds.left) / bounds.width;
         const y = (clientY - bounds.top) / bounds.height;
@@ -201,6 +221,7 @@ export class ViewportEditorService {
         this.current.set(null);
         this.errorState.set(null);
         this.placementUpdate = null;
+        this.orbitUpdate = null;
         const future = this.futureState;
         this.futureState = null;
         if (future) this.accept(future);

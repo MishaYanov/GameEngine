@@ -5,6 +5,13 @@
             <editor-icon [name]="playAction()"/>
             {{ playAction() === 'stop' ? 'Stop' : 'Play' }}
         </button>
+        @if (editorService.playing()) {
+            <button type="button" (click)="togglePause()" [disabled]="!canRunAction()"
+                    [attr.aria-label]="editorService.snapshot()?.paused ? 'Resume' : 'Pause'"
+                    [title]="editorService.snapshot()?.paused ? 'Resume' : 'Pause'">
+                <editor-icon [name]="editorService.snapshot()?.paused ? 'play' : 'pause'"/>
+            </button>
+        }
     </div>
     @if (sceneActionsVisible()) {
         @for (group of editGroups; track group.label) {

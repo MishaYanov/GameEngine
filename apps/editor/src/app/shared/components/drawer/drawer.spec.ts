@@ -1,3 +1,4 @@
+import {DrawerLayout} from './drawer-layout';
 import {signal} from '@angular/core';
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {vi} from 'vitest';
@@ -26,6 +27,7 @@ describe('Drawer configuration', () => {
         TestBed.configureTestingModule({
             imports: [Drawer],
             providers: [
+                DrawerLayout,
                 {provide: LAYOUT_PREFERENCES_STORAGE, useValue: {load, save}},
                 {provide: WORKSPACE_LAYOUT_SCOPE, useValue: workspaceScope},
             ],
@@ -34,6 +36,14 @@ describe('Drawer configuration', () => {
         component = fixture.componentInstance;
         preferences = TestBed.inject(LayoutPreferencesService);
         fixture.componentRef.setInput('preferenceKey', 'editor.navigation');
+    });
+
+    it('restores the configured size and expands the drawer on workspace reset', async () => {
+        fixture.componentRef.setInput('config', {width: '19rem'});
+        await initialize();
+        component.config.update(value => ({...value, width: '440px', collapsed: true}));
+        TestBed.inject(DrawerLayout).reset();
+        expect(component.config()).toMatchObject({width: '19rem', collapsed: false});
     });
 
     async function initialize() {

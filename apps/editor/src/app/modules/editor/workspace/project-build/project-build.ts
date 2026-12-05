@@ -16,6 +16,7 @@ import {
 })
 export class ProjectBuild {
     readonly opening = input(false);
+    readonly showTrigger = input(true);
     protected readonly editor = inject(EditorService);
     private readonly projects = inject(ProjectService);
     private readonly drafts = inject(WorkspaceDraftReview);
@@ -73,6 +74,15 @@ export class ProjectBuild {
         return this.status();
     });
     protected readonly destination = signal('');
+    private readonly details = viewChild<ElementRef<HTMLElement>>('details');
+    protected readonly summary = computed(() => {
+        if (this.error() || this.exportFailure()) return 'Export failed';
+        if (this.pending() === 'choose') return 'Choosing output…';
+        if (this.buildInProgress()) return 'Exporting…';
+        if (this.stagedExport()) return 'Export staged';
+        if (this.visibleResult()) return 'Export ready';
+        return this.announcement() ? 'Export details' : null;
+    });
     protected readonly unsaved = computed(() => this.editor.dirty() || this.editing?.hasChanges() === true);
     readonly canExport = computed(() => this.editor.nativeAvailable && !!this.editor.snapshot() &&
         !this.opening() && !this.pending() && !this.readback()?.occupied && !this.drafts.pending() && !this.unsaved() && (this.editing?.ready() ??
@@ -126,6 +136,8 @@ export class ProjectBuild {
     }
 
     revealExportFailure(): void {
+        const details = this.details()?.nativeElement;
+        if (!this.showTrigger() && details && !details.matches(':popover-open')) details.showPopover();
         const message = this.failureMessage()?.nativeElement;
         message?.scrollIntoView?.({block: 'nearest'});
         message?.focus({preventScroll: true});

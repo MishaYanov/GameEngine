@@ -293,8 +293,12 @@ impl ViewportInteraction {
 		dpi: f64,
 	) -> Result<Option<Gizmo>, String> {
 		if !self.can_author(workspace)
+			|| self.settings.hide_overlays
 			|| self.settings.tool == ViewportTool::Hand
 			|| workspace.backend.session().selection().is_empty()
+			|| workspace.backend.session().selection().iter().any(|key| {
+				self.scene_exclusions().contains(key) || self.pick_locked_meshes.contains(key)
+			})
 		{
 			return Ok(None);
 		}
@@ -375,6 +379,7 @@ impl ViewportInteraction {
 			);
 			self.targets
 				.iter()
+				.filter(|target| target.pickable)
 				.filter(|target| {
 					let mut bmin = Vec2::splat(f32::INFINITY);
 					let mut bmax = Vec2::splat(f32::NEG_INFINITY);

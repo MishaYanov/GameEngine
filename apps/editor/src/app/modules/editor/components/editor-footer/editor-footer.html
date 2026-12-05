@@ -1,1 +1,13 @@
-<footer><span>{{ projectName() ?? 'No project open' }}</span><span class="resize-tip">Drag divider to resize</span></footer>
+<footer>
+    <span class="mode">{{ playing() ? 'Play mode' : 'Edit' }}</span>
+    @if (selectionCount()) { <span>{{ selectionCount() }} selected</span> }
+    <span class="hint" [title]="hint()">{{ hint() }}</span>
+    @if (viewport(); as stats) {
+        @if (stats.visible) {
+            <span class="stats" [title]="stats.draw_calls + ' draw calls · ' + stats.instances + ' instances'">
+                {{ stats.triangles.toLocaleString() }} triangles
+                @if (stats.gpu_time_ms != null) { · GPU {{ stats.gpu_time_ms.toFixed(1) }} ms }
+            </span>
+        }
+    }
+</footer>

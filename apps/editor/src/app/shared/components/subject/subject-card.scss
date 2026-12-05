@@ -48,7 +48,7 @@ p {
   overflow-wrap: anywhere;
 }
 
-:host-context(html[data-theme='workbench']) {
+:host-context(html[data-density='compact']) {
   .script-reference {
     margin-bottom: var(--space-2);
   }
@@ -62,7 +62,7 @@ p {
 
   select:enabled {
     border-color: var(--color-input-edge-subtle);
-    background: var(--color-control);
+    background: var(--color-input);
   }
 
   select:enabled:hover {

@@ -1,4 +1,4 @@
-:host { display: block; flex: none; }
+:host { display: block; flex: none; position: relative; z-index: 2; container-type: inline-size; }
 
 .viewport-tools, .viewport-options, .tool-group, .snap-settings, .snap-controls {
   display: flex;
@@ -63,7 +63,7 @@ kbd {
   font-family: var(--font-family-mono);
   font-size: var(--font-size-xs);
 }
-.viewport-help, .viewport-error { margin: 0; padding: var(--space-2); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.viewport-help, .viewport-error, .scene-measurement { margin: 0; padding: var(--space-2); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .viewport-help p { margin: 0 0 var(--space-2); }
 
 .shortcut-legend {
@@ -124,23 +124,8 @@ button.tool-icon {
   gap: var(--space-1);
 }
 
-:host {
-  container-type: inline-size;
-}
-
 @container (max-width: 22rem) {
   .viewport-tools .frame-selection {
-    display: none;
-  }
-}
-
-@container (max-width: 18rem) {
-  .viewport-tools {
-    gap: 2px;
-    padding-inline: var(--space-1);
-  }
-
-  .options-toggle .view-prefix {
     display: none;
   }
 }
@@ -154,3 +139,27 @@ button.tool-icon {
 .options-toggle .shading-label {
   color: var(--color-text-secondary);
 }
+
+@container (max-width: 810px) {
+  .viewport-tools { gap: 2px; }
+  .control-caption { display: none; }
+  .viewport-tools :is(button, select) { padding-inline: 4px; }
+  .options-toggle .view-prefix { display: none; }
+}
+
+// Pair the compact cube with Transform when all four groups need two rows.
+@container (min-width: 380px) and (max-width: 475px) {
+  [group='transform'], [group='cube'] { order: -1; }
+  [group='cube']:not([data-viewport-tool]) { margin-inline-start: auto; }
+}
+
+.viewport-tools:not(:has(editor-tool-palette:not([hidden], [data-viewport-tool]))) {
+  padding: 0;
+  border: 0;
+  min-height: 0;
+}
+.palette-settings {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  flex: 1 0 100%; border-bottom: 1px solid var(--color-pane-edge); padding-bottom: var(--space-1);
+}
+.palette-settings small { color: var(--color-text-secondary); }

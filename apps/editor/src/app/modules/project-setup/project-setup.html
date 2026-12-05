@@ -1,109 +1,161 @@
 <main>
-    <header><span class="brand">△ GAME ENGINE</span></header>
-    <div class="workspace">
-        <section aria-labelledby="setup-title" class="setup">
-            @if (fromEditor) {
-                <a class="back-to-editor" routerLink="/editor" [replaceUrl]="desktop"><span aria-hidden="true">←</span>
-                    Back to Editor</a>
-            }
-            <h1 id="setup-title">Open or create a project</h1>
-            <button
-                    (click)="openExistingProject()"
-                    [attr.aria-disabled]="openExistingUnavailable()"
-                    [disabled]="!desktop"
-                    aria-describedby="existing-project-help"
-                    class="open-existing"
-                    type="button"
-            >Open Existing Project… <span aria-hidden="true">↗</span></button>
-            <p class="hint" id="existing-project-help">Choose the existing project's <code>project.json</code> file.</p>
-            <div aria-live="polite" role="status">
-                @if (openMessage()) {
-                    <p class="notice">{{ openMessage() }}</p>
+    <nav aria-label="Project launcher">
+        <h1>
+            <editor-mark/>
+            Game Engine
+            <span class="visually-hidden">Open or create a project</span>
+        </h1>
+        @if (fromEditor) {
+            <a class="back-to-editor" routerLink="/editor" [replaceUrl]="desktop">
+                <editor-icon name="arrowLeft"/> Back to Editor
+            </a>
+        }
+        <button type="button" (click)="show('recent')" [attr.aria-current]="page() === 'recent' ? 'page' : null"
+                [disabled]="busy() || choosingDestination()"><editor-icon name="layers"/> Recent projects</button>
+        <button type="button" (click)="show('new')" [attr.aria-current]="page() === 'new' ? 'page' : null"
+                [disabled]="busy() || choosingDestination()"><editor-icon name="plus"/> New project</button>
+        <button type="button" class="open-existing" (click)="openExistingProject()"
+                [attr.aria-disabled]="openExistingUnavailable()" [disabled]="!desktop">
+            <editor-icon name="openFolder"/> Open Existing Project…
+        </button>
+        <div class="preferences">
+            <button type="button" (click)="show('appearance')" [attr.aria-current]="page() === 'appearance' ? 'page' : null"
+                    [disabled]="busy() || choosingDestination()"><editor-icon name="inspector"/> Appearance</button>
+            @if (version()) { <small>Editor {{ version() }}</small> }
+        </div>
+    </nav>
+    <section class="workspace" aria-label="Project setup">
+        <div aria-live="polite" role="status">
+            @if (openMessage()) { <p class="notice">{{ openMessage() }}</p> }
+        </div>
+        @if (error()) {
+            <div class="error" role="alert">
+                {{ error() }}
+                @if (failedManifest()) {
+                    <p>If the project moved, open its new project.json file. Removing a recent entry leaves its files intact.</p>
+                    <button type="button" (click)="openExistingProject()">Locate project…</button>
+                    <button type="button" (click)="forget(failedManifest())">Remove from recent</button>
                 }
             </div>
-            @if (error()) {
-                <pre class="error" role="alert">{{ error() }}</pre>
-            }
-            <h2 id="create-project-title">Create a project</h2>
-            <p class="intro">
-                Choose what to start with, then give your project a name and a destination.
-            </p>
-            <form
-                    (ngSubmit)="createProject()"
-                    [attr.aria-busy]="busy() || choosingDestination()"
-                    [formGroup]="form"
-                    aria-labelledby="create-project-title"
-            >
-                <label for="project-template">Start with</label>
-                <select formControlName="template" id="project-template">
-                    <option value="blank">Blank project</option>
-                    <option value="first_playable">First Playable · Key and Door</option>
-                    @if (demoAvailable()) {
-                        <option value="cinder_oath">Cinder Oath demo</option>
+        }
+        @switch (page()) {
+            @case ('recent') {
+                <h2>Recent projects</h2>
+                <ul class="recent">
+                    @for (item of recent.projects(); track item.manifest) {
+                        <li>
+                            <button type="button" class="resume" [disabled]="openExistingUnavailable()" (click)="resume(item.manifest)">
+                                @if (item.thumbnail) {
+                                    <img width="92" height="62" [src]="item.thumbnail" alt=""/>
+                                } @else {
+                                    <span class="fallback"><editor-icon name="cube"/></span>
+                                }
+                                <span class="identity">
+                                    <strong>{{ item.name }}</strong>
+                                    <span>{{ item.manifest }}</span>
+                                    <small>Opened {{ item.opened | date:'medium' }}</small>
+                                </span>
+                                <editor-icon name="arrowRight"/>
+                            </button>
+                            <button class="forget" type="button" [disabled]="openExistingUnavailable()"
+                                    [attr.aria-label]="'Remove ' + item.name + ' from recent projects'"
+                                    title="Remove from recent projects" (click)="forget(item.manifest)">
+                                <editor-icon name="close"/>
+                            </button>
+                        </li>
+                    } @empty {
+                        <li class="empty">
+                            <editor-icon name="folder"/>
+                            <strong>No recent projects</strong>
+                            <span>Open a project.json file or create a project to start your list.</span>
+                            <button type="button" (click)="openExistingProject()" [disabled]="openExistingUnavailable()">Open project…</button>
+                        </li>
                     }
-                </select>
-                <label for="project-name">Project name</label>
-                <input
-                        [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
-                        aria-describedby="name-help"
-                        autocomplete="off"
-                        formControlName="name"
-                        id="project-name"
-                        maxlength="80"
-                        placeholder="My first game"
-                />
-                <p class="hint" id="name-help">Letters, numbers, spaces, hyphens and underscores.</p>
-                <label for="destination">Destination folder</label>
-                <div class="destination-picker">
-                    <input
-                        [attr.aria-invalid]="
-                            form.controls.destination.touched && form.controls.destination.invalid
-                        "
-                        aria-describedby="destination-help"
-                        autocomplete="off"
-                        formControlName="destination"
-                        id="destination"
-                        [readOnly]="choosingDestination()"
-                        placeholder="D:\Projects"
-                    />
-                    <button
-                            (click)="chooseDestination()"
-                            [disabled]="busy() || choosingDestination() || !desktop || result() !== null"
-                            aria-label="Browse for destination folder"
-                            class="browse"
-                            type="button"
-                    >
-                        {{ choosingDestination() ? 'Choosing…' : 'Browse…' }}
-                    </button>
-                </div>
-                <p class="hint" id="destination-help">
-                    Browse for a folder or enter its absolute path. A new folder named after your project will
-                    be created inside it.
-                </p>
-                @if (form.touched && form.invalid) {
-                    <p class="error" role="alert">Enter a valid project name and destination.</p>
-                }
-                @if (!desktop) {
-                    <p class="notice">Open the desktop editor to open or create projects.</p>
-                }
-                <button [disabled]="busy() || choosingDestination() || !desktop || result() !== null" type="submit">
-                    {{ buttonLabel() }} <span aria-hidden="true">↗</span>
-                </button>
-            </form>
-            @if (result(); as project) {
-                <section class="success" aria-labelledby="created-project-title">
-                    <strong id="created-project-title">Project created</strong>
-                    <p>{{ project.path }}</p>
-                    <p>Project manifest: <code>{{ project.manifestPath }}</code></p>
-                    <button
-                            class="open-created"
-                            type="button"
-                            [disabled]="busy() || choosingDestination() || !desktop"
-                            (click)="openCreatedProject()"
-                    >Open in Editor <span aria-hidden="true">↗</span></button>
-                </section>
+                </ul>
             }
-        </section>
-        <aside [demoAvailable]="demoAvailable()" app-project-setup-preview aria-label="Starter project preview"></aside>
-    </div>
+            @case ('appearance') {
+                <h2>Appearance</h2>
+                <p class="intro">Choose the theme and control spacing for this editor.</p>
+                <editor-theme-picker/>
+            }
+            @case ('new') {
+                <h2 id="create-project-title">Create a project</h2>
+                <form (ngSubmit)="createProject()" [attr.aria-busy]="busy() || choosingDestination()"
+                      [formGroup]="form" aria-labelledby="create-project-title">
+                    <div class="template-gallery" role="group" aria-label="Project template">
+                        <app-project-setup-preview [demoAvailable]="demoAvailable()" [selected]="form.controls.template.value"
+                                                   [disabled]="form.disabled" (picked)="chooseTemplate($event)"/>
+                    </div>
+                    <label class="template-select">Start with
+                        <select formControlName="template" id="project-template">
+                            <option value="blank">Blank project</option>
+                            <option value="first_playable">First Playable · Key and Door</option>
+                            @if (demoAvailable()) {
+                                <option value="cinder_oath">Cinder Oath demo</option>
+                            }
+                        </select>
+                    </label>
+                    <label for="project-name">Project name</label>
+                    <input
+                            [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
+                            aria-describedby="name-help"
+                            autocomplete="off"
+                            formControlName="name"
+                            id="project-name"
+                            maxlength="80"
+                            placeholder="My first game"
+                    />
+                    <p class="hint" id="name-help">Letters, numbers, spaces, hyphens and underscores.</p>
+                    <label for="destination">Destination folder</label>
+                    <div class="destination-picker">
+                        <input
+                            [attr.aria-invalid]="
+                                form.controls.destination.touched && form.controls.destination.invalid
+                            "
+                            aria-describedby="destination-help"
+                            autocomplete="off"
+                            formControlName="destination"
+                            id="destination"
+                            [readOnly]="choosingDestination()"
+                            placeholder="D:\Projects"
+                        />
+                        <button
+                                (click)="chooseDestination()"
+                                [disabled]="busy() || choosingDestination() || !desktop || result() !== null"
+                                aria-label="Browse for destination folder"
+                                class="browse"
+                                type="button"
+                        >
+                            {{ choosingDestination() ? 'Choosing…' : 'Browse…' }}
+                        </button>
+                    </div>
+                    <p class="hint" id="destination-help">
+                        A folder with the project name will be created here.
+                    </p>
+                    @if (form.touched && form.invalid) {
+                        <p class="error" role="alert">Enter a valid project name and destination.</p>
+                    }
+                    @if (!desktop) {
+                        <p class="notice">Open the desktop editor to open or create projects.</p>
+                    }
+                    <button class="primary" [disabled]="busy() || choosingDestination() || !desktop || result() !== null" type="submit">
+                        {{ buttonLabel() }}
+                    </button>
+                </form>
+                @if (result(); as project) {
+                    <section class="success" aria-labelledby="created-project-title">
+                        <strong id="created-project-title">Project created</strong>
+                        <p>{{ project.path }}</p>
+                        <p>Project manifest: <code>{{ project.manifestPath }}</code></p>
+                        <button
+                                class="open-created primary"
+                                type="button"
+                                [disabled]="busy() || choosingDestination() || !desktop"
+                                (click)="openCreatedProject()"
+                        >Open in Editor</button>
+                    </section>
+                }
+            }
+        }
+    </section>
 </main>

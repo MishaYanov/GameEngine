@@ -105,7 +105,7 @@ button:disabled {
   margin: 0;
 }
 
-:host-context(html[data-theme='workbench']) {
+:host-context(html[data-density='compact']) {
   input,
   button {
     padding-block: 0;

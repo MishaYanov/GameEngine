@@ -1,10 +1,14 @@
+import {DetachedPanels} from './detached-panels';
+import {DrawerLayout} from '../../../shared/components/drawer/drawer-layout';
+import {PanelDocking} from './panel-docking';
+import {EditorFooter} from '../components/editor-footer/editor-footer';
 import {
     afterNextRender,
     Component,
     computed,
     DestroyRef,
     DOCUMENT,
-    effect,
+    effect, untracked,
     ElementRef,
     inject,
     Injector,
@@ -48,6 +52,7 @@ import {PropWorkspaceService} from './prop-workspace/prop-workspace.service';
 import {PropPreviewService} from './prop-workspace/prop-preview.service';
 import type {HierarchyReparentRequest} from './scene-entities-panel/scene-entities-panel';
 import {SceneEntitiesPanel} from "./scene-entities-panel/scene-entities-panel";
+import {SceneIsolation} from './scene-entities-panel/scene-isolation-status';
 import {InspectorPanel} from './inspector-panel/inspector-panel';
 import {AgentDrawer} from './agent-drawer/agent-drawer';
 import {AgentAnswerActions} from './agent-drawer/agent-answer-actions';
@@ -129,14 +134,15 @@ interface SceneViewportContextMenu extends SceneObjectPlacement {
 @Component({
     selector: 'editor-workspace',
     providers: [
+        SceneIsolation,
         SceneEditingService, WorkspaceDraftReview, ScopedPaneRequests, ViewportEditorService, ViewportAssetDragService,
-        WORKSPACE_LAYOUT_SCOPE_PROVIDER, WorkspaceLayoutPreferences, EditorComponentService,
+        WORKSPACE_LAYOUT_SCOPE_PROVIDER, WorkspaceLayoutPreferences, DrawerLayout, PanelDocking, EditorComponentService,
         SceneSwitchService, WorkspaceViewService, WorkspaceNavigation, PropAssetSelection, PropWorkspaceService, PropPreviewService, AnimationWorkspaceService,
         SelectedCameraPreviewService, InputActionsCatalog, ComponentWorkspaceSession, AgentSelectionContextService, AgentDrawerService, AgentAnswerActions,
         AnimatorAssets, AnimatorWorkspaceService, ControlGraphWorkspaceService, ParticleDesignerSession, UiEditorService,
     ],
     imports: [
-        Drawer, EditorPane, EditorIcon, SceneViewport, WorkspaceTabs, SceneEntitiesPanel, InspectorPanel, AgentDrawer,
+        EditorFooter, Drawer, EditorPane, EditorIcon, SceneViewport, WorkspaceTabs, SceneEntitiesPanel, InspectorPanel, AgentDrawer,
         WorkspaceToolbar, AssetsPanel, SceneActions, SceneFlow, ProjectBuild, ViewportToolbar, GameInputManager,
         EditorContextMenuTrigger,
         CameraSettings, PhysicsLayersDialog, SceneLightsDialog, ParticleDesigner, RuntimeInspector, AudioWorkspace, BehaviorWorkspace, WorldMap,
@@ -146,11 +152,18 @@ interface SceneViewportContextMenu extends SceneObjectPlacement {
     styleUrls: [
         './editor-workspace.scss',
         './editor-world-play-layout.scss',
+        './workbench-layout.scss',
         './editor-workspace-primary.scss',
         './animation/animation-workspace-layout.scss',
         './agent-drawer/right-drawer-layout.scss',
     ],
-    host: {'(keydown)': 'handleEditorShortcut($event)', 'data-editor-shortcut-scope': 'workspace'},
+    host: {
+        '(keydown)': 'handleEditorShortcut($event)',
+        '(document:keydown)': 'handleUnfocusedShortcut($event)',
+        '(document:click)': 'dismissAssetDrawer($event)',
+        '(document:focusin)': 'dismissAssetDrawer($event)',
+        'data-editor-shortcut-scope': 'workspace',
+    },
 })
 export class EditorWorkspace {
     readonly opening = input(false);
@@ -162,7 +175,15 @@ export class EditorWorkspace {
     protected readonly viewportEditor = inject(ViewportEditorService);
     protected readonly assetDrag = inject(ViewportAssetDragService);
     protected readonly workspaceView = inject(WorkspaceViewService);
+    protected readonly panels = inject(DetachedPanels);
+    protected readonly reverseRow = computed(() => this.layout.reversed() !== (this.layout.grouped() && this.layout.details()));
+    protected dockAssets(value: string): void {
+        const edge = this.docking.edges.find(side => side === value);
+        if (edge) this.layout.dock('assets', edge);
+    }
+
     protected readonly layout = inject(WorkspaceLayoutPreferences);
+    protected readonly docking = inject(PanelDocking);
     protected readonly layoutPresets = WORKSPACE_LAYOUTS;
     protected readonly uiWorkspace = inject(UiEditorService);
     protected readonly propWorkspace = inject(PropWorkspaceService);
@@ -184,6 +205,7 @@ export class EditorWorkspace {
     });
     private readonly document = inject(DOCUMENT);
     private readonly injector = inject(Injector);
+    private readonly destroyRef = inject(DestroyRef);
     private readonly contextMenu = inject(ContextMenuService);
     protected readonly workspaceActionBlocked = computed(() => this.opening() || this.sceneSwitch.pending());
     protected readonly hierarchyError = signal<string | null>(null);
@@ -266,6 +288,7 @@ export class EditorWorkspace {
     private readonly workspaceTabs = viewChild(WorkspaceTabs);
     private readonly workspaceToolbar = viewChild(WorkspaceToolbar);
     private readonly hierarchy = viewChild(SceneEntitiesPanel);
+    private readonly isolation = inject(SceneIsolation);
     private readonly inspector = viewChild(InspectorPanel);
     private readonly authoringDrawer = viewChild<Drawer>('authoringDrawer');
     private readonly agentDrawer = viewChild(AgentDrawer);
@@ -324,7 +347,7 @@ export class EditorWorkspace {
         !this.workspaceActionBlocked() && !this.viewportEditor.state()?.gesture && this.contextMenu.request() === null);
     protected readonly paletteDisabledReason = (id: EditorActionId): string => {
         if (this.workspaceActionBlocked()) return 'Wait for the current scene operation';
-        if (this.editorService.playing() && id !== 'game.stop' && id !== 'workspace.find-asset') return 'Stop Play to use this command';
+        if (this.editorService.playing() && id !== 'game.stop' && id !== 'workspace.find-asset' && id !== 'workspace.toggle-assets') return 'Stop Play to use this command';
         if (id === 'workspace.ask-agent' && this.workspaceView.uiView()) return 'Open the Scene or Prop workspace';
         if (id === 'game.stop') return 'Start Play first';
         if (id === 'document.save') return 'The current scene has no unsaved changes';
@@ -350,6 +373,43 @@ export class EditorWorkspace {
     });
     private frameIntent = 0;
 
+    protected readonly statusHint = computed(() => {
+        const state = this.viewportEditor.state();
+        if (this.workspaceView.gameView()) return this.workspaceView.gameKeyboardCaptured() ? 'Esc releases input' : 'Click Game to capture input';
+        if (this.workspaceView.activeViewKind() !== 'scene-viewport') return 'Ctrl+Shift+P   Commands';
+        if (state?.gesture === 'fly') return 'WASD   Move     Mouse   Look     Esc   Exit';
+        if (state?.transform_preview) return 'Position   ' + state.transform_preview.transform.position.map(v => v.toFixed(2)).join('    ') + '     Esc   Cancel';
+        if (state?.gesture) return 'Esc   Cancel gesture';
+        return this.editorService.selection().length ? 'F   Frame selection     Ctrl+Shift+P   Commands' : 'Select an object     Ctrl+Shift+P   Commands';
+    });
+
+    protected dismissAssetDrawer(event?: Event): void {
+        if (!this.layout.assets() || this.layout.assetsPinned() || this.panels.detached('assets') ||
+            this.docking.maximized() || this.docking.dragging() || this.assetDrag.dragging()) return;
+        if (event) {
+            const target = event.target;
+            if (!(target instanceof Element) || !target.closest('.workspace-main, workspace-tabs, workspace-toolbar') ||
+                target.closest('dialog, [popover], [role="menu"], app-splitter, .pane-title')) return;
+        }
+        this.layout.dismissAssets();
+    }
+
+    protected toggleAssets(): void {
+        if (this.workspaceView.animationView()) return;
+        if (this.sceneMaximized()) this.layout.show('assets');
+        else this.layout.toggle('assets');
+        this.maximizeScene.set(false);
+    }
+
+    protected handleUnfocusedShortcut(event: KeyboardEvent): void {
+        if (event.target === this.document.body) this.handleEditorShortcut(event);
+    }
+
+    protected restoreWorkspace(): void {
+        this.docking.maximized.set(null);
+        this.layoutElement()?.nativeElement.querySelector<HTMLButtonElement>('.layout-trigger')?.focus();
+    }
+
     protected handleEditorShortcut(event: KeyboardEvent): void {
         if (this.workspaceActionBlocked()) return;
         const id = resolveEditorShortcut(event);
@@ -364,7 +424,7 @@ export class EditorWorkspace {
                 return;
             }
         }
-        if (id && (id === 'palette.open' || this.workspaceView.activeViewKind() === 'scene-viewport') && this.dispatchEditorAction(id)) {
+        if (id && (id === 'palette.open' || id === 'workspace.toggle-assets' || this.workspaceView.activeViewKind() === 'scene-viewport') && this.dispatchEditorAction(id)) {
             event.preventDefault();
             event.stopPropagation();
         }
@@ -474,10 +534,10 @@ export class EditorWorkspace {
             };
         };
         const playing = this.editorService.playing();
-        let buildLabel = 'Build Game…';
-        if (playing) buildLabel = 'Build Game… (stop Play first)';
+        let buildLabel = 'Export Game…';
+        if (playing) buildLabel = 'Export Game… (stop Play first)';
         else if (this.editorService.dirty() || this.sceneEditing.hasChanges())
-            buildLabel = 'Build Game… (save changes first)';
+            buildLabel = 'Export Game… (save changes first)';
         const markPoint: ContextMenuItem[] = placement?.position && this.canAskAgent()
             ? [{
                 kind: 'action', id: 'workspace.mark-agent-point', label: 'Mark Point for Agent', icon: 'locate',
@@ -626,6 +686,7 @@ export class EditorWorkspace {
     }
 
     protected handleNativeNavigation(input: ViewportInput): void {
+        if (input.kind === 'pointer_up') this.dismissAssetDrawer();
         if (input.kind === 'pointer_up' && (input.button === 'back' || input.button === 'forward')) {
             void this.navigateHistory(input.button);
         } else if (input.kind === 'key_down' && !input.repeat && !input.modifiers.control &&
@@ -675,10 +736,26 @@ export class EditorWorkspace {
     }
 
     constructor() {
-        const lifetime = inject(DestroyRef);
+        const lifetime = this.destroyRef;
+        lifetime.onDestroy(() => this.panels.closeAll());
+        effect(() => {
+            this.workspaceView.activeViewKind();
+            this.editorService.playing();
+            this.sceneMaximized();
+            untracked(() => this.panels.closeAll());
+        });
+        effect(() => {
+            this.workspaceView.activeViewKind();
+            this.sceneMaximized();
+            this.layout.hierarchy();
+            this.layout.details();
+            this.layout.assets();
+            this.layout.assetEdge();
+            this.docking.maximized.set(null);
+        });
         let layoutObserver: ResizeObserver | undefined;
         afterNextRender(() => {
-            const container = this.layoutElement()?.nativeElement;
+            const container = this.layoutElement()?.nativeElement.querySelector<HTMLElement>('.workspace-frame');
             if (!container || typeof ResizeObserver === 'undefined') return;
             layoutObserver = new ResizeObserver(([entry]) => {
                 if (entry?.contentRect.width) this.layout.compact.set(entry.contentRect.width < 864);
@@ -797,6 +874,10 @@ export class EditorWorkspace {
                         return this.canAskAgent();
                     case 'workspace.find-object':
                         return this.workspaceView.availableViews().includes('scene-viewport') && !this.editorService.playing();
+                    case 'scene.isolate':
+                        return this.workspaceView.activeViewKind() === 'scene-viewport' && this.isolation.enabled();
+                    case 'workspace.toggle-assets':
+                        return !this.workspaceView.animationView() && !this.workspaceView.gameKeyboardCaptured();
                     case 'workspace.find-asset':
                         return !!this.assets();
                     case 'workspace.find-project-object':
@@ -827,6 +908,12 @@ export class EditorWorkspace {
                     return true;
                 case 'workspace.find-object':
                     void this.findObject();
+                    return true;
+                case 'scene.isolate':
+                    void this.isolation.toggle();
+                    return true;
+                case 'workspace.toggle-assets':
+                    this.toggleAssets();
                     return true;
                 case 'workspace.find-asset':
                     void this.findAsset();
@@ -1102,6 +1189,12 @@ export class EditorWorkspace {
 
     protected revealUsage(reference: SceneReference): void {
         void this.revealReference(reference.location, reference.field);
+    }
+
+    readonly canExport = computed(() => this.projectBuild()?.canExport() === true);
+
+    exportGame(): void {
+        void this.projectBuild()?.exportProject();
     }
 
     protected openProblems(): void {

@@ -14,15 +14,47 @@
         <div class="inspector-content">
             <section aria-label="Object identity" class="object-identity">
                 <header class="selection-heading" data-reference-entity tabindex="-1">
+                    <h3 class="visually-hidden">{{ selected.name }}</h3>
                     <editor-icon [name]="objectKind().icon" class="object-icon"/>
                     <div class="selection-title">
-                        <h3>{{ selected.name }}</h3>
+                            <label class="name-field">
+                                <span class="visually-hidden">Name</span>
+                                <input
+                                        #nameInput
+                                        type="text"
+                                        maxlength="1024"
+                                        autocomplete="off"
+                                        [value]="nameValue()" [title]="nameValue()"
+                                        [disabled]="!editable()"
+                                        [attr.aria-invalid]="invalidName() ? 'true' : null"
+                                        [attr.aria-describedby]="invalidName() ? nameErrorId : null"
+                                        (focus)="startName(nameInput)"
+                                        (input)="changeName(nameInput)"
+                                        (blur)="finishName(nameInput)"
+                                        (keydown)="nameKeydown($event, nameInput)"
+                                />
+                            </label>
                         <div class="object-context">
                             <span class="object-kind">{{ objectKind().label }}</span>
                             @if (objectLocation(); as location) {
                                 <span class="object-path" [title]="location">{{ location }}</span>
                             }
                         </div>
+                    </div>
+                    <div class="object-actions" role="group" aria-label="Object actions">
+                        @if (canPin()) {
+                            <button type="button" aria-label="Pin local transform for comparison"
+                                    title="Pin local transform for comparison" [attr.aria-pressed]="pinned()?.key === selected.key"
+                                    (click)="togglePin(selected.key)"><editor-icon name="pin"/></button>
+                        }
+                        @if (canAskAboutObject()) {
+                            <button type="button" aria-label="Ask Agent" title="Ask Agent about this object"
+                                    (click)="askAgentRequested.emit()"><editor-icon name="agent"/></button>
+                        }
+                        @if (selected.component_views !== undefined) {
+                            <button type="button" aria-label="Go to Components" title="Go to Components"
+                                    (click)="focusComponents(componentRegion)"><editor-icon name="layers"/></button>
+                        }
                     </div>
                 </header>
                 @if (readOnlyReason(); as reason) {
@@ -33,23 +65,6 @@
                 @if (activationAvailable() && inactiveAncestor(); as ancestor) {
                     <p class="read-only">Inactive in Play because {{ ancestor }} is inactive.</p>
                 }
-                <label class="name-field">
-                    <span>Name</span>
-                    <input
-                            #nameInput
-                            type="text"
-                            maxlength="1024"
-                            autocomplete="off"
-                            [value]="nameValue()"
-                            [disabled]="!editable()"
-                            [attr.aria-invalid]="invalidName() ? 'true' : null"
-                            [attr.aria-describedby]="invalidName() ? nameErrorId : null"
-                            (focus)="startName(nameInput)"
-                            (input)="changeName(nameInput)"
-                            (blur)="finishName(nameInput)"
-                            (keydown)="nameKeydown($event, nameInput)"
-                    />
-                </label>
                 @if (invalidName()) {
                     <p class="error" [id]="nameErrorId" role="status">Enter a nonempty name.</p>
                 }
@@ -99,28 +114,52 @@
                         </dd>
                         @if (selected.component_views === undefined) {
                             <dt>Model</dt>
-                            <dd [title]="selected.model_path">{{ selected.model_path }}</dd>
+                            <dd [title]="selected.model_path">{{ selected.model_path === '__no_mesh__' ? 'No mesh assigned' : selected.model_path }}</dd>
                         }
                     </dl>
                 </details>
-                @if (canAskAboutObject() || selected.component_views !== undefined) {
-                    <div class="object-actions" role="group" aria-label="Object actions">
-                        @if (canAskAboutObject()) {
-                            <button type="button" (click)="askAgentRequested.emit()">Ask Agent</button>
-                        }
-                        @if (selected.component_views !== undefined) {
-                            <button type="button" (click)="focusComponents(componentRegion)">Go to Components</button>
-                        }
-                    </div>
+                @if (pinned(); as reference) {
+                    @if (reference.key !== selected.key) {
+                        <aside class="comparison" aria-label="Pinned local transform">
+                            <header>
+                                <editor-icon name="pin"/>
+                                <strong [title]="reference.name">{{ reference.name }}</strong>
+                                <button type="button" aria-label="Unpin reference" (click)="togglePin(reference.key)">
+                                    <editor-icon name="close"/>
+                                </button>
+                            </header>
+                            <dl>
+                                @for (row of comparison(); track row[0]) {
+                                    <dt>{{ row[0] }}</dt>
+                                    <dd>{{ row[1] }}</dd>
+                                }
+                            </dl>
+                        </aside>
+                    }
                 }
+                <label class="property-search">
+                    <editor-icon name="search"/>
+                    <input #filter type="search" aria-label="Search properties" placeholder="Search properties…"
+                           [value]="search()" (input)="search.set(filter.value)" (keydown.escape)="$event.stopPropagation(); search.set('')"/>
+                </label>
             </section>
-            <section class="transform" aria-label="Local transform">
+            <section class="transform" aria-label="Local transform" [hidden]="!transformVisible()">
                 <header class="section-heading">
-                    <h3>Transform</h3>
+                    <h3>
+                        <button type="button" [attr.aria-expanded]="transformOpen()" (click)="transformOpen.set(!transformOpen())">
+                            <editor-icon name="expand"/>Transform
+                        </button>
+                    </h3>
                     <span>Local space</span>
+                    <button type="button" aria-label="Reset Transform" title="Reset all local transform values"
+                            [disabled]="!editable()" (click)="transformResetRequested.emit('all')"><editor-icon name="undo"/></button>
                 </header>
                 <editor-vector3-field
                         label="Position"
+                        [hidden]="!transformOpen() || !matches('position')"
+                        [resettable]="true" [modified]="modified().position"
+                        (resetRequested)="transformResetRequested.emit('position')"
+                        displayUnit="m"
                         [compactNumbers]="true"
                         [(locked)]="positionLinked"
                         [lockable]="true"
@@ -134,6 +173,10 @@
                 />
                 <editor-vector3-field
                         label="Rotation"
+                        [hidden]="!transformOpen() || !matches('rotation')"
+                        [resettable]="true" [modified]="modified().rotation"
+                        (resetRequested)="transformResetRequested.emit('rotation')"
+                        displayUnit="°" [increment]="0.5"
                         unit="degrees"
                         [compactNumbers]="true"
                         [(locked)]="rotationLinked"
@@ -148,6 +191,9 @@
                 />
                 <editor-vector3-field
                         label="Scale"
+                        [hidden]="!transformOpen() || !matches('scale')"
+                        [resettable]="true" [modified]="modified().scale"
+                        (resetRequested)="transformResetRequested.emit('scale')"
                         [compactNumbers]="true"
                         [(locked)]="scaleLinked"
                         [lockable]="true"
@@ -159,25 +205,11 @@
                         (editCommitted)="editCommitted.emit()"
                         (editCancelled)="editCancelled.emit()"
                 />
-                <div aria-label="Reset local transform" class="reset-transform" role="group">
-                    <span class="reset-label">Reset</span>
-                    <button type="button" aria-label="Reset Transform" title="Reset all transform values"
-                            [disabled]="!editable()" (click)="transformResetRequested.emit('all')">All
-                    </button>
-                    <button type="button" aria-label="Reset Position" title="Reset Position" [disabled]="!editable()"
-                            (click)="transformResetRequested.emit('position')">Position
-                    </button>
-                    <button type="button" aria-label="Reset Rotation" title="Reset Rotation" [disabled]="!editable()"
-                            (click)="transformResetRequested.emit('rotation')">Rotation
-                    </button>
-                    <button type="button" aria-label="Reset Scale" title="Reset Scale" [disabled]="!editable()"
-                            (click)="transformResetRequested.emit('scale')">Scale
-                    </button>
-                </div>
             </section>
             <section #componentRegion aria-label="Object components" class="object-components" tabindex="-1">
                 @if (selected.component_views !== undefined) {
-                    <editor-scene-component-inspector [entity]="selected" [subject]="subject()" [editable]="editable()"/>
+                    <editor-scene-component-inspector [query]="query()" [(favoriteKinds)]="favoriteKinds"
+                                                       [entity]="selected" [subject]="subject()" [editable]="editable()"/>
                     <editor-linked-prefab-inspector [editable]="editable()" [entity]="selected" [subject]="subject()"
                                                     aria-label="Linked prefab" data-reference-prefab tabindex="-1"/>
                 } @else if (selected.collider || !catalogCollider()) {

@@ -159,8 +159,12 @@ impl EditorCamera {
 	}
 
 	pub fn orbit_angles(&mut self, delta: Vec2) {
-		self.yaw = (self.yaw + delta.x).rem_euclid(std::f32::consts::TAU);
-		self.pitch = (self.pitch + delta.y).clamp(-pole_limit(), pole_limit());
+		self.set_angles(self.yaw + delta.x, self.pitch + delta.y);
+	}
+
+	pub fn set_angles(&mut self, yaw: f32, pitch: f32) {
+		self.yaw = yaw.rem_euclid(std::f32::consts::TAU);
+		self.pitch = pitch.clamp(-pole_limit(), pole_limit());
 	}
 
 	/// Fly mode turns around the eye instead of swinging around the scene pivot.

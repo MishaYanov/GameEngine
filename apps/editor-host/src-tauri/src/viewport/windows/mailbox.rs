@@ -211,7 +211,7 @@ impl Control {
 		latest.clear_input |= !bounds.visible
 			|| bounds.width == 0.0
 			|| bounds.height == 0.0
-			|| (bounds.popover.is_some() && latest.bounds.popover.is_none());
+			|| (bounds.popover_blocks_input() && !latest.bounds.popover_blocks_input());
 		latest.bounds = bounds;
 		latest.dpi = dpi;
 		latest.invalidated = true;

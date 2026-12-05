@@ -45,7 +45,7 @@ export class EditorTooltip {
             this.closeIfIdle();
         });
         afterNextRender(() => {
-            // Keep the hint out of scrolling panes and out of the native viewport's popover tracking.
+            // Keep the hint out of scrolling panes.
             this.document.body.append(this.bubble);
             this.trigger = this.host.querySelector<HTMLElement>('button, input, select') ?? this.host;
             const describedBy = [this.trigger.getAttribute('aria-describedby'), this.bubble.id].filter(Boolean);
@@ -94,6 +94,7 @@ export class EditorTooltip {
         this.clearTimer();
         if (this.bubble.hidden) return;
         this.bubble.hidden = true;
+        this.bubble.removeAttribute('data-viewport-tool');
         this.bubbleHovered = false;
         if (visibleTooltip.get(this.document) === this) visibleTooltip.delete(this.document);
         this.document.removeEventListener('keydown', this.onKeyDown);
@@ -142,8 +143,10 @@ export class EditorTooltip {
         const bubble = this.bubble.getBoundingClientRect();
         const width = this.document.documentElement.clientWidth || this.view?.innerWidth || 0;
         const left = anchor.left + (anchor.width - bubble.width) / 2;
-        // The toolbar sits above the native Scene window, which can cover WebView pixels.
         this.bubble.style.left = `${Math.max(VIEWPORT_MARGIN, Math.min(left, width - bubble.width - VIEWPORT_MARGIN))}px`;
         this.bubble.style.top = `${Math.max(VIEWPORT_MARGIN, anchor.top - bubble.height - ANCHOR_GAP)}px`;
+        if (this.host.closest('[data-viewport-tool]')) {
+            this.bubble.dataset['viewportTool'] = this.bubble.style.left + ',' + this.bubble.style.top;
+        }
     };
 }

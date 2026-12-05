@@ -1,0 +1,105 @@
+:host-context(html[data-theme='workbench']) {
+  .components,
+  .component-list,
+  .component-form {
+    gap: var(--space-2);
+  }
+
+  .component,
+  .component-form,
+  .component-form fieldset {
+    margin-inline: 0;
+    padding: var(--space-1) 0 0;
+    border: 0;
+    border-block-start: var(--border-width) solid var(--color-pane-edge);
+    border-radius: 0;
+  }
+
+  h3 {
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .component .actions > button:enabled:not(.primary-action) {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  button:enabled:hover {
+    background: var(--color-control-hover);
+  }
+
+  :is(button, select, input:not([type='checkbox'])) {
+    padding-block: 0;
+  }
+
+  input[type='checkbox'] {
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--color-action);
+  }
+
+  .binding-row {
+    gap: var(--space-1);
+    padding-block: var(--space-1);
+    border-block-start: var(--border-width) solid var(--color-pane-edge);
+  }
+}
+
+:host-context(inspector-panel) {
+  .component-heading {
+    align-items: center;
+  }
+
+  .component-heading h4 {
+    min-inline-size: 0;
+    color: var(--color-text);
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .component .primary-action:enabled {
+    border-color: var(--color-selection-edge);
+    background: var(--color-selected);
+  }
+
+  .component .primary-action:enabled:hover {
+    background: var(--color-selected-hover);
+  }
+}
+
+.component-list, .component-form { container: component-fields / inline-size; }
+.component-form, .component-list, .component-form fieldset { min-inline-size: 0; }
+.component .component-heading h4 { flex: 1 1 6rem; }
+.component .component-heading .fold { width: 100%; text-align: start; }
+.component .component-heading .fold editor-icon { flex: none; }
+.component-body .binding { padding-inline: var(--space-1); }
+.component-form legend { font-weight: var(--font-weight-semibold); padding: var(--space-1); }
+.component-form > .actions:last-child {
+  padding-block-start: var(--space-2);
+  border-block-start: var(--border-width) solid var(--color-pane-edge);
+}
+.component-form > .actions:last-child button:first-child:enabled {
+  background: var(--color-selected);
+  border-color: var(--color-selection-edge);
+}
+.component-form editor-property label {
+  min-width: 0;
+  align-items: center;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.component-form editor-property input[inputmode] {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.component-form editor-property select { text-overflow: ellipsis; }
+.channel-grid { display: grid; gap: var(--space-1); min-inline-size: 0; }
+@container component-fields (min-width: 15rem) {
+  .component-form editor-property label:not(.check) {
+    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+    column-gap: var(--space-2);
+  }
+  .component-form editor-property label small { grid-column: 1 / -1; }
+}

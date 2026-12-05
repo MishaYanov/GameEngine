@@ -1,5 +1,5 @@
 <app-drawer [config]="drawerConfig" icon="object" label="Hierarchy" [maxWidth]="drawerMaxWidth()"
-            preferenceKey="editor.scene-objects" resizeLabel="Resize Hierarchy" type="left">
+            preferenceKey="editor.scene-objects" resizeLabel="Resize Hierarchy" [type]="drawerSide()">
     <editor-pane icon="object" title="Hierarchy">
         <div pane-actions class="hierarchy-header-actions" role="group" aria-label="Create in the scene">
             @if (creationActions().length) {
@@ -24,7 +24,7 @@
                      (dragleave)="dragLeft($event)" (dragover)="dragOver($event, null)" (drop)="dropped($event, null)">
                     <editor-icon name="cube"/>
                     <span [title]="sceneLabel()">{{ sceneLabel() }}</span>
-                    <small>Scene root</small>
+                    <small [title]="'Objects in this scene'">{{ scene().entities.length }} objects</small>
                 </div>
                 <div class="hierarchy-tools">
                     @if (foldersEnabled()) {
@@ -32,21 +32,38 @@
                                (keydown.escape)="$event.stopPropagation(); search.set('')"
                                [value]="search()" aria-label="Search Hierarchy" placeholder="Search Hierarchy" type="search"/>
                     }
-                    <button class="hierarchy-collapse-all" (click)="collapseAll()" [disabled]="!canCollapseAll()"
-                            [title]="search().trim() ? 'Clear search and collapse all branches' : 'Collapse all folders and object branches'"
+                    <select #typeChoice class="type-filter" aria-label="Filter hierarchy by type or state"
+                            [value]="typeFilter()" (change)="typeFilter.set(typeChoice.value)">
+                        <option value="">All types</option>
+                        @for (type of types; track type[0]) {
+                            <option [value]="type[0]">{{ type[1] }}</option>
+                        }
+                    </select>
+                    <button class="saved-filters" type="button" aria-label="Saved filters" title="Save or apply hierarchy filters"
+                            [attr.aria-expanded]="filtersOpen()" (click)="filtersOpen.set(!filtersOpen())">
+                        <editor-icon name="star"/>
+                    </button>
+                    <button class="hierarchy-collapse-all" aria-label="Collapse All" (click)="collapseAll()" [disabled]="!canCollapseAll()"
+                            [title]="filtering() ? 'Clear search and collapse all branches' : 'Collapse all folders and object branches'"
                             type="button">Collapse All
                     </button>
                 </div>
+                @if (filtersOpen()) {
+                    <editor-hierarchy-filters [query]="search()" [type]="typeFilter()" (applied)="applyFilter($event)"/>
+                }
                 @if (rows().length) {
                     <div #tree aria-label="Entities in the active scene" aria-multiselectable="true" class="entity-list"
                          role="tree" tabindex="0"
                          [editorContextMenu]="activeItemMenu" editorContextMenuLabel="Hierarchy actions"
                          [attr.aria-disabled]="disabled()" [attr.aria-activedescendant]="activeId()"
                          (scroll)="scrolled($event)" (keydown)="keydown($event)">
-                        <div class="virtual-space" role="presentation" [style.height.px]="totalHeight()">
+                        <div class="virtual-space" role="presentation" [style.--row-height.px]="rowHeight()" [style.height.px]="totalHeight()">
                             @for (row of renderedRows(); track row.key) {
                                 @let entity = row.item.kind === 'entity' ? row.item.entity : null;
                                 @let folder = row.item.kind === 'folder' ? row.item.folder : null;
+                                @let color = folder ? preferences.colors().get(folder.id) : null;
+                                @let icon = entity ? hierarchyIcon(entity) : 'folder';
+                                @let outside = entity && isolated() && !isolated()!.has(entity.key);
                                 <button type="button" role="treeitem" tabindex="-1" class="entity-button"
                                         [editorContextMenuLabel]="row.item.name + ' actions'"
                                         [editorContextMenu]="itemMenu(row.item)"
@@ -66,35 +83,78 @@
                                         [draggable]="canDrag(row.item)"
                                         [attr.aria-level]="row.level"
                                         [attr.aria-posinset]="row.position"
-                                        [title]="entity ? entity.name + ' · ' + entity.model_path : row.item.name"
+                                        [class.outside-isolation]="outside"
+                                        [title]="row.item.name + (entity?.renderable ? ' · ' + entity?.model_path : '') +
+                                            (color ? ' · ' + color : '') + (outside ? ' · Outside isolation' : '')"
                                         [attr.aria-selected]="entity ? selection().has(entity.key) : null"
                                         [attr.aria-setsize]="row.siblings"
                                         [class.focused]="activeKey() === row.key"
                                         [class.selected]="entity && selection().has(entity.key)"
                                         [style.padding-inline-start.px]="row.indent"
-                                        [style.top.px]="row.index * rowHeight">
+                                        [style.top.px]="row.index * rowHeight()" [class.mesh-hidden]="entity && meshes.hidden().has(entity.key)">
+                                    <span class="branches" aria-hidden="true" [style.width.px]="row.indent - 6"></span>
                                     <span [class.expanded]="row.expanded" [class.has-children]="row.children"
                                           class="disclosure"
-                                          aria-hidden="true" (click)="toggle($event, row)">▸</span>
-                                    <editor-icon [name]="folder ? 'folder' : 'object'"/>
+                                          aria-hidden="true" (click)="toggle($event, row)">@if (row.children) { <editor-icon name="expand"/> }</span>
+                                    <editor-icon [name]="icon" [attr.data-kind]="icon" [style.--tint]="color ? folderColors[color] : null"/>
                                     <span class="entity-name">{{ row.item.name }}</span>
-                                    @if (entity?.linked_prefab) {
-                                        <small aria-hidden="true">Linked Prop</small>
-                                    } @else if (entity?.player_controller) {
-                                        <small aria-hidden="true">Player</small>
-                                    } @else if (entity?.camera) {
-                                        <small aria-hidden="true">Camera</small>
+                                    @if (entity?.renderable && meshes.available()) {
+                                        <span class="mesh-actions" aria-hidden="true">
+                                            @for (picking of [false, true]; track picking) {
+                                                @let restricted = (picking ? meshes.locked() : meshes.hidden()).has(entity!.key);
+                                                <span [class.restricted]="restricted" [class.unavailable]="!meshes.editable()"
+                                                      [title]="meshes.label(entity!.key, picking)"
+                                                      (mousedown)="$event.stopPropagation()" (click)="toggleMesh($event, entity!.key, picking)">
+                                                    <editor-icon [name]="picking ? (restricted ? 'lock' : 'unlock') : (restricted ? 'eyeOff' : 'eye')"/>
+                                                </span>
+                                            }
+                                        </span>
                                     }
                                 </button>
+                                @if (rename(); as edit) {
+                                    @if (entity?.key === edit.key) {
+                                        <input #nameInput class="inline-name" aria-label="Rename object" [value]="edit.name"
+                                               [style.top.px]="row.index * rowHeight()" [style.left.px]="row.indent + 17"
+                                               (keydown)="renameKey($event, nameInput.value)" (blur)="finishRename(nameInput.value)"/>
+                                    }
+                                }
                             }
                         </div>
                     </div>
-                } @else if (search().trim()) {
+                } @else if (filtering()) {
                     <p class="placeholder" role="status">No matching objects or folders.</p>
                 } @else {
                     <p class="placeholder">Empty scene. Use Create Object to add something.</p>
                 }
                 <div class="hierarchy-actions" role="group" aria-label="Organize objects">
+                    <button type="button" aria-label="Previous selection" title="Previous selection"
+                            [disabled]="disabled() || !history.previous()" (click)="navigateSelection('previous')">
+                        <editor-icon name="arrowLeft"/>
+                    </button>
+                    <button type="button" aria-label="Next selection" title="Next selection"
+                            [disabled]="disabled() || !history.next()" (click)="navigateSelection('next')">
+                        <editor-icon name="arrowRight"/>
+                    </button>
+                    @if (isolation?.available()) {
+                        <button type="button" [attr.aria-label]="isolation?.active() ? 'Restore Scene visibility' : 'Isolate selection'"
+                                [title]="isolation?.active() ? 'Restore Scene visibility (/)' : 'Isolate selection and descendants (/)'"
+                                [attr.aria-pressed]="isolation?.active()" [disabled]="disabled() || !isolation?.enabled()"
+                                (click)="isolation?.toggle()">
+                            <editor-icon name="locate"/>
+                        </button>
+                    }
+                    @if (primary(); as entity) {
+                        @if (entity.renderable && meshes.available()) {
+                            @for (picking of [false, true]; track picking) {
+                                @let restricted = (picking ? meshes.locked() : meshes.hidden()).has(entity.key);
+                                <button type="button" [title]="meshes.label(entity.key, picking)"
+                                        [attr.aria-label]="meshes.label(entity.key, picking)" [disabled]="disabled() || !meshes.editable()"
+                                        (click)="toggleMesh($event, entity.key, picking)">
+                                    <editor-icon [name]="picking ? (restricted ? 'lock' : 'unlock') : (restricted ? 'eyeOff' : 'eye')"/>
+                                </button>
+                            }
+                        }
+                    }
                     <button (click)="beginParenting()" [disabled]="disabled() || !primary()" aria-label="Make Child Of…"
                             title="Make Child Of…" type="button">
                         <editor-icon name="link"/>
@@ -128,7 +188,9 @@
                     </p>
                 }
                 @if (primary(); as selected) {
-                    <p class="entity-details" [title]="selected.model_path">{{ selected.model_path }}</p>
+                    @if (selected.renderable) {
+                        <p class="entity-details" [title]="selected.model_path">{{ selected.model_path }}</p>
+                    }
                 }
                 @if (creationStatus(); as message) {
                     <p class="hierarchy-status" role="status">{{ message }}</p>

@@ -59,12 +59,12 @@ export class SceneViewport {
             // Modal backdrops cover the viewport. Ordinary popovers only clip its overlapping pixels.
             this.updateDomOverlays();
             this.document.addEventListener('toggle', this.updateDomOverlays, true);
-            const overlaySelector = 'dialog, [popover], [data-viewport-clip-panel]';
+            const overlaySelector = 'dialog, [popover], [data-viewport-clip-panel], [data-viewport-tool]';
             this.observer = new MutationObserver((records) => {
                 if (
                     records.some(
                         (record) =>
-                            (record.type === 'attributes' && (record.attributeName === 'popover' || record.target instanceof HTMLDialogElement)) ||
+                            (record.type === 'attributes' && (record.attributeName === 'popover' || record.attributeName === 'data-viewport-tool' || record.target instanceof HTMLDialogElement)) ||
                             [...record.addedNodes, ...record.removedNodes].some(
                                 (node) =>
                                     node instanceof Element &&
@@ -78,7 +78,7 @@ export class SceneViewport {
                 subtree: true,
                 childList: true,
                 attributes: true,
-                attributeFilter: ['open', 'popover'],
+                attributeFilter: ['open', 'popover', 'data-viewport-tool'],
             });
         });
         inject(DestroyRef).onDestroy(() => {
@@ -105,7 +105,7 @@ export class SceneViewport {
             }
             return;
         }
-        if (this.popovers().length || this.contextMenu.request()) return;
+        if (this.popovers().some(item => !item.hasAttribute('data-viewport-tool')) || this.contextMenu.request()) return;
         this.viewportInput.emit(input);
         const action = resolveNativeEditorShortcut(input);
         if (action) this.editorActionRequested.emit(action);
@@ -116,8 +116,11 @@ export class SceneViewport {
         const surfaces = this.popoversSupported
             ? Array.from(this.document.querySelectorAll<HTMLElement>(':popover-open'))
             : [];
-        this.popovers.set(surfaces.flatMap(surface => surface.hasAttribute('data-viewport-clip-panels')
-            ? Array.from(surface.querySelectorAll<HTMLElement>('[data-viewport-clip-panel]')) : [surface]));
+        const menus = surfaces.flatMap(surface => surface.hasAttribute('data-viewport-clip-panels')
+            ? Array.from(surface.querySelectorAll<HTMLElement>('[data-viewport-clip-panel]')) : [surface]);
+        const tools = this.document.querySelectorAll<HTMLElement>('[data-viewport-tool]');
+        // A floating tool changes its attribute when dragged, even when its dimensions stay fixed.
+        this.popovers.set([...menus, ...Array.from(tools)]);
     };
 
     protected statusChanged(status: ViewportStatus): void {

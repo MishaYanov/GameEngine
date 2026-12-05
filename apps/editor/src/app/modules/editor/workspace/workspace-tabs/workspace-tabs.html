@@ -6,7 +6,7 @@
                 (click)="selectView(tab.kind)"
                 (focus)="onTabFocus(tab.kind)"
                 (keydown)="onTabKeydown($event, tab.kind)"
-                [attr.aria-controls]="panelId"
+                [attr.aria-controls]="panelId" [attr.aria-label]="tab.label" [title]="tab.label"
                 [attr.aria-selected]="tab.active"
                 [attr.tabindex]="tab.kind === focusableTab() ? 0 : -1"
                 [class.active]="tab.active"

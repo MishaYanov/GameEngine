@@ -14,9 +14,52 @@
 }
 
 .component-add {
+  display: grid;
+  gap: var(--space-2);
   padding-block-end: var(--space-2);
   border-block-end: var(--border-width) solid var(--color-border-strong);
 }
+.component-body:not([hidden]) {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  padding: var(--space-1);
+}
+.component .component-heading {
+  align-items: center;
+  gap: var(--space-1);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+}
+.component-heading h4 { margin-right: auto; min-width: 0; }
+.component .component-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 24px;
+  min-height: max(24px, var(--layout-control-height));
+  padding: var(--space-1);
+  background: transparent;
+  border: none;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.component .component-heading button:hover:enabled { background: var(--color-control-hover); }
+.component .component-heading button:disabled { color: var(--color-text-disabled); }
+.component-heading .fold[aria-expanded='true'] editor-icon { transform: rotate(90deg); }
+.favorite[aria-pressed='true'] editor-icon { color: var(--color-warning); }
+.component-heading button.component-state::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.component-heading button.component-state[aria-checked='true']::before {
+  background: var(--color-success);
+  border-color: var(--color-success);
+}
+.component { scroll-margin-top: 5rem; }
 h3,
 h4,
 p {
@@ -138,73 +181,11 @@ fieldset {
 	color: var(--color-danger);
 }
 
-:host-context(html[data-theme='workbench']) {
-  .components,
-  .component-list,
-  .component-form {
-    gap: var(--space-2);
-  }
-
-  .component,
-  .component-form,
-  .component-form fieldset {
-    margin-inline: 0;
-    padding: var(--space-1) 0 0;
-    border: 0;
-    border-block-start: var(--border-width) solid var(--color-pane-edge);
-    border-radius: 0;
-  }
-
-  h3 {
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .component .actions > button:enabled:not(.primary-action) {
-    border-color: transparent;
-    background: transparent;
-  }
-
-  button:enabled:hover {
-    background: var(--color-control-hover);
-  }
-
-  :is(button, select, input:not([type='checkbox'])) {
-    padding-block: 0;
-  }
-
-  input[type='checkbox'] {
-    min-height: 0;
-    padding: 0;
-    margin: 0;
-    accent-color: var(--color-action);
-  }
-
-  .binding-row {
-    gap: var(--space-1);
-    padding-block: var(--space-1);
-    border-block-start: var(--border-width) solid var(--color-pane-edge);
-  }
-}
-
-:host-context(inspector-panel) {
-  .component-heading {
-    align-items: center;
-  }
-
-  .component-heading h4 {
-    min-inline-size: 0;
-    color: var(--color-text);
-    font-weight: var(--font-weight-semibold);
-    overflow-wrap: anywhere;
-  }
-
-  .component .primary-action:enabled {
-    border-color: var(--color-selection-edge);
-    background: var(--color-selected);
-  }
-
-  .component .primary-action:enabled:hover {
-    background: var(--color-selected-hover);
-  }
+.component-add > button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  font-weight: var(--font-weight-semibold);
 }

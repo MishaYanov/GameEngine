@@ -18,4 +18,13 @@
   }
 
   @include tokens.registered-themes;
+
+  :root[data-density='comfortable'] {
+    --layout-toolbar-height: 42px;
+    --layout-pane-header-height: 36px;
+    --layout-statusbar-height: 28px;
+    --layout-tree-row-height: 30px;
+    --layout-control-height: 32px;
+    --layout-subject-gap: 8px;
+  }
 }

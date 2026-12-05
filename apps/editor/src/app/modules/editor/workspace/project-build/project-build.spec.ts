@@ -169,6 +169,19 @@ describe('ProjectBuild', () => {
         expect(fixture.componentInstance.exportFailure()).toBeNull();
     });
 
+    it('keeps the footer quiet until the Project command has export feedback', async () => {
+        const {fixture, root, finishBuild} = await createBuild();
+        fixture.componentRef.setInput('showTrigger', false);
+        await fixture.whenStable();
+        expect(root.querySelector('.export-status')).toBeNull();
+        expect(root.textContent).not.toContain('Export Game');
+        finishBuild.mockRejectedValueOnce(new Error('Compiler failed'));
+        await fixture.componentInstance.exportProject();
+        await fixture.whenStable();
+        expect(root.querySelector('.export-status')?.textContent).toContain('Export failed');
+        expect(root.querySelector('[popover] [role=alert]')?.textContent).toContain('Compiler failed');
+    });
+
     it('rechecks dirty state after destination selection', async () => {
         const {fixture, root, current, chooseDestination, prepareBuild, exportButton} = await createBuild();
         let choose!: (path: string | null) => void;

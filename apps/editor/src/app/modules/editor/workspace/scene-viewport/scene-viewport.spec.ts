@@ -165,13 +165,21 @@ describe('Scene viewport', () => {
                 button: null, delta: null, modifiers: {shift: false, control: false, alt: false, super_key: false},
             });
             expect(hide).toHaveBeenCalledOnce();
+            const pointer = () => directive.engineViewportInput.emit({
+                kind: 'pointer_down', code: null, repeat: false, position: [50, 50], extent: [640, 480],
+                button: 'left', delta: null, modifiers: {shift: false, control: false, alt: false, super_key: false},
+            });
+            pointer();
             expect(input).not.toHaveBeenCalled();
 
             open = false;
+            popover.setAttribute('data-viewport-tool', 'cube');
             popover.dispatchEvent(new Event('toggle'));
             fixture.detectChanges();
             expect(directive.engineViewport()).toBe(true);
-            expect(directive.engineViewportPopovers()).toEqual([]);
+            expect(directive.engineViewportPopovers()).toEqual([popover]);
+            pointer();
+            expect(input).toHaveBeenCalledOnce();
         } finally {
             popover.remove();
             querySpy.mockRestore();

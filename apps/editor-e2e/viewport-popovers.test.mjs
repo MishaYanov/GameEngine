@@ -20,17 +20,107 @@ async function native(pid, action, ...coordinates) {
     return JSON.parse(stdout);
 }
 
-async function waitForRegion(pid, points, clipped) {
+async function waitForRegion(pid, points, visible) {
     const deadline = Date.now() + 5000;
     let info;
     do {
         info = await native(pid, 'region-info', ...points);
-        if (info.clip.clipped === clipped) return info;
+        if (info.clip.points_visible[0] === visible && info.clip.points_visible[1]) return info;
         await delay(100);
     } while (Date.now() < deadline);
-    assert.equal(info.clip.clipped, clipped, 'the Win32 child receives its new clipping region');
+    assert.deepEqual(info.clip.points_visible, [visible, true], 'the Win32 child receives its new clipping region');
     return info;
 }
+
+async function gesture(view, selector, dx = 0, dy = 0) {
+    // The centre of a projected cube tile is inside its parallelogram, including oblique faces.
+    const point = await view.waitFor(`(() => {
+        const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
+        return r?.width && {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    })()`, selector);
+    const end = {x: point.x + dx, y: point.y + dy};
+    await view.send('Input.dispatchMouseEvent', {type: 'mouseMoved', ...point});
+    await view.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...point,
+    });
+    if (dx || dy) await view.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', button: 'left', buttons: 1, ...end,
+    });
+    await view.send('Input.dispatchMouseEvent', {type: 'mouseReleased', button: 'left', clickCount: 1, ...end});
+}
+
+test('Floating Scene tools clip only their footprints, steer the native camera and restore placement', {
+    skip: !desktop, timeout: 100_000,
+}, () => withEditor('viewport-tools', async ({pid, view, root}) => {
+    await view.resize(1440, 900);
+    await view.fill('#project-name', 'Viewport verification');
+    await view.fill('#destination', root);
+    await view.click('app-project-setup button[type="submit"]');
+    await view.waitFor(status + '.then(s => s.visible && s.draw_calls > 0)', 'Vulkan rendering');
+    const cube = 'editor-tool-palette[group="cube"][data-viewport-tool]';
+    const panel = `document.querySelector('${cube}')`;
+    const camera = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state")';
+    await view.waitFor(panel + '?.querySelector(".grip") != null', 'floating cube');
+    const {width, height} = await native(pid, 'info');
+    const position = `(() => {
+        const s = document.querySelector('scene-viewport .surface').getBoundingClientRect();
+        const r = ${panel}?.getBoundingClientRect();
+        return r && [Math.round((r.x + r.width / 2 - s.x) * ${width} / s.width),
+            Math.round((r.y + r.height / 2 - s.y) * ${height} / s.height)];
+    })()`;
+    const original = await view.evaluate(position);
+    const outside = [Math.floor(width / 2), height - 20];
+    await waitForRegion(pid, [...original, ...outside], false);
+    await view.capture(join(root, 'viewport-tools.png'));
+    for (const vector of [[0, 0, 1], [1, 0, 1], [1, 1, 1]]) {
+        await gesture(view, cube + ' g[data-axis="2"] [data-direction="' + vector + '"]');
+        const unit = vector.map(v => v / Math.hypot(...vector));
+        await view.waitFor(camera + `.then(s => {
+            const d = s.camera_position.map((v, i) => v - s.camera_target[i]);
+            return s.settings.projection === 'orthographic' &&
+                d.every((v, i) => Math.abs(v / Math.hypot(...d) - ${JSON.stringify(unit)}[i]) < .001);
+        })`, 'align to ' + vector);
+    }
+    const before = await view.invoke('editor_viewport_editor_state');
+    await gesture(view, cube + ' .cube', -45, 15);
+    await view.waitFor(camera + '.then(s => Math.abs(s.camera_position[0] - ' +
+        before.camera_position[0] + ') > .001)', 'cube orbit');
+    assert.deepEqual((await view.invoke('editor_viewport_editor_state')).camera_target, before.camera_target);
+
+    await gesture(view, cube + ' .grip', -50, 175);
+    const moved = await view.waitFor(position + `?.[1] > ${original[1]} + 80 && ${position}`, 'moved cube');
+    await waitForRegion(pid, [...moved, ...original], false);
+    await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_layout_preferences_load").then(p => ' +
+        'JSON.stringify(p).includes("editor.viewport-tools"))', 'saved placement');
+    await view.evaluate('location.reload(); true');
+    await view.waitFor(position + `?.[1] === ${moved[1]}`, 'restored cube');
+    await waitForRegion(pid, [...moved, ...original], false);
+    await view.evaluate(panel + '.querySelector(".grip").focus(); true');
+    await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13, text: '\r'});
+    await view.waitFor('!' + panel + ' && !!document.querySelector("editor-view-axes")', 'keyboard docking');
+    await view.click('button[aria-controls="scene-viewport-options"]');
+    await view.evaluate(`(() => {
+        const mode = [...document.querySelectorAll('.palette-settings label')]
+            .find(label => label.textContent.includes('Orientation cube')).querySelector('select');
+        mode.value = 'hide';
+        mode.dispatchEvent(new Event('change', {bubbles: true}));
+        return true;
+    })()`);
+    await view.waitFor('!document.querySelector("editor-view-axes").getClientRects().length', 'hidden cube');
+    await view.click('.palette-settings button', {label: 'Reset tools'});
+    await view.click('button[aria-controls="scene-viewport-options"]');
+    await view.waitFor(position + `?.[1] === ${original[1]}`, 'reset cube');
+    await waitForRegion(pid, [...original, ...outside], false);
+    await view.evaluate(`(() => {
+        const bridge = window.__TAURI_INTERNALS__;
+        const handler = bridge.transformCallback(event => {
+            if (event.payload.kind === 'pointer_down') window.nativePress = event.payload.button;
+        });
+        return bridge.invoke('plugin:event|listen', {event: 'editor://viewport-input', target: {kind: 'Any'}, handler});
+    })()`);
+    await native(pid, 'click', ...outside);
+    await view.waitFor('window.nativePress === "left"', 'native scene input outside the tools');
+}, {openSample: false}));
 
 test('Dropdowns keep the native scene visible and preserve modal and click behavior', {
     skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
@@ -44,7 +134,7 @@ test('Dropdowns keep the native scene visible and preserve modal and click behav
     await view.evaluate('(() => {' +
         ' const surface = document.querySelector("scene-viewport .surface").getBoundingClientRect();' +
         ' const menu = document.querySelector("#editor-game-menu");' +
-        ' menu.style.left = (surface.left + 16) + "px"; menu.style.top = (surface.top + 16) + "px";' +
+        ' menu.style.left = (surface.left + 16) + "px"; menu.style.top = (surface.top + 160) + "px";' +
         ' return true; })()');
     await view.click(gameMenu);
     await view.waitFor('!!document.querySelector("#editor-game-menu:popover-open")', 'Game dropdown');
@@ -59,14 +149,14 @@ test('Dropdowns keep the native scene visible and preserve modal and click behav
     const outsideX = width - 12;
     const outsideY = height - 12;
     const points = [insideX, insideY, outsideX, outsideY];
-    const info = await waitForRegion(pid, points, true);
+    const info = await waitForRegion(pid, points, false);
     assert.equal(info.viewport_visible, true);
     assert.deepEqual(info.clip.points_visible, [false, true]);
     assert.equal((await view.invoke('editor_viewport_status')).visible, true);
 
     await native(pid, 'click', outsideX, outsideY);
     await view.waitFor('!document.querySelector("#editor-game-menu:popover-open")', 'native outside click dismisses the menu');
-    assert.deepEqual((await waitForRegion(pid, points, false)).clip.points_visible, [true, true]);
+    assert.deepEqual((await waitForRegion(pid, points, true)).clip.points_visible, [true, true]);
     assert.deepEqual((await view.invoke('editor_snapshot')).selection, before.selection);
 
     await view.click(gameMenu);
@@ -74,7 +164,7 @@ test('Dropdowns keep the native scene visible and preserve modal and click behav
     await view.waitFor(status + '.then(s => !s.visible && !!document.querySelector("dialog:modal"))', 'modal suppresses the viewport');
     await view.key('Escape', {code: 'Escape', windowsVirtualKeyCode: 27});
     await view.waitFor(status + '.then(s => s.visible && !document.querySelector("dialog:modal"))', 'modal close restores the viewport');
-    assert.deepEqual((await waitForRegion(pid, points, false)).clip.points_visible, [true, true]);
+    assert.deepEqual((await waitForRegion(pid, points, true)).clip.points_visible, [true, true]);
 
     await view.click('button.objects-trigger');
     await view.waitFor(status + '.then(s => s.visible && !!document.querySelector(".menu-layer:popover-open .menu-panel"))',
@@ -88,7 +178,7 @@ test('Dropdowns keep the native scene visible and preserve modal and click behav
     await view.waitFor('!!document.querySelector(' + JSON.stringify(select + ':open') + ')',
         'the native Projection select is open');
     assert.equal((await view.invoke('editor_viewport_status')).visible, true);
-    assert.equal((await native(pid, 'region-info', ...points)).clip.clipped, false);
+    assert.equal((await native(pid, 'info')).viewport_visible, true);
     await view.key('Escape', {code: 'Escape', windowsVirtualKeyCode: 27});
 }));
 

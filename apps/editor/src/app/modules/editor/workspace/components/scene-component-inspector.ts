@@ -2,7 +2,7 @@ import {AnimationWorkspaceService} from '../animation/animation-workspace.servic
 import type {AnimationPaneRequest} from '../animation/animation-pane-request';
 import type {InspectorSubject} from '../inspector-panel/inspector-subject';
 import {checkedComponentChange, sceneComponentCommand} from './component-actions';
-import {Component, computed, effect, inject, input, signal, viewChild} from '@angular/core';
+import {Component, computed, effect, inject, input, model, signal, viewChild} from '@angular/core';
 import type {AudioAuditionScope} from '../../../../core/editor/audio-source.models';
 import type {Collider, SceneEntity} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
@@ -24,6 +24,8 @@ import {MaterialGraphDialog} from '../material-graph/material-graph-dialog';
 	imports: [ComponentEditor, AnimatorInspector, ControlGraphInspector, MaterialGraphDialog],
 	template: `<editor-component-editor
 		[components]="basicComponents()"
+        [query]="query()"
+        [(favoriteKinds)]="favoriteKinds"
 		[types]="types()"
         [attachmentCount]="entity()?.component_views?.length ?? null"
         [specialistAttachments]="specialistAttachments()"
@@ -114,6 +116,8 @@ import {MaterialGraphDialog} from '../material-graph/material-graph-dialog';
 })
 export class SceneComponentInspector {
 	readonly entity = input<SceneEntity | null>(null);
+    readonly query = input('');
+    readonly favoriteKinds = model<readonly string[]>([]);
 	readonly editable = input(false);
     readonly subject = input<InspectorSubject | null>(null);
     private readonly componentWorkspace = inject(ComponentWorkspaceSession, {optional: true});
@@ -302,6 +306,10 @@ export class SceneComponentInspector {
         if (!this.available() || !this.specialistAttachments().some(choice => choice.id === kind && !choice.unavailableReason)) return;
         if (kind === 'animator') this.animatorInspector()?.focusAttachment();
         else this.controlsInspector()?.focusAttachment();
+    }
+
+    expand(componentId: string): void {
+        this.componentEditor()?.expand(componentId);
     }
 
     revealReference(componentId: string, field: string): boolean {

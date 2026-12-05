@@ -1,3 +1,10 @@
+import {EditorComponentService} from '../../../../shared/services/editor-component.service';
+import {SceneIsolationStatus} from '../scene-entities-panel/scene-isolation-status';
+import {ToolPalette} from './tool-palette';
+import {ViewportPalettes} from './viewport-palettes';
+import {groups} from './palette-layout';
+import {directions} from './view-cube';
+import {ViewAxes} from './view-axes';
 import {Component, computed, inject, input, output, signal} from '@angular/core';
 import {EDITOR_ACTIONS, VIEWPORT_TOOL_ACTION_IDS} from '../../../../core/editor/editor-actions';
 import {editorShortcutHelp, editorShortcutLabel, NATIVE_SCENE_NAVIGATION} from '../../../../core/editor/editor-keymap';
@@ -24,7 +31,8 @@ const TOOL_ICONS = {
 
 @Component({
     selector: 'editor-viewport-toolbar',
-    imports: [EditorIcon, EditorTooltip],
+    imports: [EditorIcon, EditorTooltip, ViewAxes, ToolPalette, SceneIsolationStatus],
+    providers: [EditorComponentService, ViewportPalettes],
     templateUrl: './viewport-toolbar.html',
     styleUrl: './viewport-toolbar.scss',
 })
@@ -32,11 +40,15 @@ export class ViewportToolbar {
     readonly opening = input(false);
     readonly maximized = input(false);
     readonly neighborPreviewAvailable = input(false);
+    readonly measurementStatus = input<string | null>(null);
     readonly maximizeRequested = output<void>();
     protected readonly viewport = inject(ViewportEditorService);
     protected readonly editor = inject(EditorService);
     private readonly editing = inject(SceneEditingService);
     protected readonly settings = this.viewport.settings;
+    protected readonly palettes = inject(ViewportPalettes);
+    protected readonly groups = groups;
+    protected readonly diagonals = directions.filter(item => !item.face);
     protected readonly help = signal(false);
     protected readonly optionsOpen = signal(false);
     protected readonly shadingLabel = computed(() => {
@@ -123,7 +135,9 @@ export class ViewportToolbar {
     }
 
     protected orient(value: string): void {
-        if (this.views.some(view => view.value === value)) this.dispatch({
+        const diagonal = this.diagonals.find(item => item.key === value);
+        if (diagonal) this.dispatch(diagonal.action);
+        else if (this.views.some(view => view.value === value)) this.dispatch({
             type: 'orient',
             orientation: value as ViewportOrientation
         });
@@ -143,6 +157,19 @@ export class ViewportToolbar {
             if (this.dispatch({type: 'set_move_snap', translation})) return;
         }
         input.value = String(this.settings().move_snap);
+    }
+
+    protected activeIncrement(input: HTMLInputElement): void {
+        const settings = this.settings();
+        const rotate = settings.tool === 'rotate';
+        const value = input.valueAsNumber;
+        if (Number.isFinite(value) && value >= 0.0001 && this.dispatch({
+            type: 'set_snap_increments',
+            translation: settings.move_snap,
+            rotation_degrees: rotate ? value : settings.rotation_snap_degrees,
+            scale: rotate ? settings.scale_snap : value,
+        })) return;
+        input.value = String(rotate ? settings.rotation_snap_degrees : settings.scale_snap);
     }
 
     protected snapIncrements(rotate: HTMLInputElement, scale: HTMLInputElement): void {

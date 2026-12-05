@@ -25,10 +25,10 @@ const WORKSPACE_TABS: readonly WorkspaceTabDefinition[] = [
     {kind: 'world-map', label: 'World', icon: 'grid'},
     {kind: 'ui-workspace', label: 'UI', icon: 'layers'},
     {kind: 'prop-workspace', label: 'Prop', icon: 'object'},
-    {kind: 'animation-workspace', label: 'Animation', icon: 'graph'},
+    {kind: 'animation-workspace', label: 'Animation', icon: 'animation'},
     {kind: 'animation-controller', label: 'Animator', icon: 'graph'},
-    {kind: 'controls-graph', label: 'Controls Graph', icon: 'graph'},
-    {kind: 'audio-workspace', label: 'Audio', icon: 'play'},
+    {kind: 'controls-graph', label: 'Controls Graph', icon: 'player'},
+    {kind: 'audio-workspace', label: 'Audio', icon: 'audio'},
     {kind: 'behavior-workspace', label: 'Behavior', icon: 'script'},
 ];
 

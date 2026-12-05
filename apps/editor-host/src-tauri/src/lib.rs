@@ -10,6 +10,7 @@ mod commands;
 mod editor;
 mod layout_preferences;
 mod mcp_access;
+mod panel_windows;
 mod project_location;
 mod release_resources;
 mod state;
@@ -44,6 +45,7 @@ pub fn run() {
 		.manage(EditorState::default())
 		.on_page_load(|webview, payload| {
 			if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Started) {
+				panel_windows::close_all(webview.app_handle());
 				let state = webview.state::<EditorState>();
 				state.agent_sessions.invalidate();
 				state.mcp_access.invalidate();
@@ -51,12 +53,11 @@ pub fn run() {
 			}
 		})
 		.setup(|app| {
-			let parent = app
-				.get_webview_window("main")
-				.ok_or("Missing main editor window")?;
+			let parent = panel_windows::create_main(app)?;
 			let viewport = std::sync::Arc::clone(&app.state::<EditorState>().viewport);
 			let window = parent.clone();
 			parent.on_window_event(move |event| match event {
+				tauri::WindowEvent::Destroyed => panel_windows::close_all(window.app_handle()),
 				tauri::WindowEvent::CloseRequested { api, .. } => {
 					api.prevent_close();
 					commands::project::request_window_close(window.clone());
@@ -73,7 +74,7 @@ pub fn run() {
 			});
 			Ok(())
 		})
-		.invoke_handler(tauri::generate_handler![
+		.invoke_handler(panel_windows::main_only(tauri::generate_handler![
 			engine_status,
 			editor_agent_context,
 			editor_agent_find_targets,
@@ -169,6 +170,8 @@ pub fn run() {
 			editor_save,
 			editor_reload,
 			editor_assets,
+			editor_asset_thumbnail,
+			editor_close_detached_panel,
 			editor_import_model,
 			editor_choose_external_glb,
 			editor_choose_external_wav,
@@ -244,7 +247,7 @@ pub fn run() {
 			editor_viewport_action,
 			editor_open_scene_menu,
 			editor_play_from_here,
-		])
+		]))
 		.run(tauri::generate_context!())
 		.expect("error while running Game Engine editor");
 	engine_logger::info!("Editor stopped");

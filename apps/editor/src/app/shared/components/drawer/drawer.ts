@@ -1,3 +1,4 @@
+import {DrawerLayout} from './drawer-layout';
 import {
 	afterNextRender,
 	Component,
@@ -8,6 +9,7 @@ import {
 	Injector,
 	input,
 	model,
+	OnInit,
 	signal,
 } from '@angular/core';
 import {BuilderConfig} from '../../builder/models/builder-config.model';
@@ -40,7 +42,7 @@ export type DrawerType = 'left' | 'right' | 'bottom' | 'top';
 		'[style.--drawer-max-height]': 'settings().maxHeight',
 	},
 })
-export class Drawer {
+export class Drawer implements OnInit {
 	readonly type = input<DrawerType>('left');
 	readonly preferenceKey = input<string>();
 	readonly label = input('Drawer');
@@ -64,6 +66,8 @@ export class Drawer {
 	protected readonly size = signal(0);
 	protected readonly minimum = signal(0);
 	protected readonly maximum = signal(0);
+	private readonly layout = inject(DrawerLayout, {optional: true});
+	private readonly destroyRef = inject(DestroyRef);
 	private readonly injector = inject(Injector);
 	private readonly behavior = inject(EditorComponentService);
 	readonly configReady = this.behavior.initialized;
@@ -77,7 +81,7 @@ export class Drawer {
 			DEFAULT_DRAWER_SETTINGS,
 			drawerSettings,
 		);
-		const destroyRef = inject(DestroyRef);
+		const destroyRef = this.destroyRef;
 		afterNextRender(() => {
 			this.measure();
 			if (typeof ResizeObserver === 'undefined') return;
@@ -87,6 +91,10 @@ export class Drawer {
 			if (parent) observer.observe(parent);
 			destroyRef.onDestroy(() => observer.disconnect());
 		});
+	}
+
+	ngOnInit(): void {
+		if (this.layout) this.destroyRef.onDestroy(this.layout.register(this));
 	}
 
 	toggleCollapsed(): void {

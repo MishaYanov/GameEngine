@@ -1,3 +1,5 @@
+import {signal} from '@angular/core';
+import {InspectorClipboard} from './inspector-clipboard';
 import {TestBed} from '@angular/core/testing';
 import {type ComponentEditIntent, ComponentEditor} from './component-editor';
 import {
@@ -6,6 +8,7 @@ import {
     validComponentRecord,
 } from '../../../../core/editor/editor-components';
 import {DEFAULT_PARTICLE_EMITTER} from '../../../../core/editor/particle-emitter.models';
+import {EditorService} from '../../../../core/editor/editor.service';
 
 const interactable: ComponentTypeDescriptor = {
     type_id: 'engine.interactable', kind: 'interactable', label: 'Interactable',
@@ -15,6 +18,30 @@ const nativeBehavior: ComponentTypeDescriptor = {
     type_id: 'engine.native_behavior', kind: 'native_behavior', label: 'Native Behavior',
     description: 'Built-in behavior.', max_per_object: 8,
 };
+
+it('filters closed property names, folds components and orders favorite types first', async () => {
+    const fixture = TestBed.createComponent(ComponentEditor);
+    const host: HTMLElement = fixture.nativeElement;
+    const components: ComponentRecord[] = [
+        {id: 'lamp', schema_version: 1, enabled: true, data: {kind: 'light', settings: {
+            kind: 'point', color: [1, 1, 1], intensity: 1, range: 12,
+        }}},
+        {id: 'mesh', schema_version: 1, enabled: true, data: {kind: 'mesh_renderer', model_path: 'hall.glb'}},
+    ];
+    fixture.componentRef.setInput('components', components);
+    fixture.componentRef.setInput('query', 'model path');
+    await fixture.whenStable();
+    expect(host.querySelectorAll('article')).toHaveLength(1);
+    host.querySelector<HTMLButtonElement>('.favorite')!.click();
+    host.querySelector<HTMLButtonElement>('.fold')!.click();
+    fixture.componentRef.setInput('query', '');
+    await fixture.whenStable();
+    expect(host.querySelector('article')?.dataset['referenceComponent']).toBe('mesh');
+    expect(host.querySelector<HTMLElement>('.component-body')?.hidden).toBe(true);
+    fixture.componentInstance.expand('mesh');
+    await fixture.whenStable();
+    expect(host.querySelector<HTMLElement>('.component-body')?.hidden).toBe(false);
+});
 
 describe('Interactable Inspector', () => {
     async function setup() {
@@ -41,6 +68,99 @@ describe('Interactable Inspector', () => {
         return {fixture, host, intents, button, field, set};
     }
 
+    it('reviews a pasted component before replacing the destination and retains its identity and enabled state', async () => {
+        const panel = await setup();
+        const source: ComponentRecord = {id: 'source', schema_version: 1, enabled: true,
+            data: {kind: 'interactable', settings: {action: 'inspect', reach: 1.25}}};
+        const target: ComponentRecord = {id: 'target', schema_version: 1, enabled: false,
+            data: {kind: 'interactable', settings: {action: 'interact', reach: 1}}};
+        panel.fixture.componentRef.setInput('components', [source]);
+        await panel.fixture.whenStable();
+        expect(panel.button('Paste values…').disabled).toBe(true);
+        panel.button('Copy values').click();
+        panel.fixture.componentRef.setInput('contextKey', 'main:door');
+        panel.fixture.componentRef.setInput('ownerKey', 'door');
+        panel.fixture.componentRef.setInput('components', [target]);
+        await panel.fixture.whenStable();
+        panel.button('Paste values…').click();
+        await panel.fixture.whenStable();
+        expect(panel.field('Reach').value).toBe('1.25');
+        expect(panel.fixture.componentInstance.draftDirty()).toBe(true);
+        expect(panel.intents).toEqual([]);
+        panel.button('Apply Component').click();
+        expect(panel.intents).toEqual([{kind: 'replace', expected: JSON.stringify(target),
+            component: {...target, data: source.data}}]);
+    });
+
+    it('marks modified fields, restores defaults and validates pasted drafts before Apply', async () => {
+        const panel = await setup();
+        panel.button('Add Component').click();
+        await panel.fixture.whenStable();
+        const row = panel.field('Reach').closest('editor-property')!;
+        await panel.set('Reach', '1.00');
+        expect(row.classList.contains('modified')).toBe(false);
+        await panel.set('Reach', '3.5');
+        expect(row.classList.contains('modified')).toBe(true);
+        row.querySelector<HTMLButtonElement>('.more')!.click();
+        await panel.fixture.whenStable();
+        panel.button('Copy value').click();
+        row.querySelector<HTMLButtonElement>('.reset')!.click();
+        await panel.fixture.whenStable();
+        expect(panel.field('Reach').value).toBe('1');
+        expect(document.activeElement).toBe(panel.field('Reach'));
+        expect(panel.button('Apply Component').disabled).toBe(false);
+        expect(row.querySelector('.reset')).toBeNull();
+        panel.button('Paste value').click();
+        await panel.fixture.whenStable();
+        expect(panel.field('Reach').value).toBe('3.5');
+        expect(panel.button('Apply Component').disabled).toBe(true);
+        expect(panel.intents).toEqual([]);
+    });
+
+    it('keeps scene references out of other documents and rejects unrelated component types', () => {
+        const workspaceGeneration = signal(1);
+        const snapshot = signal({active_scene_id: 'first'});
+        TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {workspaceGeneration, snapshot}}]});
+        const clipboard = TestBed.inject(InspectorClipboard);
+        const source: ComponentRecord = {id: 'source', schema_version: 1, enabled: true,
+            data: {kind: 'interactable', settings: {action: 'inspect', reach: 1.25}}};
+        clipboard.copy(source);
+        expect(clipboard.compatible(source)).toEqual(source);
+        expect(clipboard.compatible({...source, data: {kind: 'mesh_renderer', model_path: 'hall.glb'}})).toBeNull();
+        snapshot.set({active_scene_id: 'other'});
+        expect(clipboard.compatible(source)).toBeNull();
+        clipboard.copyProperty('interactable.reach', '2');
+        workspaceGeneration.update(value => value + 1);
+        expect(clipboard.property()).toBeNull();
+    });
+
+    it('filters the Add Component menu by keyboard, restores focus on Escape and opens the selected draft on Enter', async () => {
+        const panel = await setup();
+        panel.fixture.componentRef.setInput('types', [interactable, nativeBehavior]);
+        await panel.fixture.whenStable();
+        const add = panel.button('Add Component');
+        const key = (input: HTMLInputElement, key: string) =>
+            input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+        add.click();
+        await panel.fixture.whenStable();
+        key(panel.host.querySelector('input[role="combobox"]')!, 'Escape');
+        await panel.fixture.whenStable();
+        expect(document.activeElement).toBe(add);
+        expect(add.getAttribute('aria-expanded')).toBe('false');
+        add.click();
+        await panel.fixture.whenStable();
+        const input = panel.host.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+        input.value = 'interact';
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        await panel.fixture.whenStable();
+        expect(panel.host.querySelectorAll('[role="option"]')).toHaveLength(1);
+        key(input, 'ArrowDown');
+        key(input, 'Enter');
+        await panel.fixture.whenStable();
+        expect(panel.field('Reach').value).toBe('1');
+        expect(panel.intents).toEqual([]);
+    });
+
     it('chooses Animator from the shared picker and explains an unavailable Controls Graph', async () => {
         const panel = await setup();
         const chosen: string[] = [];
@@ -49,7 +169,9 @@ describe('Interactable Inspector', () => {
             {id: 'animator'}, {id: 'controls_graph', unavailableReason: 'Attach a Player Controller first.'},
         ]);
         await panel.fixture.whenStable();
-        panel.host.querySelector<HTMLInputElement>('input[role="combobox"]')!.click();
+        panel.button('Add Component').click();
+        await panel.fixture.whenStable();
+        expect(document.activeElement).toBe(panel.host.querySelector('input[role="combobox"]'));
         await panel.fixture.whenStable();
         const options = Array.from(panel.host.querySelectorAll<HTMLElement>('[role="option"]'));
         const controls = options.find(option => option.textContent?.includes('Controls Graph'))!;
@@ -57,7 +179,6 @@ describe('Interactable Inspector', () => {
         expect(controls.getAttribute('aria-disabled')).toBe('true');
         options.find(option => option.textContent?.includes('Animator'))!.click();
         await panel.fixture.whenStable();
-        panel.button('Add Component').click();
         expect(chosen).toEqual(['animator']);
         expect(panel.intents).toEqual([]);
     });

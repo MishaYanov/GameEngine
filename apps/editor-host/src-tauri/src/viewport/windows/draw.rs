@@ -158,6 +158,7 @@ impl Worker {
 					// Play can transition independently of the scene that owns the selection.
 					let marked_entities = if editor_shading.is_some()
 						&& settings.show_vertices
+						&& !settings.hide_overlays
 						&& session
 							.play_scene_id()
 							.is_none_or(|id| id == session.active_scene_id())
@@ -638,11 +639,16 @@ impl Worker {
 			)?
 		};
 		let edit_region_visible = editor_shading.is_some()
+			&& !self.interaction.isolating()
 			&& gpu
 				.edit_regions
 				.as_ref()
 				.is_some_and(|preview| preview.matches(generation, scene_id.as_ref()));
-		if let Some(preview) = gpu.edit_regions.as_ref().filter(|_| edit_region_visible) {
+		if let Some(preview) = gpu
+			.edit_regions
+			.as_ref()
+			.filter(|_| edit_region_visible && !self.interaction.settings.hide_overlays)
+		{
 			preview.append_boundaries(&mut visuals, self.interaction.camera.pivot.y);
 		}
 		gpu.renderer.set_editor_visuals(&visuals)?;
@@ -652,7 +658,10 @@ impl Worker {
 			gpu.scene.sky_settings(),
 			gpu.scene.environment(),
 		)?;
-		let visibility = RenderVisibility::from_camera(&gpu.renderer, &uniform, editor_shading)?;
+		let mut visibility = RenderVisibility::from_camera(&gpu.renderer, &uniform, editor_shading)?;
+		if editor_shading.is_some() {
+			visibility.excluded_meshes = self.interaction.hidden_meshes();
+		}
 		ParticleDraw::prepare(
 			&mut gpu.particle_draw,
 			&gpu.renderer,
@@ -701,6 +710,8 @@ impl Worker {
 				[0.0; 3],
 			)?
 		};
+		// Neighbor regions may reuse an entity key from the editable scene.
+		visibility.excluded_meshes = None;
 		if let Some(preview) = gpu.edit_regions.as_ref().filter(|_| edit_region_visible) {
 			for neighbor in preview.scenes() {
 				if let Ok((nearby_objects, _)) =

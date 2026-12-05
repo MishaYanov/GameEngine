@@ -993,7 +993,7 @@ describe('Workspace live editing flow', () => {
         await fixture.whenStable();
         openWithKeyboard();
         expect(menu.request()?.returnFocus).toBe(panel);
-        expect(find('project.build')).toMatchObject({disabled: true, label: 'Build Game… (save changes first)'});
+        expect(find('project.build')).toMatchObject({disabled: true, label: 'Export Game… (save changes first)'});
         expect(find('document.save-all').disabled).toBe(false);
         menu.execute(find('document.save-all'));
         await vi.waitFor(() => expect(editor.dirty()).toBe(false));
@@ -1005,7 +1005,7 @@ describe('Workspace live editing flow', () => {
         await fixture.whenStable();
 
         openWithKeyboard();
-        expect(find('project.build')).toMatchObject({disabled: true, label: 'Build Game… (stop Play first)'});
+        expect(find('project.build')).toMatchObject({disabled: true, label: 'Export Game… (stop Play first)'});
         expect(menu.request()?.items.some(item => item.id === 'workspace.create-object')).toBe(false);
         menu.execute(find('game.stop'));
         await vi.waitFor(() => expect(editor.playing()).toBe(false));
@@ -2393,7 +2393,7 @@ describe('Workspace live editing flow', () => {
         await fixture.whenStable();
         expect(editor.selection()).toEqual(['camera-1']);
         expect(inspectorHidden()).toBe(false);
-        expect(root.querySelector('inspector-panel .selection-title h3')?.textContent).toContain('Camera');
+        expect(root.querySelector<HTMLInputElement>('inspector-panel .selection-title input')?.value).toContain('Camera');
     });
 
     it('guards primitive placement after an intervening native workspace replacement', async () => {

@@ -130,7 +130,7 @@ h3 {
   transform: rotate(-90deg);
 }
 
-:host-context(html[data-theme='workbench']) {
+:host-context(html[data-density='compact']) {
   .subject {
     border: 0;
     border-block-start: var(--border-width) solid var(--color-subject-edge);

@@ -2,6 +2,10 @@
   display: contents;
 }
 
+:host([hidden]) {
+  display: none;
+}
+
 app-drawer {
   margin-top: var(--space-2);
 }

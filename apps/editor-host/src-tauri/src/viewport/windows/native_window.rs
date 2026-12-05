@@ -440,7 +440,7 @@ impl Worker {
 		// while the editor is the foreground window.
 		if self.active()
 			&& !self.failed
-			&& self.bounds.popover.is_none()
+			&& !self.bounds.popover_blocks_input()
 			&& unsafe { GetForegroundWindow() == self.hwnd }
 		{
 			unsafe { SetFocus(hook.hwnd) };
@@ -511,7 +511,7 @@ impl Worker {
 			&& self.active()
 			&& !self.failed
 			&& self.focus_hook.is_some()
-			&& self.bounds.popover.is_none()
+			&& !self.bounds.popover_blocks_input()
 		{
 			// This is a one-shot request on entering Play/Game. Escape, blur,
 			// and restoring a hidden surface must not reacquire it.

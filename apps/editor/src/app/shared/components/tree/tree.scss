@@ -64,7 +64,7 @@
   white-space: nowrap;
 }
 
-:host-context(html[data-theme='workbench']) .tree-row {
+:host-context(html[data-density='compact']) .tree-row {
   min-height: var(--layout-control-height);
   border-radius: 0;
 }

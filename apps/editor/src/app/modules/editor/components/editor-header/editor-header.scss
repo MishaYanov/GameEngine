@@ -2,18 +2,16 @@
 
 :host {
   display: block;
-  margin-bottom: var(--space-2);
 }
 
 header {
   display: flex;
   align-items: center;
-  min-height: var(--layout-control-height);
-  padding: var(--space-1) var(--space-2);
+  min-height: var(--layout-toolbar-height);
+  padding: 2px var(--space-2);
   gap: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-bg);
 }
 
 .editor-menus {
@@ -94,12 +92,17 @@ header {
 }
 
 .game-menu {
+  color: var(--color-text);
   position: fixed;
   position-anchor: --editor-game-trigger;
   inset: auto;
   top: anchor(bottom);
   left: anchor(left);
-  min-width: 10rem;
+  min-width: 13rem;
+  max-width: min(23rem, 95dvw);
+  max-height: 80dvh;
+  overflow: auto;
+  position-try-fallbacks: flip-inline;
   margin: var(--space-1) 0 0;
   padding: var(--space-1);
   border: var(--border-width) solid var(--color-border);
@@ -125,8 +128,9 @@ header {
 .breadcrumb {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1);
   min-width: 0;
+  margin-inline-start: auto;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
@@ -135,7 +139,7 @@ h1 {
   margin: 0;
   color: var(--color-text);
   font-size: inherit;
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
 }
 
 @media (max-width: tokens.$breakpoint-compact) {
@@ -168,31 +172,55 @@ h1, .scene-crumb {
 .dirty-label {
   flex: none;
   color: var(--color-warning);
+  font-size: var(--font-size-xs);
+  margin-inline-start: var(--space-2);
 }
 
-:host-context(html[data-theme='workbench']) {
-  margin: 0;
 
-  header {
-    min-height: 37px;
-    padding: 3px var(--space-2);
-    gap: var(--space-2);
-    border: 0;
-    border-bottom: var(--border-width) solid var(--color-border);
-    border-radius: 0;
-    background: var(--color-chrome);
-  }
+editor-mark {
+  margin-inline: var(--space-1) var(--space-2);
+}
 
-  .editor-menus {
-    padding-inline-end: var(--space-1);
-    border-inline-end: var(--border-width) solid var(--color-pane-edge);
-  }
+.game-menu hr {
+  width: 100%;
+  border: 0;
+  border-block-start: 1px solid var(--color-border-strong);
+  opacity: .5;
+  margin-block: var(--space-1);
+}
 
-  .breadcrumb {
-    gap: var(--space-2);
-  }
+.game-menu small {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
 
-  .dirty-label {
-    font-size: var(--font-size-xs);
-  }
+.game-menu .export-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.export-trigger:enabled editor-icon {
+  color: var(--color-selection-edge);
+}
+
+.breadcrumb-divider {
+  --layout-icon-size: 13px;
+}
+
+@media (max-width: 520px) {
+  .breadcrumb {margin-inline-start: 0; max-width: 100%}
+}
+
+.drag-space { flex: 1 0 36px; align-self: stretch; }
+.integrated { user-select: none; min-height: 34px; }
+.integrated .breadcrumb { max-width: 43%; margin-inline-end: 12px; }
+@media (max-width: 850px) {
+  .integrated { flex-wrap: nowrap; gap: 4px; }
+  .integrated .breadcrumb { margin: 0; }
+  .integrated .dirty-label { flex-shrink: 1; }
+}
+@media (max-width: 650px) {
+  .integrated .breadcrumb { display: none; }
 }

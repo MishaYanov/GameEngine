@@ -82,9 +82,10 @@ export function visibleHierarchyRows(
     forest: HierarchyForest,
     collapsed: ReadonlySet<HierarchyKey>,
     query = '',
+    include?: (item: HierarchyItem) => boolean,
 ): readonly HierarchyRow[] {
     const {rowChildren, rowParents} = forest;
-    const matches = searchMatches(forest, query.trim().toLocaleLowerCase());
+    const matches = searchMatches(forest, query.trim().toLocaleLowerCase(), include);
     const shown = (parent: HierarchyKey | null) => {
         const children = rowChildren.get(parent) ?? [];
         return matches ? children.filter(child => matches.has(child.key)) : children;
@@ -154,12 +155,13 @@ export function expandHierarchyBranch(
     return remaining.size === collapsed.size ? collapsed : remaining;
 }
 
-function searchMatches({items, rowChildren, rowParents}: HierarchyForest, query: string): ReadonlySet<HierarchyKey> | null {
-    if (!query) return null;
+function searchMatches({items, rowChildren, rowParents}: HierarchyForest, query: string,
+                       include?: (item: HierarchyItem) => boolean): ReadonlySet<HierarchyKey> | null {
+    if (!query && !include) return null;
     const matches = new Set<HierarchyKey>();
     const folderBranches: HierarchyKey[] = [];
     for (const item of items.values()) {
-        if (!item.name.toLocaleLowerCase().includes(query)) continue;
+        if ((include && !include(item)) || !item.name.toLocaleLowerCase().includes(query)) continue;
         if (item.kind === 'folder') folderBranches.push(item.key);
         for (let key: HierarchyKey | null = item.key; key && !matches.has(key); key = rowParents.get(key) ?? null) {
             matches.add(key);

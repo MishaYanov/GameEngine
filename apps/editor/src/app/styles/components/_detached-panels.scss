@@ -1,0 +1,32 @@
+body#detached-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-drawer);
+  color: var(--color-text);
+
+  > button {
+    flex: none;
+    align-self: flex-end;
+    margin: var(--space-1);
+  }
+
+  // Detached drawers take their size from the operating system window.
+  > app-drawer,
+  > :is(editor-assets-panel, scene-entities-panel) > app-drawer {
+    flex: 1 1 0;
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+
+    > app-splitter {
+      display: none;
+    }
+  }
+}

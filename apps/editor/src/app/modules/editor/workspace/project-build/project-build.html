@@ -1,9 +1,19 @@
-<section aria-label="Standalone build" [attr.aria-busy]="pending() !== null || buildInProgress()">
-    <button type="button" [disabled]="!canExport()" (click)="exportProject()">
-        {{ pending() === 'choose' ? 'Choosing output…' : buildInProgress() ? 'Exporting…' : 'Export Game…' }}
-    </button>
-    @if (unsaved()) {
-        <span class="hint warning">Save All before exporting.</span>
+@if (!showTrigger() && summary(); as message) {
+    <button type="button" class="export-status" popovertarget="editor-export-status"
+            [class.error]="error() || exportFailure()" aria-live="polite">{{ message }}</button>
+}
+<section #details id="editor-export-status" [attr.popover]="showTrigger() ? null : 'auto'"
+         aria-label="Standalone build" [attr.aria-busy]="pending() !== null || buildInProgress()">
+    @if (showTrigger()) {
+        <button type="button" [disabled]="!canExport()" (click)="exportProject()">
+            {{ pending() === 'choose' ? 'Choosing output…' : buildInProgress() ? 'Exporting…' : 'Export Game…' }}
+        </button>
+        @if (unsaved()) {
+            <span class="hint warning">Save All before exporting.</span>
+        }
+    } @else {
+        <strong>Game export</strong>
+        <button type="button" class="close" popovertarget="editor-export-status" popovertargetaction="hide">Close</button>
     }
     @if (stagedExport(); as staged) {
         @if (error() ?? exportFailure()) {

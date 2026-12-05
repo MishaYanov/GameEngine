@@ -8,7 +8,7 @@ import {Drawer} from '../drawer/drawer';
     template: `
         @if (visible()) {
             <section class="pane" [attr.aria-label]="title()">
-                <header class="pane-header">
+                <header class="pane-header" [hidden]="!showHeader()">
                     <div class="pane-title">
                         @if (drawer; as drawer) {
                             <button
@@ -26,7 +26,8 @@ import {Drawer} from '../drawer/drawer';
                             <editor-icon [name]="name"/>
                         }
                         <ng-content select="[pane-icon]"/>
-                        <h2>{{ title() }}</h2>
+                        <h2 [attr.draggable]="drawer ? 'true' : null"
+                            [attr.title]="drawer ? 'Drag to dock · Double-click to maximize' : null">{{ title() }}</h2>
                     </div>
                     <ng-content select="[pane-actions]"/>
                 </header>
@@ -43,6 +44,7 @@ export class EditorPane {
     readonly title = input.required<string>();
     readonly icon = input<EditorIconName>();
     readonly layout = input<'fill' | 'cards'>('fill');
+    readonly showHeader = input(true);
     readonly visible = input(true);
     readonly paneForm = input<unknown>();
     readonly paneFormConfig = input<unknown>();

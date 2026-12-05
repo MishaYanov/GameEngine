@@ -1,5 +1,13 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {type Vector3Change, Vector3Field} from './vector3-field';
+import {numericExpression} from './numeric-expression';
+
+it('accepts bounded arithmetic without executable expressions or non-finite results', () => {
+    expect(numericExpression('=(2.5 * 4 - 2) / 2 + 1e-2')).toBe(4.01);
+    for (const text of ['window.close()', '1/0', '1 2', '2 *', '1e400', '1e-999', '('.repeat(129)]) {
+        expect(numericExpression(text)).toBeNull();
+    }
+});
 
 describe('Vector3Field', () => {
     let fixture: ComponentFixture<Vector3Field>;
@@ -66,6 +74,49 @@ describe('Vector3Field', () => {
         expect(field.value).toBe('1');
         expect(cancelled).toBe(1);
         expect(committed).toBe(0);
+    });
+
+    it('commits a typed arithmetic expression and returns to numeric editing', async () => {
+        const field = x();
+        const changes: number[] = [];
+        fixture.componentInstance.valueChanged.subscribe(({value}) => {
+            changes.push(value);
+            fixture.componentRef.setInput('value', [value, 2, 3]);
+        });
+        field.focus();
+        field.dispatchEvent(new KeyboardEvent('keydown', {key: '='}));
+        field.value = '2.5 * 4';
+        field.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}));
+        await fixture.whenStable();
+        expect(changes).toEqual([10]);
+        expect(field.type).toBe('number');
+        expect(field.value).toBe('10');
+    });
+
+    it('groups an axis drag into one commit, supports precision and cancels on capture loss', () => {
+        const handle: HTMLButtonElement = fixture.nativeElement.querySelector('.axis-handle');
+        handle.setPointerCapture = vi.fn();
+        handle.hasPointerCapture = () => true;
+        handle.releasePointerCapture = vi.fn();
+        const events: (string | number)[] = [];
+        fixture.componentInstance.editStarted.subscribe(() => events.push('start'));
+        fixture.componentInstance.valueChanged.subscribe(change => events.push(change.value));
+        fixture.componentInstance.editCommitted.subscribe(() => events.push('commit'));
+        fixture.componentInstance.editCancelled.subscribe(() => events.push('cancel'));
+        function send(type: string, clientX: number, shiftKey = false): void {
+            handle.dispatchEvent(new PointerEvent(type, {pointerId: 5, isPrimary: true, clientX, shiftKey}));
+        }
+        send('pointerdown', 0);
+        send('pointermove', 10);
+        send('pointermove', 20, true);
+        send('pointerup', 20);
+        send('pointerdown', 0);
+        send('pointermove', 10);
+        send('lostpointercapture', 10);
+        x().blur();
+        expect(events).toEqual(['start', 1.1, 1.11, 'commit', 'start', 1.1, 'cancel']);
     });
 
     it('reflects authoritative changes when no field is being edited', async () => {

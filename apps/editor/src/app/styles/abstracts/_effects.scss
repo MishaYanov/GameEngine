@@ -7,7 +7,7 @@ $effects: () !default;
   @return map.merge(
           (
                   radius-r0: 1px,
-                  radius-r1: 4px,
+                  radius-r1: 3px,
                   radius-r2: 7px,
                   radius-r3: 12px,
                   radius-r4: 16px,
@@ -23,16 +23,16 @@ $effects: () !default;
                   radius-2xl: var(--radius-r5),
                   radius-pill: var(--radius-r8),
                   shadow-popover: 0 6px 20px color-mix(in srgb, var(--color-shadow) 55%, transparent),
-                  radius-dialog: var(--radius-lg),
+                  radius-dialog: var(--radius-md),
                   shadow-dialog: 0 12px 36px color-mix(in srgb, var(--color-shadow) 64%, transparent),
                   shadow-graph-node: 0 3px 10px color-mix(in srgb, var(--color-shadow) 42%, transparent),
-                  radius-pane: var(--radius-r2),
-                  shadow-pane: 0 1px 3px color-mix(in srgb, var(--color-shadow) 28%, transparent),
-                  radius-subject: var(--radius-md),
-                  shadow-subject: 0 2px 4px color-mix(in srgb, var(--color-shadow) 32%, transparent),
+                  radius-pane: var(--radius-sm),
+                  shadow-pane: none,
+                  radius-subject: var(--radius-sm),
+                  shadow-subject: none,
                   border-width: 1px,
                   focus-width: 2px,
-                  focus-offset: 3px,
+                  focus-offset: 2px,
           ),
           $effects
   );

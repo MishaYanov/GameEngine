@@ -123,12 +123,14 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "authoring-agent",
+ "base64 0.22.1",
  "bridge",
  "commands",
  "compiler",
  "engine-logger",
  "gameplay-catalog",
  "glam",
+ "image",
  "log",
  "native-game-examples",
  "raw-window-handle",

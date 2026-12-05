@@ -1,8 +1,6 @@
 @use 'sass:map';
 
-// Exact size/weight/line-height triples from linear-app-figma-variables.json.
-// Semantic aliases adapt the heading scale to the editor. Tracking and unitless
-// line heights are editor defaults. Fonts use local fallbacks until assets are supplied.
+// Use the Windows shell typeface first so the WebView and native menus agree.
 $typography: () !default;
 
 @function typography() {
@@ -43,9 +41,8 @@ $typography: () !default;
                   weight-13: 400,
                   line-height-13: 19.5px,
                   family-sans: (
-                          'Inter Variable',
-                          Inter,
                           'Segoe UI',
+                          Inter,
                           sans-serif,
                   ),
                   family-mono: (
@@ -54,7 +51,7 @@ $typography: () !default;
                           Consolas,
                           monospace,
                   ),
-                  size-xs: var(--font-size-13),
+                  size-xs: 12px,
                   size-sm: var(--font-size-13),
                   size-md: var(--font-size-14),
                   size-lg: var(--font-size-16),
@@ -62,11 +59,11 @@ $typography: () !default;
                   size-display: var(--font-size-40),
                   size-display-compact: var(--font-size-32),
                   weight-regular: 400,
-                  weight-medium: 510,
-                  weight-semibold: 590,
-                  weight-bold: 590,
+                  weight-medium: 500,
+                  weight-semibold: 600,
+                  weight-bold: 700,
                   line-height-tight: 1.1,
-                  line-height-normal: 1.5,
+                  line-height-normal: 1.4,
                   line-height-relaxed: 1.7,
                   tracking-tight: -0.04em,
                   tracking-label: 0.12em,

@@ -144,6 +144,15 @@ class WebView {
         return until(() => this.evaluate(expression), label);
     }
 
+    async openAssets() {
+        const toggle = 'button[aria-controls="workspace-assets"]';
+        if (!await this.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-expanded') === 'true'`)) {
+            await this.click(toggle);
+        }
+        await this.waitFor('document.querySelector(\'input[aria-label="Search Assets"]\')?.getClientRects().length > 0',
+            'the Assets browser');
+    }
+
     async resize(width, height) {
         await this.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
         await this.waitFor('innerWidth === ' + width + ' && innerHeight === ' + height, 'the requested viewport size');

@@ -1,3 +1,4 @@
+import {WindowControls} from './window-controls';
 import {Component, computed, DestroyRef, ElementRef, inject, input, output, viewChild} from '@angular/core';
 import {EditorFileMenu} from '../editor-file-menu/editor-file-menu';
 import type {ProjectTemplate} from '../../../../core/project/project.service';
@@ -5,11 +6,12 @@ import {EditorService} from "../../../../core/editor/editor.service";
 import {OBJECT_MENU_GROUPS, type ObjectMenuAction} from '../../../../core/editor/editor-object-menu';
 import type {ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
+import {EditorMark} from '../../../../shared/icons/editor-mark';
 import {ContextMenuService} from '../../../../shared/components/context-menu/context-menu.service';
 
 @Component({
     selector: 'editor-header',
-    imports: [EditorFileMenu, EditorIcon],
+    imports: [EditorFileMenu, EditorIcon, EditorMark, WindowControls],
     templateUrl: './editor-header.html',
     styleUrl: './editor-header.scss',
 })
@@ -23,6 +25,8 @@ export class EditorHeader {
     readonly canCreateScene = input(false);
     readonly canOpenSettings = input(true);
     readonly canExit = input(false);
+    readonly canExport = input(false);
+    readonly exportRequested = output<void>();
     readonly opening = input(false);
     readonly availableObjectActions = input<readonly ObjectMenuAction[]>([]);
     readonly objectActionsEnabled = input(true);

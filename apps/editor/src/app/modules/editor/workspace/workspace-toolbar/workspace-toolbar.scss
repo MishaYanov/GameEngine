@@ -150,3 +150,22 @@
   color: var(--color-danger);
   font-size: var(--font-size-sm);
 }
+
+@container (min-width: 1050px) {
+  .action-group:first-child {
+    position: absolute;
+    inset-inline-start: 50%;
+    inset-block-start: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--color-canvas);
+    padding: 2px;
+    border-radius: var(--radius-sm);
+  }
+  :host { max-width: calc(50% - 160px); }
+}
+.action-group .play-action:enabled {
+  color: var(--color-on-action);
+  background: var(--color-action);
+  font-weight: 600;
+}
+.action-group .play-action.stop-action:enabled { color: var(--color-warning); background: var(--color-control); }

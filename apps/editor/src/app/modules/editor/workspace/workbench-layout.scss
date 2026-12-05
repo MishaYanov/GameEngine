@@ -1,0 +1,111 @@
+// Keep tool forms beside the native surface. They must never overlap its input rectangle.
+.workspace-main { position: relative; }
+.workspace-main.reversed { flex-direction: row-reverse; }
+.landscape-tools {
+  display: flex;
+  flex: 0 0 36px;
+  container: landscape / inline-size;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding-block: 4px;
+  overflow-y: auto;
+  background: var(--color-pane);
+  border-inline-end: 1px solid var(--color-border);
+}
+.landscape-tools:not(:has(button, summary)) { display: none; }
+.landscape-tools:has(.expanded-tool) {
+  display: block;
+  flex: 0 0 clamp(260px, 25%, 370px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.landscape-tools:has(.expanded-tool) ~ scene-entities-panel,
+.scene-maximized .landscape-tools { display: none; }
+.workspace-primary {
+  position: relative;
+  gap: 6px;
+  padding: 3px 8px;
+  min-block-size: var(--layout-toolbar-height);
+}
+.playing .workspace-primary { box-shadow: inset 0 -2px var(--color-warning); }
+.workspace-primary .ask-action:enabled, .workspace-primary .layout-trigger,
+.workspace-primary .drawer-mode-switch button:not([aria-pressed='true']) {
+  background: transparent;
+  border-color: transparent;
+}
+.workspace-primary :is(.ask-action,.layout-trigger):enabled:hover { background: var(--color-control-hover); }
+.workspace-primary workspace-tabs { margin-inline-start: auto; min-width: 0; }
+.workspace-primary :is(.ask-action,.drawer-mode-switch button) { min-width: 28px; }
+@container (min-width: 1100px) {
+  .workspace-primary workspace-tabs { max-width: calc(50% - 220px); }
+}
+@container (max-width: 1740px) {
+  .workspace-primary :is(.ask-action, .drawer-mode-switch button) span { display: none; }
+  .workspace-primary workspace-tabs { max-width: calc(50% - 245px); }
+}
+@container (max-width: 1099px) {
+  .workspace-primary workspace-tabs { order: 5; flex-basis: 100%; max-width: 100%; }
+  .workspace-primary .ask-action { margin-inline-start: auto; }
+}
+@container (max-width: 560px) {
+  .workspace-primary .layout-trigger span { display: none; }
+}
+.workspace-primary .drawer-mode-switch { margin: 0; padding: 0 4px; border-inline: 1px solid var(--color-border); }
+.workspace-controls {
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--color-border);
+  min-height: var(--layout-statusbar-height);
+  max-height: 30%;
+  overflow: auto;
+}
+.workspace-controls .problems-button { margin: 0; border-color: transparent; background: transparent; }
+.workspace-controls .problems-button:enabled:hover { background: var(--color-control-hover); }
+.assets-trigger { margin-inline-end: 8px; }
+.assets-trigger kbd { font: inherit; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.layout-name { display: flex; gap: 6px; align-items: center; }
+.layout-name input { min-width: 0; }
+.saved-layouts { display: grid; gap: 3px; }
+.saved-layout { display: flex; gap: 4px; }
+.saved-layout button:first-child { flex: 1; justify-content: start; }
+.workspace-docks { max-height: calc(100dvh - 100px); overflow: auto; }
+@container (max-width: 1100px) {
+  .landscape-tools:has(.expanded-tool) ~ .workspace-authoring-drawer { display: none; }
+  .assets-trigger kbd { display: none; }
+}
+@container (max-width: 560px) {
+  .workspace-main:has(.expanded-tool) { flex-direction: column; }
+  .landscape-tools:has(.expanded-tool) { flex-basis: 45%; }
+  .landscape-tools { max-width: 98%; overflow-x: auto; }
+}
+
+.dock-area, .workspace-frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.workspace-frame { container-type: inline-size; }
+.dock-area[data-assets='top'] { flex-direction: column-reverse; }
+.dock-area[data-assets='left'] { flex-direction: row-reverse; }
+.dock-area[data-assets='right'] { flex-direction: row; }
+.dock-area editor-assets-panel[hidden] { display: none; }
+.dock-targets { display: flex; gap: 6px; padding: 5px; }
+.dock-targets > div {
+  flex: 1;
+  padding: 14px;
+  text-align: center;
+  background: var(--color-drop-target);
+  border: 1px dashed var(--color-drop-edge);
+  border-radius: var(--radius-sm);
+  &:hover { outline: 2px solid var(--color-drop-edge); outline-offset: -3px; }
+}
+.dock-area[data-zoom='assets'] .workspace-frame,
+.dock-area[data-zoom]:not([data-zoom='assets']) :is(editor-assets-panel, .workspace-center, .landscape-tools, workspace-tabs),
+.dock-area[data-zoom='details'] scene-entities-panel,
+.dock-area[data-zoom='hierarchy'] :is(.workspace-authoring-drawer, editor-runtime-inspector) { display: none; }

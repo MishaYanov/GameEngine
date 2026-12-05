@@ -1,8 +1,8 @@
-<fieldset [attr.aria-labelledby]="labelId" [disabled]="disabled() && focusedAxis() === null">
+<fieldset [attr.aria-labelledby]="labelId" [disabled]="disabled() && focusedAxis() === null" [class.modified]="modified()">
     <legend>
         <span class="legend-content">
-            <span [id]="labelId">{{ label() }} @if (unit()) {
-                <span class="unit">({{ unit() }})</span>
+            <span [id]="labelId">{{ label() }} @if (displayUnit() || unit()) {
+                <span class="unit">{{ displayUnit() || unit() }}</span>
             }</span>
             @if (lockable()) {
                 <button
@@ -25,11 +25,19 @@
     </legend>
     <div class="axis-fields">
         @for (axis of axes; track axis.index) {
-            <label class="axis-field">
-                <span>{{ axis.name }}</span>
+            <div class="axis-field">
+                <button type="button" class="axis-handle" [attr.aria-label]="'Adjust ' + label() + ' ' + axis.name"
+                        [disabled]="disabled() && focusedAxis() !== axis.index"
+                        [title]="scrubHint" (click)="numberInput.focus()"
+                        (pointerdown)="beginDrag($event, numberInput, axis.index)"
+                        (pointermove)="dragMoved($event)" (pointerup)="endDrag($event, true)"
+                        (pointercancel)="endDrag($event, false)" (lostpointercapture)="endDrag($event, false)">
+                    {{ axis.name }}
+                </button>
                 <input
                         #numberInput
-                        type="number"
+                        [type]="expressionAxis() === axis.index ? 'text' : 'number'"
+                        autocomplete="off"
                         step="any"
                         (blur)="blur(numberInput, axis.index)"
                         [disabled]="disabled() && focusedAxis() !== axis.index"
@@ -39,14 +47,22 @@
                         [attr.aria-invalid]="invalidAxis() === axis.index ? 'true' : null"
                         [attr.aria-describedby]="invalidAxis() === axis.index ? errorId : null"
                         (focus)="start(numberInput, axis.index)"
+                        (paste)="paste($event, numberInput, axis.index)"
                         (input)="change(numberInput, axis.index)"
                         [readOnly]="disabled() && focusedAxis() === axis.index"
                         (keydown)="keydown($event, numberInput, axis.index)"
                 />
-            </label>
+            </div>
+        }
+        @if (resettable()) {
+            <button type="button" class="reset" [attr.aria-label]="'Reset ' + label()"
+                    [title]="'Reset ' + label() + (modified() ? ' to default' : ' (already at default)')"
+                    [disabled]="disabled()" (click)="resetRequested.emit()">
+                <editor-icon name="undo"/>
+            </button>
         }
     </div>
     @if (invalidAxis() !== null) {
-        <p class="error" [id]="errorId" role="status">Enter a finite number.</p>
+        <p class="error" [id]="errorId" role="status">Enter a finite number or complete the expression.</p>
     }
 </fieldset>
