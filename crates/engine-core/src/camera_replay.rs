@@ -2,7 +2,7 @@
 use crate::camera_input::CameraIntent;
 use crate::runtime_lifecycle::RuntimeEntityHandle;
 use crate::{
-	Camera, EntityKey,
+	Camera, CameraProjection, EntityKey,
 	game_camera::{FirstPersonRuntimeState, OrbitRuntimeState},
 };
 use serde::Serialize;
@@ -24,6 +24,8 @@ pub struct CameraPoseReplay {
 	pub vertical_fov: f32,
 	pub near: f32,
 	pub far: f32,
+	#[serde(skip_serializing_if = "CameraProjection::is_perspective")]
+	pub projection: CameraProjection,
 }
 
 #[derive(Debug, Serialize)]
@@ -119,6 +121,12 @@ fn replay_target(target: &RuntimeEntityHandle, current_world_id: &str) -> Camera
 }
 
 fn replay_pose(camera: &Camera) -> Result<CameraPoseReplay, String> {
+	let projection = match camera.projection {
+		CameraProjection::Perspective => CameraProjection::Perspective,
+		CameraProjection::Orthographic { vertical_height } => CameraProjection::Orthographic {
+			vertical_height: finite32(vertical_height, "vertical_height")?,
+		},
+	};
 	Ok(CameraPoseReplay {
 		position: finite3(camera.position, "position")?,
 		yaw: finite32(camera.yaw, "yaw")?,
@@ -126,6 +134,7 @@ fn replay_pose(camera: &Camera) -> Result<CameraPoseReplay, String> {
 		vertical_fov: finite32(camera.vertical_fov, "vertical_fov")?,
 		near: finite32(camera.near, "near")?,
 		far: finite32(camera.far, "far")?,
+		projection,
 	})
 }
 

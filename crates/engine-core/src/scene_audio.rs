@@ -31,6 +31,8 @@ pub struct SceneAudioVoice {
 	pub looping: bool,
 	pub bus: AudioSourceBus,
 	pub spatial: AudioSourceSpatial,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub occlusion: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +181,7 @@ pub(crate) fn record_onset(
 			looping: false,
 			bus: settings.bus,
 			spatial: settings.spatial,
+			occlusion: settings.occlusion,
 		},
 		tick,
 		cause,
@@ -229,6 +232,7 @@ pub fn entry_voices(scene: &SceneData) -> Vec<SceneAudioVoice> {
 			looping: source.settings.r#loop,
 			bus: source.settings.bus,
 			spatial: source.settings.spatial,
+			occlusion: source.settings.occlusion,
 		})
 		.collect()
 }
@@ -278,6 +282,7 @@ mod tests {
 			default_game_camera: None,
 			lights: Vec::new(),
 			organization: Default::default(),
+			navigation: None,
 			environment: Default::default(),
 		};
 		let mut state = SceneAudioState::default();

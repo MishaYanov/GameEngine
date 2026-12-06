@@ -4,18 +4,44 @@
         <select #shape [disabled]="!editable()" (change)="changeShape(shape)">
             <option value="none" [selected]="kind() === 'none'">None</option>
             <option value="box" [selected]="kind() === 'box'">Box</option>
+            <option value="oriented_box" [selected]="kind() === 'oriented_box'">Oriented Box</option>
             <option value="sphere" [selected]="kind() === 'sphere'">Sphere</option>
+            <option value="compound" [selected]="kind() === 'compound'">Compound</option>
             @if (kind() === 'heightfield') {
                 <option value="heightfield" selected>Terrain heightfield</option>
             }
             @if (kind() === 'particle_surface') {
                 <option value="particle_surface" selected>Particle collision surface</option>
             }
+            @if (kind() === 'convex_hull') {
+                <option value="convex_hull" selected>Convex Hull</option>
+            }
+            @if (kind() === 'static_tri_mesh') {
+                <option value="static_tri_mesh" selected>Static Triangle Mesh</option>
+            }
         </select>
     </label>
     @if (bakeMeshKey()) {
         <button type="button" [disabled]="!editable() || baking()" (click)="bake()">Bake terrain from mesh</button>
+        <div class="part-actions">
+            <button type="button" [disabled]="!editable() || baking()" (click)="bakeMesh('convex_hull')">Bake Convex Hull</button>
+            <button type="button" [disabled]="!editable() || baking()" (click)="bakeMesh('static_tri_mesh')">Bake Static Triangle Mesh</button>
+        </div>
         @if (bakeMessage()) { <p role="status">{{ bakeMessage() }}</p> }
+    }
+    @if (compound(); as group) {
+        <label class="shape">Collider part
+            <select #partSelect [disabled]="!editable()" (change)="selectPart(partSelect)">
+                @for (part of group.parts; track $index) {
+                    <option [selected]="$index === partIndex()">{{ $index + 1 }} · {{ part.kind === 'sphere' ? 'Sphere' : 'Oriented Box' }}</option>
+                }
+            </select>
+        </label>
+        <div class="part-actions">
+            <button type="button" [disabled]="!editable() || group.parts.length >= maxParts" (click)="addPart('oriented_box')">Add Box</button>
+            <button type="button" [disabled]="!editable() || group.parts.length >= maxParts" (click)="addPart('sphere')">Add Sphere</button>
+            <button type="button" [disabled]="!editable() || group.parts.length <= 1" (click)="removePart()">Remove Part</button>
+        </div>
     }
     <div class="numbers">
         @for (field of fields(); track field.key) {
@@ -40,7 +66,7 @@
         <label class="shape">Interaction
             <select #interactionMode [disabled]="!editable()" (change)="changeMode(interactionMode)">
                 <option value="blocking" [selected]="!interaction().sensor">Blocking</option>
-                <option value="sensor" [selected]="interaction().sensor" [disabled]="kind() === 'heightfield' || kind() === 'particle_surface'">Sensor</option>
+                <option value="sensor" [selected]="interaction().sensor" [disabled]="kind() === 'heightfield' || kind() === 'particle_surface' || kind() === 'static_tri_mesh'">Sensor</option>
             </select>
         </label>
         <p class="hint">Sensors detect overlaps without blocking movement. Sensor outlines are dashed pink. Blocking outlines are cyan.</p>
@@ -54,7 +80,7 @@
                 </select>
             </label>
         }
-        @if (kind() !== 'heightfield' && kind() !== 'particle_surface' && triggerLayer(); as layer) {
+        @if (kind() !== 'heightfield' && kind() !== 'particle_surface' && kind() !== 'static_tri_mesh' && triggerLayer(); as layer) {
             @if (reviewingTrigger()) {
                 <p class="hint" role="status">Set membership to {{ layer.label }} and make this collider a Sensor. Its mask is preserved.</p>
                 <div class="filter-actions">

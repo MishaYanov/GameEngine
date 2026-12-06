@@ -1,0 +1,80 @@
+<details #panel (toggle)="loadCatalog(panel.open)">
+    <summary>Project Mesh Visibility</summary>
+    <fieldset [disabled]="!available()">
+        <legend>Mesh detail and occlusion</legend>
+        <p>Reuse these settings wherever the selected mesh appears in this project.</p>
+        @if (loading()) {
+            <p role="status">Loading project meshes…</p>
+        }
+        @if (loadError(); as error) {
+            <p role="alert">{{ error }}</p>
+            <div><button type="button" (click)="loadCatalog(true)">Retry loading meshes</button></div>
+        }
+        @if (catalogEmpty()) {
+            <p>Import a model into the project’s asset catalog to configure its meshes.</p>
+        } @else {
+            <editor-search-picker label="Base mesh" placeholder="Find a cataloged mesh…"
+                [options]="baseOptions()" [value]="base()" [resultLimit]="40"
+                [disabled]="!available() || changed() || !baseOptions().length" (picked)="choose($event)"/>
+        }
+        @if (base() !== null) {
+            <label class="occluder">
+                <input type="checkbox" [formField]="fields.occluder"/>
+                Use as a static occluder
+            </label>
+            <p>Choose a self-contained, opaque GLB mesh with up to 4,096 triangles as an occluder.</p>
+            <p>Use increasingly simpler meshes at decreasing projected heights. Each threshold is measured in pixels.</p>
+            @for (level of levels(); track $index; let index = $index) {
+                <fieldset class="lod-level">
+                    <legend>LOD {{ index + 1 }}</legend>
+                    <editor-search-picker [label]="'LOD ' + (index + 1) + ' mesh'" placeholder="Find a simpler mesh…"
+                        [options]="variantOptions()" [value]="level.key || null" [resultLimit]="40"
+                        [disabled]="!available()" (picked)="setSource(index, $event)"/>
+                    <label class="height">Switch below (pixels)
+                        <input type="text" inputmode="decimal" [formField]="fields.levels[index].height"/>
+                    </label>
+                </fieldset>
+            }
+            <div class="actions">
+                <button type="button" (click)="addLevel()" [disabled]="!canAdd()">Add LOD Level</button>
+                <button type="button" (click)="removeLevel()" [disabled]="!canEditBase() || !levels().length">Remove Last Level</button>
+            </div>
+            <div class="actions">
+                <button type="button" (click)="apply()" [disabled]="!canApply()">Apply Mesh Visibility</button>
+                <button type="button" (click)="discard()" [disabled]="!available() || !changed()">Discard Draft</button>
+            </div>
+        }
+        <details class="lod-import">
+            <summary>Import LOD Chains</summary>
+            <div class="lod-import-fields">
+                <p id="lod-import-help">
+                    Paste a JSON object with a <code>mesh_lods</code> array. Each chain has a <code>base</code> mesh and
+                    <code>variants</code>. Use catalog <code>model</code> and <code>mesh</code> IDs for the base and each
+                    variant’s <code>source</code>. Set each variant’s switch height in <code>below_height_px</code>.
+                </p>
+                <label>LOD chain JSON
+                    <textarea [formField]="lodImportFields.json" rows="6" spellcheck="false"
+                              aria-describedby="lod-import-help"></textarea>
+                </label>
+                @if (lodImportError(); as error) {
+                    <p class="feedback-error" role="alert">{{ error }}</p>
+                } @else if (lodImportCount(); as count) {
+                    <p role="status">{{ count }} LOD {{ count === 1 ? 'chain' : 'chains' }} ready to apply.
+                        Existing chains with matching base meshes will be replaced.</p>
+                }
+                @if (changed()) {
+                    <p>Apply or discard the selected mesh draft before applying the import.</p>
+                }
+                <div class="actions">
+                    <button type="button" (click)="applyLodImport()" [disabled]="!canApplyLodImport()">Apply LOD Chains</button>
+                    <button type="button" (click)="discardLodImport()" [disabled]="!available() || !hasLodImportDraft()">Discard LOD Import</button>
+                </div>
+            </div>
+        </details>
+        @if (failure() ?? draftError(); as error) {
+            <p class="feedback-error" role="alert">{{ error }}</p>
+        } @else if (feedback(); as status) {
+            <p role="status">{{ status }}</p>
+        }
+    </fieldset>
+</details>

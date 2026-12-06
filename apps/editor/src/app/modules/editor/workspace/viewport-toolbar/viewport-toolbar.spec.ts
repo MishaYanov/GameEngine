@@ -158,7 +158,9 @@ describe('ViewportToolbar', () => {
         const shading = view.root.querySelector<HTMLSelectElement>('label:has(option[value="wireframe"]) select')!;
         const vertices = view.button('Show Vertices');
         expect(shading.value).toBe('lit');
-        expect([...shading.options].map(option => option.text)).toEqual(['Lit', 'Unlit', 'Wireframe']);
+        expect([...shading.options].map(option => option.text)).toEqual([
+            'Lit', 'Unlit', 'Wireframe', 'Slope', 'World normals', 'Diffuse lighting', 'Triangle count', 'Mesh overdraw',
+        ]);
         expect(vertices.getAttribute('aria-pressed')).toBe('false');
 
         shading.value = 'wireframe';
@@ -173,6 +175,24 @@ describe('ViewportToolbar', () => {
         await view.fixture.whenStable();
         expect(shading.value).toBe('wireframe');
         expect(vertices.getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('keeps slope preview separate from authoring and rejects invalid limits', async () => {
+        const view = await create();
+        const select = view.root.querySelector<HTMLSelectElement>('select:has(option[value="slope"])')!;
+        select.value = 'slope';
+        select.dispatchEvent(new Event('change'));
+        expect(view.action).toHaveBeenCalledWith({type: 'set_shading', shading: 'slope'});
+        view.settings.update(settings => ({...settings, shading: 'slope'}));
+        await view.fixture.whenStable();
+        const limit = view.root.querySelector<HTMLInputElement>('input[max="89"]')!;
+        limit.value = '31';
+        limit.dispatchEvent(new Event('change'));
+        expect(view.action).toHaveBeenLastCalledWith({type: 'set_slope_limit', degrees: 31});
+        limit.value = '90';
+        limit.dispatchEvent(new Event('change'));
+        expect(view.action).toHaveBeenCalledTimes(2);
+        expect(view.withCommittedEdit).not.toHaveBeenCalled();
     });
 
     it('exposes labels and pressed states without accessibility violations', async () => {

@@ -86,6 +86,7 @@ fn packaging_copies_only_reachable_verified_audio_clips() {
 		environment: Default::default(),
 		lights: Vec::new(),
 		organization: Default::default(),
+		navigation: None,
 	};
 	let catalog = AssetCatalog {
 		schema_version: 1,

@@ -1,0 +1,73 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "exposure-curve.glsl"
+
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) uniform sampler2D sceneColor;
+layout(set = 0, binding = 1, std430) buffer ExposureState { float ev; } state;
+layout(push_constant, std430) uniform MeterPush {
+    uvec4 contentRect;
+    vec4 evParameters; // Minimum, maximum, compensation, and presentation delta seconds.
+    vec2 response;    // Brightening and darkening time constants in seconds.
+    uint reset;
+} meter;
+
+const uvec2 METER_EXTENT = uvec2(16, 9);
+const uint CELL_COUNT = METER_EXTENT.x * METER_EXTENT.y;
+const uint LANES = 64;
+shared float subtotals[LANES];
+
+uvec2 sampleOffset(uvec2 numerator, uvec2 extent) {
+    uvec2 denominator = 4u * METER_EXTENT;
+    // Decompose the product so even a very large extent cannot wrap.
+    return (extent / denominator) * numerator + (extent % denominator) * numerator / denominator;
+}
+
+// Four centered samples per bin cover the game rectangle without UI or letterbox bars.
+float cellLogLuminance(uint index) {
+    uvec2 cell = uvec2(index % METER_EXTENT.x, index / METER_EXTENT.x);
+    float total = 0.0;
+    for (uint y = 1u; y <= 3u; y += 2u) {
+        for (uint x = 1u; x <= 3u; x += 2u) {
+            uvec2 offset = sampleOffset(4u * cell + uvec2(x, y), meter.contentRect.zw);
+            vec3 radiance = texelFetch(sceneColor, ivec2(meter.contentRect.xy + offset), 0).rgb;
+            total += log2(max(dot(finiteRadiance(radiance), EXPOSURE_LUMA), METER_BLACK_FLOOR));
+        }
+    }
+    return total;
+}
+
+void main() {
+    uint lane = gl_LocalInvocationIndex;
+    float minimumEv = meter.evParameters.x;
+    float maximumEv = meter.evParameters.y;
+    float compensationEv = meter.evParameters.z;
+    if (meter.reset != 0u) {
+        if (lane == 0u) state.ev = clamp(compensationEv, minimumEv, maximumEv);
+        return;
+    }
+    float total = 0.0;
+    for (uint cell = lane; cell < CELL_COUNT; cell += LANES) {
+        total += cellLogLuminance(cell);
+    }
+    subtotals[lane] = total;
+    barrier();
+    for (uint stride = LANES / 2u; stride > 0u; stride /= 2u) {
+        if (lane < stride) subtotals[lane] += subtotals[lane + stride];
+        barrier();
+    }
+    if (lane == 0u) {
+        float meteredLogLuminance = subtotals[0] / float(4u * CELL_COUNT);
+        float target = clamp(log2(METER_MIDDLE_GREY) - meteredLogLuminance + compensationEv,
+            minimumEv, maximumEv);
+        float current = state.ev;
+        if (isnan(current) || isinf(current)) {
+            state.ev = clamp(compensationEv, minimumEv, maximumEv);
+            return;
+        }
+        current = clamp(current, minimumEv, maximumEv);
+        float seconds = target > current ? meter.response.x : meter.response.y;
+        float weight = 1.0 - exp(-meter.evParameters.w / seconds);
+        state.ev = mix(current, target, weight);
+    }
+}

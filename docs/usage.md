@@ -98,7 +98,7 @@ scene/project saves.
 
 Assets opens registered scenes and loads/refreshes models explicitly. Add to Scene places a selected model at the origin; dragging it into Scene uses a native preview and asynchronous adoption. Escape/cancellation ends a pending gesture. Native selection and placement currently approximate model bounds. Read [native scene editor implementation](viewport-implementation.md) for the complete workflow and limits, including Windows airspace and the desktop acceptance checklist.
 
-Use **File → Open Sample…** to create an editable copy of Cinder Oath. Press **Play**, focus **Game**, and use
+In the demo build, use **File → Open Demo Project…** to create an editable copy of Cinder Oath. Press **Play**, focus **Game**, and use
 the sample's controls to watch the introduction and fight the Warden. The installed game starts in Player mode.
 See `projects/cinder-oath/README.md` for sample controls and export instructions.
 
@@ -119,8 +119,9 @@ python launcher.py --run client
 
 In the setup screen:
 
-1. Choose **Blank project** for a Main scene with a Game Camera and directional light. Choose **Cinder Oath sample**
-   to copy the playable project. The File menu offers these as **New Project…** and **Open Sample…**.
+1. Choose **Blank project** for a Main scene with a Game Camera and directional light or **First Playable · Key
+   and Door** for a starter with a playable goal. In the demo build, **Cinder Oath demo** copies the full sample
+   and is also available from **File → Open Demo Project…**.
 2. Enter a project name and choose an existing destination folder. The Editor creates a new child folder.
 3. Choose **Create project**. If opening is cancelled or fails, use **Open in Editor** to retry with the created folder.
 

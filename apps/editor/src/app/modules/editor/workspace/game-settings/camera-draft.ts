@@ -21,6 +21,9 @@ export function gameCameraDraft(camera: Camera, target = ''): GameCameraDraft {
 
 export function cameraFromDraft(base: Camera, draft: GameCameraDraft,
                                 targets: readonly string[]): Camera {
+    if (base.projection?.mode === 'orthographic' && (draft.mode === 'first_person' || draft.mode === 'orbit')) {
+        throw new Error('Set the Camera projection to Perspective before choosing Orbit or First Person.');
+    }
     if (draft.mode === 'first_person') {
         return {...base, orbit: null, follow: null, first_person: firstPersonFromDraft(draft.first_person, targets)};
     }
@@ -47,6 +50,7 @@ export function cameraSignature(camera: Camera): string {
     return JSON.stringify([
         camera.position, camera.yaw, camera.pitch,
         camera.vertical_fov, camera.near, camera.far,
+        camera.projection?.mode === 'orthographic' ? camera.projection.vertical_height : null,
         f ? [f.target, f.offset, f.look_offset, f.smoothing_seconds] : null,
         fps ? [fps.target, fps.eye_offset, fps.initial_yaw, fps.initial_pitch, fps.min_pitch, fps.max_pitch,
             fps.step_smoothing_seconds, fps.bob_height, fps.bob_sway, fps.stride_length] : null,

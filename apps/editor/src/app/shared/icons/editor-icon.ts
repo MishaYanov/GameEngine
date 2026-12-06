@@ -26,6 +26,7 @@ export const EDITOR_ICONS = {
     play: 'm8 5 12 7-12 7V5Z',
     folder: 'M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Z',
     layers: 'm12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5',
+    arrowDown: 'M12 5v14m-6-6 6 6 6-6',
     arrowUp: 'M12 19V5m-6 6 6-6 6 6',
     search: 'M16 16l5 5m-3-10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z',
     refresh: 'M20 7V3m0 4h-4m4 0a9 9 0 1 0 1 8',
@@ -82,7 +83,7 @@ export type EditorIconName = keyof typeof EDITOR_ICONS;
 		viewBox="0 0 24 24"
 		fill="none"
 		stroke="currentColor"
-		stroke-width="1.7"
+		stroke-width="1.8"
 		stroke-linecap="round"
 		stroke-linejoin="round"
 		aria-hidden="true"
@@ -96,6 +97,8 @@ export type EditorIconName = keyof typeof EDITOR_ICONS;
 			width: var(--layout-icon-size);
 			height: var(--layout-icon-size);
 			flex: none;
+            vertical-align: middle;
+            line-height: 1;
 		}
 		svg {
 			width: 100%;

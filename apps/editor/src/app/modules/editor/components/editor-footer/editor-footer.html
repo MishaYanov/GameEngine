@@ -1,13 +1,17 @@
 <footer>
     <span class="mode">{{ playing() ? 'Play mode' : 'Edit' }}</span>
     @if (selectionCount()) { <span>{{ selectionCount() }} selected</span> }
-    <span class="hint" [title]="hint()">{{ hint() }}</span>
+    <span class="hint" [title]="hint()">
+        @for (part of parts(); track $index) {
+            <span>@if (part.key) {<kbd>{{ part.key }}</kbd>{{ ' ' }}}{{ part.text }}</span>
+        }
+    </span>
     @if (viewport(); as stats) {
         @if (stats.visible) {
-            <span class="stats" [title]="stats.draw_calls + ' draw calls · ' + stats.instances + ' instances'">
+            <button type="button" class="stats" (click)="performanceRequested.emit()" aria-label="Show performance charts" [title]="stats.draw_calls + ' draw calls · ' + stats.instances + ' instances'">
                 {{ stats.triangles.toLocaleString() }} triangles
                 @if (stats.gpu_time_ms != null) { · GPU {{ stats.gpu_time_ms.toFixed(1) }} ms }
-            </span>
+            </button>
         }
     }
 </footer>

@@ -11,6 +11,7 @@ fn valid_data() -> SceneData {
 	SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: btm,
@@ -38,6 +39,7 @@ fn valid_data() -> SceneData {
 			yaw: 0.25,
 			pitch: -0.1,
 			vertical_fov: 60.0_f32.to_radians(),
+			projection: Default::default(),
 			near_plane: 0.1,
 			far_plane: 100.0,
 		},

@@ -90,6 +90,7 @@ pub struct LaunchOptions {
 	pub input_profile: Option<PathBuf>,
 	/// Publish a bounded replay from a fresh Player run on exit.
 	pub record_playtrace: Option<PathBuf>,
+	pub playtest: Option<PlaytestRequest>,
 	/// Exercise real startup and one GPU frame in a hidden window, then exit.
 	pub smoke_test: bool,
 	/// Count of measured scene transfers in a Player smoke run.
@@ -97,6 +98,12 @@ pub struct LaunchOptions {
 	pub scene_prefetch: bool,
 	pub smoke_prefetch_probe: bool,
 	pub smoke_retain_recent_source: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaytestRequest {
+	Record(PathBuf),
+	Replay(PathBuf),
 }
 
 impl LaunchOptions {
@@ -121,6 +128,7 @@ impl LaunchOptions {
 				transfer_directory: None,
 				input_profile: None,
 				record_playtrace: None,
+				playtest: None,
 				smoke_test: false,
 				smoke_scene_cycles: 0,
 				scene_prefetch: false,
@@ -133,6 +141,8 @@ impl LaunchOptions {
 		let mut input_profile = None;
 		let mut transfer_directory = None;
 		let mut record_playtrace = None;
+		let mut record_playtest = None;
+		let mut replay_playtest = None;
 		let mut smoke_test = false;
 		let mut smoke_scene_cycles = None;
 		let mut scene_prefetch = false;
@@ -188,11 +198,15 @@ impl LaunchOptions {
 				option @ ("--project"
 				| "--input-profile"
 				| "--record-playtrace"
+				| "--record-playtest"
+				| "--replay-playtest"
 				| "--transfer-directory") => {
 					let value = match option {
 						"--project" => &mut project_path,
 						"--input-profile" => &mut input_profile,
 						"--transfer-directory" => &mut transfer_directory,
+						"--record-playtest" => &mut record_playtest,
+						"--replay-playtest" => &mut replay_playtest,
 						_ => &mut record_playtrace,
 					};
 					if value.is_some() {
@@ -211,7 +225,7 @@ impl LaunchOptions {
 					return Err(format!(
 						"Unknown game argument {argument:?}; supported arguments are \
                      --development, --player, --project <project.json>, --input-profile <path>, --transfer-directory <path>, \
-                     --record-playtrace <path>, --smoke-test, --smoke-scene-cycles <count>, --scene-prefetch, --smoke-prefetch-probe, --smoke-retain-recent-source, \
+                     --record-playtrace <path>, --record-playtest <absolute-new-file>, --replay-playtest <absolute-file>, --smoke-test, --smoke-scene-cycles <count>, --scene-prefetch, --smoke-prefetch-probe, --smoke-retain-recent-source, \
                      or a standalone --export-input-preset, --preview-input-preset, or --apply-input-preset command"
 					));
 				}
@@ -230,6 +244,23 @@ impl LaunchOptions {
 		}
 		if record_playtrace.is_some() && (mode != LaunchMode::Player || smoke_test) {
 			return Err("--record-playtrace requires a Player run without --smoke-test".into());
+		}
+		let playtest = match (record_playtest, replay_playtest) {
+			(Some(_), Some(_)) => {
+				return Err("Choose either --record-playtest or --replay-playtest".into());
+			}
+			(Some(path), None) => Some(PlaytestRequest::Record(path)),
+			(None, Some(path)) => Some(PlaytestRequest::Replay(path)),
+			(None, None) => None,
+		};
+		if playtest.is_some()
+			&& (mode != LaunchMode::Player
+				|| smoke_test
+				|| record_playtrace.is_some()
+				|| input_profile.is_some()
+				|| transfer_directory.is_some())
+		{
+			return Err("A portable playtest requires a fresh Player using its authored controls, with no smoke test, transfer directory or legacy recording".into());
 		}
 
 		if smoke_scene_cycles.is_some() && (mode != LaunchMode::Player || !smoke_test) {
@@ -261,6 +292,7 @@ impl LaunchOptions {
 			transfer_directory,
 			input_profile,
 			record_playtrace,
+			playtest,
 			smoke_test,
 			smoke_scene_cycles: smoke_scene_cycles.unwrap_or(0),
 			scene_prefetch,

@@ -1,0 +1,79 @@
+:host { display: block; }
+
+.terrain-header, section { padding: var(--space-1) var(--space-2); }
+.terrain-header { display: flex; align-items: center; gap: var(--space-2); }
+
+section {
+  background: var(--color-pane);
+  overflow: auto;
+  border-block-end: 1px solid var(--color-border);
+}
+
+.terrain-forms, .terrain-grid { display: grid; gap: var(--space-2); }
+.terrain-forms { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.terrain-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+
+fieldset {
+  min-inline-size: 0;
+  border: 1px solid var(--color-border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2);
+}
+
+label { display: grid; gap: var(--space-1); }
+input, select { min-inline-size: 0; inline-size: 100%; }
+button { justify-self: start; }
+
+input, select, button {
+  min-block-size: 1.75rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-control);
+  color: var(--color-text);
+  font: inherit;
+}
+
+button:enabled:hover { background: var(--color-control-hover); }
+button:disabled, fieldset:disabled { color: var(--color-text-disabled); }
+:is(input, select, button):focus-visible { outline: 2px solid var(--color-action); outline-offset: -2px; }
+
+p { margin: var(--space-1) 0; }
+.terrain-error { color: var(--color-danger); }
+
+.terrain-header { padding: 1px 2px; }
+.terrain-header button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+.terrain-header button[aria-expanded='true'] {
+  flex: 1;
+  color: var(--color-text);
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 var(--color-selection-edge);
+}
+:host(.expanded-tool) .terrain-header { position: sticky; top: 0; background: var(--color-pane); z-index: 1; }
+fieldset { border: 0; padding: 8px 2px; gap: 8px; }
+legend { font-weight: 600; color: var(--color-text); }
+label { color: var(--color-text-secondary); font-size: var(--font-size-sm); align-content: end; }
+input:not([type=checkbox]), select { background: var(--color-canvas); font-variant-numeric: tabular-nums; }
+
+@container landscape (max-width: 48px) {
+.terrain-header button {
+  width: 31px;
+  min-height: 32px;
+  justify-content: center;
+  padding: 0;
+  --layout-icon-size: 19px;
+  span { display: none; }
+}
+}

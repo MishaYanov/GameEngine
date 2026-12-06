@@ -97,6 +97,26 @@ function Read-EngineHelpFiles
     return $sources
 }
 
+function Add-TauriResource
+{
+    param(
+        [hashtable]$Map,
+        [string]$Source,
+        [string]$Destination,
+        [string]$StagingDirectory,
+        [string]$RepositoryDrive
+    )
+    # Tauri's resource iterator drops Windows drive prefixes before it resolves sources.
+    if ([IO.Path]::GetPathRoot($Source) -ne $RepositoryDrive)
+    {
+        $staged = Join-Path $StagingDirectory $Destination
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($staged)) | Out-Null
+        Copy-Item -LiteralPath $Source -Destination $staged -Recurse
+        $Source = $staged
+    }
+    $Map[$Source.Replace('\', '/')] = $Destination
+}
+
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $targetTriple = 'x86_64-pc-windows-msvc'
 $editorName = 'game-engine-editor'
@@ -115,6 +135,8 @@ if (!$CargoTargetDirectory)
 }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $cargoTarget = [IO.Path]::GetFullPath($CargoTargetDirectory)
+$repositoryDrive = [IO.Path]::GetPathRoot($root)
+$resourceStaging = Join-Path $root ('target\windows-editor-resources-' + [Guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $output)
 {
     throw "Choose a new release output directory: $output"
@@ -189,10 +211,10 @@ try
     }
 
     $resources = @{ }
-    $resources[$player.Replace('\', '/')] = 'release/player/game.exe'
+    Add-TauriResource $resources $player 'release/player/game.exe' $resourceStaging $repositoryDrive
     if ($IncludeDemoProject)
     {
-        $resources[$sample.Replace('\', '/')] = 'release/samples/cinder-oath'
+        Add-TauriResource $resources $sample 'release/samples/cinder-oath' $resourceStaging $repositoryDrive
     }
     foreach ($relative in $agentFiles.Keys)
     {
@@ -201,7 +223,7 @@ try
         {
             throw "The Agent release file is missing: $agentFile"
         }
-        $resources[$agentFile.Replace('\', '/')] = "release/agent/$relative"
+        Add-TauriResource $resources $agentFile "release/agent/$relative" $resourceStaging $repositoryDrive
     }
     $overlay = Join-Path $output 'tauri-release.json'
     $config = @{
@@ -343,4 +365,13 @@ finally
     $env:CARGO_TARGET_DIR = $previousTarget
     $env:CARGO_NET_OFFLINE = $previousOffline
     $env:GAME_ENGINE_ADMIN_BUNDLE_EXE = $previousDashboardExe
+    if (Test-Path -LiteralPath $resourceStaging -PathType Container)
+    {
+        $staged = Get-Item -LiteralPath $resourceStaging
+        if ($staged.FullName -eq $resourceStaging -and
+            !($staged.Attributes -band [IO.FileAttributes]::ReparsePoint))
+        {
+            Remove-Item -LiteralPath $staged.FullName -Recurse -Force
+        }
+    }
 }

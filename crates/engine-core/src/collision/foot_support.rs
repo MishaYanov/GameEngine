@@ -54,11 +54,28 @@ impl CollisionWorld {
 					continue;
 				}
 				let height = match collider.shape {
+					Shape::ConvexHull(ref mesh) | Shape::StaticTriMesh(ref mesh) => {
+						budget = budget.checked_sub(mesh.work())?;
+						let Some(height) = mesh.height_between(sole.x, sole.z, start, end) else { continue; };
+						height
+					}
 					Shape::ParticleSurface(_) => continue,
 					Shape::Heightfield(ref field) => match field.height(sole.x,sole.z) {
 						Some(height)=>height, None=>continue,
 					},
 					Shape::Box => max[1],
+					Shape::Compound(ref parts) => {
+						budget = budget.checked_sub(parts.len())?;
+						let Some(height) = parts.iter()
+							.filter_map(|(bounds, part)| part.part_top_height(*bounds, sole.x, sole.z))
+							.filter(|height| (end..=start).contains(height))
+							.max_by(f32::total_cmp) else { continue; };
+						height
+					}
+					Shape::OrientedBox(ref shape) => match shape.geometry().top_surface(collider.bounds, sole.x, sole.z) {
+						Some((height, _)) => height,
+						None => continue,
+					},
 					Shape::Sphere { center, radius } => {
 						let dx = sole.x - center.x;
 						let dz = sole.z - center.z;

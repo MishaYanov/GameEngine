@@ -1,0 +1,49 @@
+.workbench-tool {
+  flex: 0 1 38%;
+  min-height: 110px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--color-border-strong);
+  background: var(--color-pane);
+  padding: 0 12px 10px;
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0;
+    background: var(--color-pane);
+    border-bottom: 1px solid var(--color-border);
+    margin-bottom: 6px;
+  }
+}
+.workspace-content.four-views {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  grid-template-rows: repeat(2,minmax(0,1fr));
+  gap: 2px;
+  background: var(--color-border);
+  > scene-viewport { min-height: 0; min-width: 0; grid-area: 1 / 1; }
+}
+
+.lighting-strip {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  gap: 6px;
+  background: var(--color-pane);
+  select { min-width: 0; max-width: 55%; }
+}
+.workspace-docks {
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+}
+
+.dock-options > strong {
+  flex-basis: 100%;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  margin-block-end: 2px;
+}

@@ -13,6 +13,7 @@ pub struct RenderObject<'a> {
 	index_range: Option<Range<u32>>,
 	visible: bool,
 	shadow_caster: bool,
+	local_shadow_faces: Option<u8>,
 	reflected: bool,
 }
 
@@ -44,6 +45,17 @@ impl<'a> RenderObject<'a> {
 		self.transform.flags[0] |= 2 | 2048;
 		self.shadow_caster = false;
 		self
+	}
+	/// Draw particles or other translucent world effects after the opaque fog resolve.
+	/// The material keeps its blend and depth behavior and the effect casts no shadow.
+	pub fn with_atmosphere_translucency(mut self) -> Self {
+		self.transform.flags[0] |= ModelPushConstants::ATMOSPHERE_TRANSLUCENT;
+		self
+	}
+	/// Blend particle opacity encoded in `Vertex::normal_uv[0]` while retaining scene depth tests.
+	pub fn with_particle_opacity(mut self) -> Self {
+		self.transform.flags[0] |= ModelPushConstants::PARTICLE_OPACITY;
+		self.with_atmosphere_translucency()
 	}
 	/// Request depth-tested vertex markers for this object in an editor draw.
 	pub fn with_vertex_markers(mut self) -> Self {
@@ -89,6 +101,7 @@ impl<'a> RenderObject<'a> {
 			index_range: None,
 			visible: true,
 			shadow_caster: true,
+			local_shadow_faces: None,
 			reflected,
 		}
 	}
@@ -98,6 +111,18 @@ impl<'a> RenderObject<'a> {
 		self.visible = visible;
 		self.shadow_caster = shadow_caster;
 		self
+	}
+
+	/// Override local shadow visibility with one bit per light-space layer.
+	/// Bit zero is the Spot projection or the first face of a Point light.
+	pub fn with_local_shadow_visibility(mut self, face_mask: u8) -> Self {
+		self.local_shadow_faces = Some(face_mask & 0b0011_1111);
+		self
+	}
+
+	pub(crate) fn local_shadow_faces(&self) -> u8 {
+		self.local_shadow_faces
+			.unwrap_or(if self.shadow_caster { 0b0011_1111 } else { 0 })
 	}
 
 	pub(crate) fn visible(&self) -> bool {

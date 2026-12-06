@@ -10,7 +10,7 @@ use crate::{
 	},
 	runtime_lifecycle::RuntimeLifecycle,
 	simulation_session::SimulationSession,
-	world::RuntimeWorld,
+	world::{PreparedTerrainColliders, RuntimeWorld},
 };
 
 /// Draft first-person preview. The target remains still while look input rotates the view.
@@ -28,10 +28,26 @@ impl FrozenFirstPersonPreview {
 		template: Camera,
 		fixed_seconds: f32,
 	) -> Result<Self, String> {
+		Self::from_document_with_terrain(
+			document,
+			settings,
+			template,
+			fixed_seconds,
+			PreparedTerrainColliders::default(),
+		)
+	}
+
+	pub fn from_document_with_terrain(
+		document: Arc<SceneData>,
+		settings: crate::game_camera::FirstPersonCameraSettings,
+		template: Camera,
+		fixed_seconds: f32,
+		terrain: PreparedTerrainColliders,
+	) -> Result<Self, String> {
 		if !fixed_seconds.is_finite() || fixed_seconds <= 0.0 || fixed_seconds > 1.0 {
 			return Err("Preview needs a finite fixed interval in (0, 1] seconds".into());
 		}
-		let world = RuntimeWorld::new(document)?;
+		let world = RuntimeWorld::with_prepared_terrain(document, terrain)?;
 		let lifecycle = RuntimeLifecycle::new(&world);
 		let camera = GameCameraController::first_person_from_world(
 			&world, &lifecycle, template, &settings, 0,
@@ -90,10 +106,26 @@ impl FrozenOrbitPreview {
 		template: Camera,
 		fixed_seconds: f32,
 	) -> Result<Self, String> {
+		Self::from_document_with_terrain(
+			document,
+			settings,
+			template,
+			fixed_seconds,
+			PreparedTerrainColliders::default(),
+		)
+	}
+
+	pub fn from_document_with_terrain(
+		document: Arc<SceneData>,
+		settings: OrbitCameraSettings,
+		template: Camera,
+		fixed_seconds: f32,
+		terrain: PreparedTerrainColliders,
+	) -> Result<Self, String> {
 		if !fixed_seconds.is_finite() || fixed_seconds <= 0.0 || fixed_seconds > 1.0 {
 			return Err("Preview needs a finite fixed interval in (0, 1] seconds".into());
 		}
-		let world = RuntimeWorld::new(document)?;
+		let world = RuntimeWorld::with_prepared_terrain(document, terrain)?;
 		let lifecycle = RuntimeLifecycle::new(&world);
 		let handle = lifecycle
 			.handle(&settings.target)

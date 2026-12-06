@@ -1,7 +1,12 @@
 import {Component, computed, input, output} from '@angular/core';
 import type {SceneId} from '../../../../core/editor/editor.models';
 import type {WorldRegionRetryRequest, WorldStreamingStatus} from '../../../../core/editor/viewport-editor.models';
+import {formatResidencyBytes, type RegionResidencyBudget} from '../../../../core/editor/world-residency.models';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
+
+const budgetLabels: Readonly<Record<RegionResidencyBudget['kind'], string>> = {
+    cells: 'Resident cells', cpu_bytes: 'Retained CPU source', gpu_bytes: 'Logical GPU assets',
+};
 
 @Component({
     selector: 'editor-world-streaming-monitor',
@@ -9,12 +14,26 @@ import {EditorIcon} from '../../../../shared/icons/editor-icon';
     template: `
         <aside aria-label="World streaming">
             <div class="stats">
-                <strong>{{ residentCount() }} loaded</strong>
-                @if (assetBytes() !== null) { <span>{{ (assetBytes()! / 1048576).toFixed(1) }} MiB scene assets</span> }
+                <strong>{{ streaming().residency_usage?.resident_cells ?? residentCount() }} loaded</strong>
+                @if (streaming().residency_usage; as usage) {
+                    <span>{{ bytes(usage.retained_cpu_bytes) }} retained CPU source</span>
+                    <span>{{ bytes(usage.live_gpu_bytes) }} logical GPU assets</span>
+                } @else if (assetBytes() !== null) { <span>{{ (assetBytes()! / 1048576).toFixed(1) }} MiB scene assets</span> }
                 @if (gpuTime() !== null) { <span>{{ gpuTime()!.toFixed(1) }} ms GPU frame</span> }
             </div>
             @if (streaming().waiting_at; as cell) {
                 <p role="status">Waiting at the {{ cell }} boundary</p>
+            }
+            @if (streaming().baseline_budget; as budget) {
+                <p class="failure" role="status">Persistent world exceeds its {{ budgetLabel[budget.kind] }} budget ·
+                    using {{ budgetAmount(budget.kind, budget.required) }} · limit {{ budgetAmount(budget.kind, budget.limit) }}</p>
+            }
+            @if (streaming().budget_block; as block) {
+                <div class="failure">
+                    <p role="status"><strong>{{ block.scene_id }}</strong> · {{ budgetLabel[block.budget.kind] }} budget ·
+                        needs {{ budgetAmount(block.budget.kind, block.budget.required) }} · limit {{ budgetAmount(block.budget.kind, block.budget.limit) }}</p>
+                    <p>The engine checks again as residency changes.</p>
+                </div>
             }
             @for (failure of failures(); track failure.scene_id) {
                 <div class="failure">
@@ -71,10 +90,13 @@ export class WorldStreamingMonitor {
     readonly retrying = input(false);
     readonly error = input<string | null>(null);
     readonly retryRequested = output<WorldRegionRetryRequest>();
+    protected readonly bytes = formatResidencyBytes;
+    protected readonly budgetLabel = budgetLabels;
 
     protected readonly failures = computed(() => {
+        const blocked = this.streaming().budget_block?.scene_id;
         const latest = new Map(this.streaming().events.map(event => [event.scene_id, event]));
-        return [...latest.values()].filter(event => event.phase === 'failed');
+        return [...latest.values()].filter(event => event.phase === 'failed' && event.scene_id !== blocked);
     });
     protected readonly rows = computed(() => {
         const starts = new Map<SceneId, number>();
@@ -94,5 +116,9 @@ export class WorldStreamingMonitor {
         if (!this.retrying() && this.failures().some(event => event.scene_id === sceneId)) {
             this.retryRequested.emit({run_id: this.streaming().run_id, scene_id: sceneId});
         }
+    }
+
+    protected budgetAmount(kind: RegionResidencyBudget['kind'], value: number): string {
+        return kind === 'cells' ? `${value} cells` : this.bytes(value);
     }
 }

@@ -34,6 +34,10 @@ mod asset_authoring;
 pub use asset_authoring::*;
 mod asset_thumbnail;
 pub use asset_thumbnail::*;
+mod workspace_tools;
+pub use workspace_tools::*;
+mod orthographic;
+pub use orthographic::*;
 mod audio_audition;
 pub use audio_audition::*;
 mod feedback_audio;
@@ -78,6 +82,25 @@ mod world_grid;
 pub use world_grid::*;
 mod terrain;
 pub use terrain::*;
+mod navigation;
+pub use navigation::editor_navigation_floor_cells;
+mod biome;
+pub use biome::*;
+mod probe_bake;
+pub use probe_bake::*;
+#[tauri::command]
+pub async fn editor_preview_environment(
+	window: WebviewWindow,
+	state: State<'_, EditorState>,
+	request: crate::editor::environment_preview::EnvironmentPreviewRequest,
+) -> Result<Option<runtime::environment_profile::RuntimeEnvironment>, String> {
+	trusted_window(&window)?;
+	workspace(state, true, Some("preview environment profile"), move |editor| editor.edit_environment_preview(request)).await
+}
+mod water;
+pub use water::*;
+mod watershed;
+pub use watershed::*;
 mod project_object_index;
 pub use project_object_index::*;
 mod foliage;
@@ -90,12 +113,16 @@ mod world_canopy;
 pub use world_canopy::*;
 mod scene_verification;
 pub use scene_verification::*;
+mod scene_diagnostics;
+pub use scene_diagnostics::*;
 mod viewport;
 pub use viewport::*;
 mod viewport_menu;
 pub use viewport_menu::*;
 mod play_from_here;
 pub use play_from_here::*;
+mod playtest;
+pub use playtest::*;
 
 #[tauri::command]
 pub fn editor_close_detached_panel(window: WebviewWindow, label: String) -> Result<(), String> {
@@ -193,6 +220,13 @@ fn capabilities(demo_project: bool) -> EditorCapabilitiesDto {
 		embedded_viewport_supported: cfg!(target_os = "windows"),
 		scene_warming_supported: cfg!(target_os = "windows"),
 		scene_verification_supported: true,
+		biome_authoring: true,
+		pbr_materials: true,
+		probe_grid_baking: true,
+		environment_profiles: true,
+		playtest_traces: cfg!(target_os = "windows"),
+		world_residency_authoring: cfg!(target_os = "windows"),
+		mesh_visibility_authoring: true,
 		document_recovery_supported: true,
 		asset_thumbnails: true,
 		animator_assets: true,
@@ -364,6 +398,11 @@ impl ModelAssetDto {
 				runtime::asset_catalog::AssetKind::UiDocument => "ui_document",
 				runtime::asset_catalog::AssetKind::InputActions => "input_actions",
 				runtime::asset_catalog::AssetKind::Texture => "texture",
+				runtime::asset_catalog::AssetKind::TerrainTile => "terrain_tile",
+				runtime::asset_catalog::AssetKind::WaterRecipe => "water_recipe",
+				runtime::asset_catalog::AssetKind::ProbeGrid => "probe_grid",
+				runtime::asset_catalog::AssetKind::TerrainDrainage => "terrain_drainage",
+				runtime::asset_catalog::AssetKind::BiomeRule => "biome_rule",
 				runtime::asset_catalog::AssetKind::RustScript => "rust_script",
 				runtime::asset_catalog::AssetKind::Scene => "scene",
 			},

@@ -22,6 +22,7 @@ export interface AudioSourceSettings {
     readonly playback: AudioSourcePlayback;
     readonly bus: AudioSourceBus;
     readonly spatial?: AudioSourceSpatial;
+    readonly occlusion?: boolean;
     readonly event?: AudioEventBinding;
     readonly replaces_cue?: LegacyCombatCue;
 }
@@ -80,12 +81,14 @@ function validEvent(value: unknown): value is AudioEventBinding {
 
 export function validAudioSourceSettings(value: unknown): value is AudioSourceSettings {
     if (!record(value)) return false;
-    const {clip, gain, loop, playback, bus, spatial, event, replaces_cue} = value;
-    const optionalCount = [spatial, event, replaces_cue].filter(entry => entry !== undefined).length;
+    const {clip, gain, loop, playback, bus, spatial, occlusion, event, replaces_cue} = value;
+    const optionalCount = [spatial, occlusion, event, replaces_cue].filter(entry => entry !== undefined).length;
     return Object.keys(value).length === 5 + optionalCount &&
         (event === undefined || (validEvent(event) && playback === 'on_event' && loop === false && bus === 'effects')) &&
         (replaces_cue === undefined || (event !== undefined && clip !== null && legacyCombatCues.some(cue => cue === replaces_cue))) &&
         (spatial === undefined || validSpatial(spatial)) &&
+        (occlusion === undefined || occlusion === false ||
+            (occlusion === true && bus === 'effects' && validSpatial(spatial) && spatial.mode === 'spatial')) &&
         (clip === null || (record(clip) && Object.keys(clip).length === 1 && validAudioIdentity(clip['asset']))) &&
         validGain(gain) && typeof loop === 'boolean' &&
         (playback === 'on_scene_enter' || playback === 'on_event') && (bus === 'effects' || bus === 'music');

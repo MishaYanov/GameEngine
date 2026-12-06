@@ -28,9 +28,9 @@ separate.
 | Material sampler | Set1/binding0                                   |
 
 Transforms come from local/world scene hierarchy or per-instance batch data. Entity tint combines with source material
-color; normals use inverse transpose with a collapsed-transform fallback. Scene lights replace the former single
-hardcoded directional source, while migration supplies compatible defaults for old data. Lighting remains basic, without
-PBR/shadows or all transparency/material extensions.
+color, and normals use inverse transpose with a collapsed-transform fallback. Scene lights supply directional and
+point-light contributions. One directional light casts shadows. Opted-in meshes use the metallic-roughness material
+pass with its texture and factor bindings at set 3.
 
 Rust layout, vertex attributes, descriptor interfaces and both shaders must change together. Shader sources remain
 crates/renderer/shaders/triangle.vert and triangle.frag, compiled/embedded during rebuild. Overlay shader attribute
@@ -105,7 +105,29 @@ not be described as full dynamic glTF support, every material extension, or unre
 
 Positions/indices, normals, UV and image validation remain part of mesh import. Imported normals are finite/nonzero and
 normalized; missing normals use area-weighted generation. Source images support decoded RGB8/RGBA8 and preserve imported
-row order. Material overrides are optional per-entity tint data rather than destructive edits to shared textures.
+row order. Material overrides are stored per entity and share the original textures.
+
+### Physically based materials
+
+Open **Inspector → Mesh Renderer → Edit** and enable **PBR material** on a static glTF mesh. Blank metallic and
+roughness fields use the factors imported from each primitive. An authored zero is a valid value. The shader keeps
+the effective roughness at or above 0.045 to stabilize the highlight calculation. Source alpha masks retain their
+cutoff in both the color and shadow passes.
+
+Enable **Weathering layer** to blend a second color, metallic factor, and roughness factor over the base surface.
+Import a catalogued PNG up to 1024 × 1024 and 4 MiB for the mask. The linear red channel controls the blend, scaled
+by **Mask strength**. Use RGB values in linear space for the weathered color. The mask and glTF surface maps use the
+base-color UV set, or set 0 for a material without a base-color texture. Normal maps can use a separate UV set.
+
+PBR samples base color and emission as sRGB. Metallic, roughness, occlusion, and normals use linear textures.
+The complete mip chain filters color in linear light and renormalizes averaged normals. PBR uses repeating texture
+coordinates and trilinear filtering. The Editor reports unsupported wrap modes and glTF Blend materials when opting
+in. Existing material settings keep their original filtering when PBR is off.
+
+To replace an embedded texture shared by several objects, reimport the GLB through **Assets**. The replacement must
+support every retained material variant before publication. The renderer shares compatible texture uploads and retains
+the previous scene resources until their submitted frames retire. A weathering mask can be imported as another catalog
+PNG and selected on the intended meshes.
 
 
 ### Stable mesh references and reimport
@@ -209,9 +231,66 @@ completion before updates, reusing the GPU allocation across frames.
 
 ## Lights, instancing, and GPU metrics
 
-The Scene and Player use up to 16 directional or point lights. The native adapter projects a light object's
-world transform to renderer input and keeps support for older scene light records. Renderer `set_lights`
-validates the projected list before replacing its input. [Author scene lights](authoring-objects.md#add-a-point-or-directional-light)
+The Scene and Player use up to 16 directional, Point, or Spot lights. The native adapter projects each light's
+world transform and keeps support for older light records. A Spot uses the object's local negative Z as its
+forward direction. Its inner half-angle gives full cone intensity. The outer half-angle is the end of the falloff.
+Choose one enabled Point or Spot under **Scene Information → Scene Lighting → Local shadow caster**. A Spot uses
+one 512 × 512 depth map. A Point uses six faces. The selected local light can cast shadows beside the directional light.
+[Author scene lights](authoring-objects.md#add-a-point-or-directional-light)
+
+Use **Bake Probe Grid** in **Scene Lighting** to compute a diffuse contribution over a measured area. Set the world
+XYZ limits and choose from 2 to 16 samples per axis. Select the new **Diffuse probe grid** and **Apply Lighting** to
+bind it to the scene. The bake uses static opaque surfaces and their base-color factors, authored lights, and the
+sky or ambient contribution. It estimates one diffuse bounce. Moving or animated props use probe lighting during
+rendering without contributing to the bake. Rebuild and apply the grid after changing a bake input. Export verifies
+the saved grid's source fingerprint.
+
+**Exposure mode** controls the world image before the HUD. **Manual** applies fixed EV compensation. **Adaptive**
+meters the 3D view, clamps the target within the chosen EV interval, and uses independent response times for
+brightening and darkening. The exposure resets when entering a new view or play run. After the image settles, an
+idle viewport stops waking solely for exposure until the observed scene changes. Legacy rendering is available
+and remains the fallback when the required HDR format is unavailable.
+
+### Volumetric fog
+
+In **Scene Information → Scene Lighting**, set **Exposure mode** to **Manual** or **Adaptive** and choose
+**Apply Lighting**. Under **Atmospheric Fog**, set **Fog mode** to **Volumetric**, enter the height and distance
+controls, then choose **Apply Volumetric Fog**.
+Density sets extinction, while scattering intensity sets how much light the medium contributes. Positive
+phase anisotropy favors forward scattering, which can emphasize the area around a visible sun direction.
+The fog march stops at the opaque depth or the authored end distance. The directional shadow map can interrupt
+the scattered light. The HDR composite runs before exposure, so screen-space UI keeps its original colors.
+
+**Low** uses 16 samples and **High** uses 32, both at half the active render width and height. Zero density
+skips the volumetric passes. **Use Analytic Fog** removes the volumetric profile and restores the existing
+analytic settings. A device that cannot provide the required sampled depth or HDR resources reports its
+fallback through the viewport. Water and participating particles receive attenuation at their own fragment depth.
+
+### Environment profiles
+
+In **Scene Information → Environment Profiles**, add a profile with its cycle duration and starting phase in
+fixed ticks. Add its member scenes, optional directional sun and precipitation emitter, and ordered keyframes.
+Each keyframe can name a cue slot. A member scene can bind that slot to one of its authored sequence instances.
+The same profile carries its phase across a scene transition. Pause holds the current phase, and Restart returns
+to the starting phase. Streamed cells use their persistent world's profile.
+
+Use **Environment Preview** in the Scene workspace to sample a saved phase, then use **Restore Authored
+Environment** to return to the saved scene settings. The preview changes only the viewport. Use Play to observe
+committed ticks, emission changes and cues. Save All updates the project manifest after authoring profile changes.
+
+### Mesh detail and occlusion
+
+Open **Scene Information → Project Mesh Visibility**. Choose a cataloged base mesh and add up to three meshes
+with decreasing projected-height cutoffs. Each level uses fewer triangles and should fit inside the base mesh's
+local bounds. The renderer uses a 10% threshold band to prevent repeated level switches around one screen size.
+Collision, picking and shadow geometry still use the authored base mesh. When a variant is unavailable or the
+projection is uncertain, the camera uses full detail.
+
+An explicit occluder uses a self-contained, opaque static GLB with at most 4,096 triangles. Place occluders on
+surfaces that close off a view, such as a large stone wall. The camera skips an object only when its projected
+bounds are fully behind conservative depth coverage. Openings and uncertain projections keep objects visible.
+Set `ENGINE_MESH_LODS=0` or `ENGINE_OCCLUSION=0` before launch to disable either feature for a matched capture.
+Consult the viewport visibility report for frustum, full detail, LOD and occlusion counts.
 
 Compatible opaque draws use reusable instance matrix/tint data at binding 1; overlays/unlit/alpha paths
 preserve ordering barriers. Buffers can grow up to an explicit limit, so reuse does not mean no allocation during

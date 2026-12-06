@@ -32,7 +32,7 @@ export class ViewportEditorService {
     readonly authoringGesture = computed(() => {
         const state = this.state();
         return state?.gesture === 'transform' || state?.gesture === 'placement' ||
-            state?.gesture === 'asset_loading' || !!state?.placement;
+            state?.gesture === 'asset_loading' || !!state?.placement || !!state?.terrain_brush;
     });
     private readonly errorState = signal<string | null>(null);
     readonly error = this.errorState.asReadonly();
@@ -99,6 +99,7 @@ export class ViewportEditorService {
     }
 
     updatePlacement(normalized: readonly [number, number] | null): Promise<ViewportEditorState> {
+        this.orbitUpdate = null;
         const action: Extract<ViewportAction, {type: 'update_placement'}> = {type: 'update_placement', normalized};
         if (this.placementUpdate) {
             this.placementUpdate.action = action;
@@ -154,6 +155,10 @@ export class ViewportEditorService {
             if (action.type === 'restart_run' && this.gameStatus()?.run_id !== action.run_id) {
                 throw new Error('The game run changed before it could be restarted.');
             }
+            if (action.type === 'set_acoustics_bypass' &&
+                (this.gameStatus()?.run_id !== action.run_id || this.settings().view !== 'game')) {
+                throw new Error('The active Game view changed before comparing acoustics.');
+            }
             const state = await invoke<ViewportEditorState>('editor_viewport_action', {action});
             assertCurrentWorkspace();
             if (this.accept(state)) {
@@ -163,7 +168,8 @@ export class ViewportEditorService {
             return state;
         }).catch(error => {
             if (!this.destroyed && workspaceGeneration === this.editor.workspaceGeneration() &&
-                (action?.type !== 'restart_run' || this.gameStatus()?.run_id === action.run_id)) {
+                ((action?.type !== 'restart_run' && action?.type !== 'set_acoustics_bypass') ||
+                    this.gameStatus()?.run_id === action.run_id)) {
                 this.errorState.set(this.message(error));
             }
             throw error;

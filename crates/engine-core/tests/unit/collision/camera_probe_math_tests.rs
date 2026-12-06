@@ -80,6 +80,7 @@ impl Room {
 		let world = RuntimeWorld::new(Arc::new(SceneData {
 			schema_version: CURRENT_SCHEMA_VERSION,
 			organization: Default::default(),
+			navigation: None,
 			default_game_camera: None,
 			environment: Default::default(),
 			bindings: Default::default(),
@@ -93,6 +94,7 @@ impl Room {
 				yaw: template.yaw,
 				pitch: template.pitch,
 				vertical_fov: template.vertical_fov,
+				projection: template.projection,
 				near_plane: template.near,
 				far_plane: template.far,
 			},
@@ -128,6 +130,48 @@ impl Room {
 		self.collisions
 			.cast_camera_probe(&self.world, probe, &self.exclusions, budget)
 	}
+}
+
+#[test]
+fn oriented_wall_camera_probe_starts_in_the_open_corner_and_stops_at_the_wall() {
+	let mut rotated = wall("wall", [0.0; 3], [3.0, 1.0, 0.1]);
+	rotated.collider = Some(ColliderData::OrientedBox {
+		half_extents: [3.0, 1.0, 0.1],
+		offset: [0.0; 3],
+		interaction: Default::default(),
+	});
+	rotated.transform.rotation[1] = std::f32::consts::FRAC_PI_4;
+	let room = Room::new(vec![rotated]);
+	let mut probe = room.probe();
+	probe.pivot = [1.5, 0.0, 1.5];
+	probe.forward = [-1.0, 0.0, 0.0];
+	let clear = room.cast(probe, &mut 10).unwrap();
+	assert!(clear.hit.is_none());
+	assert_eq!(clear.distance, 5.0);
+	let mut probe = room.probe();
+	probe.pivot = [1.5, 0.0, 1.5];
+	probe.forward = [1.0, 0.0, 0.0];
+	let blocked = room.cast(probe, &mut 10).unwrap();
+	assert_eq!(blocked.hit.unwrap().blocker, key("wall"));
+	assert!((2.50..2.51).contains(&blocked.distance));
+}
+
+#[test]
+fn static_mesh_camera_probe_respects_the_doorway_and_sweeps_its_radius() {
+	let shell = crate::collider::StaticTriMeshData::new(
+		vec![[0.75, -2.0, 3.0], [3.0, -2.0, 3.0], [0.75, 2.0, 3.0], [3.0, 2.0, 3.0]],
+		vec![0, 1, 2, 1, 3, 2],
+	).unwrap();
+	let entity = EntityData::new(key("wall"), "Wall", "models/test.gltf")
+		.with_collider(Some(ColliderData::StaticTriMesh(Box::new(shell))));
+	let room = Room::new(vec![entity]);
+	let probe = room.probe();
+	assert_eq!(room.cast(probe, &mut 100).unwrap().distance, 5.0);
+	let mut near_jamb = room.probe();
+	near_jamb.pivot[0] = 0.65; // The center ray clears the wall, while the sphere clips its edge.
+	let hit = room.cast(near_jamb, &mut 100).unwrap();
+	assert_eq!(hit.hit.unwrap().blocker, key("wall"));
+	assert!((2.75..2.80).contains(&hit.distance), "{}", hit.distance);
 }
 
 #[test]

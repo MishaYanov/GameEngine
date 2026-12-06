@@ -2,7 +2,7 @@ import {computed, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import axe from 'axe-core';
 import {vi} from 'vitest';
-import type {EditorSnapshot, ModelAsset} from '../../../../core/editor/editor.models';
+import type {EditorSnapshot, ModelAsset, RustScriptCheckResult} from '../../../../core/editor/editor.models';
 import {EditorService, type WorkspaceAssetScope} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {LAYOUT_PREFERENCES_STORAGE} from '../../../../shared/services/layout-preferences-storage';
@@ -45,6 +45,10 @@ describe('AssetAuthoring', () => {
         const importExternalWav = vi.fn(async (_source: string, _path: string, _scope: WorkspaceAssetScope) => ({...operation(), asset: bell}));
         const importParticleSprite = vi.fn(async (_source: string, _path: string, _scope: WorkspaceAssetScope) => operation());
         const saveRustScript = vi.fn(async (_path: string, _source: string, _replacement: unknown, _scope: WorkspaceAssetScope) => operation());
+        const openRustScript = vi.fn(async () => ({path: 'scripts/bell.rs', source: '// saved bell script', fingerprint: 'existing'}));
+        const checkRustScript = vi.fn(async (_path: string, _source: string, _scope: WorkspaceAssetScope): Promise<RustScriptCheckResult> => ({
+            elapsed_ms: 42, wasm_bytes: 952,
+        }));
         const reimportAsset = vi.fn(async (_id: string, _fingerprint: string, _source: string, _scope: WorkspaceAssetScope) => operation());
         const moveAsset = vi.fn(async (_id: string, _path: string, _scope: WorkspaceAssetScope) => operation());
         const savePrefab = vi.fn(async (_path: string, _generation?: number, _revision?: number) => ({path: 'gameplay.json'}));
@@ -58,6 +62,8 @@ describe('AssetAuthoring', () => {
                     chooseParticlePng,
                     importParticleSprite,
                     saveRustScript,
+                    openRustScript,
+                    checkRustScript,
             }},
             {provide: ViewportEditorService, useValue: {state: () => ({workspace_generation: nativeGeneration()})}},
             {provide: SceneEditingService, useValue: {ready: () => true, error: () => null, withCommittedEdit: committed}},
@@ -72,11 +78,17 @@ describe('AssetAuthoring', () => {
             field.value = value; field.dispatchEvent(new Event('input'));
             await fixture.whenStable();
         };
+        const source = (value: string) => {
+            const field = root.querySelector('textarea')!;
+            field.value = value;
+            field.dispatchEvent(new Event('input'));
+        };
         return {
             fixture,
             root,
             button,
             path,
+            source,
             current,
             generation,
             nativeGeneration,
@@ -90,7 +102,8 @@ describe('AssetAuthoring', () => {
             assets,
             committed,
             importParticleSprite,
-            saveRustScript
+            saveRustScript,
+            checkRustScript,
         };
     }
 
@@ -123,6 +136,94 @@ describe('AssetAuthoring', () => {
         expect(panel.assets).toHaveBeenCalledWith(true);
     });
 
+    it('checks the current unsaved Rust draft only on request and keeps the dialog open', async () => {
+        const panel = await setup();
+        panel.button('New Rust Script…').click();
+        await panel.fixture.whenStable();
+        const check = panel.button('Check Script');
+        expect(check.closest('dialog[open]')).not.toBeNull();
+        await panel.path('../bad.rs');
+        expect(check.disabled).toBe(true);
+        await panel.path('scripts/custom.rs');
+        panel.source('// unsaved source');
+        await panel.fixture.whenStable();
+        expect(panel.checkRustScript).not.toHaveBeenCalled();
+
+        check.click();
+        await panel.fixture.whenStable();
+        expect(panel.checkRustScript).toHaveBeenCalledExactlyOnceWith('scripts/custom.rs', '// unsaved source', {
+            workspaceGeneration: 1, nativeGeneration: 17, revision: 7,
+        });
+        expect(panel.root.querySelector('dialog[open] [role="status"]')?.textContent).toBe(
+            'Script checked in 42 ms. Compiled size 952 bytes.');
+        expect(panel.saveRustScript).not.toHaveBeenCalled();
+        expect(panel.committed).not.toHaveBeenCalled();
+        expect(panel.assets).not.toHaveBeenCalled();
+        panel.source('// edited after check');
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelector('dialog[open] [role="status"]')?.textContent).toBe('');
+    });
+
+    it('checks edits at the saved Rust path and reports bounded plain-text diagnostics', async () => {
+        const panel = await setup();
+        panel.fixture.componentRef.setInput('selectedScript', {name: 'Bell', path: 'scripts/bell.rs', kind: 'rust_script', asset_id: 'bell-script'});
+        await panel.fixture.whenStable();
+        panel.button('Edit Rust Script…').click();
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelector('input')?.readOnly).toBe(true);
+        const message = 'error: unexpected token <bell>\n  --> scripts/bell.rs:1:3\n';
+        panel.checkRustScript.mockRejectedValueOnce(new Error(message + 'a'.repeat(30_000)));
+        panel.source('// replaced in the dialog');
+        panel.button('Check Script').click();
+        await panel.fixture.whenStable();
+        expect(panel.checkRustScript).toHaveBeenCalledExactlyOnceWith('scripts/bell.rs', '// replaced in the dialog', {
+            workspaceGeneration: 1, nativeGeneration: 17, revision: 7,
+        });
+        const diagnostics = panel.root.querySelector('dialog[open] [role="alert"]')!;
+        const diagnosticText = diagnostics.textContent ?? '';
+        expect(diagnosticText.startsWith(message)).toBe(true);
+        expect(diagnostics.querySelector('bell')).toBeNull();
+        expect(diagnosticText).toContain('Additional diagnostics omitted.');
+        expect(diagnosticText.length).toBeLessThan(25 * 1024);
+        expect(panel.saveRustScript).not.toHaveBeenCalled();
+        expect(panel.committed).not.toHaveBeenCalled();
+        expect(panel.assets).not.toHaveBeenCalled();
+        const report = await axe.run(panel.root, {rules: {'color-contrast': {enabled: false}}});
+        expect(report.violations.map(violation => violation.id)).toEqual([]);
+    });
+
+    it.each(['draft source', 'destination', 'native workspace', 'revision', 'dialog'] as const)(
+        'discards compiler output after the %s changes', async (change) => {
+            const panel = await setup();
+            let finish!: () => void;
+            panel.checkRustScript.mockImplementationOnce(() => new Promise((resolve, reject) => {
+                finish = change === 'native workspace' ? () => reject(new Error('Late diagnostics'))
+                    : () => resolve({elapsed_ms: 5, wasm_bytes: 123});
+            }));
+            panel.button('New Rust Script…').click();
+            await panel.fixture.whenStable();
+            panel.button('Check Script').click();
+            panel.fixture.detectChanges();
+            expect(panel.button('Check Script').disabled).toBe(true);
+            expect(panel.root.querySelector('dialog[open] [role="status"]')?.textContent).toBe('Checking script…');
+            switch (change) {
+                case 'draft source': panel.source('// newer draft'); break;
+                case 'destination': await panel.path('renamed.rs'); break;
+                case 'native workspace': panel.nativeGeneration.set(18); break;
+                case 'revision': panel.current.update(value => ({...value, revision: 8})); break;
+                case 'dialog':
+                    panel.button('Close').click();
+                    await panel.fixture.whenStable();
+                    panel.button('New Rust Script…').click();
+                    break;
+            }
+            finish();
+            await Promise.resolve();
+            await panel.fixture.whenStable();
+            expect(panel.root.querySelector('dialog[open] [role="status"]')?.textContent).toBe('');
+            expect(panel.root.querySelector('dialog[open] [role="alert"]')).toBeNull();
+        });
+
     it('imports a PCM WAV, surfaces invalid content and moves the imported clip by ID', async () => {
         const panel = await setup();
         panel.button('Import Audio Clip…').click();
@@ -152,14 +253,14 @@ describe('AssetAuthoring', () => {
         expect(panel.moveAsset).toHaveBeenCalledExactlyOnceWith('bell-id', 'audio/cues/bell.wav', {workspaceGeneration: 1, nativeGeneration: 17, revision: 7});
     });
 
-    it('returns focus to the Audio Clip import button after the picker is cancelled', async () => {
+    it('returns focus to the Import button after the picker is cancelled', async () => {
         const panel = await setup();
         panel.chooseExternalWav.mockImplementationOnce(async () => {
             panel.button('Save Gameplay Prefab…').focus();
             return null;
         });
-        const trigger = panel.button('Import Audio Clip…');
-        trigger.click();
+        const trigger = panel.button('Import');
+        panel.button('Import Audio Clip…').click();
         await panel.fixture.whenStable();
         expect(document.activeElement).toBe(trigger);
         expect(panel.root.querySelector('dialog[open]')).toBeNull();

@@ -1,26 +1,45 @@
 import {Component, computed, effect, inject, input, output, signal} from '@angular/core';
 import {formatInspectorNumber} from '../../../../core/editor/authoring-number';
-import type {Collider} from '../../../../core/editor/editor.models';
+import {MAX_COLLIDER_PARTS} from '../../../../core/editor/editor-components';
+import type {Collider, ColliderPart, CompoundCollider, MeshCollider} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {PHYSICS_LAYER_COUNT} from '../../../../core/editor/physics-layers.models';
 import {
     changeColliderNumber,
+    changePartNumber,
     COLLIDER_NUMBER_ERROR,
     type ColliderInteractionChange,
     type ColliderKind,
+    type ColliderPartField,
     colliderLayerEnabled,
     colliderNumber,
     type ColliderNumberField,
+    defaultColliderPart,
     normalizeColliderInteraction,
     parseColliderNumber,
+    partNumber,
 } from './collider';
 
-interface NumberField {
+type NumberField = {
     readonly key: string;
     readonly label: string;
-    readonly field: ColliderNumberField;
     readonly axis: 0 | 1 | 2;
     readonly positive: boolean;
+} & ({readonly field: ColliderNumberField; readonly partIndex?: never} |
+    {readonly field: ColliderPartField; readonly partIndex: number});
+
+const AXES = [0, 1, 2] as const;
+const LABELS = ['X', 'Y', 'Z'];
+
+function partFields(part: ColliderPart, partIndex: number): NumberField[] {
+    const field = (name: ColliderPartField, axis: 0 | 1 | 2, label: string, positive: boolean): NumberField =>
+        ({key: `part-${partIndex}-${name}-${axis}`, partIndex, field: name, axis, label, positive});
+    const offsets = AXES.map(axis => field('offset', axis, `Part offset ${LABELS[axis]}`, false));
+    if (part.kind === 'sphere') return [...offsets, field('radius', 0, 'Part radius', true)];
+    return [...offsets,
+        ...AXES.map(axis => field('half_extents', axis, `Part half extents ${LABELS[axis]}`, true)),
+        ...AXES.map(axis => field('rotation', axis, `Part rotation ${LABELS[axis]} (°)`, false)),
+    ];
 }
 
 let nextColliderId = 0;
@@ -65,23 +84,34 @@ export class ColliderInspector {
         {field: 'mask', label: 'Detects layers', checkboxLabel: 'Detects layer', allLabel: 'Detect all layers', noneLabel: 'Detect no layers'},
     ] as const;
     protected readonly filterHelpId = `${this.errorId}-filter-help`;
+    protected readonly maxParts = MAX_COLLIDER_PARTS;
+    protected readonly compound = computed(() => {
+        const collider = this.collider();
+        return collider?.kind === 'compound' ? collider : null;
+    });
+    private readonly requestedPart = signal(0);
+    protected readonly partIndex = computed(() => Math.min(this.requestedPart(), (this.compound()?.parts.length ?? 1) - 1));
     protected readonly fields = computed<readonly NumberField[]>(() => {
         const collider = this.collider();
         if (!collider) return [];
-        const axes = [0, 1, 2] as const;
-        const offset = axes.map(axis => ({
-            key: `offset-${axis}`, label: `Collider Offset ${['X', 'Y', 'Z'][axis]}`,
+        const offset = AXES.map(axis => ({
+            key: `offset-${axis}`, label: `Collider Offset ${LABELS[axis]}`,
             field: 'offset' as const, axis, positive: false,
         }));
         if (collider.kind === 'sphere') {
             return [...offset, {key: 'radius', label: 'Collider Radius', field: 'radius', axis: 0, positive: true}];
         }
-        if (collider.kind === 'particle_surface') return offset;
+        if (collider.kind === 'particle_surface' || collider.kind === 'convex_hull' || collider.kind === 'static_tri_mesh') return offset;
+        if (collider.kind === 'compound') {
+            const index = this.partIndex();
+            const part = collider.parts[index];
+            return part ? [...offset, ...partFields(part, index)] : offset;
+        }
         if (collider.kind === 'heightfield') {
             return [...offset, {key: 'slope', label: 'Maximum walkable slope (°)', field: 'max_walkable_slope_degrees', axis: 0, positive: false}];
         }
-        return [...offset, ...axes.map(axis => ({
-            key: `half-extents-${axis}`, label: `Collider Half extents ${['X', 'Y', 'Z'][axis]}`,
+        return [...offset, ...AXES.map(axis => ({
+            key: `half-extents-${axis}`, label: `Collider Half extents ${LABELS[axis]}`,
             field: 'half_extents' as const, axis, positive: true,
         }))];
     });
@@ -92,6 +122,7 @@ export class ColliderInspector {
         effect(() => {
             this.contextKey();
             this.kind();
+            this.requestedPart.set(0);
             this.bakeMessage.set('');
             this.focused.set(null);
             this.active.set(null);
@@ -114,13 +145,46 @@ export class ColliderInspector {
 
     protected preciseValue(field: NumberField): number | null {
         const collider = this.collider();
+        if (field.partIndex !== undefined) {
+            const part = this.compound()?.parts[field.partIndex];
+            if (!part) return null;
+            const value = partNumber(part, field.field, field.axis);
+            return field.field === 'rotation' ? value * 180 / Math.PI : value;
+        }
         return collider ? colliderNumber(collider, field.field, field.axis) : null;
     }
 
     protected changeShape(select: HTMLSelectElement): void {
         const kind = select.value;
         select.value = this.kind();
-        if (this.editable() && (kind === 'none' || kind === 'box' || kind === 'sphere')) this.shapeChanged.emit(kind);
+        if (this.editable() && (kind === 'none' || kind === 'box' || kind === 'oriented_box' || kind === 'sphere' || kind === 'compound')) {
+            this.shapeChanged.emit(kind);
+        }
+    }
+
+    protected selectPart(select: HTMLSelectElement): void {
+        this.requestedPart.set(select.selectedIndex);
+    }
+
+    protected addPart(kind: ColliderPart['kind']): void {
+        const compound = this.compound();
+        if (!this.editable() || !compound || compound.parts.length >= MAX_COLLIDER_PARTS) return;
+        this.commitPartList(compound, [...compound.parts, defaultColliderPart(kind)]);
+        this.requestedPart.set(compound.parts.length);
+    }
+
+    protected removePart(): void {
+        const compound = this.compound();
+        if (!this.editable() || !compound || compound.parts.length <= 1) return;
+        const index = this.partIndex();
+        this.commitPartList(compound, compound.parts.filter((_, part) => part !== index));
+        this.requestedPart.set(Math.min(index, compound.parts.length - 2));
+    }
+
+    private commitPartList(compound: CompoundCollider, parts: readonly ColliderPart[]): void {
+        this.editStarted.emit();
+        this.colliderChanged.emit({...compound, parts});
+        this.editCommitted.emit();
     }
 
     protected async bake(): Promise<void> {
@@ -137,6 +201,30 @@ export class ColliderInspector {
             this.colliderChanged.emit({...terrain, interaction: {...filters, sensor: false},
                 max_walkable_slope_degrees: current?.kind === 'heightfield' ? current.max_walkable_slope_degrees : terrain.max_walkable_slope_degrees});
             this.bakeMessage.set(`Baked ${terrain.columns} × ${terrain.rows} height samples.`);
+        } catch (error) {
+            if (key === this.bakeMeshKey() && context === this.contextKey()) this.bakeMessage.set(error instanceof Error ? error.message : String(error));
+        } finally {
+            this.baking.set(false);
+        }
+    }
+
+    protected async bakeMesh(kind: MeshCollider['kind']): Promise<void> {
+        const key = this.bakeMeshKey();
+        if (!key || !this.editor || this.baking() || !this.editable()) return;
+        const context = this.contextKey();
+        this.baking.set(true);
+        this.bakeMessage.set('');
+        try {
+            const collider = await this.editor.bakeMeshCollider(key, kind);
+            if (key !== this.bakeMeshKey() || context !== this.contextKey() || !this.editable()) return;
+            const current = this.collider();
+            const filters = normalizeColliderInteraction(current?.interaction);
+            const offset = current?.kind === kind ? current.offset : collider.offset;
+            this.editStarted.emit();
+            this.colliderChanged.emit({...collider, offset, interaction: {...filters, sensor: kind === 'convex_hull' && filters.sensor}});
+            this.editCommitted.emit();
+            this.bakeMessage.set(collider.kind === 'convex_hull' ? `Baked a hull with ${collider.vertices.length} vertices.`
+                : `Baked ${collider.indices.length / 3} collision triangles.`);
         } catch (error) {
             if (key === this.bakeMeshKey() && context === this.contextKey()) this.bakeMessage.set(error instanceof Error ? error.message : String(error));
         } finally {
@@ -207,7 +295,17 @@ export class ColliderInspector {
             return;
         }
         const collider = this.collider();
-        if (collider) this.colliderChanged.emit(changeColliderNumber(collider, field.field, field.axis, value));
+        if (field.partIndex !== undefined) {
+            if (collider?.kind !== 'compound') return;
+            const part = collider.parts[field.partIndex];
+            if (!part) return;
+            const parts = [...collider.parts];
+            parts[field.partIndex] = changePartNumber(part, field.field, field.axis,
+                field.field === 'rotation' ? value * Math.PI / 180 : value);
+            this.colliderChanged.emit({...collider, parts});
+        } else if (collider) {
+            this.colliderChanged.emit(changeColliderNumber(collider, field.field, field.axis, value));
+        }
     }
 
     protected finish(field: NumberField, input: HTMLInputElement, cancel = false): void {

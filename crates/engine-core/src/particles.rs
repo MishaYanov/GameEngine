@@ -30,6 +30,7 @@ pub struct ParticleSample {
 	pub position: [f32; 3],
 	pub size: f32,
 	pub color: [f32; 3],
+	pub opacity: f32,
 	pub sprite_asset_id: Option<Arc<AssetId>>,
 	/// Desired world direction of the sprite's bottom. None preserves a camera-facing sprite.
 	pub sprite_down: Option<[f32; 3]>,
@@ -51,6 +52,13 @@ impl Particle {
 		let settings = &emitter.settings;
 		let age = self.age_steps as f32 / fixed_hz as f32;
 		let normalized_age = (age / settings.lifetime_seconds).min(1.0);
+		let (factor, color, opacity) = settings.lifetime_curve.as_ref().map_or_else(
+			|| (1.0 - 0.75 * normalized_age, settings.color, 1.0),
+			|curve| {
+				let key = curve.sample(normalized_age);
+				(key.size_scale, key.color, key.opacity)
+			},
+		);
 		let position = self.position_at_age(age, settings.gravity);
 		let position = match emitter.object_pose {
 			Some(pose) => pose.origin + pose.rotation * position,
@@ -58,8 +66,9 @@ impl Particle {
 		};
 		ParticleSample {
 			position: position.to_array(),
-			size: settings.size * (1.0 - 0.75 * normalized_age),
-			color: settings.color,
+			size: settings.size * factor,
+			color,
+			opacity,
 			sprite_asset_id: emitter.sprite_asset_id.clone(),
 			sprite_down: match settings.simulation_space {
 				Some(ParticleSimulationSpace::World) => Some(Vec3::NEG_Y.to_array()),
@@ -140,9 +149,9 @@ impl Emitter {
 		});
 	}
 
-	fn accepted_births(&mut self, fixed_hz: u32, free: usize) -> usize {
+	fn accepted_births(&mut self, fixed_hz: u32, free: usize, emission_scale: f32) -> usize {
 		let fixed_hz = f64::from(fixed_hz);
-		self.birth_credit += f64::from(self.settings.rate_per_second);
+		self.birth_credit += f64::from(self.settings.rate_per_second) * f64::from(emission_scale);
 		let births = (self.birth_credit / fixed_hz).floor() as usize;
 		self.birth_credit -= births as f64 * fixed_hz;
 		births.min(free).min(self.particles.available())
@@ -339,11 +348,12 @@ impl ParticleBank {
 			.sum()
 	}
 
-	pub(crate) fn step(
+	pub(crate) fn step_with_precipitation(
 		&mut self,
 		world: &RuntimeWorld,
 		fixed_hz: u32,
 		queries: &mut ParticleQueries<'_>,
+		precipitation: Option<(&EntityKey, f32)>,
 	) -> bool {
 		let had_particles = !self.retired.is_empty()
 			|| self
@@ -377,7 +387,8 @@ impl ParticleBank {
 		}
 		let mut active = self.particle_count();
 		for (key, emitter) in &mut self.emitters {
-			let births = emitter.accepted_births(fixed_hz, MAX_PARTICLES - active);
+			let scale = precipitation.filter(|(bound, _)| *bound == key).map_or(1.0, |(_, scale)| scale);
+			let births = emitter.accepted_births(fixed_hz, MAX_PARTICLES - active, scale);
 			let follows_object =
 				emitter.settings.simulation_space == Some(ParticleSimulationSpace::Object);
 			if births == 0 && (!follows_object || emitter.particles.is_empty()) {

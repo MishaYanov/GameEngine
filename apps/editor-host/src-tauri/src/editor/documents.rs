@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 pub(super) type Fingerprint = [u8; 32];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct SavedFiles {
 	pub(super) manifest: Option<Fingerprint>,
 	scenes: HashMap<String, Fingerprint>,
@@ -196,6 +196,9 @@ impl EditorWorkspace {
 				ScriptSource::Rust,
 			))
 			.animation_resolver(animation_resolver(&self.asset_root))
+			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(
+				self.asset_root.clone(),
+			))
 			.input_actions_resolver(input_actions_resolver(&self.asset_root))
 			.animator_resolver(animator_resolver(&self.asset_root))
 			.control_graph_resolver(control_graph_resolver(&self.asset_root))
@@ -276,6 +279,7 @@ impl EditorWorkspace {
 			default_game_camera: None,
 			lights: Vec::new(),
 			organization: Default::default(),
+			navigation: None,
 			environment: Default::default(),
 		};
 		let source = scene_json(&document)?;

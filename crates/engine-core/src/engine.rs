@@ -66,6 +66,7 @@ pub struct EngineBuilder {
 	scene: SceneData,
 	project: ProjectData,
 	module_resolver: GameModuleResolver,
+	terrain_collider_resolver: Option<crate::world::TerrainColliderResolver>,
 	animation_resolver: Option<crate::animation::AnimationResolver>,
 	animator_resolver: Option<crate::animation::AnimatorResolver>,
 	input_actions_resolver: Option<crate::simulation_session::InputActionsResolver>,
@@ -79,6 +80,7 @@ impl EngineBuilder {
 			scene,
 			project,
 			module_resolver: Arc::new(resolve_default_gameplay),
+			terrain_collider_resolver: None,
 			animation_resolver: None,
 			animator_resolver: None,
 			input_actions_resolver: None,
@@ -98,6 +100,14 @@ impl EngineBuilder {
 	}
 	pub fn module_resolver(mut self, resolver: GameModuleResolver) -> Self {
 		self.module_resolver = resolver;
+		self
+	}
+	/// Register the host loader used when terrain collision is needed.
+	pub fn terrain_collider_resolver(
+		mut self,
+		resolver: crate::world::TerrainColliderResolver,
+	) -> Self {
+		self.terrain_collider_resolver = Some(resolver);
 		self
 	}
 	pub fn asset_limits(mut self, limits: AssetRegistryLimits) -> Self {
@@ -150,6 +160,11 @@ impl EngineBuilder {
 		session
 			.set_module_resolver(self.module_resolver)
 			.map_err(invalid("gameplay_module"))?;
+		if let Some(resolver) = self.terrain_collider_resolver {
+			session
+				.set_terrain_collider_resolver(resolver)
+				.map_err(invalid("terrain_collider_resolver"))?;
+		}
 		if let Some(resolver) = self.input_actions_resolver {
 			session
 				.set_input_actions_resolver(resolver)
@@ -190,6 +205,10 @@ impl Engine {
 	}
 	pub fn session(&self) -> &EditorSession {
 		&self.session
+	}
+	/// Register a transient presentation clock requirement on the Play scene.
+	pub fn require_presentation_clock(&mut self, required: bool) {
+		self.session.require_presentation_clock(required);
 	}
 	pub fn change_cursor(&self) -> u64 {
 		self.journal.cursor()
@@ -281,6 +300,52 @@ impl Engine {
 		plan: crate::editor::foliage::FoliagePlan,
 	) -> Result<CommandReceipt, BackendError> {
 		self.mutate_session(|session| session.apply_foliage(expected_revision, plan))
+	}
+
+	/// Publish terrain revisions in the same journal and Undo flow as other scene edits.
+	pub fn publish_terrain_tiles(
+		&mut self,
+		scene: &crate::scene_catalog::SceneId,
+		expected_revision: u64,
+		placements: Vec<crate::editor::TerrainTilePlacement>,
+		revisions: Vec<crate::editor::TerrainTileRevision>,
+		publish: impl FnOnce(&SceneData) -> Result<(), String>,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| {
+			session.publish_terrain_tiles(scene, expected_revision, placements, revisions, publish)
+		})
+	}
+
+	/// Publish a water revision as one scene edit with the normal Undo history.
+	pub fn publish_water_surface(
+		&mut self,
+		scene: &crate::scene_catalog::SceneId,
+		expected_revision: u64,
+		edit: crate::editor::WaterSurfaceEdit,
+		publish: impl FnOnce(&SceneData) -> Result<(), String>,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| {
+			session.publish_water_surface(scene, expected_revision, edit, publish)
+		})
+	}
+
+	/// Regenerate the reviewed cells and their biome assignments as one Undo entry.
+	pub fn apply_biome(
+		&mut self,
+		expected_revision: u64,
+		plan: crate::editor::biome::BiomePlan,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.apply_biome(expected_revision, plan))
+	}
+
+	/// Preserve this instance and exclude its candidate from future regeneration.
+	pub fn keep_biome_foliage(
+		&mut self,
+		expected_revision: u64,
+		scene: &crate::scene_catalog::SceneId,
+		key: &crate::EntityKey,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.keep_biome_foliage(expected_revision, scene, key))
 	}
 
 	/// Add or regenerate a trail as one authoring history entry.

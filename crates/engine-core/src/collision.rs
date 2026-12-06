@@ -1,8 +1,9 @@
 //! Bounded CPU collision queries for authoring and simple kinematic movement.
-//! Rotated boxes use enclosing world AABBs. Swept movement is conservative: it
-//! advances to contact and projects remaining motion along at most three contact planes;
-//! it is not a rigid-body solver or triangle-accurate collision system.
+//! Legacy boxes use enclosing world AABBs. Oriented boxes keep their authored axes.
+//! Swept kinematic movement advances to contact and projects remaining motion along
+//! at most three contact planes.
 
+mod audio;
 mod foot_support;
 mod geometry;
 mod heightfield;
@@ -15,8 +16,11 @@ mod particles;
 pub(crate) use particles::ParticleQueries;
 
 use geometry::{
-	Shape, WorldCollider, bounds_overlap, collider_geometry, contact_geometry, world_colliders,
+	Shape, WorldCollider, bounds_overlap, contact_geometry,
+	effective_collider_geometry, world_colliders,
 };
+pub use geometry::OrientedBoxSurface;
+pub(crate) use geometry::compound_local_bounds;
 pub use matrix::InteractionMatrix;
 pub(crate) use movement::BodyCast;
 pub use movement::{MovementContact, MovementResult, move_entity};
@@ -27,7 +31,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::runtime_lifecycle::{RuntimeEntityHandle, RuntimeLifecycle};
-use crate::world::RuntimeWorld;
+use crate::world::{PreparedTerrainColliders, RuntimeWorld};
 use crate::{
 	Bounds3, EntityKey,
 	collider::ColliderInteraction,
@@ -177,7 +181,11 @@ impl CollisionWorld {
 	}
 
 	pub fn with_matrix(world: &RuntimeWorld, matrix: InteractionMatrix) -> Result<Self, String> {
-		let records = world_colliders(world.data(), world.world_matrices())?
+		let records = world_colliders(
+			world.data(),
+			world.world_matrices(),
+			world.prepared_terrain_colliders(),
+		)?
 			.into_iter()
 			.map(|c| CachedCollider {
 				key: c.entity.clone(),
@@ -202,7 +210,7 @@ impl CollisionWorld {
 			})
 			.collect();
 		let updated_colliders = records.len() as u64;
-		Ok(Self {
+		let collision = Self {
 			particle_index: Default::default(),
 			matrix,
 			records,
@@ -213,7 +221,9 @@ impl CollisionWorld {
 				updated_colliders,
 				queries: 0,
 			},
-		})
+		};
+		collision.prepare_audio_candidates(world);
+		Ok(collision)
 	}
 	pub(crate) fn matrix(&self) -> InteractionMatrix {
 		self.matrix
@@ -225,8 +235,8 @@ impl CollisionWorld {
 		self.records.len()
 	}
 
-	/// Conservatively tests a short interaction segment against synchronized
-	/// solid collider bounds. An exhausted query grants no interaction.
+	/// Tests a short interaction segment against synchronized solid colliders.
+	/// An exhausted query grants no interaction.
 	pub fn interaction_segment_clear(
 		&self,
 		world: &RuntimeWorld,
@@ -252,12 +262,13 @@ impl CollisionWorld {
 		if delta == Vec3::ZERO {
 			return true;
 		}
-		for (visit, entry) in self.ordered.iter().enumerate() {
+		let mut remaining = INTERACTION_MAX_VISITS;
+		for entry in &self.ordered {
 			let obstacle = &self.records[entry.index];
 			if obstacle.bounds.min()[0] > from.x.max(to.x) {
 				break;
 			}
-			if visit >= INTERACTION_MAX_VISITS {
+			if consume_candidates(&mut remaining, 1).is_err() {
 				return false;
 			}
 			let interaction = obstacle.interaction;
@@ -269,8 +280,19 @@ impl CollisionWorld {
 					.allows_pair(interaction, actor_collider.interaction)
 				&& obstacle.bounds.ray_distance(from, delta, 1.0).is_some()
 				&& match &obstacle.shape {
+					Shape::ConvexHull(mesh) | Shape::StaticTriMesh(mesh) => {
+						if consume_candidates(&mut remaining, mesh.work()).is_err() { return false; }
+						mesh.segment(from.as_dvec3(), to.as_dvec3() - from.as_dvec3(), true).is_some()
+					}
 					Shape::ParticleSurface(_) => false,
 					Shape::Heightfield(field)=>field.sweep(from.as_dvec3(),delta.as_dvec3(),0.).is_some(),
+					Shape::OrientedBox(shape) => shape.geometry().segment(from.as_dvec3(), to.as_dvec3() - from.as_dvec3(), true).is_some(),
+					Shape::Compound(parts) => {
+						if consume_candidates(&mut remaining, parts.len()).is_err() {
+							return false;
+						}
+						parts.iter().any(|(_, part)| part.part_segment(from.as_dvec3(), to.as_dvec3() - from.as_dvec3(), true).is_some())
+					}
 					_=>true,
 				}
 			{
@@ -291,7 +313,7 @@ impl CollisionWorld {
 			.any(|key| {
 				let present = world.entity_index(key).is_some_and(|index| {
 					world.data().entities[index].collision_enabled
-						&& world.data().entities[index].collider.is_some()
+						&& world.effective_collider(index).is_some()
 				});
 				self.indices.contains_key(key) != present
 			});
@@ -314,12 +336,11 @@ impl CollisionWorld {
 			let index = world
 				.entity_index(key)
 				.ok_or("Cached collider target is missing")?;
-			let entity = &world.data().entities[index];
-			let Some(collider) = entity.collider.as_ref() else {
+			let Some((collider, prepared_bounds)) = world.collider_and_bounds(index) else {
 				return Err("Collider topology changed without a topology notification".into());
 			};
 			let matrix = world.world_matrices()[index];
-			let (bounds, shape) = collider_geometry(collider, matrix)?;
+			let (bounds, shape) = effective_collider_geometry(collider, prepared_bounds, matrix)?;
 			replacements.push((
 				record,
 				CachedCollider {
@@ -388,7 +409,7 @@ impl CollisionWorld {
 				if !self.matrix.allows_pair(a.interaction, b.interaction) {
 					continue;
 				}
-				if let Some((normal, penetration)) = contact_geometry(&a.borrowed(), &b.borrowed())
+				if let Some((normal, penetration)) = contact_geometry(&a.borrowed(), &b.borrowed(), remaining)?
 				{
 					if !normal.is_finite() || !penetration.is_finite() {
 						return Err("Collision contact exceeds finite limits".into());
@@ -424,6 +445,7 @@ impl CollisionWorld {
 		let mut visits = 0;
 		let mut earliest: Option<(f64, &EntityKey)> = None;
 		let mut endpoint_boxes: Vec<(&EntityKey, DVec3, DVec3)> = Vec::new();
+		let mut endpoint_parts = Vec::new();
 		for entry in &self.ordered {
 			// Charge before every filter, including the broad-phase stop test.
 			charge_camera_visit(&mut visits, remaining)?;
@@ -450,6 +472,35 @@ impl CollisionWorld {
 				if let Some((t,_))=field.sweep(ray.start,ray.delta,ray.padding)
 					&& earliest.is_none_or(|(old,key)|t<old || t==old && obstacle.key<*key) {
 					earliest=Some((t,&obstacle.key));
+				}
+				continue;
+			}
+			if matches!(obstacle.shape, Shape::OrientedBox(_) | Shape::Compound(_) | Shape::ConvexHull(_) | Shape::StaticTriMesh(_)) {
+				let radius = f64::from(probe.radius);
+				let mut accept_part = |shape: &Shape| {
+					if shape.part_penetrates_sphere(ray.start, radius) {
+						return Err(format!(
+							"Camera pivot starts penetrating collider {}. Adjust the orbit pivot offset or follow lag, or move the collider.",
+							obstacle.key.as_str()
+						));
+					}
+					if let Some(fraction) = shape.part_sphere_cast(ray.start, ray.delta, ray.padding)
+						&& earliest.is_none_or(|(time, key)| fraction < time || fraction == time && obstacle.key < *key)
+					{
+						earliest = Some((fraction, &obstacle.key));
+					}
+					Ok(())
+				};
+				if let Shape::Compound(parts) = &obstacle.shape {
+					for (_, part) in parts.iter() {
+						charge_camera_visit(&mut visits, remaining)?;
+						accept_part(part)?;
+						endpoint_parts.push((&obstacle.key, part));
+					}
+				} else {
+					charge_camera_work(&mut visits, remaining, 2 * obstacle.shape.mesh_query_work())?;
+					accept_part(&obstacle.shape)?;
+					endpoint_parts.push((&obstacle.key, &obstacle.shape));
 				}
 				continue;
 			}
@@ -523,6 +574,13 @@ impl CollisionWorld {
 				));
 			}
 		}
+		for (key, shape) in endpoint_parts {
+			charge_camera_visit(&mut visits, remaining)?;
+			charge_camera_work(&mut visits, remaining, shape.mesh_query_work())?;
+			if shape.part_penetrates_sphere(rounded_eye.as_dvec3(), f64::from(probe.radius)) {
+				return Err(format!("Rounded camera endpoint penetrates collider {}", key.as_str()));
+			}
+		}
 		let hit = earliest.map(|(fraction, key)| CameraProbeHit {
 			blocker: key.clone(),
 			fraction,
@@ -579,6 +637,8 @@ fn sort_contacts(contacts: &mut [Contact]) {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DebugShape {
 	ParticleSurface { entity: EntityKey, min: [f32; 3], max: [f32; 3] },
+	ConvexHull { entity: EntityKey, min: [f32; 3], max: [f32; 3], edges: Vec<[[f32; 3]; 2]> },
+	StaticTriMesh { entity: EntityKey, min: [f32; 3], max: [f32; 3], edges: Vec<[[f32; 3]; 2]> },
 	Heightfield {
 		entity: EntityKey,
 		min: [f32; 3],
@@ -586,6 +646,19 @@ pub enum DebugShape {
 	},
 	Box {
 		entity: EntityKey,
+		min: [f32; 3],
+		max: [f32; 3],
+	},
+	OrientedBox {
+		entity: EntityKey,
+		/// Local-axis sign bits x=1, y=2, z=4, transformed into world space.
+		corners: [[f32; 3]; 8],
+		min: [f32; 3],
+		max: [f32; 3],
+	},
+	Compound {
+		entity: EntityKey,
+		parts: Vec<DebugShape>,
 		min: [f32; 3],
 		max: [f32; 3],
 	},
@@ -601,25 +674,36 @@ pub enum DebugShape {
 /// Deterministic sweep-and-prune on minimum X, followed by box/sphere tests.
 /// Dense scenes return an explicit budget error instead of unbounded pair work.
 pub fn query_overlaps(data: &SceneData) -> Result<Vec<Contact>, String> {
+	query_overlaps_with_prepared_terrain(data, &PreparedTerrainColliders::default())
+}
+
+/// Query authored data with the immutable heightfields for its active tiles.
+pub fn query_overlaps_with_prepared_terrain(
+	data: &SceneData,
+	terrain: &PreparedTerrainColliders,
+) -> Result<Vec<Contact>, String> {
 	let matrices = checked_matrices(data)?;
-	let mut colliders = world_colliders(data, &matrices)?;
+	terrain.validate_for_scene(data)?;
+	let mut colliders = world_colliders(data, &matrices, terrain)?;
 	colliders.sort_by(|a, b| {
 		a.bounds.min()[0]
 			.total_cmp(&b.bounds.min()[0])
 			.then_with(|| a.entity.as_str().cmp(b.entity.as_str()))
 	});
 	let mut contacts = Vec::new();
-	let mut candidates = 0;
+	let mut remaining = MAX_CANDIDATES;
 	for (index, a) in colliders.iter().enumerate() {
 		for b in &colliders[index + 1..] {
 			if b.bounds.min()[0] > a.bounds.max()[0] {
 				break;
 			}
-			charge_candidate(&mut candidates)?;
+			consume_candidates(&mut remaining, 1).map_err(|_| {
+				format!("Collision query exceeds {MAX_CANDIDATES} broadphase candidates")
+			})?;
 			if !bounds_overlap(a.bounds, b.bounds) || !a.interaction.detects(b.interaction) {
 				continue;
 			}
-			if let Some((normal, penetration)) = contact_geometry(a, b) {
+			if let Some((normal, penetration)) = contact_geometry(a, b, &mut remaining)? {
 				if !normal.is_finite() || !penetration.is_finite() {
 					return Err("Collision contact exceeds finite numeric limits".into());
 				}
@@ -642,15 +726,25 @@ pub fn query_overlaps(data: &SceneData) -> Result<Vec<Contact>, String> {
 
 /// World-space debug geometry independent of renderer or frontend controls.
 pub fn debug_shapes(data: &SceneData) -> Result<Vec<DebugShape>, String> {
+	debug_shapes_with_prepared_terrain(data, &PreparedTerrainColliders::default())
+}
+
+/// Include the prepared heightfields when inspecting an authored scene.
+pub fn debug_shapes_with_prepared_terrain(
+	data: &SceneData,
+	terrain: &PreparedTerrainColliders,
+) -> Result<Vec<DebugShape>, String> {
 	let matrices = checked_matrices(data)?;
+	terrain.validate_for_scene(data)?;
 	data.entities
 		.iter()
 		.zip(matrices)
 		.filter_map(|(entity, matrix)| {
-			entity
-				.collider
-				.as_ref()
-				.map(|collider| debug_shape(&entity.key, collider, matrix))
+			terrain
+				.collider_and_bounds(entity)
+				.map(|(collider, bounds)| {
+					debug_shape_with_bounds(&entity.key, collider, bounds, matrix)
+				})
 		})
 		.collect()
 }
@@ -661,15 +755,30 @@ pub fn debug_shape(
 	collider: &ColliderData,
 	world_matrix: Mat4,
 ) -> Result<DebugShape, String> {
+	debug_shape_with_bounds(entity, collider, None, world_matrix)
+}
+
+pub(crate) fn debug_shape_with_bounds(
+	entity: &EntityKey,
+	collider: &ColliderData,
+	prepared_bounds: Option<Bounds3>,
+	world_matrix: Mat4,
+) -> Result<DebugShape, String> {
 	if let ColliderData::ParticleSurface(data) = collider {
 		data.validate()?;
 		let bounds = data.local_bounds()?.transformed(world_matrix)?;
 		return Ok(DebugShape::ParticleSurface { entity: entity.clone(), min: bounds.min(), max: bounds.max() });
 	}
-	let (bounds, shape) = collider_geometry(collider, world_matrix)?;
+	let (bounds, shape) = effective_collider_geometry(collider, prepared_bounds, world_matrix)?;
+	Ok(debug_geometry(entity, bounds, &shape))
+}
+
+fn debug_geometry(entity: &EntityKey, bounds: Bounds3, shape: &Shape) -> DebugShape {
 	let min = bounds.min();
 	let max = bounds.max();
-	Ok(match shape {
+	match shape {
+		Shape::ConvexHull(mesh) => DebugShape::ConvexHull { entity: entity.clone(), min, max, edges: mesh.debug_edges() },
+		Shape::StaticTriMesh(mesh) => DebugShape::StaticTriMesh { entity: entity.clone(), min, max, edges: mesh.debug_edges() },
 		Shape::ParticleSurface(_) => DebugShape::ParticleSurface { entity: entity.clone(), min, max },
 		Shape::Heightfield(_) => DebugShape::Heightfield { entity: entity.clone(), min, max },
 		Shape::Box => DebugShape::Box {
@@ -677,14 +786,26 @@ pub fn debug_shape(
 			min,
 			max,
 		},
-		Shape::Sphere { center, radius } => DebugShape::Sphere {
+		Shape::OrientedBox(shape) => DebugShape::OrientedBox {
 			entity: entity.clone(),
-			center: center.to_array(),
-			radius,
+			corners: shape.geometry().corners(),
 			min,
 			max,
 		},
-	})
+		Shape::Compound(parts) => DebugShape::Compound {
+			entity: entity.clone(),
+			parts: parts.iter().map(|(bounds, part)| debug_geometry(entity, *bounds, part)).collect(),
+			min,
+			max,
+		},
+		Shape::Sphere { center, radius } => DebugShape::Sphere {
+			entity: entity.clone(),
+			center: center.to_array(),
+			radius: *radius,
+			min,
+			max,
+		},
+	}
 }
 
 fn checked_matrices(data: &SceneData) -> Result<Vec<Mat4>, String> {
@@ -694,16 +815,6 @@ fn checked_matrices(data: &SceneData) -> Result<Vec<Mat4>, String> {
 		));
 	}
 	data.world_matrices()
-}
-
-fn charge_candidate(candidates: &mut usize) -> Result<(), String> {
-	*candidates += 1;
-	if *candidates > MAX_CANDIDATES {
-		return Err(format!(
-			"Collision query exceeds {MAX_CANDIDATES} broadphase candidates"
-		));
-	}
-	Ok(())
 }
 
 fn consume_candidates(remaining: &mut usize, count: usize) -> Result<(), String> {
@@ -816,11 +927,15 @@ fn distance_round_down(distance: f64) -> Result<f32, String> {
 }
 
 fn charge_camera_visit(local: &mut usize, remaining: &mut usize) -> Result<(), String> {
-	if *local == CAMERA_MAX_VISITS {
+	charge_camera_work(local, remaining, 1)
+}
+
+fn charge_camera_work(local: &mut usize, remaining: &mut usize, count: usize) -> Result<(), String> {
+	if count > CAMERA_MAX_VISITS.saturating_sub(*local) {
 		return Err("Camera obstruction query exceeded 8192 work visits".into());
 	}
-	consume_camera_budget(remaining, 1)?;
-	*local += 1;
+	consume_camera_budget(remaining, count)?;
+	*local += count;
 	Ok(())
 }
 

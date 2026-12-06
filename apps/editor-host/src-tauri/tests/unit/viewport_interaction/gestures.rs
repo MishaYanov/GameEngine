@@ -867,7 +867,7 @@ fn native_uniform_scale_preserves_an_offset_center_under_a_sheared_parent() {
 	let world_center = child_world.transform_point3(local_center);
 	let half_size = Vec3::splat(0.5);
 	let child_target = view.target_indices["entity-1"];
-	view.targets[child_target].bounds = Bounds3::new(
+	std::sync::Arc::make_mut(&mut view.targets)[child_target].bounds = Bounds3::new(
 		(world_center - half_size).to_array(),
 		(world_center + half_size).to_array(),
 	)

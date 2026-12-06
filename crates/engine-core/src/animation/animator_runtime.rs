@@ -358,6 +358,17 @@ impl AnimatorBank {
 		self.instances.is_empty()
 	}
 
+	pub(crate) fn len(&self) -> usize {
+		self.instances.len()
+	}
+
+	pub(crate) fn source_assets(&self) -> impl Iterator<Item = &Arc<AnimationAsset>> {
+		self.instances.values().filter_map(|instance| match &instance.prepared.clips {
+			PreparedAnimatorClips::Imported(asset) => Some(asset),
+			PreparedAnimatorClips::Visual(_) => None,
+		})
+	}
+
 	pub(crate) fn poses(&self) -> impl Iterator<Item = (&EntityKey, &AnimationPose)> {
 		self.instances
 			.iter()

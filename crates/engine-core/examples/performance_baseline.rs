@@ -83,6 +83,7 @@ fn fixture() -> SceneData {
 	SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: Default::default(),
@@ -92,6 +93,7 @@ fn fixture() -> SceneData {
 			yaw: 0.0,
 			pitch: 0.0,
 			vertical_fov: 60f32.to_radians(),
+			projection: Default::default(),
 			near_plane: 0.1,
 			far_plane: 100.0,
 			follow: None,

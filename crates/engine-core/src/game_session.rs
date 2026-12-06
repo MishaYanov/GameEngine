@@ -7,6 +7,7 @@ use crate::scene_catalog::SceneId;
 use crate::simulation_session::{
 	GameModuleFactory, SimulationSession, TickOutcome, WorldRegionState,
 };
+use crate::world::{PreparedTerrainColliders, TerrainColliderResolver};
 use crate::{SceneData, command::PlayStatusDto};
 use std::{collections::HashMap, sync::Arc};
 
@@ -18,6 +19,7 @@ struct ArchivedRegions {
 }
 
 pub struct GameSession {
+	terrain_collider_resolver: Option<TerrainColliderResolver>,
 	animation_resolver: Option<crate::animation::AnimationResolver>,
 	animator_resolver: Option<crate::animation::AnimatorResolver>,
 	input_actions_resolver: Option<crate::simulation_session::InputActionsResolver>,
@@ -100,6 +102,10 @@ impl PreparedScene {
 }
 
 impl GameSession {
+	pub fn environment(&self) -> Option<&crate::environment_profile::RuntimeEnvironment> {
+		self.active.environment()
+	}
+
 	pub fn set_animation_resolver(
 		&mut self,
 		resolver: crate::animation::AnimationResolver,
@@ -377,11 +383,17 @@ impl GameSession {
 		if let Some(route) = route {
 			document = route.prepare_arrival(document)?;
 		}
-		let mut simulation = SimulationSession::with_shared_project_for_scene(
+		let terrain = PreparedTerrainColliders::resolve(
+			self.terrain_collider_resolver.as_ref(),
+			&scene_id,
+			&document,
+		)?;
+		let mut simulation = SimulationSession::with_shared_project_for_scene_and_terrain(
 			Arc::clone(&self.project),
 			scene_id,
 			document,
 			self.factory.as_ref(),
+			terrain,
 		)?;
 
 		if let Some(archived) = self.region_archive.get(simulation.scene_id()) {
@@ -426,16 +438,35 @@ impl GameSession {
 		document: Arc<SceneData>,
 		factory: Arc<dyn GameModuleFactory>,
 	) -> Result<Self, String> {
+		Self::with_factory_for_scene_and_terrain(project, scene_id, document, factory, None)
+	}
+
+	/// Start a session with terrain resolution for its first scene, transitions,
+	/// and replacement runs.
+	pub fn with_factory_for_scene_and_terrain(
+		project: Arc<ProjectData>,
+		scene_id: SceneId,
+		document: Arc<SceneData>,
+		factory: Arc<dyn GameModuleFactory>,
+		terrain_collider_resolver: Option<TerrainColliderResolver>,
+	) -> Result<Self, String> {
 		project.validate_scene_routes_for(&scene_id, &document)?;
+		let terrain = PreparedTerrainColliders::resolve(
+			terrain_collider_resolver.as_ref(),
+			&scene_id,
+			&document,
+		)?;
 		let progress = factory.create_progress()?;
-		let active = SimulationSession::with_shared_project_for_scene(
+		let active = SimulationSession::with_shared_project_for_scene_and_terrain(
 			Arc::clone(&project),
 			scene_id,
 			document,
 			factory.as_ref(),
+			terrain,
 		)?;
 
 		let session = Self {
+			terrain_collider_resolver,
 			animation_resolver: None,
 			animator_resolver: None,
 			input_actions_resolver: None,
@@ -484,11 +515,12 @@ impl GameSession {
 		document: Arc<SceneData>,
 		restored_progress: Option<ProgressState>,
 	) -> Result<PreparedScene, String> {
-		let mut next = Self::with_factory_for_scene(
+		let mut next = Self::with_factory_for_scene_and_terrain(
 			Arc::clone(&self.project),
 			scene_id,
 			document,
 			Arc::clone(&self.factory),
+			self.terrain_collider_resolver.clone(),
 		)?;
 		if let Some(resolver) = &self.animation_resolver {
 			next.set_animation_resolver(Arc::clone(resolver))?;
@@ -601,6 +633,7 @@ impl GameSession {
 			self.prepare_region_archive(&from, &to)?
 		};
 		if !restarted {
+			prepared.simulation.continue_environment_from(&self.active)?;
 			let paused = self
 				.pending_transition
 				.as_ref()

@@ -1,18 +1,132 @@
 use crate::{
 	Bounds3, EntityKey,
-	collider::ColliderInteraction,
-	scene_data::{ColliderData, SceneData},
+	collider::{ColliderInteraction, ColliderPart, CompoundData},
+	scene_data::{ColliderData, SceneData, TransformData},
+	world::PreparedTerrainColliders,
 };
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 
-use super::TerrainSurface;
+use super::{TerrainSurface, consume_candidates};
 use std::sync::Arc;
+
+mod oriented;
+pub use oriented::OrientedBoxSurface;
+use oriented::OrientedBox;
+mod mesh;
+pub(super) use mesh::slope as mesh_slope;
+use mesh::MeshGeometry;
+
 #[derive(Clone)]
 pub(super) enum Shape {
 	ParticleSurface(Arc<super::particle_surface::ParticleTriangleSurface>),
+	ConvexHull(MeshGeometry),
+	StaticTriMesh(MeshGeometry),
 	Heightfield(Arc<TerrainSurface>),
 	Box,
+	Compound(Arc<[(Bounds3, Shape)]>),
+	OrientedBox(CachedOrientedBox),
 	Sphere { center: Vec3, radius: f32 },
+}
+
+impl Shape {
+	pub(super) fn mesh_query_work(&self) -> usize {
+		match self {
+			Self::ConvexHull(mesh) | Self::StaticTriMesh(mesh) => mesh.work(),
+			_ => 0,
+		}
+	}
+
+	pub(super) fn part_segment(&self, from: DVec3, delta: DVec3, closed: bool) -> Option<(f64, Vec3)> {
+		match self {
+			Self::ConvexHull(mesh) | Self::StaticTriMesh(mesh) => mesh.segment(from, delta, closed),
+			Self::OrientedBox(shape) => shape.geometry().segment(from, delta, closed),
+			Self::Sphere { center, radius } => segment_sphere(center.as_dvec3(), f64::from(*radius), from, delta, closed),
+			_ => None,
+		}
+	}
+
+	pub(super) fn part_sphere_cast(&self, from: DVec3, delta: DVec3, radius: f64) -> Option<f64> {
+		match self {
+			Self::ConvexHull(mesh) | Self::StaticTriMesh(mesh) => mesh.sphere_cast(from, delta, radius),
+			Self::OrientedBox(shape) => shape.geometry().sweep_sphere(from, radius, delta).map(|(time, _)| time),
+			Self::Sphere { center, radius: part_radius } => {
+				let center = center.as_dvec3();
+				if (from - center).dot(delta) >= 0.0 {
+					return None;
+				}
+				segment_sphere(center, f64::from(*part_radius) + radius, from, delta, false).map(|(time, _)| time)
+			}
+			_ => None,
+		}
+	}
+
+	pub(super) fn part_penetrates_sphere(&self, from: DVec3, radius: f64) -> bool {
+		match self {
+			Self::ConvexHull(mesh) | Self::StaticTriMesh(mesh) => mesh.penetrates_sphere(from, radius),
+			Self::OrientedBox(shape) => shape.geometry().penetrates_sphere(from, radius),
+			Self::Sphere { center, radius: part_radius } => {
+				(from - center.as_dvec3()).length_squared() < (f64::from(*part_radius) + radius).powi(2)
+			}
+			_ => false,
+		}
+	}
+
+	pub(super) fn part_top_height(&self, bounds: Bounds3, x: f32, z: f32) -> Option<f32> {
+		match self {
+			Self::OrientedBox(shape) => shape.geometry().top_surface(bounds, x, z).map(|(height, _)| height),
+			Self::Sphere { center, radius } => {
+				let dx = f64::from(x) - f64::from(center.x);
+				let dz = f64::from(z) - f64::from(center.z);
+				let discriminant = f64::from(*radius).powi(2) - dx * dx - dz * dz;
+				(discriminant >= 0.0).then(|| (f64::from(center.y) + discriminant.sqrt()) as f32)
+			}
+			_ => None,
+		}
+	}
+}
+
+fn segment_sphere(center: DVec3, radius: f64, from: DVec3, delta: DVec3, closed: bool) -> Option<(f64, Vec3)> {
+	let relative = from - center;
+	let c = relative.length_squared() - radius * radius;
+	let b = relative.dot(delta);
+	let fraction = if c <= 0.0 {
+		if !closed && c == 0.0 && b > 0.0 {
+			return None;
+		}
+		0.0
+	} else {
+		let discriminant = b * b - delta.length_squared() * c;
+		if b >= 0.0 || discriminant < 0.0 {
+			return None;
+		}
+		c / (-b + discriminant.sqrt())
+	};
+	(0.0..=1.0).contains(&fraction).then(|| {
+		let normal = (relative + delta * fraction).try_normalize()
+			.or_else(|| (-delta).try_normalize())
+			.unwrap_or(DVec3::Y);
+		(fraction, normal.as_vec3())
+	})
+}
+
+/// Keep the basis out of legacy collider records and share it during speculative movement.
+#[derive(Clone)]
+pub(super) struct CachedOrientedBox {
+	shape: Arc<OrientedBox>,
+	translation: DVec3,
+}
+
+impl CachedOrientedBox {
+	pub(super) fn geometry(&self) -> OrientedBox {
+		self.shape.translated(self.translation)
+	}
+
+	fn translated(&self, delta: Vec3) -> Self {
+		Self {
+			shape: Arc::clone(&self.shape),
+			translation: self.translation + delta.as_dvec3(),
+		}
+	}
 }
 
 pub(super) struct WorldCollider<'a> {
@@ -23,19 +137,43 @@ pub(super) struct WorldCollider<'a> {
 	pub(super) interaction: ColliderInteraction,
 }
 
+pub(super) struct SweepHit {
+	pub(super) fraction: f64,
+	pub(super) normal: Vec3,
+	pub(super) obstacle_bounds: Bounds3,
+	pub(super) flat_oriented_support: bool,
+}
+
+impl<'a> WorldCollider<'a> {
+	fn leaves(&self) -> impl Iterator<Item = Self> + '_ {
+		let (single, parts) = match &self.shape {
+			Shape::Compound(parts) => (None, parts.as_ref()),
+			shape => (Some((self.bounds, shape)), &[][..]),
+		};
+		single.into_iter().chain(parts.iter().map(|(bounds, shape)| (*bounds, shape))).map(|(bounds, shape)| Self {
+			entity: self.entity,
+			entity_index: self.entity_index,
+			bounds,
+			shape: shape.clone(),
+			interaction: self.interaction,
+		})
+	}
+}
+
 pub(super) fn world_colliders<'a>(
 	data: &'a SceneData,
 	matrices: &[Mat4],
+	terrain: &PreparedTerrainColliders,
 ) -> Result<Vec<WorldCollider<'a>>, String> {
 	let mut colliders = Vec::new();
 	for (index, (entity, matrix)) in data.entities.iter().zip(matrices).enumerate() {
 		if !entity.collision_enabled {
 			continue;
 		}
-		let Some(collider) = &entity.collider else {
+		let Some((collider, prepared_bounds)) = terrain.collider_and_bounds(entity) else {
 			continue;
 		};
-		let (bounds, shape) = collider_geometry(collider, *matrix)?;
+		let (bounds, shape) = effective_collider_geometry(collider, prepared_bounds, *matrix)?;
 		colliders.push(WorldCollider {
 			entity: &entity.key,
 			entity_index: index,
@@ -47,12 +185,35 @@ pub(super) fn world_colliders<'a>(
 	Ok(colliders)
 }
 
+pub(super) fn effective_collider_geometry(
+	collider: &ColliderData,
+	prepared_bounds: Option<Bounds3>,
+	matrix: Mat4,
+) -> Result<(Bounds3, Shape), String> {
+	if let (ColliderData::Heightfield(field), Some(bounds)) = (collider, prepared_bounds) {
+		return Ok((
+			bounds.transformed(matrix)?,
+			Shape::Heightfield(Arc::new(TerrainSurface::new(field, matrix)?)),
+		));
+	}
+	collider_geometry(collider, matrix)
+}
+
 pub(super) fn collider_geometry(
 	collider: &ColliderData,
 	matrix: Mat4,
 ) -> Result<(Bounds3, Shape), String> {
 	collider.validate()?;
 	let geometry = match collider {
+		ColliderData::ConvexHull(data) => {
+			let shape = MeshGeometry::hull(data, matrix)?;
+			(shape.bounds()?, Shape::ConvexHull(shape))
+		}
+		ColliderData::StaticTriMesh(data) => {
+			let shape = MeshGeometry::static_mesh(data, matrix)?;
+			(shape.bounds()?, Shape::StaticTriMesh(shape))
+		}
+		ColliderData::Compound(compound) => compound_geometry(compound, matrix)?,
 		ColliderData::ParticleSurface(data) => (
 			data.local_bounds()?.transformed(matrix)?,
 			Shape::ParticleSurface(Arc::new(super::particle_surface::ParticleTriangleSurface::new(data, matrix)?)),
@@ -72,6 +233,10 @@ pub(super) fn collider_geometry(
 				.transformed(matrix)?;
 			(bounds, Shape::Box)
 		}
+		ColliderData::OrientedBox { half_extents, offset, .. } => {
+			let shape = OrientedBox::new(matrix, *offset, *half_extents)?;
+			(shape.bounds()?, Shape::OrientedBox(CachedOrientedBox { shape: Arc::new(shape), translation: DVec3::ZERO }))
+		}
 		ColliderData::Sphere { radius, offset, .. } => {
 			let center = matrix.transform_point3(Vec3::from_array(*offset));
 			let radius = (*radius as f64 * conservative_scale(matrix)) as f32;
@@ -86,6 +251,34 @@ pub(super) fn collider_geometry(
 		}
 	};
 	Ok(geometry)
+}
+
+fn compound_geometry(data: &CompoundData, matrix: Mat4) -> Result<(Bounds3, Shape), String> {
+	let origin = matrix * Mat4::from_translation(Vec3::from_array(data.offset));
+	let parts = data.parts.iter().enumerate().map(|(index, part)| {
+		let (collider, part_matrix) = match *part {
+			ColliderPart::OrientedBox { half_extents, offset, rotation } => (
+				ColliderData::OrientedBox { half_extents, offset: [0.0; 3], interaction: data.interaction },
+				origin * TransformData { position: offset, rotation, ..TransformData::default() }.matrix(),
+			),
+			ColliderPart::Sphere { radius, offset } => (
+				ColliderData::Sphere { radius, offset, interaction: data.interaction },
+				origin,
+			),
+		};
+		collider_geometry(&collider, part_matrix).map_err(|error| format!("Compound part {}: {error}", index + 1))
+	}).collect::<Result<Vec<_>, _>>()?;
+	let bounds = compound_bounds(&parts)?;
+	Ok((bounds, Shape::Compound(parts.into())))
+}
+
+pub(crate) fn compound_local_bounds(data: &CompoundData) -> Result<Bounds3, String> {
+	compound_geometry(data, Mat4::IDENTITY).map(|(bounds, _)| bounds)
+}
+
+fn compound_bounds(parts: &[(Bounds3, Shape)]) -> Result<Bounds3, String> {
+	parts.iter().map(|(bounds, _)| *bounds).reduce(Bounds3::union)
+		.ok_or_else(|| "Compound collider has no parts".to_owned())
 }
 
 pub(super) fn conservative_scale(matrix: Mat4) -> f64 {
@@ -119,13 +312,56 @@ pub(super) fn bounds_overlap(a: Bounds3, b: Bounds3) -> bool {
 pub(super) fn contact_geometry(
 	a: &WorldCollider<'_>,
 	b: &WorldCollider<'_>,
+	remaining: &mut usize,
+) -> Result<Option<(Vec3, f32)>, String> {
+	if !matches!(a.shape, Shape::Compound(_)) && !matches!(b.shape, Shape::Compound(_)) {
+		return charged_contact(a, b, remaining);
+	}
+	if !bounds_overlap(a.bounds, b.bounds) {
+		return Ok(None);
+	}
+	let mut deepest = None;
+	for a in a.leaves() {
+		for b in b.leaves() {
+			consume_candidates(remaining, 1)?;
+			if bounds_overlap(a.bounds, b.bounds)
+				&& let Some(contact) = charged_contact(&a, &b, remaining)?
+				&& deepest.is_none_or(|(_, depth)| contact.1 > depth)
+			{
+				deepest = Some(contact);
+			}
+		}
+	}
+	Ok(deepest)
+}
+
+fn charged_contact(a: &WorldCollider<'_>, b: &WorldCollider<'_>, remaining: &mut usize) -> Result<Option<(Vec3, f32)>, String> {
+	let mesh_work = a.shape.mesh_query_work() + b.shape.mesh_query_work();
+	if mesh_work > 0 {
+		if !bounds_overlap(a.bounds, b.bounds) || matches!((&a.shape, &b.shape), (Shape::StaticTriMesh(_), Shape::StaticTriMesh(_))) {
+			return Ok(None);
+		}
+		consume_candidates(remaining, mesh_work)?;
+		return mesh::contact(a, b);
+	}
+	Ok(primitive_contact(a, b))
+}
+
+fn primitive_contact(
+	a: &WorldCollider<'_>,
+	b: &WorldCollider<'_>,
 ) -> Option<(Vec3, f32)> {
-	match (a.shape.clone(), b.shape.clone()) {
+	match (&a.shape, &b.shape) {
+		(Shape::ConvexHull(_) | Shape::StaticTriMesh(_), _) | (_, Shape::ConvexHull(_) | Shape::StaticTriMesh(_)) => None,
+		(Shape::Compound(_), _) | (_, Shape::Compound(_)) => None,
 		(Shape::ParticleSurface(_), _) | (_, Shape::ParticleSurface(_)) => None,
 		(Shape::Heightfield(_),Shape::Heightfield(_))=>None,
 		(_,Shape::Heightfield(field))=>field.overlap(a.bounds),
 		(Shape::Heightfield(field),_)=>field.overlap(b.bounds).map(|(n,d)|(-n,d)),
 		(Shape::Box, Shape::Box) => box_box(a.bounds, b.bounds),
+		(Shape::OrientedBox(a), Shape::OrientedBox(b)) => a.geometry().box_contact(b.geometry()),
+		(Shape::Box, Shape::OrientedBox(b)) => OrientedBox::from_bounds(a.bounds).box_contact(b.geometry()),
+		(Shape::OrientedBox(a), Shape::Box) => a.geometry().box_contact(OrientedBox::from_bounds(b.bounds)),
 		(
 			Shape::Sphere {
 				center: a,
@@ -136,14 +372,19 @@ pub(super) fn contact_geometry(
 				radius: br,
 			},
 		) => {
-			let (normal, distance) = direction_and_distance(a, b);
-			let penetration = ar as f64 + br as f64 - distance;
+			let (normal, distance) = direction_and_distance(*a, *b);
+			let penetration = f64::from(*ar) + f64::from(*br) - distance;
 			(penetration >= 0.0).then_some((normal, penetration as f32))
 		}
-		(Shape::Sphere { center, radius }, Shape::Box) => sphere_box(center, radius, b.bounds),
+		(Shape::Sphere { center, radius }, Shape::Box) => sphere_box(*center, *radius, b.bounds),
 		(Shape::Box, Shape::Sphere { center, radius }) => {
-			sphere_box(center, radius, a.bounds).map(|(normal, penetration)| (-normal, penetration))
+			sphere_box(*center, *radius, a.bounds).map(|(normal, penetration)| (-normal, penetration))
 		}
+		(Shape::OrientedBox(a), Shape::Sphere { center, radius }) => a.geometry().sphere_contact(*center, *radius),
+		(Shape::Sphere { center, radius }, Shape::OrientedBox(b)) => b
+			.geometry()
+			.sphere_contact(*center, *radius)
+			.map(|(normal, depth)| (-normal, depth)),
 	}
 }
 
@@ -214,19 +455,7 @@ pub(super) fn translated<'a>(
 	collider: &WorldCollider<'a>,
 	delta: Vec3,
 ) -> Result<WorldCollider<'a>, String> {
-	let bounds = Bounds3::new(
-		(Vec3::from_array(collider.bounds.min()) + delta).to_array(),
-		(Vec3::from_array(collider.bounds.max()) + delta).to_array(),
-	)?;
-	let shape = match collider.shape {
-		Shape::ParticleSurface(_) => return Err("Move a particle surface through its authored transform".into()),
-		Shape::Heightfield(_) => return Err("Baked terrain is static; change its authored transform to move it".into()),
-		Shape::Box => Shape::Box,
-		Shape::Sphere { center, radius } => Shape::Sphere {
-			center: center + delta,
-			radius,
-		},
-	};
+	let (bounds, shape) = translated_geometry(collider.bounds, &collider.shape, delta)?;
 	Ok(WorldCollider {
 		entity: collider.entity,
 		entity_index: collider.entity_index,
@@ -236,7 +465,82 @@ pub(super) fn translated<'a>(
 	})
 }
 
+fn translated_geometry(bounds: Bounds3, shape: &Shape, delta: Vec3) -> Result<(Bounds3, Shape), String> {
+	let shape = match shape {
+		Shape::ConvexHull(mesh) => Shape::ConvexHull(mesh.translated(delta)?),
+		Shape::StaticTriMesh(_) => return Err("A static triangle collision mesh cannot move during a translation cast".into()),
+		Shape::ParticleSurface(_) => return Err("Move a particle surface through its authored transform".into()),
+		Shape::Heightfield(_) => return Err("Baked terrain is static; change its authored transform to move it".into()),
+		Shape::Box => Shape::Box,
+		Shape::Compound(parts) => {
+			if delta == Vec3::ZERO {
+				return Ok((bounds, Shape::Compound(Arc::clone(parts))));
+			}
+			let parts = parts.iter().map(|(bounds, part)| translated_geometry(*bounds, part, delta))
+				.collect::<Result<Vec<_>, _>>()?;
+			return Ok((compound_bounds(&parts)?, Shape::Compound(parts.into())));
+		}
+		Shape::OrientedBox(shape) => Shape::OrientedBox(shape.translated(delta)),
+		Shape::Sphere { center, radius } => Shape::Sphere {
+			center: *center + delta,
+			radius: *radius,
+		},
+	};
+	let bounds = match &shape {
+		Shape::OrientedBox(shape) => shape.geometry().bounds()?,
+		Shape::ConvexHull(mesh) => mesh.bounds()?,
+		_ => Bounds3::new(
+			(Vec3::from_array(bounds.min()) + delta).to_array(),
+			(Vec3::from_array(bounds.max()) + delta).to_array(),
+		)?,
+	};
+	Ok((bounds, shape))
+}
+
 pub(super) fn sweep_hit(
+	start: &WorldCollider<'_>,
+	obstacle: &WorldCollider<'_>,
+	delta: Vec3,
+	remaining: &mut usize,
+) -> Result<Option<SweepHit>, String> {
+	if !matches!(start.shape, Shape::Compound(_)) && !matches!(obstacle.shape, Shape::Compound(_)) {
+		return primitive_hit(start, obstacle, delta, remaining);
+	}
+	let mut earliest: Option<SweepHit> = None;
+	for a in start.leaves() {
+		let swept = a.bounds.union(translated(&a, delta)?.bounds);
+		for b in obstacle.leaves() {
+			consume_candidates(remaining, 1)?;
+			if bounds_overlap(swept, b.bounds)
+				&& let Some(hit) = primitive_hit(&a, &b, delta, remaining)?
+				&& earliest.as_ref().is_none_or(|old| hit.fraction < old.fraction)
+			{
+				earliest = Some(hit);
+			}
+		}
+	}
+	Ok(earliest)
+}
+
+fn primitive_hit(start: &WorldCollider<'_>, obstacle: &WorldCollider<'_>, delta: Vec3, remaining: &mut usize) -> Result<Option<SweepHit>, String> {
+	let mesh_work = start.shape.mesh_query_work() + obstacle.shape.mesh_query_work();
+	let hit = if mesh_work > 0 && !matches!(obstacle.shape, Shape::Heightfield(_)) {
+		consume_candidates(remaining, mesh_work)?;
+		mesh::sweep(start, obstacle, delta)?
+	} else {
+		primitive_sweep(start, obstacle, delta)?
+	};
+	Ok(hit.map(|(fraction, normal)| SweepHit {
+		fraction,
+		normal,
+		obstacle_bounds: obstacle.bounds,
+		flat_oriented_support: normal.y < -0.999
+			&& matches!(&obstacle.shape, Shape::OrientedBox(shape) if shape.geometry().has_horizontal_face())
+			|| obstacle.shape.mesh_query_work() > 0 && mesh_slope(normal).0,
+	}))
+}
+
+fn primitive_sweep(
 	start: &WorldCollider<'_>,
 	obstacle: &WorldCollider<'_>,
 	delta: Vec3,
@@ -247,7 +551,23 @@ pub(super) fn sweep_hit(
 	if let Shape::Heightfield(field)=&obstacle.shape {
 		return Ok(field.sweep(TerrainSurface::foot(start.bounds).as_dvec3(),delta.as_dvec3(),0.));
 	}
-	if let Some((normal, penetration)) = contact_geometry(start, obstacle) {
+	match (&start.shape, &obstacle.shape) {
+		(Shape::OrientedBox(a), Shape::OrientedBox(b)) => return Ok(a.geometry().sweep_box(b.geometry(), delta)),
+		(Shape::Box, Shape::OrientedBox(b)) => {
+			return Ok(OrientedBox::from_bounds(start.bounds).sweep_box(b.geometry(), delta));
+		}
+		(Shape::OrientedBox(a), Shape::Box) => {
+			return Ok(a.geometry().sweep_box(OrientedBox::from_bounds(obstacle.bounds), delta));
+		}
+		(Shape::Sphere { center, radius }, Shape::OrientedBox(b)) => {
+			return Ok(b.geometry().sweep_sphere(center.as_dvec3(), f64::from(*radius), delta.as_dvec3()).map(|(time, outward)| (time, -outward)));
+		}
+		(Shape::OrientedBox(a), Shape::Sphere { center, radius }) => {
+			return Ok(a.geometry().sweep_sphere(center.as_dvec3(), f64::from(*radius), -delta.as_dvec3()));
+		}
+		_ => {}
+	}
+	if let Some((normal, penetration)) = primitive_contact(start, obstacle) {
 		if !normal.is_finite() || !penetration.is_finite() {
 			return Err("Collision contact exceeds finite limits".into());
 		}

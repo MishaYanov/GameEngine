@@ -25,16 +25,18 @@ import {form, FormField} from '@angular/forms/signals';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import {matchesComponentProperty} from './component-property-search';
 import {
-    type ComponentData, type ComponentRecord, type ComponentTypeDescriptor,
+    type ComponentData, type ComponentRecord, type ComponentTypeDescriptor, isSurfaceComponent, validCatalogAssetId,
 } from '../../../../core/editor/editor-components';
 import type {Collider, ModelAsset} from '../../../../core/editor/editor.models';
 import {ColliderInspector} from '../collider/collider-inspector';
+import {ParticleInspectorPreview} from '../particle-designer/particle-inspector-preview';
 import {ParticleCollisionFields} from '../particle-designer/particle-collision-fields';
 import {
     changeColliderInteraction,
     type ColliderInteractionChange,
     type ColliderKind,
     defaultCollider,
+    replaceColliderShape,
 } from '../collider/collider';
 import {componentDraft, componentFromDraft, type ComponentTarget, selectedModelAsset} from './component-draft';
 import type {ScriptDescriptor, ScriptField, ScriptReferenceField} from '../../../../core/editor/object-scripts.models';
@@ -58,6 +60,7 @@ import {validateCameraLens} from './camera-component-draft';
 import type {InputActionsAsset} from '../../../../core/game-input/input-actions.models';
 import type {InputActionsRef} from '../../../../core/editor/player-controller.models';
 import {AudioSourceInspector} from '../audio-source/audio-source-inspector';
+import {SCENE_ACOUSTICS_COMMAND} from '../../../../core/editor/scene-acoustics.models';
 import {
     type AudioAuditionScope,
     audioGameplaySignals,
@@ -65,6 +68,8 @@ import {
 } from '../../../../core/editor/audio-source.models';
 import {AudioMarkerFields} from '../audio-source/audio-marker-fields';
 import {audioClipDragType, readAudioClipDrag} from '../audio-source/audio-clip-drag';
+import {PbrMaterialFields} from './pbr-material-fields';
+import {LIGHT_KIND_LABELS, SCENE_LIGHTING_COMMAND} from '../../../../core/editor/lighting.models';
 
 export type ComponentEditIntent =
 	| { readonly kind: 'add'; readonly component: ComponentRecord; readonly expected: string | null }
@@ -81,13 +86,18 @@ let nextComponentEditorId = 0;
 @Component({
 	selector: 'editor-component-editor',
     imports: [FormField, ColliderInspector, MachineEditor, AnimationEditor, EditorSearchPicker, CameraRigFields,
-        AudioSourceInspector, AudioMarkerFields, SkyPanoramaPicker, EditorParticleSpritePicker, ParticleCollisionFields,
-        EditorIcon, ComponentProperty],
+        AudioSourceInspector, AudioMarkerFields, SkyPanoramaPicker, EditorParticleSpritePicker, ParticleCollisionFields, ParticleInspectorPreview,
+        PbrMaterialFields, EditorIcon, ComponentProperty],
 	templateUrl: './component-editor.html',
 	styleUrls: ['./component-editor.scss', './component-editor-theme.scss'],
 })
 export class ComponentEditor {
-    protected readonly colliderLabels = {box: 'Box shape', sphere: 'Sphere shape', heightfield: 'Terrain heightfield', particle_surface: 'Particle collision surface'};
+    protected readonly colliderLabels = {
+        box: 'Box shape', oriented_box: 'Oriented box', sphere: 'Sphere shape',
+        compound: 'Compound shape',
+        convex_hull: 'Convex hull', static_tri_mesh: 'Static triangle mesh',
+        heightfield: 'Terrain heightfield', particle_surface: 'Particle collision surface',
+    } satisfies Record<Collider['kind'], string>;
 	readonly components = input<readonly ComponentRecord[]>([]);
     readonly query = input('');
     readonly favoriteKinds = model<readonly string[]>([]);
@@ -183,6 +193,14 @@ export class ComponentEditor {
 		const material = this.original()?.data;
 		return material?.kind === 'mesh_renderer' && !!material.material?.source_graph;
 	});
+    protected readonly pbrMaterialsAvailable = computed(() => this.editor?.capabilities?.()?.pbr_materials === true);
+    protected readonly lightKinds = LIGHT_KIND_LABELS;
+    protected readonly spotAvailable = computed(() =>
+        this.editor?.capabilities?.()?.commands?.some(command => command.name === SCENE_LIGHTING_COMMAND) === true);
+    protected readonly weatheringMaskOptions = computed(() => (this.editor?.catalogueFiles?.() ?? []).flatMap(asset =>
+        asset.kind === 'texture' && validCatalogAssetId(asset.asset_id) && /\.png$/i.test(asset.path)
+            ? [{id: asset.asset_id, label: asset.name, description: asset.path}] : [],
+    ));
 	protected readonly controllerFields = CONTROLLER_FIELDS;
 	protected readonly previewSourceMatches = computed(() => {
 		const original = this.original();
@@ -202,6 +220,8 @@ export class ComponentEditor {
     }] as const;
     protected readonly audioGameplaySignals = audioGameplaySignals;
     protected readonly legacyCombatCues = legacyCombatCues;
+    protected readonly audioOcclusionAvailable = computed(() =>
+        this.editor?.capabilities?.()?.commands?.some(command => command.name === SCENE_ACOUSTICS_COMMAND) === true);
     protected chooseAudioEventClip(id: string): void {
         if (this.fields.audioSource.eventClip().value() === id) return;
         this.fields.audioSource.eventClip().value.set(id);
@@ -226,7 +246,8 @@ export class ComponentEditor {
         {id: '', label: 'Project Input'},
         ...this.inputActionAssets().map(asset => ({id: asset.id, label: asset.path})),
     ]);
-	protected readonly available = computed(() => this.editable() && !this.pending());
+	protected readonly available = computed(() => this.editable() && !this.pending() &&
+		!this.components().some(component => isSurfaceComponent(component.data.kind)));
     protected readonly choices = computed(() => addComponentCatalog(
         this.types(), this.components(), kind => this.pinned(kind), this.specialistAttachments(),
         this.attachmentCount() ?? this.components().length,
@@ -243,18 +264,28 @@ export class ComponentEditor {
     protected readonly entityOptions = computed(() => sceneReferenceOptions(this.entities()));
 	protected readonly cameraTargets = computed(() => this.entities().filter(entity => entity.key !== this.ownerKey()));
 	protected readonly cameraOptions = computed(() => sceneReferenceOptions(this.cameraTargets()));
-	protected readonly cameraLensFields = [
-		{key: 'fovDegrees', label: 'Vertical field of view (degrees)'},
+	protected readonly orthographicCameraAvailable = computed(() => {
+		const mode = this.draft().camera.rig.mode;
+		return mode === 'fixed' || mode === 'follow';
+	});
+	protected readonly cameraLensFields = computed<readonly {
+		readonly key: 'verticalHeight' | 'fovDegrees' | 'near' | 'far';
+		readonly label: string;
+	}[]>(() => [
+		this.draft().camera.lens.projection === 'orthographic'
+			? {key: 'verticalHeight', label: 'Vertical height (scene units)'}
+			: {key: 'fovDegrees', label: 'Vertical field of view (degrees)'},
 		{key: 'near', label: 'Near clip'},
 		{key: 'far', label: 'Far clip'},
-	] as const;
+	]);
 	protected readonly cameraLensErrors = computed(() => {
 		const draft = this.draft();
 		if (draft.kind !== 'camera') return {};
 		const original = this.original()?.data;
-		return validateCameraLens(draft.camera.lens, original?.kind === 'camera' ? original.settings.lens : undefined).errors;
+		return validateCameraLens(draft.camera.lens, draft.camera.rig.mode,
+			original?.kind === 'camera' ? original.settings.lens : undefined).errors;
 	});
-	protected readonly candidateError = computed(() => this.cameraLensFields.some(field => !!this.cameraLensErrors()[field.key])
+	protected readonly candidateError = computed(() => Object.keys(this.cameraLensErrors()).length
 		? null : this.candidate().error);
 	protected readonly candidate = computed(() => {
 		try {
@@ -499,7 +530,7 @@ export class ComponentEditor {
     }
 
     protected componentChangesAllowed(kind: ComponentData['kind']): boolean {
-        return !this.pinned(kind);
+        return !isSurfaceComponent(kind) && !this.pinned(kind);
     }
 
     protected modelLabel(path: string, id?: string | null): string {
@@ -618,6 +649,9 @@ export class ComponentEditor {
         this.original.set(component);
         const draft = componentDraft(kind, component?.id ?? crypto.randomUUID(), this.ownerKey(), component);
         this.draft.set(draft);
+        if (kind === 'mesh_renderer' && this.pbrMaterialsAvailable()) {
+            void this.editor?.assets().catch(() => undefined);
+        }
 		this.collider.set(
 			component?.data.kind === 'collider' ? component.data.collider : this.initialCollider() ?? defaultCollider('box')!,
 		);
@@ -726,7 +760,7 @@ export class ComponentEditor {
 		this.changeCollider(changeColliderInteraction(this.collider(), change));
 	}
 	protected shape(kind: ColliderKind): void {
-		const collider = defaultCollider(kind, this.collider().offset, this.collider().interaction);
+		const collider = replaceColliderShape(kind, this.collider());
 		if (collider) this.changeCollider(collider);
 		else this.colliderInvalid.set(true);
 	}

@@ -16,6 +16,7 @@ fn snapshot(device: u64, closed: bool) -> MetricsSnapshot {
 		inventory_truncated: false,
 		totals: ResourceTotals::default(),
 		frame: FrameMetrics::default(),
+		presentation: None,
 		resources: vec![],
 		recent_released: vec![],
 	}

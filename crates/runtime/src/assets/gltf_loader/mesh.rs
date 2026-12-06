@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use bridge::normal_tangents::{self, GENERATED_TANGENT_BYTES_PER_CORNER, NormalVertex};
+use bridge::{
+	normal_tangents::{self, GENERATED_TANGENT_BYTES_PER_CORNER, NormalVertex},
+	pbr_material::PbrPrimitiveSource,
+};
 use gltf::{
 	accessor::{DataType, Dimensions},
 	mesh::Mode,
@@ -8,10 +11,19 @@ use gltf::{
 use renderer::vulkan::Vertex;
 
 use super::{
-	GltfLoaderError, IMPORT_LIMIT, ImportedNormalMap, ImportedPrimitive, charge, rejected,
+	GltfLoaderError, IMPORT_LIMIT, ImportedNormalMap, ImportedPrimitive, charge,
+	pbr::{ImportedPbrMaterial, prepare_images},
+	rejected,
 	resources::ImageResource,
 };
 use crate::assets::{MaterialData, MeshData};
+
+struct MeshImages<'a> {
+	resources: &'a [ImageResource],
+	shared_indices: HashSet<usize>,
+	budget: usize,
+	legacy_normal_filtering: bool,
+}
 
 pub(super) fn import_first_mesh(
 	document: &gltf::Document,
@@ -50,8 +62,12 @@ pub(super) fn import_mesh_checked(
 		return Err(rejected("mesh exceeds 4096 primitives"));
 	}
 	let mut parts = Vec::with_capacity(mesh.primitives().len());
-	let mut budget = IMPORT_LIMIT;
-	let mut shared_images = HashSet::new();
+	let mut images = MeshImages {
+		resources: images,
+		shared_indices: HashSet::new(),
+		budget: IMPORT_LIMIT,
+		legacy_normal_filtering: true,
+	};
 	for primitive in mesh.primitives() {
 		checkpoint()?;
 		// Accessor counts are checked before allocating decoded vertex buffers.
@@ -66,28 +82,64 @@ pub(super) fn import_mesh_checked(
 			.checked_mul(std::mem::size_of::<u32>())
 			.ok_or_else(|| rejected("geometry size overflow"))?;
 		charge(
-			&mut budget,
+			&mut images.budget,
 			vertex_bytes
 				.checked_add(index_bytes)
 				.ok_or_else(|| rejected("geometry size overflow"))?,
 		)?;
 		charge(
-			&mut budget,
+			&mut images.budget,
 			normal_geometry_bytes(&primitive, vertices, indices, mesh.index())?,
 		)?;
 		parts.push(import_primitive(
 			mesh.index(),
 			primitive,
 			buffers,
-			images,
-			&mut shared_images,
-			&mut budget,
+			&mut images,
 		)?);
 	}
 	if parts.is_empty() {
 		return Err(GltfLoaderError::NoPrimitives);
 	}
 	Ok(parts)
+}
+
+pub(super) fn import_pbr_primitives(
+	mesh: gltf::Mesh<'_>,
+	buffers: &[gltf::buffer::Data],
+	images: &[ImageResource],
+	sources: Vec<PbrPrimitiveSource>,
+	remaining: usize,
+) -> Result<Vec<(ImportedPrimitive, ImportedPbrMaterial)>, GltfLoaderError> {
+	if sources.is_empty() {
+		return Err(GltfLoaderError::NoPrimitives);
+	}
+	let mut resources = MeshImages {
+		resources: images,
+		shared_indices: HashSet::new(),
+		budget: remaining,
+		legacy_normal_filtering: false,
+	};
+	// Charge the same images used by the ordinary base/normal importer only
+	// once, along with the additional PBR roles, before building geometry.
+	let materials = sources
+		.into_iter()
+		.map(|source| {
+			prepare_images(
+				source,
+				images,
+				&mut resources.shared_indices,
+				&mut resources.budget,
+			)
+		})
+		.collect::<Result<Vec<_>, _>>()?;
+	mesh.primitives()
+		.zip(materials)
+		.map(|(primitive, material)| {
+			let imported = import_primitive(mesh.index(), primitive, buffers, &mut resources)?;
+			Ok((imported, material))
+		})
+		.collect()
 }
 
 /// Admit only contiguous or strided ordinary accessor views for warm decoding.
@@ -146,36 +198,44 @@ pub(super) fn validate_warm_accessor_ranges(
 			),
 		] {
 			let Some(accessor) = accessor else { continue };
-			if accessor.sparse().is_some()
-				|| accessor.dimensions() != dimensions
-				|| !types.contains(&accessor.data_type())
-			{
-				return Err(rejected(
-					"model warming defers unsupported accessor layouts",
-				));
-			}
-			let view = accessor
-				.view()
-				.ok_or_else(|| rejected("warm accessor needs a buffer view"))?;
-			let buffer = buffers
-				.get(view.buffer().index())
-				.ok_or_else(|| rejected("warm accessor buffer is missing"))?;
-			let size = accessor.size();
-			let stride = view.stride().unwrap_or(size);
-			let end = accessor
-				.count()
-				.checked_sub(1)
-				.and_then(|count| count.checked_mul(stride))
-				.and_then(|remaining| accessor.offset().checked_add(remaining))
-				.and_then(|offset| offset.checked_add(size));
-			let view_end = view.offset().checked_add(view.length());
-			if stride < size
-				|| end.is_none_or(|end| end > view.length())
-				|| view_end.is_none_or(|end| end > buffer.0.len())
-			{
-				return Err(rejected("warm accessor exceeds its buffer view"));
-			}
+			validate_accessor_range(accessor, types, dimensions, buffers)?;
 		}
+	}
+	Ok(())
+}
+
+pub(in crate::assets) fn validate_collision_geometry_accessors(
+	primitive: &gltf::Primitive<'_>,
+	buffers: &[gltf::buffer::Data],
+) -> Result<(), GltfLoaderError> {
+	let positions = primitive.get(&gltf::Semantic::Positions)
+		.ok_or_else(|| rejected("Collision mesh requires positions"))?;
+	validate_accessor_range(positions, &[DataType::F32], Dimensions::Vec3, buffers)?;
+	if let Some(indices) = primitive.indices() {
+		validate_accessor_range(indices, &[DataType::U8, DataType::U16, DataType::U32], Dimensions::Scalar, buffers)?;
+	}
+	Ok(())
+}
+
+fn validate_accessor_range(
+	accessor: gltf::Accessor<'_>,
+	types: &[DataType],
+	dimensions: Dimensions,
+	buffers: &[gltf::buffer::Data],
+) -> Result<(), GltfLoaderError> {
+	if accessor.sparse().is_some() || accessor.dimensions() != dimensions || !types.contains(&accessor.data_type()) {
+		return Err(rejected("unsupported accessor layout"));
+	}
+	let view = accessor.view().ok_or_else(|| rejected("accessor needs a buffer view"))?;
+	let buffer = buffers.get(view.buffer().index()).ok_or_else(|| rejected("accessor buffer is missing"))?;
+	let size = accessor.size();
+	let stride = view.stride().unwrap_or(size);
+	let end = accessor.count().checked_sub(1).and_then(|count| count.checked_mul(stride))
+		.and_then(|remaining| accessor.offset().checked_add(remaining))
+		.and_then(|offset| offset.checked_add(size));
+	let view_end = view.offset().checked_add(view.length());
+	if stride < size || end.is_none_or(|end| end > view.length()) || view_end.is_none_or(|end| end > buffer.0.len()) {
+		return Err(rejected("accessor exceeds its buffer view"));
 	}
 	Ok(())
 }
@@ -293,9 +353,7 @@ fn import_primitive(
 	mesh_index: usize,
 	primitive: gltf::Primitive<'_>,
 	buffers: &[gltf::buffer::Data],
-	images: &[ImageResource],
-	shared_images: &mut HashSet<usize>,
-	budget: &mut usize,
+	images: &mut MeshImages<'_>,
 ) -> Result<ImportedPrimitive, GltfLoaderError> {
 	if primitive.mode() != Mode::Triangles {
 		return Err(GltfLoaderError::UnsupportedMode(primitive.mode()));
@@ -333,13 +391,13 @@ fn import_primitive(
 	let base_color_image = match base_color_texture {
 		Some(info) => {
 			let image_index = info.texture().source().index();
-			let Some(ImageResource::Decoded(image)) = images.get(image_index) else {
+			let Some(ImageResource::Decoded(image)) = images.resources.get(image_index) else {
 				return Err(GltfLoaderError::InvalidImageReference(image_index));
 			};
-			if shared_images.insert(image_index) {
+			if images.shared_indices.insert(image_index) {
 				// Preserve the per-mesh geometry/image budget even though pixels
 				// now share the file cache's allocation across meshes.
-				charge(budget, image.pixels().len())?;
+				charge(&mut images.budget, image.pixels().len())?;
 			}
 
 			engine_logger::debug!(
@@ -453,13 +511,15 @@ fn import_primitive(
 		})
 		.collect();
 	let normal_map = if let Some(info) = material.normal_texture() {
-		normal_tangents::report_normal_mip_fallback(&info);
+		if images.legacy_normal_filtering {
+			normal_tangents::report_normal_mip_fallback(&info);
+		}
 		let image_index = info.texture().source().index();
-		let Some(ImageResource::Decoded(image)) = images.get(image_index) else {
+		let Some(ImageResource::Decoded(image)) = images.resources.get(image_index) else {
 			return Err(GltfLoaderError::InvalidImageReference(image_index));
 		};
-		if shared_images.insert(image_index) {
-			charge(budget, image.pixels().len())?;
+		if images.shared_indices.insert(image_index) {
+			charge(&mut images.budget, image.pixels().len())?;
 		}
 		let normal_uvs: Vec<_> = reader
 			.read_tex_coords(info.tex_coord())

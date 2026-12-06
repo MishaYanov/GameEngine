@@ -32,6 +32,7 @@ layout(set = 0, binding = 2, std140) uniform ShadowUniform {
 	mat4 lightViewProjection;
 	vec4 lightInfo;
 } shadow;
+#include "local-shadow-uniform.glsl"
 #endif
 
 layout(push_constant,std430) uniform ModelPushConstants {
@@ -74,7 +75,12 @@ void main() {
     gl_Position = editorVertexMarker(camera.viewProjection * world, modelData.flags.w, outUv);
     outNormal = vec3(0.0);
 #elif defined(DIRECTIONAL_SHADOW)
-    gl_Position = shadow.lightViewProjection * world;
+    if ((modelData.flags.x & (1u << 14)) != 0u) {
+        uint layer = (modelData.flags.x >> 15) & 7u;
+        gl_Position = localShadow.viewProjection[layer] * world;
+    } else {
+        gl_Position = shadow.lightViewProjection * world;
+    }
     outUv = inUv;
     outNormal = vec3(0.0);
 #else

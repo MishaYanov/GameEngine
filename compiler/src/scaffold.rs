@@ -66,6 +66,7 @@ pub fn create_blank_project(name: &str, destination: &str) -> Result<PathBuf, St
 			LightKind::Directional,
 		)],
 		organization: Default::default(),
+		navigation: None,
 	};
 	let project = ProjectData::for_scene(name.trim(), BLANK_SCENE_PATH, &scene)?;
 	let mut editor = EditorSession::for_project(scene, project)?;

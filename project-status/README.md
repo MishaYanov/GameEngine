@@ -8,6 +8,10 @@ generation and reviewed scene composition are the next capabilities. [Developmen
 
 ## Checkout and handoff
 
+The engine work for world authoring, environment rendering, and large worlds is tracked in the
+[World design engine roadmap](roadmaps/world-design-engine.md) and [current handoff](tasks/world-design-engine.md).
+The 17 production acceptance milestones are tracked in the [production engine handoff](tasks/engine-production-milestones.md).
+
 The 2026-11-30 cleanup started at `5c8b8c1` on `main`. It updated the repository layout and checked the affected
 documentation and camera replay paths. [Cleanup handoff](tasks/repository-cleanup.md)
 

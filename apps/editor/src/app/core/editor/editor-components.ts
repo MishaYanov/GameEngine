@@ -6,7 +6,7 @@ import {
     validParticleBurstSettings,
     validParticleEmitterSettings
 } from './particle-emitter.models';
-import type {CameraComponentSettings, Collider, Light, MaterialOverride, Vec3} from './editor.models';
+import type {CameraComponentSettings, CameraProjection, Collider, ColliderInteraction, Light, MaterialOverride, Vec3} from './editor.models';
 import {type MachineDefinition, validMachine} from './state-machine.models';
 import {type CharacterControllerSettings, validControllerSettings,} from './character-controller.models';
 import {type AnimationSettings, validAnimationSettings} from './animation.models';
@@ -14,6 +14,12 @@ import {type AnimatorSettings, validAnimatorSettings} from './animator.models';
 import {type PlayerControllerSettings, validPlayerControllerSettings} from './player-controller.models';
 
 import {validGameActionId} from '../game-input/game-input.models';
+import {validLightCone} from './lighting.models';
+import {validCatalogAssetId} from './asset-identity.models';
+
+export {validCatalogAssetId} from './asset-identity.models';
+
+export const MAX_COLLIDER_PARTS = 16;
 
 export interface InteractableSettings {
     readonly action: string;
@@ -68,11 +74,35 @@ export interface ProjectileLauncherSettings {
     readonly spawn_offset: Vec3;
 }
 
-export type LightSettings = Pick<Light, 'kind' | 'color' | 'intensity' | 'range'>;
+export type LightSettings = Pick<Light, 'kind' | 'color' | 'intensity' | 'range' | 'spot'>;
+
+export interface TerrainTileSettings {
+    readonly asset_id: string;
+    readonly max_walkable_slope_degrees: number;
+    readonly interaction?: ColliderInteraction & {readonly sensor: false};
+}
+
+export interface TerrainTileAttachment {
+    readonly id: string;
+    readonly enabled: boolean;
+    readonly settings: TerrainTileSettings;
+}
+
+export interface WaterSurfaceSettings {
+    readonly asset_id: string;
+}
+
+export interface WaterSurfaceAttachment {
+    readonly id: string;
+    readonly enabled: boolean;
+    readonly settings: WaterSurfaceSettings;
+}
 
 export type ComponentData =
     | { readonly kind: 'light'; readonly settings: LightSettings }
     | { readonly kind: 'audio_source'; readonly settings: AudioSourceSettings }
+    | { readonly kind: 'terrain_tile'; readonly settings: TerrainTileSettings }
+    | { readonly kind: 'water_surface'; readonly settings: WaterSurfaceSettings }
 	| {
 			readonly kind: 'mesh_renderer';
 			readonly model_path: string;
@@ -142,6 +172,10 @@ export interface ComponentTypeDescriptor {
 	readonly max_per_object: number;
 }
 
+export function isSurfaceComponent(kind: ComponentData['kind']): boolean {
+    return kind === 'terrain_tile' || kind === 'water_surface';
+}
+
 export interface NativeBehaviorAttachment {
 	readonly id: string;
 	readonly enabled: boolean;
@@ -190,13 +224,25 @@ export function validFirstPersonCamera(settings: unknown): boolean {
         between('bob_sway', 0, 0.15) && between('stride_length', 0.1, 4);
 }
 
+export function validCameraProjection(value: unknown): value is CameraProjection | undefined {
+    if (value === undefined) return true;
+    if (!record(value)) return false;
+    const fields = Object.keys(value).length;
+    if (value['mode'] === 'perspective') return fields === 1;
+    const height = value['vertical_height'];
+    const span = typeof height === 'number' ? Math.fround(height) : NaN;
+    // Matches engine-core CameraProjection::MIN_ORTHOGRAPHIC_HEIGHT.
+    return value['mode'] === 'orthographic' && fields === 2 && span >= 2 ** -23 && Number.isFinite(span);
+}
+
 export function validCameraComponentSettings(value: unknown): value is CameraComponentSettings {
 	if (!record(value) || !record(value['lens']) || !record(value['rig'])) return false;
 	const {lens, rig} = value;
 	if (typeof lens['vertical_fov'] !== 'number' || !(lens['vertical_fov'] > 0 && lens['vertical_fov'] < Math.PI) ||
 		typeof lens['near'] !== 'number' || typeof lens['far'] !== 'number' ||
 		!Number.isFinite(Math.fround(lens['near'])) || !Number.isFinite(Math.fround(lens['far'])) ||
-		!(lens['near'] > 0 && lens['far'] > lens['near'])) return false;
+		!(lens['near'] > 0 && lens['far'] > lens['near']) || !validCameraProjection(lens['projection']) ||
+		(lens['projection']?.mode === 'orthographic' && rig['mode'] !== 'fixed' && rig['mode'] !== 'follow')) return false;
 	if (rig['mode'] === 'fixed') return rig['settings'] === undefined;
 	const settings = rig['settings'];
 	if (rig['mode'] === 'first_person') return validFirstPersonCamera(settings);
@@ -223,6 +269,27 @@ export function validCollider(value: unknown): value is Collider {
 			(interaction['mask'] !== undefined && !integer(interaction['mask'], 0, 0xffffffff)))
 	)
 		return false;
+    if (value['kind'] === 'compound') {
+        const parts = value['parts'];
+        return Object.keys(value).every(key => ['kind', 'offset', 'interaction', 'parts'].includes(key)) &&
+            Array.isArray(parts) && parts.length >= 1 && parts.length <= MAX_COLLIDER_PARTS &&
+            parts.every(validColliderPart);
+    }
+    if (value['kind'] === 'oriented_box') {
+        return Object.keys(value).every(key => ['kind', 'offset', 'interaction', 'half_extents'].includes(key)) &&
+            validHalfExtents(value['half_extents']);
+    }
+    if (value['kind'] === 'convex_hull') {
+        return Object.keys(value).every(key => ['kind', 'offset', 'interaction', 'vertices'].includes(key)) &&
+            validColliderVertices(value['vertices'], 4, 128);
+    }
+    if (value['kind'] === 'static_tri_mesh') {
+        const vertices = value['vertices'], indices = value['indices'];
+        return Object.keys(value).every(key => ['kind', 'offset', 'interaction', 'vertices', 'indices'].includes(key)) &&
+            (!record(interaction) || interaction['sensor'] !== true) && validColliderVertices(vertices, 3, 4096) &&
+            Array.isArray(indices) && indices.length >= 3 && indices.length <= 12288 && indices.length % 3 === 0 &&
+            indices.every(index => integer(index, 0, vertices.length - 1));
+    }
     if (value['kind'] === 'heightfield') {
         const columns = value['columns'], rows = value['rows'], heights = value['heights'], diagonals = value['diagonals'];
         return typeof columns === 'number' && typeof rows === 'number' && integer(columns, 2, 1025) && integer(rows, 2, 1025) &&
@@ -237,21 +304,82 @@ export function validCollider(value: unknown): value is Collider {
             Array.isArray(indices) && indices.length > 0 && indices.length % 3 === 0 && indices.every(index => integer(index, 0, verts.length - 1));
     }
 	return value['kind'] === 'box'
-		? vector(value['half_extents'], 3, Number.MIN_VALUE, Infinity) &&
-				(value['half_extents'] as number[]).every((value) => Math.fround(value) > 0)
-		: value['kind'] === 'sphere' &&
-				typeof value['radius'] === 'number' &&
-				Math.fround(value['radius']) > 0 &&
-				Number.isFinite(Math.fround(value['radius']));
+		? validHalfExtents(value['half_extents'])
+		: value['kind'] === 'sphere' && validRadius(value['radius']);
+}
+
+function validColliderVertices(value: unknown, minimum: number, maximum: number): value is readonly (readonly number[])[] {
+    return Array.isArray(value) && value.length >= minimum && value.length <= maximum &&
+        value.every(point => vector(point, 3, -Infinity, Infinity));
+}
+
+function validColliderPart(value: unknown): boolean {
+    if (!record(value) || !vector(value['offset'], 3, -Infinity, Infinity)) return false;
+    if (value['kind'] === 'oriented_box') {
+        return Object.keys(value).every(key => ['kind', 'half_extents', 'offset', 'rotation'].includes(key)) &&
+            validHalfExtents(value['half_extents']) && vector(value['rotation'], 3, -Infinity, Infinity);
+    }
+    return value['kind'] === 'sphere' && Object.keys(value).every(key => ['kind', 'radius', 'offset'].includes(key)) &&
+        validRadius(value['radius']);
+}
+
+function validHalfExtents(value: unknown): boolean {
+    return Array.isArray(value) && value.length === 3 && value.every(validRadius);
+}
+
+function validRadius(value: unknown): boolean {
+    return typeof value === 'number' && Math.fround(value) > 0 && Number.isFinite(Math.fround(value));
 }
 
 export function validLightSettings(value: unknown): value is LightSettings {
-    if (!record(value) || Object.keys(value).length !== 4) return false;
-    return (value['kind'] === 'point' || value['kind'] === 'directional') &&
+    if (!record(value) || Object.keys(value).some(key => !['kind', 'color', 'intensity', 'range', 'spot'].includes(key))) return false;
+    return validLightCone(value['kind'], value['spot']) &&
         vector(value['color'], 3, 0, 1) &&
         typeof value['intensity'] === 'number' && value['intensity'] >= 0 && value['intensity'] <= 1_000_000 &&
         typeof value['range'] === 'number' && Number.isFinite(Math.fround(value['range'])) &&
         Math.fround(value['range']) > 0;
+}
+
+function validTerrainTileSettings(value: unknown): value is TerrainTileSettings {
+    if (!record(value) || Object.keys(value).some(key =>
+        !['asset_id', 'max_walkable_slope_degrees', 'interaction'].includes(key))) return false;
+    const id = value['asset_id'], slope = value['max_walkable_slope_degrees'], interaction = value['interaction'];
+    return validCatalogAssetId(id) && typeof slope === 'number' && slope >= 0 && slope <= 89 &&
+        (interaction === undefined || (record(interaction) && Object.keys(interaction).length === 3 &&
+            interaction['sensor'] === false && integer(interaction['layers'], 0, 0xffff_ffff) &&
+            integer(interaction['mask'], 0, 0xffff_ffff)));
+}
+
+export function validMaterialOverride(value: unknown): value is MaterialOverride {
+    return record(value) && vector(value['base_color_factor'], 4, 0, 1) &&
+        (value['pbr'] == null || validPbrMaterial(value['pbr']));
+}
+
+function validPbrMaterial(value: unknown): boolean {
+    if (!record(value) || Object.keys(value).some(key => !['metallic', 'roughness', 'weathering'].includes(key))) return false;
+    const unit = (factor: unknown) => typeof factor === 'number' && factor >= 0 && factor <= 1;
+    const layer = value['weathering'];
+    return (value['metallic'] == null || unit(value['metallic'])) &&
+        (value['roughness'] == null || unit(value['roughness'])) &&
+        (layer == null || (record(layer) && Object.keys(layer).length === 5 &&
+            validCatalogAssetId(layer['mask_asset_id']) && vector(layer['base_color_linear'], 3, 0, 1) &&
+            unit(layer['metallic']) && unit(layer['roughness']) && unit(layer['strength'])));
+}
+
+function validWaterSurfaceSettings(value: unknown): value is WaterSurfaceSettings {
+    return record(value) && Object.keys(value).length === 1 && validCatalogAssetId(value['asset_id']);
+}
+
+export function validTerrainTileAttachment(value: unknown): value is TerrainTileAttachment {
+    return record(value) && Object.keys(value).length === 3 && typeof value['id'] === 'string' &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(value['id']) && typeof value['enabled'] === 'boolean' &&
+        validTerrainTileSettings(value['settings']);
+}
+
+export function validWaterSurfaceAttachment(value: unknown): value is WaterSurfaceAttachment {
+    return record(value) && Object.keys(value).length === 3 && typeof value['id'] === 'string' &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(value['id']) && typeof value['enabled'] === 'boolean' &&
+        validWaterSurfaceSettings(value['settings']);
 }
 
 export function validComponentRecord(value: unknown): value is ComponentRecord {
@@ -265,6 +393,8 @@ export function validComponentRecord(value: unknown): value is ComponentRecord {
 	)
 		return false;
 	const data = value['data'];
+	if (data['kind'] === 'terrain_tile') return Object.keys(data).length === 2 && validTerrainTileSettings(data['settings']);
+	if (data['kind'] === 'water_surface') return Object.keys(data).length === 2 && validWaterSurfaceSettings(data['settings']);
 	if (data['kind'] === 'mesh_renderer') {
 		const material = data['material'];
 		const meshId = data['mesh_id'];
@@ -275,7 +405,7 @@ export function validComponentRecord(value: unknown): value is ComponentRecord {
 			(meshId == null || (nonempty(data['asset_id']) && typeof meshId === 'string' &&
 				/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(meshId) &&
 				meshId !== '00000000-0000-0000-0000-000000000000')) &&
-			(material == null || (record(material) && vector(material['base_color_factor'], 4, 0, 1)))
+			(material == null || validMaterialOverride(material))
 		);
 	}
 	if (data['kind'] === 'audio_source') return validAudioSourceSettings(data['settings']);
@@ -352,6 +482,7 @@ export function validComponentViews(value: unknown): value is readonly Component
 		return false;
 	return (
 		new Set(value.map((component) => component.id)).size === value.length &&
+		(value.length <= 1 || value.every((component) => !isSurfaceComponent(component.data.kind))) &&
 		value.filter((component) => component.data.kind === 'mesh_renderer').length <= 1 &&
 		value.filter((component) => component.data.kind === 'collider').length <= 1 &&
 		value.filter((component) => component.data.kind === 'audio_source').length <= 1 &&
@@ -389,8 +520,12 @@ export function validComponentTypes(value: unknown): value is readonly Component
 					'sky',
                     'light',
                     'particle_emitter',
+                    'terrain_tile',
+                    'water_surface',
                     'interactable',
 				].includes(String(item['kind'])) &&
+				(item['kind'] !== 'terrain_tile' || item['type_id'] === 'engine.terrain_tile') &&
+				(item['kind'] !== 'water_surface' || item['type_id'] === 'engine.water_surface') &&
 				nonempty(item['label']) &&
 				nonempty(item['description']) &&
 				integer(item['max_per_object'], 1, item['kind'] === 'native_behavior' || item['kind'] === 'script' ? 8 : 1),

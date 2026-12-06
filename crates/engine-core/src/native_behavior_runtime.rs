@@ -55,6 +55,7 @@ pub(crate) fn plan(
 							material: Some(MaterialOverrideData {
 								base_color_factor: [0.1, 0.9, 0.25, 1.0],
 								source_graph: None,
+								pbr: None,
 							}),
 						})?;
 						output.push(SimulationAction::SetCollisionEnabled {

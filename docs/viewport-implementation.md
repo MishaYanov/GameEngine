@@ -121,6 +121,22 @@ Both values have positive bounds, preventing accidental inversion at the pivot.
 Pitch is clamped away from singular poles; orientation presets use stable axes.
 View navigation remains f32-based at the current transform/rendering boundary.
 
+### Save a named viewpoint
+
+1. In the Hierarchy, choose **Create Object → Camera** and give the object a descriptive name in the Inspector.
+2. Compose the viewpoint in Scene. Select the Camera and choose **Align Camera to Scene View** in the Inspector to
+   copy the Scene camera's position and orientation.
+3. Open **Edit Camera**. In **Lens**, set **Projection**, adjust the lens and clip distances, and choose
+   **Apply Component**. **Perspective** uses vertical field of view in degrees. **Orthographic** uses the full visible
+   **Vertical height (scene units)**. Fixed and Follow support both projections. Orbit and First person (FPS) use
+   Perspective.
+4. Use **Preview Selected Camera** while Play is stopped to check any enabled Camera. To choose a different default
+   for Play and the exported game, select that Camera and use **Set as Game Camera**. Save the scene before reopening
+   or exporting it.
+
+The first Camera becomes the default in a scene with no assigned Camera. To compare viewpoints, select and preview
+each named Camera from the Hierarchy. [Camera projection in the engine](timing-input-camera.md#camerars-camera)
+
 ## 6. Use the construction grid
 
 The grid is a fullscreen analytic Vulkan pass, not thousands of authored lines
@@ -147,6 +163,16 @@ switches to a coarser subdivision.
 One unit is not an enforced physical metre in the file format.
 Import scale and the game's own world convention still determine physical meaning.
 The proposed one-unit/one-metre starter convention does not rescale existing assets.
+
+### Measure a distance in Scene
+
+1. In Scene during Edit, right-click the first point and choose **Start Measurement**.
+2. Right-click the second point and choose **Measure to Here**. Read the straight-line distance in scene units in the viewport toolbar.
+3. Choose **Clear Measurement** from the Scene context menu to remove the readout.
+
+The ruler uses unsnapped surface hits, with the active construction plane as a fallback when the ray misses geometry.
+Leaving Scene or changing the active scene or scene revision clears the readout. Measurement is temporary viewport
+state, independent of the scene document and Undo history.
 
 ## 7. Select entities
 
@@ -303,6 +329,81 @@ Box collision follows a transformed world AABB; sphere scale conservatively encl
 can overlap but do not block movement, and both layer/mask directions must match. Outline work is cached/bounded;
 omissions or invalid world geometry produce a nonfatal collider diagnostic. See [collider semantics and limits](scene-editing.md#colliders-and-interaction-settings).
 Sensor overlaps feed fixed-step Enter/Stay/Exit delivery and native component behaviors; the overlay remains view-only.
+
+### Terrain tiles
+
+Open **Terrain** in Scene and choose **Create Terrain Tile** to create a flat
+tile or extend an existing tile in one of its four grid directions. A new terrain accepts 2–129 samples per axis,
+0.125–16 scene units between samples and up to four catalogued PNG textures.
+Origin X, Origin Z, and spacing round to the nearest 1/128 of a scene unit to
+keep adjoining samples aligned. Origin Y retains the entered height. A new
+adjacent tile inherits that grid and the layer order.
+Its shared heights and weights come from the existing neighbors.
+
+Select a tile, choose Raise, Lower, Smooth, Flatten or Paint, and choose
+**Begin Stroke**. Aim with the native Scene cursor and click the terrain to preview one
+brush stamp. The overlay shows the affected footprint and proposed triangles.
+For paint, choose a layer configured on this terrain. Flatten uses world-space
+height. **Commit Stroke** accepts the preview as one Undo entry, including
+changes to shared borders. Escape and **Cancel Stroke** clear the preview. Save All persists the scene
+references. The asset catalog keeps each committed tile revision immutable so
+Undo and Redo can use the same original bytes.
+
+With a tile selected, enable **Colliders** to inspect its actual triangle edges
+near the Scene camera. The overlay distinguishes walkable and steep triangles
+using the tile's slope setting. The terrain surface drives grounding in Play,
+the standalone Player and headless simulation. Separate meshes and colliders
+support bridges and other surfaces above the terrain. See
+[collider interaction settings](scene-editing.md#colliders-and-interaction-settings).
+
+### Watershed and water authoring
+
+Open **Water and Watershed** and switch **Workflow** to **Watershed** on a
+complete rectangular grid of adjacent tiles. **Preview Watershed** computes
+drainage from the current heights. With **Apply thermal erosion** enabled, it
+first relaxes steep slopes with the configured **Talus angle**, **Strength**,
+and **Iterations** and preserves the outer sample ring.
+An outlet uses a zero-based column and row on that ring. Each flow arrow
+points to a lower neighbor in the previewed heights. Brighter arrows carry
+more upstream samples. Sampled sinks with incoming flow display a cross.
+Arrows sit above the current surface. Orange bars show raised samples and
+green bars show lowered samples, with both bars drawn upward by the height change.
+**Commit Watershed** publishes the drainage field and any changed tile revisions
+together. The field stores the exact IDs and SHA-256 fingerprints of the
+source tiles, including unchanged tiles.
+
+Switch **Workflow** to **Water Surface** to author a River or Water Body.
+Points are relative to the surface origin. A river follows its point list
+from upstream to downstream, with independent widths, elevations, and speeds.
+A water body uses a closed shoreline and a single elevation. Enter the
+points in perimeter order. **Preview Water Surface** draws the mesh outline
+in Scene before **Commit Water Surface** publishes the recipe.
+The surface tests opaque depth, so banks and bridge decks occlude it. Flow
+advances with the shared simulation clock in Play and the exported Player.
+Terrain and mesh colliders continue to determine where a character can walk.
+
+### Biome regeneration
+
+Open **Biomes** to build a rule from catalogued, self-contained GLB mesh variants. Set each mesh's
+weight, then set density, minimum spacing, scale, yaw, surface layers, elevation,
+and slope. **Save Rule Revision** stores these choices with a stable rule ID.
+Load a saved **Rule revision** to continue editing that same rule.
+
+Choose **Scene bounds** for a rectangular area or **World cells** for whole
+cells in the open persistent world. Exclusion masks use world X and Z. A rule
+with moisture filtering requires a saved drainage field from the current
+terrain revisions and places plants on those terrain surfaces. **Preview Regeneration** reports proposed placements,
+removals and rejected samples. **Commit Regeneration** updates all selected
+cells together, and Undo restores their previous placements and rule assignments.
+
+Use **Keep as Manual** on an individual generated plant before changing its
+transform. The object retains its key and mesh, and its candidate is excluded
+from future runs of that rule. The renderer and export present vegetation
+as authored placements. Preview and commit verify the selected rule, palette
+and terrain in a background task. An export preserves the recorded source
+revisions for existing placements. After changing the terrain, compute fresh
+drainage before regenerating a moisture-filtered rule. Changes to a cell's placements can invalidate its
+existing canopy proxy, which can then be rebuilt.
 
 ## 12. Place a catalogued model
 

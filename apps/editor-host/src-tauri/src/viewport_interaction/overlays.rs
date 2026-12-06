@@ -21,6 +21,10 @@ impl ViewportInteraction {
 			return Ok(EditorVisuals::default());
 		}
 		let mut visuals = EditorVisuals::default();
+		self.append_terrain_preview(&mut visuals, workspace, dpi);
+		visuals.lines.extend_from_slice(workspace.water_preview_lines());
+		workspace.append_watershed_overlay(&mut visuals, dpi);
+		workspace.append_biome_preview(&mut visuals, dpi);
 		if self.settings.grid {
 			let (normal, tangent, _) = tools::plane_basis(self.settings.plane);
 			visuals.grid = Some(EditorGrid {
@@ -222,8 +226,14 @@ impl ViewportInteraction {
 		}
 		if self.settings.colliders && !excluded_selection {
 			self.collider_visuals.append(&mut visuals, dpi);
+			self.collider_visuals.append_terrain(&mut visuals, dpi, self.camera.pivot);
 		}
 		self.append_agent_preview(workspace, &mut visuals, dpi);
+		if self.settings.navigation_debug && !session.is_playing() {
+			self.navigation_overlay.append(
+				&session.authored_document(), session.validated_authored_document(), &mut visuals, dpi,
+			);
+		}
 		Ok(visuals)
 	}
 

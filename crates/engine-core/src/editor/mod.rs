@@ -1,7 +1,9 @@
 //! CPU document application service. Transport/UI and GPU ownership stay outside.
 mod play;
+pub mod biome;
 mod play_review;
 mod play_spawn;
+pub(crate) mod playtest;
 mod selection;
 mod transaction;
 use selection::validate_selection;
@@ -18,6 +20,10 @@ mod linked_prefab;
 mod model_bounds;
 use model_bounds::ModelBounds;
 mod operations;
+mod terrain_edit;
+pub use terrain_edit::{TerrainTilePlacement, TerrainTileRevision};
+mod water_edit;
+pub use water_edit::WaterSurfaceEdit;
 mod prefab;
 mod runtime_lifecycle;
 mod streaming;
@@ -38,6 +44,7 @@ use crate::{
 	simulation_session::{
 		GameModuleFactory, GameModuleResolver, TickOutcome, resolve_default_gameplay,
 	},
+	world::{PreparedTerrainColliders, TerrainColliderResolver},
 };
 use history::{History, Patch};
 pub use prefab::{PrefabData, PrefabGameplay};
@@ -64,6 +71,7 @@ pub struct EditorSession {
 	project: Arc<ProjectData>,
 	saved_project: Arc<ProjectData>,
 	module_resolver: GameModuleResolver,
+	terrain_collider_resolver: Option<TerrainColliderResolver>,
 	animation_resolver: Option<crate::animation::AnimationResolver>,
 	animator_resolver: Option<crate::animation::AnimatorResolver>,
 	input_actions_resolver: Option<crate::simulation_session::InputActionsResolver>,
@@ -73,6 +81,7 @@ pub struct EditorSession {
 	history: History,
 	transaction: Option<Transaction>,
 	play: Option<GameSession>,
+	playtest: playtest::PlaytestCapture,
 	snap: SnapSettingsDto,
 	revision: u64,
 	scene_revision: u64,
@@ -90,11 +99,16 @@ impl EditorSession {
 		let project = ProjectData::for_scene("Untitled", "scenes/scene.json", &data)?;
 		Self::for_project(data, project)
 	}
-	pub fn for_project(mut data: SceneData, project: ProjectData) -> Result<Self, String> {
+	pub fn for_project(data: SceneData, project: ProjectData) -> Result<Self, String> {
+		let startup = project.startup_scene_id.clone();
+		Self::for_project_scene(data, project, startup)
+	}
+
+	/// Open an ordinary project scene while keeping the project's authored startup identity.
+	pub fn for_project_scene(mut data: SceneData, project: ProjectData, active_scene_id: SceneId) -> Result<Self, String> {
 		data.refresh_game_camera_projection()?;
-		project.validate_scene(&data)?;
-		let active_scene_id = project.startup_scene_id.clone();
-		let saved_path = Some(project.startup_scene_path()?.to_owned());
+		project.validate_scene_for(&active_scene_id, &data)?;
+		let saved_path = Some(project.scene_path(&active_scene_id)?.to_owned());
 		let project = Arc::new(project);
 		let data = Arc::new(data);
 		Ok(Self {
@@ -105,6 +119,7 @@ impl EditorSession {
 			saved_project: Arc::clone(&project),
 			project,
 			module_resolver: Arc::new(resolve_default_gameplay),
+			terrain_collider_resolver: None,
 			animation_resolver: None,
 			animator_resolver: None,
 			input_actions_resolver: None,
@@ -115,6 +130,7 @@ impl EditorSession {
 			history: History::default(),
 			transaction: None,
 			play: None,
+			playtest: Default::default(),
 			snap: SnapSettingsDto::default(),
 			revision: 0,
 			scene_revision: 0,
@@ -170,6 +186,31 @@ impl EditorSession {
 	pub fn render_world(&self) -> Option<&crate::world::RuntimeWorld> {
 		self.play.as_ref().map(|session| session.active().world())
 	}
+
+	pub fn audio_occlusion(&self, emitter: &EntityKey, listener: [f32; 3]) -> Option<bool> {
+		self.play.as_ref()?.active().audio_occlusion(emitter, listener)
+	}
+
+	/// The committed playback owner without building a viewport status snapshot.
+	pub fn scene_audio_scope(&self) -> Option<(&str, u64)> {
+		let play = self.play.as_ref()?;
+		Some((play.run_id(), play.scene_generation()))
+	}
+	pub fn set_terrain_collider_resolver(
+		&mut self,
+		resolver: TerrainColliderResolver,
+	) -> Result<(), String> {
+		self.require_edit()?;
+		self.terrain_collider_resolver = Some(resolver);
+		Ok(())
+	}
+	fn prepare_terrain_colliders(
+		&self,
+		scene_id: &SceneId,
+		document: &SceneData,
+	) -> Result<PreparedTerrainColliders, String> {
+		PreparedTerrainColliders::resolve(self.terrain_collider_resolver.as_ref(), scene_id, document)
+	}
 	pub fn set_animation_resolver(
 		&mut self,
 		resolver: crate::animation::AnimationResolver,
@@ -209,6 +250,11 @@ impl EditorSession {
 
 	pub fn animations(&self) -> Option<&crate::animation::AnimationBank> {
 		self.play.as_ref().map(|run| run.active().animations())
+	}
+
+	/// Cursor and retained (scene, transaction label) pairs in chronological order.
+	pub fn edit_history(&self) -> (usize, Vec<(&str, &str)>) {
+		self.history.entries()
 	}
 
 	pub fn revision(&self) -> u64 {
@@ -287,6 +333,12 @@ impl EditorSession {
 	pub fn clear_play_input(&mut self) {
 		if let Some(play) = self.play.as_mut() {
 			play.active_mut().clear_input();
+			let scope = playtest::scope(play);
+			if self.playtest.records_run(scope.run_id) && !play.active().paused() {
+				self.playtest.record(scope, crate::playtest_trace::PlaytestRecord::Pause { paused: true });
+				self.playtest.record(scope, crate::playtest_trace::PlaytestRecord::Pause { paused: false });
+				self.playtest.neutralize(scope);
+			}
 		}
 	}
 
@@ -677,6 +729,11 @@ impl EditorSession {
 
 				let mut next = (*self.data).clone();
 				let mut selection = self.selection.clone();
+				let label = if matches!(mutation, Command::SetupSelectedMeshes { .. }) {
+					"Set up selected meshes"
+				} else {
+					"Edit scene"
+				};
 
 				operations::apply(
 					&mut next,
@@ -686,7 +743,7 @@ impl EditorSession {
 					mutation,
 				)?;
 
-				self.commit(next, selection, "Edit scene")?;
+				self.commit(next, selection, label)?;
 			}
 		}
 		Ok(())
@@ -727,10 +784,20 @@ impl EditorSession {
 	}
 	fn commit_project(
 		&mut self,
+		next: SceneData,
+		project: ProjectData,
+		selection: Vec<EntityKey>,
+		label: &str,
+	) -> Result<(), String> {
+		self.commit_project_after(next, project, selection, label, |_| Ok(()))
+	}
+	fn commit_project_after(
+		&mut self,
 		mut next: SceneData,
 		project: ProjectData,
 		selection: Vec<EntityKey>,
 		label: &str,
+		publish: impl FnOnce(&SceneData) -> Result<(), String>,
 	) -> Result<(), String> {
 		crate::linked_prefab::capture_overrides(&self.data, &mut next)?;
 		next.refresh_game_camera_projection()?;
@@ -759,7 +826,9 @@ impl EditorSession {
 				label.into(),
 			)?
 			.in_scene(self.active_scene_id.clone());
-			self.history.record(patch)?;
+			self.history.record_after(patch, || publish(&next))?;
+		} else {
+			publish(&next)?;
 		}
 		self.install_project(next, project, selection);
 		Ok(())

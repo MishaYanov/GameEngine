@@ -69,36 +69,62 @@ fn representative_native_scene_performance_baseline() {
 			let size = window.inner_size();
 			let mut renderer = WindowRenderer::new(window, size.width, size.height).unwrap();
 			let load = Instant::now();
-			let loaded = scene_io::load(&scene_path, &assets, &renderer).unwrap();
+			let mut loaded = scene_io::load(&scene_path, &assets, &renderer).unwrap();
+			let detail_settings = std::env::var_os("ENGINE_PERF_VISIBILITY_MANIFEST").map(|path| {
+				ProjectData::load(&PathBuf::from(path)).expect("A project with visibility comparison settings").visibility
+			});
+			let mut detail = runtime::scene::WorldViewDetailState::from_environment();
+			if let Some(settings) = &detail_settings {
+				assert!(detail.prepare_scene_assets(&mut loaded.scene, Some(&mut loaded.assets), &renderer, settings),
+					"Visibility benchmark could not prepare its fixture: {:?}", detail.preparation_error());
+			}
+			loaded.scene.apply_renderer_lights(&mut renderer).unwrap();
+			loaded.scene.apply_renderer_exposure(&mut renderer, 0).unwrap();
+			loaded.scene.apply_renderer_atmosphere(&mut renderer).unwrap();
+			loaded.scene.apply_renderer_probe_grid(&mut renderer, Some(&mut loaded.assets)).unwrap();
+			runtime::scene::Scene::configure_sky(&mut renderer, Some(&mut loaded.assets), loaded.scene.sky_settings(), loaded.scene.environment()).unwrap();
 			let load_ms = load.elapsed().as_secs_f64() * 1000.0;
-			renderer
-				.set_lights(&loaded.scene.renderer_lights())
-				.unwrap();
 			let mut measured = Vec::new();
 			let mut gpu = Vec::new();
+			let mut atmosphere_integration = Vec::new();
+			let mut atmosphere_resolve = Vec::new();
 			let mut after_warm = None;
 			let mut last_visible = 0;
+			let mut visibility_stats = runtime::visibility::SceneRenderStats::default();
+			let mut visibility_cpu = Vec::new();
+			let flowing_water = loaded.scene.has_flowing_water();
 			for frame in 0..140 {
 				let start = Instant::now();
 				let [width, height] = renderer
 					.prepare()
 					.unwrap()
 					.expect("Hidden benchmark swapchain must have a nonzero extent");
-				let uniform = CameraUniform::perspective(
-					loaded.camera.position,
-					loaded.camera.target(),
-					[0.0, 1.0, 0.0],
-					loaded.camera.vertical_fov,
-					width as f32 / height as f32,
-					loaded.camera.near,
-					loaded.camera.far,
-				);
-				let frustum = runtime::visibility::Frustum::from_view_projection(
-					glam::Mat4::from_cols_array(&uniform.view_projection),
-				)
-				.unwrap();
-				let (objects, stats) = loaded.scene.try_render_visible(Some(&frustum)).unwrap();
+				let projection = loaded
+					.camera
+					.view_projection(width as f32 / height as f32)
+					.unwrap();
+				let uniform = CameraUniform::from_view_projection(projection);
+				let visibility = runtime::scene::RenderVisibility::from_camera(&renderer, &uniform, None).unwrap();
+				let visibility_start = Instant::now();
+				let (objects, stats) = if let Some(settings) = &detail_settings {
+					loaded.scene.try_render_world_view_with_detail(
+						&visibility, &[], std::iter::empty(), loaded.camera.position, &[],
+						(&mut detail, runtime::scene::WorldViewDetailSettings {
+							settings, camera: &uniform, physical: [width, height], scene_revision: 0,
+							protected_selection: &[],
+						}),
+					)
+				} else {
+					loaded.scene.try_render_view(&visibility, &[], std::iter::empty(), loaded.camera.position)
+				}.unwrap();
+				if frame >= 20 {
+					visibility_cpu.push(visibility_start.elapsed().as_secs_f64() * 1_000_000.0);
+				}
+				visibility_stats = stats;
 				last_visible = stats.visible_entities;
+				if flowing_water {
+					renderer.set_surface_weather(f64::from(frame) / 60.0, 0.0);
+				}
 				renderer.draw(&uniform, &objects).unwrap();
 				if frame == 19 {
 					after_warm = renderer
@@ -109,6 +135,12 @@ fn representative_native_scene_performance_baseline() {
 					measured.push(start.elapsed().as_secs_f64() * 1000.0);
 					if let Some(ms) = renderer.last_metrics().gpu_time_ms {
 						gpu.push(ms);
+					}
+					if let Some(ms) = renderer.last_metrics().atmosphere_integration_gpu_ms {
+						atmosphere_integration.push(ms);
+					}
+					if let Some(ms) = renderer.last_metrics().atmosphere_resolve_gpu_ms {
+						atmosphere_resolve.push(ms);
 					}
 				}
 			}
@@ -133,16 +165,44 @@ fn representative_native_scene_performance_baseline() {
 			};
 			let (working_set, peak_working_set) = working_set();
 			let report = format!(
-				r#"{{"schema_version":1,"scene_load_wall_ms":{load_ms},"warm_frames":20,"measured_frames":120,"frame_submission_wall_median_ms":{},"frame_submission_wall_p95_ms":{},"gpu_timestamp_median_ms":{gpu_median},"gpu_timestamp_p95_ms":{gpu_p95},"gpu_timestamps_supported":{},"visible_entities":{last_visible},"cached_models":{},"gpu_live_resources":{},"gpu_created_resources":{},"gpu_tracked_allocation_bytes":{},"asset_gpu_logical_bytes":{},"steady_gpu_allocation_growth":0,"process_working_set_bytes":{working_set},"peak_process_working_set_bytes":{peak_working_set},"timing_scope":"frame wall time includes swapchain waits, culling, and submission; GPU values use device timestamps"}}"#,
+				r#"{{"schema_version":1,"scene_load_wall_ms":{load_ms},"warm_frames":20,"measured_frames":120,"frame_submission_wall_median_ms":{},"frame_submission_wall_p95_ms":{},"gpu_timestamp_median_ms":{gpu_median},"gpu_timestamp_p95_ms":{gpu_p95},"gpu_timestamps_supported":{},"visible_entities":{last_visible},"water_draw_calls":{},"pbr_draw_calls":{},"local_shadow_draw_calls":{},"exposure_draw_calls":{},"exposure_meter_dispatches":{},"cached_models":{},"gpu_live_resources":{},"gpu_created_resources":{},"gpu_tracked_allocation_bytes":{},"asset_gpu_logical_bytes":{},"steady_gpu_allocation_growth":0,"process_working_set_bytes":{working_set},"peak_process_working_set_bytes":{peak_working_set},"timing_scope":"frame wall time includes swapchain waits, culling, and submission; GPU values use device timestamps"}}"#,
 				percentile(&mut measured, 0.5),
 				percentile(&mut measured, 0.95),
 				renderer.last_metrics().gpu_timestamps_supported,
+				renderer.last_metrics().water_draw_calls,
+				renderer.last_metrics().pbr_draw_calls,
+				renderer.last_metrics().local_shadow_draw_calls,
+				renderer.last_metrics().exposure_draw_calls,
+				renderer.last_metrics().exposure_meter_dispatches,
 				loaded.assets.loaded_model_count(),
 				metrics.totals.live_resources,
 				metrics.totals.created_resources,
 				metrics.totals.allocation_bytes,
 				loaded.assets.gpu_logical_bytes()
 			);
+			let mut report: serde_json::Value = serde_json::from_str(&report).unwrap();
+			let draw = renderer.last_metrics();
+			if detail_settings.is_some() {
+				report["visibility"] = serde_json::json!({
+					"counts": visibility_stats,
+					"submission_cpu_p95_us": percentile(&mut visibility_cpu, 0.95),
+					"gpu_camera_draw_calls": draw.draw_calls,
+					"gpu_triangles": draw.triangles,
+					"occluder_cpu_geometry_bytes": loaded.scene.occlusion_geometry_bytes(),
+					"directional_shadow_draw_calls": draw.directional_shadow_draw_calls,
+					"local_shadow_draw_calls": draw.local_shadow_draw_calls,
+				});
+			}
+			report["atmosphere"] = serde_json::json!({
+				"dispatches": draw.atmosphere_integration_dispatches,
+				"steps": draw.atmosphere_ray_steps,
+				"resolve_draw_calls": draw.atmosphere_resolve_draw_calls,
+				"resolution": draw.atmosphere_resolution,
+				"allocation_bytes": draw.atmosphere_allocation_bytes,
+				"integration_p95_ms": (!atmosphere_integration.is_empty()).then(|| percentile(&mut atmosphere_integration, 0.95)),
+				"resolve_p95_ms": (!atmosphere_resolve.is_empty()).then(|| percentile(&mut atmosphere_resolve, 0.95)),
+			});
+			let report = serde_json::to_string(&report).unwrap();
 			let output = std::env::var_os("ENGINE_PERF_OUTPUT")
 				.map(PathBuf::from)
 				.unwrap_or_else(|| root.join("target/performance/native.json"));

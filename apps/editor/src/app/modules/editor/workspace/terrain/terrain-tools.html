@@ -1,0 +1,116 @@
+@if (supported()) {
+    <div class="terrain-header">
+        <button type="button" aria-label="Terrain" title="Terrain" (click)="toggle()" [disabled]="blocked() || pending() !== null"
+                [attr.aria-expanded]="open()" [attr.aria-controls]="open() ? 'scene-terrain-tools' : null"><editor-icon name="terrain"/><span>Terrain</span></button>
+        @if (stroke()?.phase === 'ready') { <span>Stroke preview ready</span> }
+    </div>
+    @if (open()) {
+        <section id="scene-terrain-tools" aria-label="Terrain tools">
+            @if (tiles().length) {
+                <label>Terrain tile
+                    <select #tileSelect [value]="tile()?.key ?? ''" (change)="selectTile(tileSelect.value)"
+                            [disabled]="!canConfigure()">
+                        @for (item of tiles(); track item.key) { <option [value]="item.key">{{ item.name }}</option> }
+                    </select>
+                </label>
+            }
+            <div class="terrain-forms">
+                <fieldset [disabled]="!canConfigure()">
+                    <legend>Create Tile</legend>
+                    <label>Layout
+                        <select [formField]="createFields.mode">
+                            <option value="flat">Flat</option>
+                            <option value="neighbor" [disabled]="!tile()">Adjacent to selected tile</option>
+                        </select>
+                    </label>
+                    @if (createSettings().mode === 'neighbor') {
+                        <label>Edge
+                            <select [formField]="createFields.edge">
+                                <option value="west">West (−X)</option>
+                                <option value="east">East (+X)</option>
+                                <option value="north">North (−Z)</option>
+                                <option value="south">South (+Z)</option>
+                            </select>
+                        </label>
+                    } @else {
+                        <div class="terrain-grid">
+                            <label>Origin X <input [formField]="createFields.x" inputmode="decimal"/></label>
+                            <label>Origin Y <input [formField]="createFields.y" inputmode="decimal"/></label>
+                            <label>Origin Z <input [formField]="createFields.z" inputmode="decimal"/></label>
+                            <label>Columns <input [formField]="createFields.columns" inputmode="numeric"/></label>
+                            <label>Rows <input [formField]="createFields.rows" inputmode="numeric"/></label>
+                            <label>Spacing <input [formField]="createFields.spacing" inputmode="decimal"/></label>
+                        </div>
+                        <p>Horizontal origin and spacing round to the nearest 1/128 scene unit to align tile edges.</p>
+                        @if (textures().length) {
+                            <div class="terrain-grid">
+                                @for (field of layers; track field; let i = $index) {
+                                    <label>Layer {{ i + 1 }}
+                                        <select [formField]="createFields[field]">
+                                            <option value="">None</option>
+                                            @for (asset of textures(); track asset.path) {
+                                                <option [value]="asset.asset_id ?? ''">{{ asset.path }}</option>
+                                            }
+                                        </select>
+                                    </label>
+                                }
+                            </div>
+                        }
+                        <p>Use 2–129 samples per axis and spacing of 0.125–16 scene units.</p>
+                    }
+                    <label>Walkable slope (degrees)
+                        <input [formField]="createFields.slope" inputmode="decimal"/>
+                    </label>
+                    <button type="button" (click)="create()" [disabled]="!canCreate()">Create Terrain Tile</button>
+                </fieldset>
+                @if (tile()) {
+                    <div>
+                        <fieldset [disabled]="!canConfigure()">
+                            <legend>Sculpt and Paint</legend>
+                            <label>Operation
+                                <select [formField]="brushFields.kind">
+                                    <option value="raise">Raise</option>
+                                    <option value="lower">Lower</option>
+                                    <option value="smooth">Smooth</option>
+                                    <option value="flatten">Flatten</option>
+                                    <option value="paint" [disabled]="!textures().length">Paint</option>
+                                </select>
+                            </label>
+                            <div class="terrain-grid">
+                                <label>Radius <input [formField]="brushFields.radius" inputmode="decimal"/></label>
+                                <label>Strength <input [formField]="brushFields.strength" inputmode="decimal"/></label>
+                            </div>
+                            @if (brushSettings().kind === 'flatten') {
+                                <label>World height <input [formField]="brushFields.height" inputmode="decimal"/></label>
+                            }
+                            @if (brushSettings().kind === 'paint') {
+                                <label>Paint layer
+                                    <select [formField]="brushFields.layer">
+                                        <option value="">Choose a layer used by the tile</option>
+                                        @for (asset of textures(); track asset.path) {
+                                            <option [value]="asset.asset_id ?? ''">{{ asset.path }}</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                            <button type="button" (click)="begin()" [disabled]="!canBegin()">Begin Stroke</button>
+                        </fieldset>
+                        @if (stroke(); as active) {
+                            <p role="status">
+                                @if (active.phase === 'ready') {
+                                    Preview affects {{ active.affected_samples }} samples across {{ active.affected_tiles }} tiles.
+                                } @else {
+                                    Aim in the Scene view and click to preview the stroke.
+                                }
+                            </p>
+                            <button type="button" (click)="commit()" [disabled]="!canCommit()">Commit Stroke</button>
+                            <button type="button" (click)="cancel()" [disabled]="pending() !== null">Cancel Stroke</button>
+                            @if (active.error; as message) { <p class="terrain-error" role="alert">{{ message }}</p> }
+                        }
+                    </div>
+                }
+            </div>
+            @if (error(); as message) { <p class="terrain-error" role="alert">{{ message }}</p> }
+        </section>
+    }
+}

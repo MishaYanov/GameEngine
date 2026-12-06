@@ -1,11 +1,19 @@
 import {
-    type EditorCommandUpdate, type EditorSnapshot, type SceneEntity, isSceneSchemaVersion,
+    type EditorCommandUpdate, type EditorSnapshot, type Light, type SceneEntity, isSceneSchemaVersion,
 } from './editor.models';
-import {validCameraComponentSettings, validComponentViews, validFirstPersonCamera, validLightSettings} from './editor-components';
+import {
+    validCameraComponentSettings, validCameraProjection, validCollider, validComponentViews, validFirstPersonCamera,
+    validLightSettings, validMaterialOverride, validTerrainTileAttachment, validWaterSurfaceAttachment,
+} from './editor-components';
+import {validBiomeProvenance} from './biome.models';
 import {validPlayerControllerSettings} from './player-controller.models';
 import {validAnimatorSettings} from './animator.models';
 import {validSceneEnvironment, validSkyAttachment} from './sky.models';
 import {validParticleEmitterComponent} from './particle-emitter.models';
+import {canCastLocalShadow, validLightCone} from './lighting.models';
+import {validEnvironmentLibrary} from './environment-profiles.models';
+import {validWorldResidencies} from './world-residency.models';
+import {validSceneNavigation} from './npc-navigation.models';
 
 const maxSceneFolders = 1_024;
 const maxFolderDepth = 32;
@@ -47,6 +55,8 @@ function camera(value: unknown, schema: unknown): boolean {
     return (
         record(value) &&
         validFollow &&
+        validCameraProjection(value['projection']) &&
+        (value['projection']?.mode !== 'orthographic' || (value['orbit'] == null && value['first_person'] == null)) &&
         (value['first_person'] == null || (isSceneSchemaVersion(schema) && schema >= 8 &&
             follow == null && value['orbit'] == null && validFirstPersonCamera(value['first_person']))) &&
         (isSceneSchemaVersion(schema) && schema >= 5
@@ -67,12 +77,17 @@ function entity(value: unknown): value is SceneEntity {
         typeof value['name'] === 'string' &&
         typeof value['model_path'] === 'string' &&
         typeof value['renderable'] === 'boolean' &&
+        (value['collider'] == null || validCollider(value['collider'])) &&
+        (value['material'] == null || validMaterialOverride(value['material'])) &&
         (value['camera'] == null || (record(value['camera']) && typeof value['camera']['id'] === 'string' &&
             typeof value['camera']['enabled'] === 'boolean' && validCameraComponentSettings(value['camera']['settings']))) &&
         (value['sky'] == null || validSkyAttachment(value['sky'])) &&
         (value['light'] == null || (record(value['light']) && typeof value['light']['id'] === 'string' &&
             typeof value['light']['enabled'] === 'boolean' && validLightSettings(value['light']['settings']))) &&
         (value['particle_emitter'] == null || validParticleEmitterComponent(value['particle_emitter'])) &&
+        (value['terrain_tile'] == null || validTerrainTileAttachment(value['terrain_tile'])) &&
+        (value['water_surface'] == null || validWaterSurfaceAttachment(value['water_surface'])) &&
+        (value['biome_provenance'] == null || validBiomeProvenance(value['biome_provenance'])) &&
         (controller == null || (record(controller) && typeof controller['id'] === 'string' &&
             typeof controller['enabled'] === 'boolean' && validPlayerControllerSettings(controller['settings']) &&
             (controller['enabled'] || !controller['settings'].local))) &&
@@ -84,12 +99,12 @@ function entity(value: unknown): value is SceneEntity {
     );
 }
 
-function light(value: unknown): boolean {
+function light(value: unknown): value is Light {
     return (
         record(value) &&
         typeof value['key'] === 'string' &&
         typeof value['name'] === 'string' &&
-        (value['kind'] === 'point' || value['kind'] === 'directional') &&
+        validLightCone(value['kind'], value['spot']) &&
         ['position', 'direction', 'color'].every((key) => vector(value[key], 3)) &&
         Number.isFinite(value['intensity']) &&
         Number.isFinite(value['range'])
@@ -157,17 +172,22 @@ function validDocument(value: unknown): boolean {
         (value['organization'] === undefined ||
             (value['schema_version'] >= 6 && validOrganization(value['organization'], value['entities']))) &&
         (value['environment'] === undefined ||
-            (value['schema_version'] >= 7 && environment(value['environment'], value['entities']))) &&
+            (value['schema_version'] >= 7 && environment(value['environment'], value['entities'], value['lights']))) &&
+        (value['navigation'] === undefined || validSceneNavigation(value['navigation'])) &&
         (value['default_game_camera'] == null || (value['schema_version'] >= 7 &&
             value['entities'].some(item => item.key === value['default_game_camera'] && item.camera?.enabled === true)))
     );
 }
 
-function environment(value: unknown, entities: readonly SceneEntity[]): boolean {
+function environment(value: unknown, entities: readonly SceneEntity[], lights: readonly Light[]): boolean {
     if (!validSceneEnvironment(value)) return false;
     const active = value.active_sky;
-    return active == null || entities.some(entity =>
-        entity.key === active && entity.parent == null && entity.linked_prefab == null && entity.sky?.enabled === true);
+    const caster = value.lighting?.local_shadow_light;
+    const object = caster == null ? null : entities.find(entity => entity.key === caster);
+    return (active == null || entities.some(entity =>
+        entity.key === active && entity.parent == null && entity.linked_prefab == null && entity.sky?.enabled === true)) &&
+        (caster == null || (lights.some(light => light.key === caster && canCastLocalShadow(light)) &&
+            (!object || object.light?.enabled === true)));
 }
 
 function atMostOneLocalPlayer(entities: readonly SceneEntity[]): boolean {
@@ -183,6 +203,8 @@ function atMostOneLocalPlayer(entities: readonly SceneEntity[]): boolean {
 function project(value: unknown): boolean {
     if (!record(value)) return false;
     const gameplayModule = value['gameplay_module'];
+    const sequences = value['sequences'];
+    const instances = record(sequences) && Array.isArray(sequences['instances']) ? sequences['instances'] : [];
     return (
         value['schema_version'] === 3 &&
         typeof value['name'] === 'string' &&
@@ -196,7 +218,9 @@ function project(value: unknown): boolean {
         value['scenes'].every(
             (scene: unknown) =>
                 record(scene) && typeof scene['id'] === 'string' && typeof scene['asset_path'] === 'string',
-        )
+        ) && (value['environment'] === undefined || validEnvironmentLibrary(value['environment'],
+            new Set(value['scenes'].map(scene => scene['id'] as string)), instances)) &&
+        (value['world_residency'] === undefined || validWorldResidencies(value['world_residency'], value['world_regions']))
     );
 }
 

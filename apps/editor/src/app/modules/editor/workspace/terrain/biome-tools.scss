@@ -1,0 +1,9 @@
+.biome-actions, .biome-check { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
+.biome-actions { margin-block: var(--space-1); }
+.biome-check input { inline-size: auto; }
+.biome-cells { max-block-size: 8rem; overflow: auto; }
+.biome-palette { margin: 0; padding-inline-start: var(--space-5); }
+.biome-palette li { margin-block-end: var(--space-1); }
+
+.surface-layers { grid-column: 1 / -1; }
+.surface-layers summary { padding: 6px 0; cursor: var(--cursor-action); }

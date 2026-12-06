@@ -56,9 +56,18 @@ impl ViewportInteraction {
 			.ray([x, y], extent, self.settings.projection)
 			.ok()?;
 		let snap = self.settings.snap.then_some(self.settings.move_snap);
-		let position = tools::placement_point(ray, &[], self.settings.plane, snap)
+		let plane_normal = tools::plane_basis(self.settings.plane).0;
+		let plane_hit = ray.plane(Vec3::ZERO, plane_normal);
+		let position = plane_hit
+			.and_then(|point| tools::snap_in_plane(point, plane_normal, snap))
 			.map(|point| point.to_array());
-		let play_position = match tools::pick_contact(ray, &self.targets, &HashSet::new()) {
+		let surface_hit = tools::pick_contact(ray, &self.targets, &HashSet::new());
+		let measurement_position = surface_hit
+			.map(|(point, _)| point)
+			.or(plane_hit)
+			.filter(|point| point.is_finite())
+			.map(|point| point.to_array());
+		let play_position = match surface_hit {
 			Some((point, normal)) => (normal.y >= 0.7).then(|| point.to_array()),
 			None if session
 				.project()
@@ -79,6 +88,7 @@ impl ViewportInteraction {
 			normalized: [x / f64::from(extent[0]), y / f64::from(extent[1])],
 			position,
 			play_position,
+			measurement_position,
 		})
 	}
 

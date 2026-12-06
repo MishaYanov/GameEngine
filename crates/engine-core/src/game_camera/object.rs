@@ -1,6 +1,6 @@
 use super::{FirstPersonCameraSettings, FollowCameraSettings, OrbitCameraSettings};
 use crate::{
-	Camera, EntityKey,
+	Camera, CameraProjection, EntityKey,
 	components::{ComponentData, ComponentId, ComponentRecord, NO_MESH_PATH},
 	scene_data::{CameraData, EntityData, SceneData, TransformData},
 };
@@ -10,13 +10,18 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PerspectiveLens {
+pub struct CameraLens {
 	pub vertical_fov: f32,
+	#[serde(default, skip_serializing_if = "CameraProjection::is_perspective")]
+	pub projection: CameraProjection,
 	#[serde(rename = "near")]
 	pub near_plane: f32,
 	#[serde(rename = "far")]
 	pub far_plane: f32,
 }
+
+/// Compatibility name for the authored lens, which defaults to perspective.
+pub type PerspectiveLens = CameraLens;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -35,7 +40,7 @@ pub enum CameraRig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CameraSettings {
-	pub lens: PerspectiveLens,
+	pub lens: CameraLens,
 	pub rig: CameraRig,
 }
 
@@ -77,8 +82,9 @@ impl CameraSettings {
 
 	pub fn from_legacy(camera: &CameraData) -> Self {
 		Self {
-			lens: PerspectiveLens {
+			lens: CameraLens {
 				vertical_fov: camera.vertical_fov,
+				projection: camera.projection,
 				near_plane: camera.near_plane,
 				far_plane: camera.far_plane,
 			},
@@ -139,6 +145,7 @@ impl CameraSettings {
 			yaw,
 			pitch,
 			vertical_fov: self.lens.vertical_fov,
+			projection: self.lens.projection,
 			near_plane: self.lens.near_plane,
 			far_plane: self.lens.far_plane,
 		}
@@ -152,6 +159,7 @@ impl CameraData {
 			yaw: self.yaw,
 			pitch: self.pitch,
 			vertical_fov: self.vertical_fov,
+			projection: self.projection,
 			near: self.near_plane,
 			far: self.far_plane,
 		}

@@ -4,6 +4,15 @@ import {parseF32} from './authoring-number';
 export type ParticleSimulationSpace = 'world' | 'object';
 export type ParticleEmissionDirection = 'up' | 'down';
 
+export const MAX_PARTICLE_LIFETIME_KEYS = 8;
+
+export interface ParticleLifetimeKey {
+    readonly time: number;
+    readonly size_scale: number;
+    readonly color: readonly [number, number, number];
+    readonly opacity: number;
+}
+
 export interface ParticleEmitterSettings {
     readonly rate_per_second: number;
     readonly lifetime_seconds: number;
@@ -15,6 +24,7 @@ export interface ParticleEmitterSettings {
     readonly gravity: number;
     readonly size: number;
     readonly color: readonly [number, number, number];
+    readonly lifetime_curve?: readonly ParticleLifetimeKey[];
     readonly seed: number;
     readonly sprite_asset_id?: string;
     readonly linger_on_despawn?: boolean;
@@ -132,7 +142,7 @@ export const PARTICLE_NUMBER_FIELDS = [
     {key: 'speed', label: 'Launch speed', min: 0, max: 40},
     {key: 'spread_degrees', label: 'Spread (degrees)', min: 0, max: 90},
     {key: 'gravity', label: 'Vertical acceleration', min: -30, max: 30},
-    {key: 'size', label: 'Initial size', min: 0.01, max: 2},
+    {key: 'size', label: 'Base size', min: 0.01, max: 2},
     {key: 'seed', label: 'Random seed', min: 0, max: 4_294_967_295},
 ] as const;
 
@@ -141,7 +151,7 @@ export type ParticleNumberKey = typeof PARTICLE_NUMBER_FIELDS[number]['key'];
 export function validParticleEmitterSettings(value: unknown): value is ParticleEmitterSettings {
     if (!isRecord(value) || Object.keys(value).some(key => key !== 'color' &&
         key !== 'sprite_asset_id' && key !== 'linger_on_despawn' && key !== 'spawn_radius' &&
-        key !== 'simulation_space' && key !== 'emission_direction' && key !== 'pool_capacity' && key !== 'collision' &&
+        key !== 'simulation_space' && key !== 'emission_direction' && key !== 'pool_capacity' && key !== 'collision' && key !== 'lifetime_curve' &&
         !PARTICLE_NUMBER_FIELDS.some(field => field.key === key))) return false;
     const color = value['color'];
     const collision = value['collision'];
@@ -161,7 +171,37 @@ export function validParticleEmitterSettings(value: unknown): value is ParticleE
         (value['emission_direction'] === undefined || value['emission_direction'] === 'up' ||
             value['emission_direction'] === 'down') &&
         (value['sprite_asset_id'] === undefined || validInputActionsId(value['sprite_asset_id'])) &&
+        (value['lifetime_curve'] === undefined || validParticleLifetimeCurve(value['lifetime_curve'])) &&
         (value['linger_on_despawn'] === undefined || typeof value['linger_on_despawn'] === 'boolean');
+}
+
+export function validParticleLifetimeCurve(value: unknown): value is readonly ParticleLifetimeKey[] {
+    if (!Array.isArray(value) || value.length < 2 || value.length > MAX_PARTICLE_LIFETIME_KEYS) return false;
+    let previous = -1;
+    for (const key of value) {
+        if (!isRecord(key) || Object.keys(key).length !== 4 || typeof key['time'] !== 'number' ||
+            !inRange(key['size_scale'], 0, 4) || !inRange(key['opacity'], 0, 1) ||
+            !Array.isArray(key['color']) || key['color'].length !== 3 || !key['color'].every(channel => inRange(channel, 0, 1))) return false;
+        const time = Math.fround(key['time']);
+        if (!(time >= 0 && time <= 1 && time > previous) || (previous === -1 && time !== 0)) return false;
+        previous = time;
+    }
+    return previous === 1;
+}
+
+export function particleAppearanceAt(settings: ParticleEmitterSettings, age: number): ParticleLifetimeKey {
+    const time = Math.min(1, Math.max(0, age));
+    const keys = settings.lifetime_curve;
+    if (!keys) return {time, size_scale: 1 - 0.75 * time, color: settings.color, opacity: 1};
+    const index = keys.findIndex(key => key.time >= time);
+    const right = index < 0 ? keys.length - 1 : Math.max(1, index);
+    const from = keys[right - 1], to = keys[right];
+    const fraction = Math.min(1, Math.max(0, (time - from.time) / (to.time - from.time)));
+    const mix = (start: number, end: number) => start + (end - start) * fraction;
+    return {
+        time, size_scale: mix(from.size_scale, to.size_scale), opacity: mix(from.opacity, to.opacity),
+        color: [mix(from.color[0], to.color[0]), mix(from.color[1], to.color[1]), mix(from.color[2], to.color[2])],
+    };
 }
 
 export function validParticleEmitterComponent(value: unknown): value is ParticleEmitterComponent {

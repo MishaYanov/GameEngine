@@ -37,6 +37,12 @@ impl Control {
 				status.width = 0;
 				status.height = 0;
 				status.draw_calls = 0;
+				status.water_draw_calls = 0;
+				status.atmosphere_dispatches = 0;
+				status.atmosphere_resolution = [0, 0];
+				status.atmosphere_diagnostic = None;
+				status.render_visibility = None;
+				status.visibility_diagnostic = None;
 				status.instances = 0;
 				status.triangles = 0;
 				status.gpu_time_ms = None;

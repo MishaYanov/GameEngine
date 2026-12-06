@@ -1,8 +1,15 @@
 use std::path::Path;
 
+use bridge::gltf_document::{self, GltfDocumentError};
+use sha2::{Digest, Sha256};
+
 use super::{
 	GltfLoaderError, IMPORT_LIMIT, ImportedPrimitive, charge,
-	mesh::{import_first_mesh, import_mesh, import_mesh_checked, preflight_meshes},
+	mesh::{
+		import_first_mesh, import_mesh, import_mesh_checked, import_pbr_primitives,
+		preflight_meshes,
+	},
+	pbr::{ImportedPbrMaterial, inspect_mesh},
 	rejected,
 };
 use crate::assets::{ImageAsset, import_budget::ImportBudget};
@@ -12,6 +19,7 @@ const WARM_IMAGE_DECODER_BYTES: usize = 1024 * 1024;
 
 pub(in crate::assets) struct Resources {
 	pub(in crate::assets) source_fingerprint: String,
+	external_fingerprint: Option<String>,
 	document: gltf::Document,
 	buffers: Vec<gltf::buffer::Data>,
 	images: Vec<ImageResource>,
@@ -28,6 +36,11 @@ pub(super) enum ImageResource {
 	Decoded(ImageAsset),
 }
 
+struct PreparedImages {
+	remaining: usize,
+	decoded: Vec<(usize, ImageAsset)>,
+}
+
 impl ImageResource {
 	fn retained_bytes(&self) -> usize {
 		match self {
@@ -39,6 +52,11 @@ impl ImageResource {
 }
 
 impl Resources {
+	/// Receipt for captured sidecars omitted from the primary model digest.
+	pub(in crate::assets) fn pbr_external_fingerprint(&self) -> Option<String> {
+		self.external_fingerprint.clone()
+	}
+
 	pub(in crate::assets) fn geometry(&self) -> (&gltf::Document, &[gltf::buffer::Data]) {
 		(&self.document, &self.buffers)
 	}
@@ -47,9 +65,9 @@ impl Resources {
 		self.document.animations().next().is_none()
 			&& self.document.skins().next().is_none()
 			&& self.document.buffers().all(|buffer| match buffer.source() {
-			gltf::buffer::Source::Bin => true,
-			gltf::buffer::Source::Uri(uri) => uri.starts_with("data:"),
-		}) && self.document.images().all(|image| match image.source() {
+				gltf::buffer::Source::Bin => true,
+				gltf::buffer::Source::Uri(uri) => uri.starts_with("data:"),
+			}) && self.document.images().all(|image| match image.source() {
 			gltf::image::Source::View { .. } => true,
 			gltf::image::Source::Uri { uri, .. } => uri.starts_with("data:"),
 		})
@@ -67,6 +85,10 @@ impl Resources {
 				.iter()
 				.map(ImageResource::retained_bytes)
 				.sum::<usize>()
+			+ self
+				.external_fingerprint
+				.as_ref()
+				.map_or(0, String::capacity)
 	}
 
 	pub(in crate::assets) fn import_mesh(
@@ -74,6 +96,54 @@ impl Resources {
 		mesh_index: usize,
 	) -> Result<Vec<ImportedPrimitive>, GltfLoaderError> {
 		import_mesh(&self.document, &self.buffers, &self.images, mesh_index)
+	}
+
+	/// Decode the selected mesh's complete PBR image set before building its
+	/// geometry. A rejected candidate leaves the shared CPU cache unchanged.
+	pub(in crate::assets) fn import_mesh_pbr(
+		&mut self,
+		mesh_index: usize,
+		needs_weathering_uv: bool,
+	) -> Result<Vec<(ImportedPrimitive, ImportedPbrMaterial)>, GltfLoaderError> {
+		let geometry_bytes = preflight_meshes(&self.document, [mesh_index])?;
+		let mesh = self
+			.document
+			.meshes()
+			.nth(mesh_index)
+			.ok_or_else(|| rejected(format!("mesh index {mesh_index} does not exist")))?;
+		let sources = inspect_mesh(&mesh, &self.buffers, needs_weathering_uv)?;
+		let required = sources
+			.iter()
+			.flat_map(|source| source.image_indices())
+			.collect();
+		let PreparedImages { remaining, decoded } = self.decode_required_images(required, None)?;
+		let previous: Vec<_> = decoded
+			.into_iter()
+			.map(|(index, image)| {
+				(
+					index,
+					std::mem::replace(&mut self.images[index], ImageResource::Decoded(image)),
+				)
+			})
+			.collect();
+		match import_pbr_primitives(
+			mesh,
+			&self.buffers,
+			&self.images,
+			sources,
+			IMPORT_LIMIT - geometry_bytes,
+		) {
+			Ok(parts) => {
+				self.budget = remaining;
+				Ok(parts)
+			}
+			Err(error) => {
+				for (index, image) in previous {
+					self.images[index] = image;
+				}
+				Err(error)
+			}
+		}
 	}
 	/// Authoring publication validates even unused embedded images. Runtime
 	/// scene loading retains the cheaper selected-mesh image preparation path.
@@ -130,7 +200,7 @@ impl Resources {
 			)?;
 			warm.reserve_product(self.document.meshes().len(), size_of::<bool>())?;
 		}
-		let mut required: Vec<_> = mesh
+		let required = mesh
 			.primitives()
 			.flat_map(|primitive| {
 				let material = primitive.material();
@@ -143,10 +213,23 @@ impl Resources {
 						.normal_texture()
 						.map(|texture| texture.texture().source().index()),
 				]
-					.into_iter()
-					.flatten()
+				.into_iter()
+				.flatten()
 			})
 			.collect();
+		let prepared = self.decode_required_images(required, warm)?;
+		for (index, image) in prepared.decoded {
+			self.images[index] = ImageResource::Decoded(image);
+		}
+		self.budget = prepared.remaining;
+		Ok(())
+	}
+
+	fn decode_required_images(
+		&self,
+		mut required: Vec<usize>,
+		mut warm: Option<&mut ImportBudget<'_>>,
+	) -> Result<PreparedImages, GltfLoaderError> {
 		required.sort_unstable();
 		required.dedup();
 		let mut budget = self.budget;
@@ -154,7 +237,7 @@ impl Resources {
 		// Visit image indices in source order, preserving deterministic failures.
 		for index in required {
 			let Some(image) = self.images.get(index) else {
-				continue;
+				return Err(GltfLoaderError::InvalidImageReference(index));
 			};
 			if matches!(image, ImageResource::Decoded(_)) {
 				continue;
@@ -175,12 +258,10 @@ impl Resources {
 			};
 			prepared.push((index, image));
 		}
-		// Failed decoding leaves the cached snapshot and its accounting intact.
-		for (index, image) in prepared {
-			self.images[index] = ImageResource::Decoded(image);
-		}
-		self.budget = budget;
-		Ok(())
+		Ok(PreparedImages {
+			remaining: budget,
+			decoded: prepared,
+		})
 	}
 }
 
@@ -213,7 +294,7 @@ pub(in crate::assets) fn load_resources_in_root(
 	let mut budget = IMPORT_LIMIT;
 	let bytes = read_bounded(&path, &mut budget)?;
 	let source_fingerprint = super::super::project_assets::fingerprint(&bytes);
-	let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(&bytes)?;
+	let gltf::Gltf { document, blob } = gltf_document::parse(&bytes).map_err(document_error)?;
 	drop(bytes);
 	build_resources(
 		document,
@@ -234,11 +315,11 @@ pub(in crate::assets) fn load_warm_mesh(
 	let container = gltf::binary::Glb::from_slice(&bytes)?;
 	warm.preflight_json(container.json.as_ref())?;
 	warm.reserve(container.bin.as_ref().map_or(0, |bytes| bytes.len()))?;
-	let gltf::Gltf { document, blob } = gltf::Gltf::from_slice_without_validation(&bytes)?;
+	let gltf::Gltf { document, blob } = gltf_document::parse_checked(&bytes, || {
+		warm.checkpoint().map_err(|error| error.to_string())
+	})
+	.map_err(document_error)?;
 	drop(bytes);
-	let raw = document.into_json();
-	check_warm_position_indices(&raw, warm)?;
-	let document = gltf::Document::from_json(raw)?;
 	warm.checkpoint()?;
 	if document.animations().next().is_some() || document.skins().next().is_some() {
 		return Err(rejected("model warming supports static GLB assets"));
@@ -272,32 +353,11 @@ pub(in crate::assets) fn load_warm_mesh(
 	)
 }
 
-fn check_warm_position_indices(
-	raw: &gltf::json::Root,
-	warm: &ImportBudget<'_>,
-) -> Result<(), GltfLoaderError> {
-	use gltf::json::{mesh::Semantic, validation::Checked};
-	let position = Checked::Valid(Semantic::Positions);
-	for primitive in raw.meshes.iter().flat_map(|mesh| &mesh.primitives) {
-		warm.checkpoint()?;
-		if let Some(index) = primitive.attributes.get(&position) {
-			// The dependency's validation hook indexes POSITION directly.
-			let accessor = raw
-				.accessors
-				.get(index.value())
-				.ok_or_else(|| rejected("warm primitive POSITION accessor is missing"))?;
-			for bounds in [&accessor.min, &accessor.max].into_iter().flatten() {
-				if !bounds.as_array().is_some_and(|values| {
-					values.len() == 3 && values.iter().all(|value| value.is_number())
-				}) {
-					return Err(rejected(
-						"warm primitive POSITION bounds need three numbers",
-					));
-				}
-			}
-		}
+fn document_error(error: GltfDocumentError) -> GltfLoaderError {
+	match error {
+		GltfDocumentError::Import(error) => GltfLoaderError::Import(error),
+		GltfDocumentError::Rejected(message) => rejected(message),
 	}
-	Ok(())
 }
 
 fn build_resources(
@@ -317,6 +377,7 @@ fn build_resources(
 			"glTF exceeds 10000 nodes, meshes, images or buffers",
 		));
 	}
+	let mut external = None;
 	let mut buffers = Vec::with_capacity(document.buffers().len());
 	for buffer in document.buffers() {
 		checkpoint()?;
@@ -324,7 +385,19 @@ fn build_resources(
 			return Err(rejected("buffer exceeds 64 MiB"));
 		}
 		let data = match buffer.source() {
-			gltf::buffer::Source::Uri(uri) => load_uri(uri, &mut budget)?,
+			gltf::buffer::Source::Uri(uri) => {
+				let bytes = load_uri(uri, &mut budget)?;
+				if !uri.starts_with("data:") {
+					hash_external(
+						&mut external,
+						&source_fingerprint,
+						b'b',
+						buffer.index(),
+						&bytes,
+					);
+				}
+				bytes
+			}
 			gltf::buffer::Source::Bin => blob
 				.take()
 				.ok_or_else(|| rejected("missing binary buffer"))?,
@@ -339,7 +412,17 @@ fn build_resources(
 		checkpoint()?;
 		let source = match image.source() {
 			gltf::image::Source::Uri { uri, .. } => {
-				ImageResource::Encoded(load_uri(uri, &mut budget)?)
+				let bytes = load_uri(uri, &mut budget)?;
+				if !uri.starts_with("data:") {
+					hash_external(
+						&mut external,
+						&source_fingerprint,
+						b'i',
+						image.index(),
+						&bytes,
+					);
+				}
+				ImageResource::Encoded(bytes)
 			}
 			gltf::image::Source::View { view, .. } => {
 				let end = view
@@ -361,11 +444,25 @@ fn build_resources(
 	}
 	Ok(Resources {
 		source_fingerprint,
+		external_fingerprint: external.map(|hash| format!("{:x}", hash.finalize())),
 		document,
 		buffers,
 		images,
 		budget,
 	})
+}
+
+fn hash_external(receipt: &mut Option<Sha256>, source: &str, kind: u8, index: usize, bytes: &[u8]) {
+	let hash = receipt.get_or_insert_with(|| {
+		let mut hash = Sha256::new();
+		hash.update(b"glTF sidecar snapshot v1\0");
+		hash.update(source.as_bytes());
+		hash
+	});
+	hash.update([kind]);
+	hash.update((index as u64).to_le_bytes());
+	hash.update((bytes.len() as u64).to_le_bytes());
+	hash.update(bytes);
 }
 
 fn decode_image(encoded: &[u8], budget: &mut usize) -> Result<ImageAsset, GltfLoaderError> {
@@ -476,17 +573,8 @@ fn read_uri_in_root(
 	uri: &str,
 	budget: &mut usize,
 ) -> Result<Vec<u8>, GltfLoaderError> {
-	if let Some(data) = uri.strip_prefix("data:") {
-		let (_, encoded) = data
-			.split_once(";base64,")
-			.ok_or_else(|| rejected("unsupported data URI"))?;
-		if encoded.len() > RESOURCE_LIMIT.min(*budget).saturating_add(2) / 3 * 4 {
-			return Err(rejected("data URI exceeds byte limit"));
-		}
-		let bytes = base64::decode(encoded).map_err(rejected)?;
-		if bytes.len() > RESOURCE_LIMIT {
-			return Err(rejected("resource exceeds 64 MiB"));
-		}
+	if uri.starts_with("data:") {
+		let bytes = bridge::gltf_data::decode(uri, *budget).map_err(rejected)?;
 		charge(budget, bytes.len())?;
 		return Ok(bytes);
 	}

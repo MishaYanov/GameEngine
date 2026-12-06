@@ -109,6 +109,7 @@ impl Fixture {
 			default_game_camera: None,
 			lights: Vec::new(),
 			organization: Default::default(),
+			navigation: None,
 			environment: Default::default(),
 		};
 		fs::write(root.join(SCENE_PATH), scene.to_json().unwrap()).unwrap();

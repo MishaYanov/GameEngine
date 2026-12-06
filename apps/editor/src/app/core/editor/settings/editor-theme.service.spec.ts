@@ -41,12 +41,12 @@ describe('Editor appearance preference', () => {
     it('keeps density independent of the theme, including across restarts', () => {
         const preferences = TestBed.inject(EditorThemeService);
         expect(preferences.density()).toBe('compact');
-        preferences.setDensity('comfortable');
+        preferences.setDensity('standard');
         preferences.setTheme('graphite');
         preferences.setDensity('unknown');
-        expect(root.dataset['density']).toBe('comfortable');
+        expect(root.dataset['density']).toBe('standard');
         TestBed.resetTestingModule();
-        expect(TestBed.inject(EditorThemeService).density()).toBe('comfortable');
+        expect(TestBed.inject(EditorThemeService).density()).toBe('standard');
     });
 
     it('applies a theme for the session when storage is unavailable', () => {

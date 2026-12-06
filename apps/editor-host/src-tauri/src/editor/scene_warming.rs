@@ -261,6 +261,10 @@ impl SceneWarming {
 		}
 	}
 
+	pub(crate) fn asset_generation(&self) -> u64 {
+		self.asset_generation
+	}
+
 	pub(crate) fn invalidate_assets(&mut self) {
 		self.asset_generation = self.asset_generation.wrapping_add(1);
 		self.latest = None;

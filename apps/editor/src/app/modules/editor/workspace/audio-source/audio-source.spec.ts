@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import type {AudioAuditionScope} from '../../../../core/editor/audio-source.models';
+import {type AudioAuditionScope, validAudioSourceSettings} from '../../../../core/editor/audio-source.models';
 import type {ComponentRecord, ComponentTypeDescriptor} from '../../../../core/editor/editor-components';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ComponentEditor, type ComponentEditIntent} from '../components/component-editor';
@@ -57,6 +57,72 @@ describe('Audio Source', () => {
         button('Apply Component').click();
         await fixture.whenStable();
         expect(edits[0]).toMatchObject({kind: 'replace', component: {id: 'audio', data: {settings: {clip: {asset: chime}}}}});
+    });
+
+    it('authors occlusion for spatial Effects sources and omits it when switching to music or 2D', async () => {
+        TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {
+            capabilities: () => ({commands: [{name: 'set_scene_acoustics'}]}),
+        }}]});
+        const fixture = TestBed.createComponent(ComponentEditor);
+        const host = fixture.nativeElement as HTMLElement;
+        const edits: ComponentEditIntent[] = [];
+        fixture.componentInstance.actionRequested.subscribe(intent => edits.push(intent));
+        fixture.componentRef.setInput('types', [audio]);
+        fixture.componentRef.setInput('components', [component]);
+        fixture.componentRef.setInput('editable', true);
+        await fixture.whenStable();
+        const apply = () => [...host.querySelectorAll('button')].find(button => button.textContent.trim() === 'Apply Component')!.click();
+        host.querySelector<HTMLButtonElement>('[aria-label="Edit Audio Source"]')!.click();
+        await fixture.whenStable();
+        const label = (title: string) => [...host.querySelectorAll('label')].find(node => node.textContent.trim().startsWith(title));
+        const choose = async (title: string, value: string) => {
+            const field = label(title)?.querySelector('select');
+            if (!field) throw new Error(`Missing ${title} selector`);
+            field.value = value;
+            field.dispatchEvent(new Event('input', {bubbles: true}));
+            field.dispatchEvent(new Event('change', {bubbles: true}));
+            await fixture.whenStable();
+        };
+        expect(label('Occlusion by solid colliders')).toBeUndefined();
+        await choose('Audio mode', 'spatial');
+        const checkbox = label('Occlusion by solid colliders')?.querySelector('input');
+        if (!checkbox) throw new Error('Missing spatial Effects occlusion toggle');
+        checkbox.click();
+        await fixture.whenStable();
+        apply();
+        await fixture.whenStable();
+        const result = edits[0];
+        if (result?.kind !== 'replace' || result.component.data.kind !== 'audio_source') throw new Error('Expected Audio Source settings');
+        const settings = result.component.data.settings;
+        expect(settings.occlusion).toBe(true);
+        expect(validAudioSourceSettings(settings)).toBe(true);
+        expect(validAudioSourceSettings({...settings, spatial: {mode: 'two_d'}})).toBe(false);
+        expect(validAudioSourceSettings({...settings, bus: 'music'})).toBe(false);
+        expect(validAudioSourceSettings({...settings, occlusion: 'true'})).toBe(false);
+        fixture.componentRef.setInput('components', [result.component]);
+        await fixture.whenStable();
+        host.querySelector<HTMLButtonElement>('[aria-label="Edit Audio Source"]')!.click();
+        await fixture.whenStable();
+        expect(label('Occlusion by solid colliders')?.querySelector('input')?.checked).toBe(true);
+        await choose('Bus', 'music');
+        expect(label('Occlusion by solid colliders')).toBeUndefined();
+        apply();
+        await fixture.whenStable();
+        const music = edits[1];
+        if (music?.kind !== 'replace' || music.component.data.kind !== 'audio_source') throw new Error('Expected converted Audio Source');
+        expect(music.component.data.settings).toMatchObject({bus: 'music', spatial: {mode: 'spatial'}});
+        expect(music.component.data.settings).not.toHaveProperty('occlusion');
+        await fixture.whenStable();
+        host.querySelector<HTMLButtonElement>('[aria-label="Edit Audio Source"]')!.click();
+        await fixture.whenStable();
+        await choose('Audio mode', 'two_d');
+        expect(label('Occlusion by solid colliders')).toBeUndefined();
+        apply();
+        await fixture.whenStable();
+        const dry = edits[2];
+        if (dry?.kind !== 'replace' || dry.component.data.kind !== 'audio_source') throw new Error('Expected 2D Audio Source');
+        expect(dry.component.data.settings).not.toHaveProperty('spatial');
+        expect(dry.component.data.settings).not.toHaveProperty('occlusion');
     });
 
     it('releases only the old audition when its native read finishes late', async () => {

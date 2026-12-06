@@ -192,6 +192,7 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 		environment: Default::default(),
 		lights: vec![],
 		organization: Default::default(),
+		navigation: None,
 	};
 	let original_scene = scene.to_json().unwrap();
 	fs::write(assets.join(SCENE_PATH), &original_scene).unwrap();
@@ -365,6 +366,7 @@ fn staged_projectile_runs_its_rust_hit_hook_and_keeps_the_impact_sprite() {
 		environment: Default::default(),
 		lights: vec![],
 		organization: Default::default(),
+		navigation: None,
 	};
 	let mut orb = invisible_object("orb");
 	orb.scripts.push(attachment(&script_id));

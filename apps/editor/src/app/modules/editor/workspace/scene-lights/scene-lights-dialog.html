@@ -19,23 +19,26 @@
                     <select #kind (change)="updateKind(kind.value)" [value]="light.kind">
                         <option value="point">Point (lamp or torch)</option>
                         <option value="directional">Sun (directional)</option>
+                        @if (spotAvailable() || light.kind === 'spot') {
+                            <option value="spot">Spot</option>
+                        }
                     </select>
                 </label>
                 @if (light.kind === 'directional') {
                     <p class="light-hint">Direction controls the sun angle and shadows. Ambient light fills the whole
                         scene evenly.</p>
                 }
-                @let field = light.kind === 'point' ? 'position' : 'direction';
-                <fieldset class="vector">
-                    <legend>{{ light.kind === 'point' ? 'Position' : 'Direction' }}</legend>
-                    @for (axis of axes; track axis) {
-                        <label>{{ vectorNames[axis] }}
-                            <input #value (input)="updateVector(field, axis, value.value)" [maxLength]="maxNumberLength" [value]="light[field][axis]"
-                                   inputmode="decimal"
-                                   type="text">
-                        </label>
-                    }
-                </fieldset>
+                @for (field of poseFields(); track field) {
+                    <fieldset class="vector">
+                        <legend>{{ field === 'position' ? 'Position' : 'Direction' }}</legend>
+                        @for (axis of axes; track axis) {
+                            <label>{{ vectorNames[axis] }}
+                                <input #value (input)="updateVector(field, axis, value.value)" [maxLength]="maxNumberLength" [value]="light[field][axis]"
+                                       inputmode="decimal" type="text">
+                            </label>
+                        }
+                    </fieldset>
+                }
                 <fieldset class="vector">
                     <legend>Color (linear RGB)</legend>
                     @for (axis of axes; track axis) {
@@ -51,17 +54,31 @@
                            inputmode="decimal"
                            type="text">
                 </label>
-                @if (light.kind === 'point') {
+                @if (light.kind !== 'directional') {
                     <label>Range
                         <input #range (input)="updateScalar('range', range.value)" [maxLength]="maxNumberLength" [value]="light.range"
                                inputmode="decimal" type="text">
                     </label>
                 }
+                @if (light.kind === 'spot') {
+                    <fieldset class="vector">
+                        <legend>Spotlight cone</legend>
+                        <label>Inner half-angle (degrees)
+                            <input #inner (input)="updateSpot('innerDegrees', inner.value)" [maxLength]="maxNumberLength"
+                                   [value]="light.spot.innerDegrees" inputmode="decimal" type="text"/>
+                        </label>
+                        <label>Outer half-angle (degrees)
+                            <input #outer (input)="updateSpot('outerDegrees', outer.value)" [maxLength]="maxNumberLength"
+                                   [value]="light.spot.outerDegrees" inputmode="decimal" type="text"/>
+                        </label>
+                    </fieldset>
+                }
             }
         </fieldset>
         @if (changed() && !canApply()) {
             <p role="status">Enter a name and valid numeric values before applying. Direction and range must be
-                nonzero.</p>
+                nonzero for lights that use them. A Spot cone needs an outer half-angle between 0 and 90 degrees,
+                and an inner half-angle between zero and the outer half-angle.</p>
         }
         @if (error(); as message) {
             <p role="alert">{{ message }}</p>

@@ -3,6 +3,8 @@ use super::*;
 pub(crate) fn is_transform_only_anchor(entity: &EntityData) -> bool {
 	!entity.has_mesh_component()
 		&& entity.collider.is_none()
+		&& entity.terrain_tile.is_none()
+		&& entity.water_surface.is_none()
 		&& entity.native_behaviors.is_empty()
 		&& entity.scripts.is_empty()
 		&& entity.character_controller.is_none()

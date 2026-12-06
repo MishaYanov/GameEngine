@@ -15,14 +15,14 @@ impl LightData {
 		{
 			return Err("Light position and direction must be finite".into());
 		}
-		let rotation = if self.kind == LightKind::Directional {
+		let rotation = if self.kind != LightKind::Point {
 			let direction = Vec3::from_array(self.direction);
 			if direction.length_squared() < 1.0e-12 {
-				return Err("Directional lights require a nonzero direction".into());
+				return Err("Directional and Spot lights require a nonzero direction".into());
 			}
 			let direction = direction
 				.try_normalize()
-				.ok_or("Directional lights require a finite direction length")?;
+				.ok_or("Directional and Spot lights require a finite direction length")?;
 			let (x, y, z) = Quat::from_rotation_arc(Vec3::NEG_Z, direction).to_euler(EulerRot::XYZ);
 			[x, y, z]
 		} else {

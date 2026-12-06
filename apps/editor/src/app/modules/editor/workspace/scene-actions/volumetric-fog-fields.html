@@ -1,0 +1,13 @@
+@let fog = fields();
+<editor-linear-color-field label="Tint" [fields]="fog.tint"/>
+<div class="fog-fields">
+    @for (number of numbers; track number.field) {
+        <label>{{ number.label }} <input inputmode="decimal" [formField]="fog[number.field]"/></label>
+    }
+    <label>Volumetric quality
+        <select [formField]="fog.quality">
+            <option value="low">Low (16 steps)</option>
+            <option value="high">High (32 steps)</option>
+        </select>
+    </label>
+</div>

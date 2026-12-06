@@ -99,9 +99,10 @@ removed object, use **Use Source** to keep that updated branch.
    folder from its Hierarchy **Create** menu. The Editor selects the new object.
 2. Use the selected object's **Transform** to place a Point Light or aim a Directional Light. A Point Light
    follows the object's world position. A Directional Light shines along the object's local negative Z axis
-   after applying its parent transforms.
+   after applying its parent transforms. **Objects → Spot Light** creates a cone aimed along the same axis.
 3. In **Inspector → Light → Edit**, set the type, linear RGB color and intensity. **Range (metres)** controls
-   a Point Light's reach. You can also attach **Light** to an existing object through **Add Component**.
+   a Point or Spot Light's reach. A Spot Light's **Inner half-angle (degrees)** and **Outer half-angle (degrees)**
+   set the cone and its falloff. You can also attach **Light** to an existing object through **Add Component**.
    Choose **Apply Component** and **Save All**.
 
 Light settings are saved with the object. This example is a Point Light component that fits inside a scene

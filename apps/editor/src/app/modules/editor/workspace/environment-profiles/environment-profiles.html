@@ -1,0 +1,102 @@
+<details>
+    <summary>Environment Profiles</summary>
+    <fieldset [disabled]="!available()">
+        <legend>Environment profile</legend>
+        <div class="actions">
+            <label>Profile
+                <select #profile [value]="saved()?.id ?? ''" [disabled]="changed()" (change)="chooseProfile(profile.value)">
+                    @if (!saved()) { <option value="" [selected]="true">New profile</option> }
+                    @for (item of profiles(); track item.id) {
+                        <option [value]="item.id" [selected]="item.id === saved()?.id">{{ item.id }}</option>
+                    }
+                </select>
+            </label>
+            @if (saved()) {
+                <button type="button" [disabled]="changed() || reachedProfileLimit()" (click)="addProfile()">New Environment Profile</button>
+                <button type="button" [disabled]="removing()" (click)="removing.set(true)">Remove Environment Profile</button>
+            }
+        </div>
+        @if (removing()) {
+            <p>Apply to remove {{ saved()?.id }} from its member scenes.</p>
+        } @else {
+            <div class="fields">
+                <label>Profile ID <input [formField]="fields.id" [readOnly]="saved() !== null"/></label>
+                <label>Cycle duration (ticks) <input inputmode="numeric" [formField]="fields.duration"/></label>
+                <label>Starting phase (ticks) <input inputmode="numeric" [formField]="fields.phase"/></label>
+            </div>
+            <details open>
+                <summary>Member scenes</summary>
+                <editor-search-picker label="Add member scene" placeholder="Find an unassigned scene…"
+                    [options]="addMemberOptions()" [disabled]="!available()" (picked)="addMember($event)"/>
+                @for (row of memberRows(); track row.member.scene_id) {
+                    @let scene = row.member.scene_id;
+                    <fieldset>
+                        <legend>{{ scene }}</legend>
+                        @if (scene === liveScene()) {
+                            <editor-search-picker label="Directional sun" placeholder="Find a directional light…"
+                                [options]="suns()" [value]="row.member.sun ?? null" [disabled]="!available()"
+                                [clearable]="true" (picked)="bind(scene, 'sun', $event)"/>
+                            <editor-search-picker label="Precipitation emitter" placeholder="Find a particle emitter…"
+                                [options]="emitters()" [value]="row.member.precipitation ?? null" [disabled]="!available()"
+                                [clearable]="true" (picked)="bind(scene, 'precipitation', $event)"/>
+                        } @else {
+                            <p>Open {{ scene }} to edit its sun and precipitation bindings.</p>
+                            @if (row.member.sun) { <small>Sun {{ row.member.sun }}</small> }
+                            @if (row.member.precipitation) { <small>Emitter {{ row.member.precipitation }}</small> }
+                        }
+                        @for (slot of slots(); track slot) {
+                            <editor-search-picker [label]="'Sequence for cue ' + slot" placeholder="Find a sequence instance…"
+                                [options]="row.sequences" [value]="row.member.cue_bindings?.[slot] ?? null" [disabled]="!available()"
+                                [clearable]="true" (picked)="bindCue(scene, slot, $event)"/>
+                        }
+                        <button type="button" [attr.aria-label]="'Remove member ' + scene" (click)="removeMember(scene)">Remove Member</button>
+                    </fieldset>
+                }
+            </details>
+            <details open>
+                <summary>Keyframes</summary>
+                <div class="actions">
+                    <label>Keyframe
+                        <select #keyframe (change)="keyIndex.set(keyframe.selectedIndex)">
+                            @for (frame of keyframes(); track $index) {
+                                <option [selected]="$index === keyIndex()">Keyframe {{ $index + 1 }} · Tick {{ frame.tick }}</option>
+                            }
+                        </select>
+                    </label>
+                    <button type="button" [disabled]="nextKey() === null" (click)="addKey()">Add Keyframe</button>
+                    <button type="button" [disabled]="keyframes().length <= 1" (click)="removeKey()">Remove Keyframe</button>
+                </div>
+                @if (fields.keyframes[keyIndex()]; as key) {
+                    <div class="fields">
+                        <label>Keyframe tick <input inputmode="numeric" [formField]="key.tick"/></label>
+                        <label>Cue slot ID (optional) <input [formField]="key.cueSlot"/></label>
+                    </div>
+                    @for (vector of vectors; track vector.key) {
+                        <fieldset>
+                            <legend>{{ vector.label }}{{ vector.color ? ' (linear RGB)' : '' }}</legend>
+                            <div class="coordinates">
+                                @for (axis of axes; track axis.key) {
+                                    @let label = vector.color ? axis.channel : axis.label;
+                                    <label>{{ label }} <input inputmode="decimal" [formField]="key.vectors[vector.key][axis.key]"
+                                        [attr.aria-label]="vector.label + ' ' + label"/></label>
+                                }
+                            </div>
+                        </fieldset>
+                    }
+                    <div class="fields">
+                        @for (scalar of scalars; track scalar.key) {
+                            <label>{{ scalar.label }} <input inputmode="decimal" [formField]="key.scalars[scalar.key]"/></label>
+                        }
+                    </div>
+                }
+            </details>
+        }
+        @if (candidate().error; as message) { <small role="status">{{ message }}</small> }
+        <div class="actions">
+            <button type="button" [disabled]="!canApply()" (click)="apply()">Apply Environment Profile</button>
+            <button type="button" [disabled]="!changed()" (click)="discard()">Discard Profile Draft</button>
+        </div>
+    </fieldset>
+    @if (status(); as message) { <p role="status">{{ message }}</p> }
+    @if (error(); as message) { <p role="alert">{{ message }}</p> }
+</details>

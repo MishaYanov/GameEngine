@@ -21,17 +21,22 @@ use super::{
 const MAX_SCENE_REPORT_BYTES: usize = 16 * 1024;
 pub(super) const OMISSION_NOTICE: &str = "\nFurther scene diagnostics omitted.";
 
+/// Validate mesh rendering settings using the same catalog path as export.
+pub fn validate_mesh_visibility(asset_root: &Path, project: &ProjectData) -> Result<(), String> {
+	project.visibility.validate()?;
+	if project.visibility.is_empty() {
+		return Ok(());
+	}
+	dependencies::validate_mesh_visibility(project, &canonical_asset_root(asset_root)?)
+}
+
 pub fn prepare_project(
 	project: &ProjectData,
 	asset_root: &Path,
 ) -> Result<PreparedProject, String> {
 	project.validate()?;
 	crate::project_gameplay::resolve(project)?;
-	let metadata = fs::symlink_metadata(asset_root).map_err(|e| e.to_string())?;
-	if metadata.file_type().is_symlink() || !metadata.is_dir() {
-		return Err("Asset root must be a directory without symbolic links".into());
-	}
-	let asset_root = asset_root.canonicalize().map_err(|e| e.to_string())?;
+	let asset_root = canonical_asset_root(asset_root)?;
 	let dependencies::DependencySnapshot {
 		files,
 		source_files,
@@ -53,6 +58,14 @@ pub fn prepare_project(
 		catalog_source,
 		catalog_output,
 	})
+}
+
+fn canonical_asset_root(asset_root: &Path) -> Result<PathBuf, String> {
+	let metadata = fs::symlink_metadata(asset_root).map_err(|error| error.to_string())?;
+	if metadata.file_type().is_symlink() || !metadata.is_dir() {
+		return Err("Asset root must be a directory without symbolic links".into());
+	}
+	asset_root.canonicalize().map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -177,11 +190,15 @@ fn validate_catalog_snapshot(
 						})?;
 					}
 				}
-				let mut game = GameSession::with_factory_for_scene(
+				let terrain_root = root.to_path_buf();
+				let mut game = GameSession::with_factory_for_scene_and_terrain(
 					Arc::clone(&project),
 					entry.id().clone(),
 					Arc::new(scene),
 					Arc::clone(&factory),
+					Some(Arc::new(move |_, scene| {
+						bridge::terrain_asset::prepare_colliders(&terrain_root, scene)
+					})),
 				)
 				.map_err(|cause| scene_error(entry, cause))?;
 				let animator_root = root.to_path_buf();

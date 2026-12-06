@@ -6,6 +6,15 @@ const descriptor = (kind: ComponentTypeDescriptor['kind'], max = 1): ComponentTy
     ({kind, type_id: 'engine.' + kind, label: kind, description: 'Test type', max_per_object: max});
 
 describe('Add Component catalog', () => {
+    it('reserves Terrain Tile attachment for terrain authoring', () => {
+        const types = [descriptor('terrain_tile'), descriptor('collider')];
+        const tile: ComponentRecord = {id: 'tile', schema_version: 1, enabled: true, data: {kind: 'terrain_tile', settings: {
+            asset_id: '11111111-1111-4111-8111-111111111111', max_walkable_slope_degrees: 38,
+        }}};
+        expect(addComponentCatalog(types, [], () => false).map(choice => choice.id)).toEqual(['collider']);
+        expect(addComponentCatalog(types, [tile], () => false, [{id: 'animator'}])).toEqual([]);
+    });
+
     it('includes inspector adapters and explains why an action is unavailable', () => {
         const collider: ComponentRecord = {id: 'box', schema_version: 1, enabled: true,
             data: {kind: 'collider', collider: {

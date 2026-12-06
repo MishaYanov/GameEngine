@@ -7,9 +7,15 @@ fn viewport_navigation_preserves_older_preferences_and_bounds_speed() {
 	let mut old = serde_json::to_value(ViewportSettingsDto::default()).unwrap();
 	let settings = old.as_object_mut().unwrap();
 	settings.remove("fly_speed");
+	settings.remove("slope_limit_degrees");
 	settings.remove("hide_overlays");
 	let restored: ViewportSettingsDto = serde_json::from_value(old).unwrap();
 	assert_eq!(restored.fly_speed, 1.0);
+	assert_eq!(restored.slope_limit_degrees, 45);
+	for degrees in [0, 45, 89] {
+		ViewportActionDto::SetSlopeLimit { degrees }.validate().unwrap();
+	}
+	assert!(ViewportActionDto::SetSlopeLimit { degrees: 90 }.validate().is_err());
 	assert!(!restored.hide_overlays);
 	for multiplier in [0.1, 1.0, 16.0] {
 		ViewportActionDto::SetFlySpeed { multiplier }.validate().unwrap();
@@ -212,6 +218,13 @@ fn scene_display_contract_defaults_legacy_settings_and_validates_actions() {
 	let settings: ViewportSettingsDto = serde_json::from_value(legacy).unwrap();
 	assert_eq!(settings.shading, ViewportShading::Lit);
 	assert!(!settings.show_vertices);
+	assert!(!settings.acoustics_bypass);
+	assert!(
+		serde_json::to_value(&settings)
+			.unwrap()
+			.get("acoustics_bypass")
+			.is_none()
+	);
 
 	for shading in ["lit", "unlit", "wireframe"] {
 		let wire = json!({"type": "set_shading", "shading": shading});
@@ -230,4 +243,31 @@ fn scene_display_contract_defaults_legacy_settings_and_validates_actions() {
 	] {
 		assert!(serde_json::from_value::<ViewportActionDto>(invalid).is_err());
 	}
+}
+
+#[test]
+fn acoustic_comparison_requires_a_typed_scoped_play_action() {
+	use bridge::viewport::{ViewportActionDto, ViewportSettingsDto};
+
+	let settings = ViewportSettingsDto {
+		acoustics_bypass: true,
+		..ViewportSettingsDto::default()
+	};
+	assert_eq!(
+		serde_json::to_value(&settings).unwrap()["acoustics_bypass"],
+		true
+	);
+	let action = json!({"type": "set_acoustics_bypass", "enabled": true, "run_id": "active-run"});
+	let decoded = serde_json::from_value::<ViewportActionDto>(action.clone()).unwrap();
+	assert!(decoded.validate().is_ok());
+	assert_eq!(serde_json::to_value(decoded).unwrap(), action);
+	let missing_scope = json!({"type": "set_acoustics_bypass", "enabled": true});
+	assert!(serde_json::from_value::<ViewportActionDto>(missing_scope).is_err());
+	let invalid = json!({"type": "set_acoustics_bypass", "enabled": false, "run_id": ""});
+	assert!(
+		serde_json::from_value::<ViewportActionDto>(invalid)
+			.unwrap()
+			.validate()
+			.is_err()
+	);
 }

@@ -98,6 +98,33 @@ describe('WorldMap', () => {
         expect(retry).toHaveBeenCalledExactlyOnceWith({run_id: 'play-current', scene_id: 'cell-f03'});
     });
 
+    it('shows native CPU/GPU residency and automatic reevaluation for a cell blocked by a budget', async () => {
+        const retry = vi.fn();
+        fixture.componentInstance.retryRegionRequested.subscribe(retry);
+        fixture.componentRef.setInput('playing', true);
+        fixture.componentRef.setInput('streamAssetBytes', 1_048_576);
+        fixture.componentRef.setInput('streaming', {
+            run_id: 'play-current', waiting_at: 'cell-f03', events: [
+                {scene_id: 'cell-e03', phase: 'failed', elapsed_ms: 14, error: 'Missing cell scene'},
+            ],
+            residency_usage: {resident_cells: 2, retained_cpu_bytes: 8192, live_gpu_bytes: 2_097_152},
+            baseline_budget: {kind: 'cpu_bytes', required: 8192, limit: 4096},
+            budget_block: {scene_id: 'cell-f03', budget: {kind: 'gpu_bytes', required: 3_145_728, limit: 2_097_152}},
+        });
+        await fixture.whenStable();
+        expect(root.textContent).toContain('2 loaded');
+        expect(root.textContent).toContain('8,192 bytes retained CPU source');
+        expect(root.textContent).toContain('2.00 MiB logical GPU assets');
+        expect(root.textContent).toContain('Persistent world exceeds its Retained CPU source budget');
+        expect(root.textContent).not.toContain('1.0 MiB scene assets');
+        expect(root.textContent).toContain('Logical GPU assets budget');
+        expect(root.textContent).toContain('needs 3.00 MiB · limit 2.00 MiB');
+        expect(root.textContent).toContain('checks again as residency changes');
+        expect(button('Retry cell-f03')).toBeUndefined();
+        button('Retry cell-e03').click();
+        expect(retry).toHaveBeenCalledExactlyOnceWith({run_id: 'play-current', scene_id: 'cell-e03'});
+    });
+
     it('adds world coordinates from map clicks and expires the trail review on revision change', async () => {
         const points = [[-1250, 0, -1250], [-750, 0, -1250]];
         previewTrail.mockResolvedValue({preview: {points, length_metres: 500, foliage_in_clearance: 3}});

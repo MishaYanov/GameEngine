@@ -7,6 +7,7 @@ fn selection_operations_preserve_hierarchy_error_order_before_mutation_or_noop()
 	let original = SceneData {
 		schema_version: crate::scene_data::CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: Default::default(),
@@ -22,6 +23,7 @@ fn selection_operations_preserve_hierarchy_error_order_before_mutation_or_noop()
 			yaw: camera.yaw,
 			pitch: camera.pitch,
 			vertical_fov: camera.vertical_fov,
+			projection: camera.projection,
 			near_plane: camera.near,
 			far_plane: camera.far,
 		},

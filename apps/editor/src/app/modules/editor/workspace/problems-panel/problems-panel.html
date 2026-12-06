@@ -1,7 +1,34 @@
 <editor-dialog (closed)="closed()" [(open)]="open" [config]="config" [renderFields]="false"
                icon="script" preferenceKey="editor.problems" title="Problems">
-    @if (problems().length) {
-        <p role="status">{{ problems().length }} {{ problems().length === 1 ? 'problem' : 'problems' }}</p>
+    <div class="scan">
+        <button type="button" [disabled]="!canScan()" (click)="scan()">{{ busy() ? 'Scanning…' : 'Scan scene' }}</button>
+        <p>Review loaded visible meshes for gaps and overlapping bounds. Check authored objects for missing
+            individual colliders, unavailable catalogued textures and invalid weathering masks. These findings need visual review.</p>
+    </div>
+    @if (failure()) { <p role="alert">{{ failure() }}</p> }
+    @if (stale()) { <p role="status">Scene or visibility changed. Scan again to refresh geometry findings.</p> }
+    @if (report(); as scan) {
+        <p role="status">Checked {{ scan.meshes }} loaded meshes. {{ scan.findings.length }} items to review.
+            Select a result to frame the object.</p>
+        @if (scan.limited) {
+            <p>Partial results. The scan reached a geometry budget or the 500 result limit per group.
+                Isolate a smaller area to narrow geometry checks.</p>
+        }
+    }
+    @if (report() || problems().length) {
+        <div class="filters">
+            <select #type aria-label="Problem group" [value]="filter()" (change)="filter.set(type.value); page.set(0)">
+                <option value="">All groups</option>
+                @for (entry of counts(); track entry[0]) { <option [value]="entry[0]">{{ entry[0] }} ({{ entry[1] }})</option> }
+            </select>
+            <input #search type="search" aria-label="Filter problems" placeholder="Filter results…" [value]="query()"
+                   (input)="query.set(search.value); page.set(0)"/>
+        </div>
+        <div class="pages">
+            <span role="status">{{ filtered().length }} results · Page {{ current() + 1 }} of {{ pageCount() }}</span>
+            <button type="button" [disabled]="!current()" (click)="page.set(current() - 1)">Previous</button>
+            <button type="button" [disabled]="current() + 1 >= pageCount()" (click)="page.set(current() + 1)">Next</button>
+        </div>
         @for (group of groups(); track group[0]) {
             <section>
                 <h3>{{ group[0] }}</h3>

@@ -9,6 +9,7 @@ export type EditorThemeId = typeof EDITOR_THEMES[number]['id'];
 
 export const EDITOR_DENSITIES = [
     {id: 'compact', label: 'Compact'},
+    {id: 'standard', label: 'Standard'},
     {id: 'comfortable', label: 'Comfortable'},
 ] as const;
 

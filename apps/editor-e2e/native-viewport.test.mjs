@@ -206,6 +206,42 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
     }, null, 2));
 }));
 
+test('Scene diagnostics find a suspended mesh and cycle surface views without editing the scene', {
+    skip: !desktop, timeout: 100_000,
+}, () => withEditor('scene-diagnostics', async ({view}) => {
+    const {rear} = await createCubeFixture(view);
+    await setTransform(view, rear, [0, 3, 0.60], [1, 1, 1]);
+    await editScene(view, {type: 'select', keys: []});
+    const before = await view.invoke('editor_snapshot');
+    const state = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_editor_state")';
+    const status = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_status")';
+    await view.waitFor(status + '.then(s => s.visible && s.draw_calls >= 2 && s.scene_load?.stage === "presented")',
+        'both diagnostic fixture meshes');
+    for (const shading of ['normals', 'slope', 'lighting', 'complexity', 'overdraw', 'lit']) {
+        await viewportAction(view, {type: 'set_shading', shading});
+        await view.waitFor(state + '.then(s => s.settings.shading === "' + shading + '" && !s.error)',
+            shading + ' inspection');
+        if (shading === 'slope') {
+            await viewportAction(view, {type: 'set_slope_limit', degrees: 36});
+            await view.waitFor(state + '.then(s => s.settings.slope_limit_degrees === 36)', 'custom slope limit');
+        }
+        await view.waitFor(status + '.then(s => s.visible && s.draw_calls > 0)', 'rendering ' + shading);
+    }
+    await view.click('button[aria-label="Problems"]');
+    await view.click('editor-problems-panel button', {label: 'Scan scene'});
+    await view.waitFor('document.querySelector("editor-problems-panel")?.innerText.includes("Possible floating")',
+        'gap below the rear cube');
+    const after = await view.invoke('editor_snapshot');
+    assert.equal(after.scene_revision, before.scene_revision);
+    assert.deepEqual(after.document, before.document);
+    await view.fill('input[aria-label="Filter problems"]', 'Sampled gap');
+    await view.waitFor('document.querySelectorAll("editor-problems-panel li button").length === 1',
+        'filtered geometry finding');
+    await view.click('editor-problems-panel li button');
+    await view.waitFor(snapshotCall + '.then(s => s.selection[0] === ' + JSON.stringify(rear) + ')',
+        'selected diagnostic result');
+}));
+
 test('Hierarchy mesh controls hide geometry and let native picks pass through locked meshes', {
     skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
     timeout: 90_000,
@@ -262,6 +298,64 @@ test('Hierarchy mesh controls hide geometry and let native picks pass through lo
     await view.click('editor-isolation-status button[aria-label="Exit isolation"]');
     await view.waitFor(status + '.then(s => s.instances === ' + shown.instances + ')', 'restored Scene visibility');
     await pick(front);
+}, {openSample: false}));
+
+test('Native Scene ruler measures a vertical face without altering the document', {
+    skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
+    timeout: 80_000,
+}, () => withEditor('native-scene-ruler', async ({view, root, pid}) => {
+    await view.resize(1200, 820);
+    await view.fill('#project-name', 'Native Ruler QA');
+    await view.fill('#destination', root);
+    await view.click('app-project-setup button[type=submit]');
+    await view.waitFor(snapshotCall + '.then(s => s.project.name === "Native Ruler QA")', 'a stock project');
+    const {front} = await createCubeFixture(view);
+    await editScene(view, {type: 'select', keys: [front]});
+    await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status")' +
+        '.then(s => s.visible && !s.error && s.draw_calls >= 2 && s.scene_load?.stage === "presented")',
+        'both native fixture meshes');
+    await viewportAction(view, {type: 'frame_selection'});
+    await viewportAction(view, {type: 'orient', orientation: 'front'});
+    await viewportAction(view, {type: 'set_projection', projection: 'orthographic'});
+    await viewportAction(view, {type: 'set_plane', plane: 'xz'});
+    await viewportAction(view, {type: 'set_snap', enabled: true});
+    const before = await view.invoke('editor_snapshot');
+    await view.evaluate('(() => {' +
+        ' const bridge = window.__TAURI_INTERNALS__; window.rulerContextFixtures = [];' +
+        ' const handler = bridge.transformCallback(event => window.rulerContextFixtures.push(event.payload));' +
+        ' return bridge.invoke("plugin:event|listen", {event: "editor://viewport-context-menu", target: {kind: "Any"}, handler});' +
+        ' })()');
+    const native = await pointer(pid, 'info');
+    const y = Math.round(native.height / 2);
+    const click = fraction => pointer(pid, 'right-click', Math.round(native.width * fraction), y);
+    const status = '[role="status"][aria-label="Scene measurement"]';
+    const measurementText = 'document.querySelector(' + JSON.stringify(status) + ')?.textContent.trim()';
+    const hitAt = async (fraction, index) => {
+        await click(fraction);
+        const hit = await view.waitFor(`window.rulerContextFixtures[${index}]`, 'the native ruler hit');
+        assert.equal(hit.position, null, 'The perpendicular view ray has no XZ placement hit');
+        assert.equal(hit.play_position, undefined, 'A vertical face is not a walkable hit');
+        assert.ok(hit.measurement_position.every(Number.isFinite));
+        await waitForNativeMenu(pid, 1);
+        return hit;
+    };
+    await focusNativeEditor(pid);
+    const first = await hitAt(.46, 0);
+    await pointer(pid, 'menu-start-measurement');
+    await view.waitFor(measurementText, 'the first measurement point');
+    const second = await hitAt(.54, 1);
+    await pointer(pid, 'menu-measure-to-here');
+    const displayed = await view.waitFor(measurementText + '?.match(/^Distance (.+) scene units$/)?.[1]', 'the measured distance');
+    const distance = Math.hypot(...first.measurement_position.map((value, axis) => value - second.measurement_position[axis]));
+    assert.ok(distance > .02);
+    assert.ok(Math.abs(Number(displayed) - distance) < .011, `Expected ${distance} scene units, received ${displayed}`);
+    await hitAt(.52, 2);
+    await pointer(pid, 'menu-clear-measurement');
+    await view.waitFor('!document.querySelector(' + JSON.stringify(status) + ')', 'the cleared ruler');
+    const after = await view.invoke('editor_snapshot');
+    assert.equal(after.revision, before.revision);
+    assert.deepEqual(after.document, before.document);
+    await writeFile(join(root, 'native-scene-ruler.json'), JSON.stringify({first, second, distance, displayed}, null, 2));
 }, {openSample: false}));
 
 test('Escape dismisses the native Scene menu and returns keyboard focus to the viewport', {
@@ -519,6 +613,158 @@ test('Native Play renders normal UVs, mirrored tangents, and reflected instances
     });
 });
 
+
+test(
+    'Four views, locked Inspector, native history and performance share the active scene',
+    {
+        skip: !desktop,
+        timeout: 120_000,
+    },
+    () =>
+        withEditor(
+            'workbench-tools',
+            async ({view, root}) => {
+                await view.resize(1600, 960);
+                await view.fill('#project-name', 'Workspace Tools QA');
+                await view.fill('#destination', root);
+                await view.click('app-project-setup button[type=submit]');
+                await view.waitFor(
+                    snapshotCall + '.then(s => s.project.name === "Workspace Tools QA")',
+                    'a stock project',
+                );
+                const {front, rear} = await createCubeFixture(view);
+                await editScene(view, {type: 'select', keys: [front]});
+                const tool = async label => {
+                    if (!(await view.evaluate('!!document.querySelector("#editor-workspace-docks:popover-open")'))) {
+                        await view.click('.layout-trigger');
+                    }
+                    await view.click('#editor-workspace-docks button', {label});
+                };
+                await view.waitFor(
+                    'document.querySelector("inspector-panel")?.innerText.includes("Foreground Cube")',
+                    'foreground selection',
+                );
+                await tool('Lock Inspector');
+                await view.waitFor('!!document.querySelector("editor-locked-inspectors input")', 'locked transform');
+                await editScene(view, {type: 'select', keys: [rear]});
+                await view.waitFor(
+                    'document.querySelector("inspector-panel")?.innerText.includes("Rear Cube")',
+                    'rear selection',
+                );
+                const input = 'editor-locked-inspectors input[aria-label="Foreground Cube position X"]';
+                for (const value of ['2', '3']) {
+                    await view.fill(input, value);
+                    await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13, text: '\r'});
+                    await view.waitFor(
+                        snapshotCall +
+                            '.then(s => s.document.entities.find(e => e.key === ' +
+                            JSON.stringify(front) +
+                            ').transform.position[0] === ' +
+                            value +
+                            ')',
+                        'locked transform edit',
+                    );
+                }
+                assert.deepEqual((await view.invoke('editor_snapshot')).selection, [rear]);
+                await tool('History');
+                const current = 'editor-edit-history button[aria-current="step"]';
+                await view.waitFor("!!document.querySelector('" + current + "')", 'native history cursor');
+                const jump = async offset => {
+                    await view.evaluate(`(() => {
+            const rows = [...document.querySelectorAll('editor-edit-history li button')];
+            const cursor = rows.findIndex(row => row.hasAttribute('aria-current'));
+            rows[cursor + ${offset}].click();
+            return true;
+        })()`);
+                };
+                await jump(-2);
+                await view.waitFor(
+                    'document.querySelectorAll("editor-edit-history button.future:enabled").length === 2',
+                    'two redo entries',
+                );
+                assert.equal(
+                    (await view.invoke('editor_snapshot')).document.entities.find(e => e.key === front).transform
+                        .position[0],
+                    0,
+                );
+                await jump(2);
+                await view.waitFor(
+                    'document.querySelectorAll("editor-edit-history button.future").length === 0',
+                    'restored edits',
+                );
+                assert.equal(
+                    (await view.invoke('editor_snapshot')).document.entities.find(e => e.key === front).transform
+                        .position[0],
+                    3,
+                );
+                await tool('Performance');
+                await view.waitFor(
+                    'document.querySelector("editor-performance-panel")?.innerText.includes("MiB")',
+                    'live process memory',
+                );
+                await view.click('[aria-label="Close workspace tool"]');
+                await tool('Four views');
+                await view.waitFor(
+                    '[...document.querySelectorAll("editor-orthographic-tile img")].filter(img => img.naturalWidth > 0).length === 3',
+                    'three rendered orthographic views',
+                );
+                const framed = (await view.invoke('editor_snapshot')).selection[0];
+                assert.ok(framed);
+                await editScene(view, {type: 'select', keys: []});
+                await view.waitFor(
+                    '!document.querySelector("editor-orthographic-tile [role=status]") && ' +
+                        '!document.querySelector("inspector-panel .object-identity h3")',
+                    'cleared selection',
+                );
+                await view.click('editor-orthographic-tile [role=group]');
+                await view.waitFor(
+                    snapshotCall + '.then(s => s.selection[0] === ' + JSON.stringify(framed) + ')',
+                    'mesh picked through the top projection',
+                );
+                // Align the cubes along the front view. Both the image and the pick ray
+                // must reach the selected rear cube when the foreground is cut away.
+                await setTransform(view, rear, [3, 0, -3], [1, 1, 1]);
+                await editScene(view, {type: 'select', keys: [rear]});
+                const {workspace_generation: generation, revision} = await view.invoke('editor_authoring_scope');
+                const project = (cutaway, pick) =>
+                    view.invoke('editor_orthographic_view', {
+                        request: {
+                            generation,
+                            revision,
+                            axis: 'front',
+                            width: 80,
+                            height: 80,
+                            frame: null,
+                            fit_selection: true,
+                            cutaway,
+                            pick,
+                        },
+                    });
+                assert.equal((await project(true, [0.5, 0.5])).selected, rear);
+                assert.equal((await project(false, [0.5, 0.5])).selected, front);
+                assert.notEqual((await project(true, null)).image, (await project(false, null)).image);
+                await view.click('button[aria-label="Cutaway front"]');
+                await view.waitFor(
+                    'document.querySelector(\'button[aria-label="Cutaway front"]\')?.ariaPressed === "false"',
+                    'full depth restored in front view',
+                );
+                await view.click('editor-orthographic-tile button', {label: 'Single'});
+                await view.waitFor('!document.querySelector("editor-orthographic-tile")', 'single view restored');
+                await tool('Level design');
+                await view.waitFor(
+                    'document.querySelector(\'[aria-label="Pin Assets"]\')?.ariaPressed === "true"',
+                    'level design asset shelf',
+                );
+                await tool('Lighting');
+                await view.waitFor('!!document.querySelector(".lighting-strip")', 'lighting controls');
+                await tool('Animation');
+                await view.waitFor('!!document.querySelector("editor-animation-workspace")', 'animation workspace');
+                await tool('Build');
+                await view.waitFor('!document.querySelector("editor-animation-workspace")', 'returned to Scene');
+            },
+            {openSample: false},
+        ),
+);
 
 async function createCubeFixture(view) {
     const path = 'scenes/viewport-occlusion.json';

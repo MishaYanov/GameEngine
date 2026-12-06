@@ -30,6 +30,18 @@ impl RuntimeWorld {
 		if self.parents[child] == new_parent {
 			return Ok(None);
 		}
+		if self.document.entities[child].terrain_tile.is_some()
+			|| new_parent
+				.is_some_and(|index| self.document.entities[index].terrain_tile.is_some())
+		{
+			return Err("Terrain tiles cannot participate in runtime reparenting".into());
+		}
+		if self.document.entities[child].water_surface.is_some()
+			|| new_parent
+				.is_some_and(|index| self.document.entities[index].water_surface.is_some())
+		{
+			return Err("Water surfaces cannot participate in runtime reparenting".into());
+		}
 		if !self.document.entities[child].active
 			|| new_parent.is_some_and(|index| !self.document.entities[index].active)
 		{
@@ -63,7 +75,7 @@ impl RuntimeWorld {
 		&self,
 		document: Arc<SceneData>,
 	) -> Result<Self, String> {
-		let mut next = Self::new(document)?;
+		let mut next = Self::with_prepared_terrain(document, self.terrain_colliders.clone())?;
 		next.instance_token = self.instance_token.clone();
 		next.matrix_updates = self.matrix_updates.saturating_add(next.matrix_updates);
 		Ok(next)

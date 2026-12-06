@@ -24,6 +24,31 @@ pub struct LightSettings {
 	pub color: [f32; 3],
 	pub intensity: f32,
 	pub range: f32,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub spot: Option<SpotCone>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpotCone {
+	pub inner_degrees: f32,
+	pub outer_degrees: f32,
+}
+
+impl Default for SpotCone {
+	fn default() -> Self {
+		Self { inner_degrees: 20.0, outer_degrees: 35.0 }
+	}
+}
+
+impl SpotCone {
+	fn validate(self) -> Result<(), String> {
+		if self.outer_degrees > 0.0 && self.outer_degrees < 90.0
+			&& (0.0..=self.outer_degrees).contains(&self.inner_degrees) {
+			return Ok(());
+		}
+		Err("Spot requires finite half-angles with 0 ≤ inner ≤ outer < 90 degrees and positive outer angle".into())
+	}
 }
 
 impl LightSettings {
@@ -34,6 +59,11 @@ impl LightSettings {
 			|| self.range <= 0.0
 		{
 			return Err("Light requires a linear RGB color, intensity from 0 to 1000000, and positive range".into());
+		}
+		match (self.kind, self.spot) {
+			(LightKind::Spot, Some(cone)) => cone.validate()?,
+			(LightKind::Directional | LightKind::Point, None) => (),
+			_ => return Err("Only a Spot light uses a cone, and it requires one".into()),
 		}
 		Ok(())
 	}
@@ -56,6 +86,7 @@ impl LightSettings {
 			color: self.color,
 			intensity: self.intensity,
 			range: self.range,
+			spot: self.spot,
 		}
 	}
 }
@@ -67,6 +98,7 @@ impl From<&LightData> for LightSettings {
 			color: light.color,
 			intensity: light.intensity,
 			range: light.range,
+			spot: light.spot,
 		}
 	}
 }

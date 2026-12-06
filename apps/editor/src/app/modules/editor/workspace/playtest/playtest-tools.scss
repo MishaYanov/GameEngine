@@ -1,0 +1,12 @@
+:host {display: block; min-width: 0}
+:host(:empty) {display: none}
+details {padding: var(--space-1) var(--space-2)}
+summary {cursor: var(--cursor-action); width: fit-content}
+.summary-state {color: var(--color-text-secondary)}
+.playtest-panel {display: grid; gap: var(--space-2); max-block-size: min(45vh, 24rem); overflow: auto; padding-block: var(--space-2)}
+.actions {display: flex; flex-wrap: wrap; gap: var(--space-2)}
+.comparison {display: grid; gap: var(--space-2)}
+.comparison-routes {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: var(--space-3)}
+h3, p {margin: 0}
+h3 {font-size: var(--font-size-sm)}
+.error {color: var(--color-danger)}

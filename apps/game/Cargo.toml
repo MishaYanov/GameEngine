@@ -5,10 +5,11 @@ edition = "2024"
 
 [features]
 default = []
-native-examples = ["dep:native-game-examples"]
+native-examples = ["dep:native-game-examples", "compiler/native-examples"]
 
 [dependencies]
 bridge = { path = "../../crates/bridge" }
+compiler = { path = "../../compiler" }
 engine-gameplay-catalog = { package = "gameplay-catalog", path = "../../crates/gameplay-catalog" }
 native-game-examples = { path = "../../examples/native-game-examples", features = ["presentation"], optional = true }
 engine-logger = { path = "../../crates/logger" }

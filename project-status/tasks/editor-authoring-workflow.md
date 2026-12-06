@@ -1,5 +1,52 @@
 # Editor authoring workflow
 
+## December 6, 2026 · Angular authoring tools
+
+The next editor pass is local on `main` over `50fca83`. The working tree also contains
+independent world, renderer and playtest work. Keep those changes when integrating. The Windows
+build uses a fixed copy of the combined sources and a separate D drive cache because the other
+build was changing shared Rust artifacts. Later unrelated world changes require their own rebuild.
+No developer documentation or authored castle data was changed.
+
+- **Find and organize.** Ctrl+Shift+P searches commands, objects, assets, settings and saved views.
+  Scene camera bookmarks restore a native camera pose. The Hierarchy supports selection groups
+  and filters such as `asset:stairs missing:collider`.
+- **Workspaces.** Layout exposes Level design, Lighting, Animation, History, Performance,
+  Lock Inspector and Four views. Locked cards follow their objects independently and edit local
+  transforms. Select the object for full component editing. History follows the native session
+  undo cursor and checks revisions between steps. Performance samples the visible viewport
+  and native process memory once per second, retaining up to 60 samples while open.
+- **Four views.** The main Scene remains editable. Top, front and right are bounded CPU
+  projections of native picking meshes. Drag to pan, scroll to zoom and click to select.
+  Frame enables Cut, which clips foreground geometry at the selection in that pane and starts
+  picking from the same plane. All restores full depth. Large scenes can fall back to labeled
+  bounds. The cutaway was added after the mountain hid the keep in two of the first captures.
+- **Visual checks.** Problems offers an explicit scene scan. Support gaps, large overlaps
+  and missing individual colliders are review hints. A shared collider or intentional overlap
+  can be valid. Groups cap at 500. Scene surface modes include slope, normals, diffuse lighting,
+  triangles per mesh part and additive mesh overdraw. Overdraw excludes water, wet overlays and UI.
+- **Presentation.** Standard density, tool hints, grouped controls and an Import menu accompany
+  rotatable saved model previews, a base-color material sphere and pausable particle previews.
+  Particle previews approximate motion without scene collision. Expand the preview for more space.
+
+The installed engine-only package remains at `D:/Builds/Game Engine/Editor`. Its editor SHA-256 is
+`504D573E7FC92F5AC8539BF82CC33C244127D9224841E768034DF4FC8F8B740B`. The Player SHA-256 is
+`62BC432F1CD791EECD3BE5C2FF37A1F7457F0C7BFBDA0F9584A54B9C90119763`. The Player startup
+smoke test presented Alderbrook successfully. The installed editor opened 15,142 objects,
+scanned 12,674 loaded meshes and showed the keep through foreground terrain in all three
+projections. The scene file hash stayed unchanged. See `target/editor-design-review/next-*.png`.
+
+The production build and 1,061 Angular tests passed. Native checks passed 209 host tests,
+17 bridge contracts, three core editor tests and the renderer overdraw check. One opt-in
+host export test was ignored. Fourteen packaged desktop cases passed, including expansion
+and Escape in Assets, history jumps, independent transform editing, layout persistence,
+native picking, cutaway picking, search and camera recall. The Cinder Oath transition case
+requires the optional native example module and failed on the engine-only build. A separate
+stock First Playable test verified that simulation ticks advance with Layout open. The original
+transition passed on a temporary build with the module enabled. All 14 installed files matched
+the stock release. Temporary packages, private caches, test profiles and rollback files were
+removed after verification. Logs remain under `target/next`. No changes were staged or committed.
+
 ## December 5, 2026 · Angular desktop workspace
 
 Both editor milestones are complete locally on `main`, based on `4c87fa9`. The goal was to keep

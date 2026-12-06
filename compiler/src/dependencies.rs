@@ -2,6 +2,7 @@
 use super::preflight::{append_scene_error, ordered_scenes, scene_error};
 use super::{
 	Arc, Digest, PackageAsset, Path, PathBuf, ProjectData, Read, Sha256, checked_asset_path, fs, io,
+	declared_recipe_path,
 };
 use engine_core::{
 	animation::{AnimationAsset, AnimationSourceRef},
@@ -15,6 +16,7 @@ mod catalog;
 mod model;
 mod pins;
 mod prefab;
+mod visibility;
 
 pub mod verification;
 
@@ -38,8 +40,11 @@ struct Closure<'a> {
 	files: BTreeMap<PathBuf, PackageAsset>,
 	ids: HashSet<AssetId>,
 	models: HashMap<PathBuf, usize>,
+	pbr_meshes: HashSet<(PathBuf, usize, bool)>,
+	pbr_images: HashSet<(PathBuf, usize)>,
 	animations: HashMap<AssetId, Arc<engine_core::animation::AnimationAsset>>,
-	particle_sprites: HashSet<AssetId>,
+	verified_png_textures: HashSet<AssetId>,
+	biome_rule_requirements: HashMap<AssetId, (AssetId, bool)>,
 	animation_bytes: usize,
 	prefabs: HashSet<PathBuf>,
 	prefab_stack: HashSet<PathBuf>,
@@ -72,8 +77,11 @@ impl<'a> Closure<'a> {
 			files: BTreeMap::new(),
 			ids: HashSet::new(),
 			models: HashMap::new(),
+			pbr_meshes: HashSet::new(),
+			pbr_images: HashSet::new(),
 			animations: HashMap::new(),
-			particle_sprites: HashSet::new(),
+			verified_png_textures: HashSet::new(),
+			biome_rule_requirements: HashMap::new(),
 			animation_bytes: 0,
 			prefabs: HashSet::new(),
 			prefab_stack: HashSet::new(),
@@ -215,7 +223,8 @@ impl<'a> Closure<'a> {
 			));
 		}
 		if !audio_clip && !rust_script
-			&& !["gltf", "glb", "bin", "png", "jpg", "jpeg", "json"].contains(&extension.as_str())
+			&& (!["gltf", "glb", "bin", "png", "jpg", "jpeg", "json"].contains(&extension.as_str())
+				|| declared_recipe_path(&relative))
 		{
 			return Err(format!(
 				"Unsupported dependency format: {}",
@@ -297,7 +306,60 @@ impl<'a> Closure<'a> {
 		Ok(())
 	}
 
+	fn scene_entities(&mut self, scene: &SceneData, scene_id: Option<&engine_core::scene_catalog::SceneId>) -> Result<(), String> {
+		bridge::terrain_asset::prepare_scene_with(scene, |id| self.prepare_terrain_tile(id))?;
+		if scene
+			.entities
+			.iter()
+			.any(|entity| entity.water_surface.is_some())
+		{
+			// The bridge holds the catalog while the sink freezes only package files.
+			let catalog = std::mem::take(&mut self.catalog);
+			let result = bridge::water_asset::prepare_scene_from_catalog(
+				self.root,
+				scene,
+				&catalog,
+				|asset, bytes, pattern| {
+					self.freeze_water_recipe(asset, bytes, pattern)?;
+					self.ids.insert(asset.id.clone());
+					Ok(())
+				},
+			);
+			self.catalog = catalog;
+			result?;
+		}
+		self.entities(&scene.entities)?;
+		self.check_probe_grid(scene, scene_id)
+	}
+
+	fn check_probe_grid(&mut self, scene: &SceneData, scene_id: Option<&engine_core::scene_catalog::SceneId>) -> Result<(), String> {
+		let Some(id) = scene.environment.lighting.as_ref().and_then(|lighting| lighting.probe_grid.as_ref()) else { return Ok(()); };
+		let entry = self.catalog.by_id(id).filter(|asset| asset.kind == AssetKind::ProbeGrid)
+			.ok_or("Scene lighting requires a catalogued Probe Grid")?;
+		let (_, grid) = bridge::probe_bake_scene::read(self.root, entry)?;
+		let dynamic = scene_id.map(|scene| bridge::probe_bake_scene::dynamic_keys(self.project, scene)).transpose()?.unwrap_or_default();
+	let catalog = std::mem::take(&mut self.catalog);
+	let input = bridge::probe_bake_scene::prepare_with_model_check(self.root, scene, &catalog, &dynamic, || false,
+		|relative, bytes| {
+			let relative = self.key(relative)?;
+			self.record_bytes(relative, bytes)
+		});
+	self.catalog = catalog;
+	let input = input?;
+		let expected = engine_core::probe_grid::bake::probe_bake_fingerprint(grid.layout(), &input.as_scene(), || false)?;
+		if grid.source_fingerprint() != expected {
+			return Err("The Scene's diffuse probe grid is stale. Bake and apply a new grid before exporting".into());
+		}
+		self.record_expected(id, AssetKind::ProbeGrid)
+	}
+
 	fn entity(&mut self, entity: &EntityData) -> Result<(), String> {
+		if let Some(tile) = &entity.terrain_tile {
+			self.record_expected(&tile.settings.asset_id, AssetKind::TerrainTile)?;
+		}
+		if let Some(surface) = &entity.water_surface {
+			self.record_expected(&surface.settings.asset_id, AssetKind::WaterRecipe)?;
+		}
 		for attachment in &entity.scripts {
 			if let Some(id) = engine_core::components::project_script_asset(&attachment.settings.script_id) {
 				self.record_expected(&id, AssetKind::RustScript)?;
@@ -431,6 +493,13 @@ impl<'a> Closure<'a> {
 		}
 		self.model(relative, mesh_index)
 			.map_err(|error| format!("Model '{}' preflight failed: {error}", entity.model_path))?;
+		if let Some(pbr) = entity.material.as_ref().and_then(|material| material.pbr.as_ref()) {
+			pbr.validate()?;
+			self.pbr_mesh(relative, mesh_index.unwrap_or(0), pbr.weathering.is_some())?;
+			if let Some(layer) = &pbr.weathering {
+				self.record_weathering_mask(&layer.mask_asset_id)?;
+			}
+		}
 		Ok(())
 	}
 
@@ -491,13 +560,24 @@ impl<'a> Closure<'a> {
 	}
 }
 
+pub(super) fn validate_mesh_visibility(project: &ProjectData, root: &Path) -> Result<(), String> {
+	let (catalog, _) = catalog::capture_catalog(root)?;
+	Closure::new(project, root, catalog).record_visibility(&project.visibility)
+}
+
 // Old authoring allowed saving a prefab at any relative JSON path. Discover
 // recognizable assemblies globally without adding unrelated JSON to the export.
 pub(super) fn prepare(project: &ProjectData, root: &Path) -> Result<DependencySnapshot, String> {
 	let (catalog, catalog_source) = catalog::capture_catalog(root)?;
 	let mut closure = Closure::new(project, root, catalog);
+	closure.record_visibility(&project.visibility)?;
 	for id in project.game_hud.iter().chain(&project.game_pause_ui) {
 		closure.record_expected(id, AssetKind::UiDocument)?;
+	}
+	for assignment in &project.biome_assignments {
+		closure.record_biome_assignment(assignment).map_err(|cause| {
+			format!("Biome assignment in scene {:?}: {cause}", assignment.scene_id.as_str())
+		})?;
 	}
 	if let Some(audio) = bridge::feedback_audio::load(root)? {
 		audio.mix().validate_scenes(&project.scenes)?;
@@ -533,11 +613,11 @@ pub(super) fn prepare(project: &ProjectData, root: &Path) -> Result<DependencySn
 			closure.capture_clip_owner_pins(&scene)?;
 			if engine_core::linked_prefab::needs_runtime_projection(&scene) {
 				let runtime = engine_core::linked_prefab::resolve_scene(&scene);
-				closure.entities(&runtime.entities)?;
+				closure.scene_entities(&runtime, Some(entry.id()))?;
 				let key = closure.key(Path::new(entry.asset_path()))?;
 				closure.generate_bounded(key, runtime.to_json()?.into_bytes(), engine_core::scene_data::MAX_SCENE_BYTES)?;
 			} else {
-				closure.entities(&scene.entities)?;
+				closure.scene_entities(&scene, Some(entry.id()))?;
 			}
 			Ok::<_, String>(())
 		})();
@@ -623,3 +703,15 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/unit/dependencies/discovery_tests.rs"]
 mod discovery_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/dependencies/terrain_tests.rs"]
+mod terrain_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/dependencies/water_tests.rs"]
+mod water_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/dependencies/biome_tests.rs"]
+mod biome_tests;

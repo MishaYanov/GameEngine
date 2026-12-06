@@ -19,7 +19,8 @@ impl GameCameraCapture {
 		native_focused: bool,
 		grab: impl FnOnce() -> Result<G, String>,
 	) -> Result<Option<(Self, G)>, String> {
-		if cinder_finished(workspace)
+		if workspace.playtest_replaying()
+			|| cinder_finished(workspace)
 			|| !workspace.backend.session().action_map_uses_pointer_look()
 			|| !native_focused
 			|| !interaction.keyboard_focused()
@@ -49,7 +50,7 @@ impl GameCameraCapture {
 	}
 
 	pub fn accepts_input(&self, workspace: &EditorWorkspace) -> bool {
-		self.current(workspace) && !cinder_finished(workspace)
+		self.current(workspace) && !workspace.playtest_replaying() && !cinder_finished(workspace)
 	}
 
 	pub fn release(
@@ -124,9 +125,20 @@ impl ViewportInteraction {
 	/// Runtime status has its own publication path; it never invalidates an authored snapshot.
 	pub fn sync_game_status(&mut self, workspace: &EditorWorkspace) {
 		self.sync_orbit_status(workspace);
+		let workspace_changed = self
+			.game_status_revision
+			.is_none_or(|(generation, _)| generation != workspace.generation);
 		self.game_status_revision =
 			Some((workspace.generation, workspace.backend.session().revision()));
 		let status = workspace.backend.play_status();
+		if self.settings.acoustics_bypass
+			&& (workspace_changed
+				|| self.game_status.as_ref().map(|status| &status.run_id)
+					!= status.as_ref().map(|status| &status.run_id))
+		{
+			self.settings.acoustics_bypass = false;
+			self.changed();
+		}
 		if status.is_none() {
 			self.update_region_streaming(None);
 		}
@@ -162,11 +174,13 @@ impl ViewportInteraction {
 		workspace: &EditorWorkspace,
 		outcome: &Result<TickOutcome, BackendError>,
 	) {
-		// Progress, pending scene requests and a pause after rejection can all
+		// Progress, sequences, scene requests and a pause after rejection can
 		// change the HUD without touching the authored revision.
 		let changed = match outcome {
 			Ok(outcome) => {
 				outcome.progress_changed
+					|| outcome.sequence_subtitle_changed
+					|| !outcome.sequence_events.is_empty()
 					|| outcome.requested_scene.is_some()
 					|| !outcome.changes.is_empty()
 			}
@@ -230,7 +244,9 @@ impl ViewportInteraction {
 		self.clear_captured_primary();
 		self.keys.clear();
 		self.play_gamepad.reset();
-		workspace.backend.clear_play_input();
+		if !workspace.playtest_replaying() {
+			workspace.backend.clear_play_input();
+		}
 	}
 
 	pub(super) fn set_bound_game_mouse(
@@ -276,6 +292,9 @@ impl ViewportInteraction {
 		&mut self,
 		workspace: &mut EditorWorkspace,
 	) -> Result<(), String> {
+		if workspace.playtest_replaying() {
+			return Ok(());
+		}
 		let physical = self.play_gamepad.sample();
 		let keys = if let Some(key) = self.cinder_attack_key(workspace) {
 			let mut keys = self.keys.clone();
@@ -326,6 +345,7 @@ impl ViewportInteraction {
 	) -> Option<(u64, u64)> {
 		let session = workspace.backend.session();
 		(self.game_keyboard_active()
+			&& !workspace.playtest_replaying()
 			&& self.keyboard_focused()
 			&& !self.preview_active()
 			&& self.generation == Some(workspace.generation)

@@ -1,12 +1,15 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "normal-map.glsl"
+#include "atmosphere-medium.glsl"
 
 layout(location = 0) in vec2 inUv;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec3 inWorldPosition;
 layout(location = 3) in vec4 inTint;
+#ifndef FLOWING_WATER
 layout(location = 4) in vec4 inTangent;
+#endif
 layout(location = 5) in vec2 inNormalUv;
 
 layout(location = 0) out vec4 outColor;
@@ -19,6 +22,7 @@ struct Light {
 	vec4 positionKind;
 	vec4 directionRange;
 	vec4 colorIntensity;
+	vec4 coneCosines;
 };
 layout(set = 0, binding = 1, std140)
 uniform LightingUniform {
@@ -30,6 +34,10 @@ uniform LightingUniform {
 	vec4 fogCameraForward;
 	vec4 wetHorizonTime;
 	vec4 wetZenithRain;
+	uvec4 features;
+	vec4 volumeTintDensity;
+	vec4 volumeFalloffBaseStartEnd;
+	vec4 volumeBroadRadiance;
 } lighting;
 
 layout(set = 0, binding = 2, std140) uniform ShadowUniform {
@@ -112,8 +120,41 @@ vec3 applyFog(vec3 surfaceColor) {
 	return mix(surfaceColor, lighting.fogColorDensity.rgb, opacity);
 }
 
-#include "wet-surface.glsl"
+vec3 applyForwardAtmosphere(vec3 source) {
+	if (lighting.volumeTintDensity.w <= 0.0) return source;
+	vec3 origin = lighting.fogCameraOrigin.xyz;
+	vec3 offset = inWorldPosition - origin;
+	vec3 direction = lighting.fogCameraForward.xyz;
+	float distance;
+	if (dot(direction, direction) > 0.5) {
+		distance = dot(offset, direction);
+		origin = inWorldPosition - direction * distance;
+	} else {
+		direction = atmosphereDirection(offset);
+		distance = dot(offset, direction);
+	}
+	if (!atmosphereFinite(origin) || !(distance > 0.0)) return source;
+	AtmosphereMedium medium = AtmosphereMedium(lighting.volumeTintDensity.rgb, lighting.volumeTintDensity.w,
+		lighting.volumeFalloffBaseStartEnd.x, lighting.volumeFalloffBaseStartEnd.y,
+		lighting.volumeFalloffBaseStartEnd.z, lighting.volumeFalloffBaseStartEnd.w, 1.0, 0.0);
+	AtmosphereRay ray = AtmosphereRay(origin, direction, min(distance, medium.endDistance));
+	return attenuateThroughAtmosphere(source, medium, ray, lighting.volumeBroadRadiance.rgb);
+}
 
+#ifdef FLOWING_WATER
+#include "water-surface.glsl"
+layout(early_fragment_tests) in;
+void main() {
+	outColor = flowingWater();
+	outColor.rgb = applyForwardAtmosphere(outColor.rgb);
+}
+#else
+#include "local-shadow.glsl"
+#include "probe-grid.glsl"
+#include "wet-surface.glsl"
+#ifdef PHYSICALLY_BASED
+#include "metallic-roughness.glsl"
+#endif
 void main() {
 	if ((modelData.flags.x & 64u) != 0u) {
 		float distance = abs(inUv.x) + abs(inUv.y);
@@ -141,6 +182,10 @@ void main() {
 	vec3 receiverNormal = cross(dFdx(inWorldPosition), dFdy(inWorldPosition));
 	vec2 normalDx = dFdx(inNormalUv);
 	vec2 normalDy = dFdy(inNormalUv);
+#ifdef PHYSICALLY_BASED
+	vec2 surfaceDx = dFdx(inUv);
+	vec2 surfaceDy = dFdy(inUv);
+#endif
 	if ((modelData.flags.x & 4096u) != 0u) {
 		outColor = wetFilm(dFdx(inWorldPosition.xz), dFdy(inWorldPosition.xz));
 		return;
@@ -157,12 +202,59 @@ void main() {
 	if ((modelData.flags.x & 256u) != 0u) {
 		bool maskedMaterial = (modelData.flags.x & 512u) != 0u;
 		float cutoff = maskedMaterial ? uintBitsToFloat(modelData.flags.w) : 0.5;
-		if (outColor.a < cutoff) discard;
-		if (maskedMaterial) outColor.a = 1.0;
+		bool particleOpacity = (modelData.flags.x & (1u << 30)) != 0u;
+		if ((particleOpacity ? texel.a : outColor.a) < cutoff) discard;
+		if (particleOpacity) outColor.a = inTint.a;
+		else if (maskedMaterial) outColor.a = 1.0;
+	}
+	// Diagnostics run after alpha testing, before material tint, fog and emissive.
+	uint diagnostic = (modelData.flags.x >> 19u) & 7u;
+	float parameter = float((modelData.flags.x >> 22u) & 255u);
+	if (diagnostic == 1u) {
+		vec3 normal = length(inNormal) > 1e-8 ? normalize(inNormal) : vec3(0.0);
+		outColor = vec4(0.5 + 0.5 * normal, 1.0);
+		return;
+	}
+	if (diagnostic == 2u || diagnostic == 4u) {
+		// Derivatives give the triangle plane even on smooth-shaded terrain.
+		// Orient it using the authored normal so ceilings stay distinct from floors.
+		vec3 face = receiverNormal * (dot(receiverNormal, inNormal) < 0.0 ? -1.0 : 1.0);
+		face = length(face) > 1e-12 ? normalize(face) : vec3(0.0, -1.0, 0.0);
+		// A fixed light keeps adjacent walls legible independently of scene lighting.
+		float shade = 0.60 + 0.40 * dot(face, normalize(vec3(0.65, 0.70, -0.42)));
+		vec3 color;
+		if (diagnostic == 2u) {
+			// Derivative roundoff can flip the sign on perfectly vertical walls.
+			// This tolerance only affects the underside tint, never the slope limit.
+			color = face.y < -0.001 ? vec3(0.17, 0.08, 0.24)
+				: face.y + 1e-5 >= cos(radians(parameter)) ? vec3(0.04, 0.64, 0.32) : vec3(1.0, 0.19, 0.025);
+		} else {
+			float t = clamp(parameter / 16.0, 0.0, 1.0);
+			vec3 cool = vec3(0.025, 0.18, 0.8);
+			vec3 mid = vec3(0.12, 0.85, 0.38);
+			vec3 hot = vec3(1.0, 0.07, 0.015);
+			color = t < 0.5 ? mix(cool, mid, t * 2.0) : mix(mid, hot, t * 2.0 - 1.0);
+		}
+		outColor = vec4(color * shade, 1.0);
+		return;
+	}
+	if (diagnostic == 5u) {
+		// Depth is disabled. Add a fixed contribution for each covered mesh fragment.
+		// Red saturates at four layers, green at sixteen and blue at sixty-four.
+		outColor = vec4(0.25, 0.0625, 0.015625, 1.0);
+		return;
+	}
+	if (diagnostic == 3u && (modelData.flags.x & 1u) != 0u) {
+		outColor = vec4(0.0, 0.0, 0.0, 1.0);
+		return;
 	}
 	if ((modelData.flags.x & 2048u) != 0u) {
 		return;
 	}
+#ifdef PHYSICALLY_BASED
+	PbrSurface surface = resolvePbrSurface(outColor.rgb, inUv, surfaceDx, surfaceDy);
+	outColor.rgb = surface.baseColor;
+#endif
 	if ((modelData.flags.x & 2u) != 0u) {
 		// The bitmap atlas encodes coverage independently of the foreground tint.
 		if (texel.r < 0.5) discard;
@@ -176,7 +268,21 @@ void main() {
 			normal = mappedNormal(normal, inTangent, sampleNormal, modelData.emissiveFactor.w);
 		}
 		if (!gl_FrontFacing) normal = -normal;
-		vec3 irradiance = lighting.ambientCount.rgb;
+		vec3 indirect = lighting.ambientCount.rgb;
+		if (lighting.features.x != 0u) {
+			indirect = probeIndirect(inWorldPosition, indirect);
+		}
+#ifdef PHYSICALLY_BASED
+		vec3 radiance = pbrIndirect(surface, indirect);
+		vec3 view = lighting.fogCameraOrigin.xyz - inWorldPosition;
+		if (dot(lighting.fogCameraForward.xyz, lighting.fogCameraForward.xyz) > 0.5) {
+			view = -lighting.fogCameraForward.xyz;
+		}
+		view = dot(view, view) > 1e-10 ? normalize(view) : normal;
+#else
+		vec3 irradiance = indirect;
+#endif
+		vec3 diffuseLight = indirect;
 		int count = clamp(int(lighting.ambientCount.w), 0, 16);
 		for (int i = 0; i < count; ++i) {
 			Light light = lighting.lights[i];
@@ -190,6 +296,8 @@ void main() {
 				toLight = distance > 1e-8 ? delta / distance : normal;
 				float falloff = max(1.0 - distance / light.directionRange.w, 0.0);
 				attenuation = falloff * falloff;
+				if (light.positionKind.w > 1.5)
+					attenuation *= spotConeAttenuation(light.directionRange.xyz, -toLight, light.coneCosines.xy);
 			}
 			float cosine = max(dot(normal, toLight), 0.0);
 			if (cosine > 0.0 && i + 1 == int(shadow.lightInfo.x)) {
@@ -198,12 +306,37 @@ void main() {
 					? abs(dot(receiverNormal, toLight)) * inversesqrt(receiverLen2) : 1.0;
 				attenuation *= directionalVisibility(slopeCosine, receiverNormal);
 			}
-			irradiance += light.colorIntensity.rgb * light.colorIntensity.w
-				* attenuation * cosine;
+			if (cosine > 0.0 && attenuation > 0.0 && light.positionKind.w > 0.5)
+				attenuation *= localShadowVisibility(i, inWorldPosition, normal, cosine);
+			vec3 incoming = light.colorIntensity.rgb * light.colorIntensity.w * attenuation;
+			if (diagnostic == 3u) diffuseLight += incoming * cosine;
+#ifdef PHYSICALLY_BASED
+			radiance += pbrDirect(surface, normal, view, toLight) * incoming;
+#else
+			irradiance += incoming * cosine;
+#endif
 		}
+		if (diagnostic == 3u) {
+			outColor = vec4(diffuseLight / (vec3(1.0) + diffuseLight), 1.0);
+			return;
+		}
+#ifdef PHYSICALLY_BASED
+		outColor.rgb = radiance;
+	} else {
+		outColor.rgb += surface.emission;
+#else
 		outColor.rgb *= irradiance;
+#endif
 	}
 	if ((modelData.flags.x & (2u | 4u | 8u)) == 0u) {
+#ifdef PHYSICALLY_BASED
+		outColor.rgb = applyFog(outColor.rgb);
+#else
 		outColor.rgb = applyFog(outColor.rgb + modelData.emissiveFactor.rgb);
+#endif
+	}
+	if ((modelData.flags.x & (1u << 18u)) != 0u) {
+		outColor.rgb = applyForwardAtmosphere(outColor.rgb);
 	}
 }
+#endif

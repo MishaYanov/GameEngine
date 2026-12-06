@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ash::vk;
 
-use super::{ModelPushConstants, TextureColorSpace, VulkanTexture};
+use super::{ModelPushConstants, TextureColorSpace, VulkanPbrBinding, VulkanTexture};
 
 /// Surface properties read by both the color and shadow passes.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -24,6 +24,8 @@ pub struct VulkanMaterial {
 	double_sided: bool,
 	base_color_factor: [f32; 4],
 	surface: MaterialSurface,
+	water_sort_center: Option<[f32; 3]>,
+	pbr: Option<Arc<VulkanPbrBinding>>,
 }
 
 impl VulkanMaterial {
@@ -38,12 +40,35 @@ impl VulkanMaterial {
 			double_sided,
 			base_color_factor,
 			surface: MaterialSurface::default(),
+			water_sort_center: None,
+			pbr: None,
 		}
 	}
 
 	pub fn with_surface(mut self, surface: MaterialSurface) -> Self {
 		self.surface = surface;
+		if surface.wet_surface {
+			self.pbr = None;
+		}
 		self
+	}
+
+	/// Draw a static water mesh with the water pipeline. The center is local to
+	/// the mesh and supplies its back-to-front sort point. Base RGB is linear
+	/// tint, alpha is opacity, and the repeating texture modulates the pattern.
+	pub fn with_water_surface(mut self, local_center: [f32; 3]) -> Self {
+		let center = if local_center.iter().all(|component| component.is_finite()) {
+			local_center
+		} else {
+			[0.0; 3]
+		};
+		self.water_sort_center = Some(center);
+		self.pbr = None;
+		self
+	}
+
+	pub(crate) fn water_sort_center(&self) -> Option<[f32; 3]> {
+		self.water_sort_center
 	}
 
 	/// Bind a tangent-space map uploaded as linear RGBA8 on the base texture's device.
@@ -54,6 +79,7 @@ impl VulkanMaterial {
 			&& texture.shares_device(&self.texture)
 		{
 			self.normal_map = Some((texture, scale));
+			self.pbr = None;
 		}
 		self
 	}
@@ -62,6 +88,20 @@ impl VulkanMaterial {
 		self.normal_map
 			.as_ref()
 			.map(|(image, scale)| (image.descriptor_set(), *scale))
+	}
+
+	pub(crate) fn normal_texture_arc(&self) -> Option<&Arc<VulkanTexture>> {
+		self.normal_map.as_ref().map(|(texture, _)| texture)
+	}
+
+	/// Retained renderer resource used by resolved PBR materials.
+	pub fn pbr_binding(&self) -> Option<&Arc<VulkanPbrBinding>> {
+		self.pbr.as_ref()
+	}
+
+	pub(crate) fn with_pbr_binding(mut self, binding: VulkanPbrBinding) -> Self {
+		self.pbr = Some(Arc::new(binding));
+		self
 	}
 
 	pub(crate) fn surface(&self) -> MaterialSurface {
@@ -95,6 +135,14 @@ impl VulkanMaterial {
 
 	pub fn double_sided(&self) -> bool {
 		self.double_sided
+	}
+
+	/// A whole triangle contributes opaque depth without cutouts or blending.
+	pub fn is_opaque_depth_surface(&self) -> bool {
+		!self.surface.wet_surface
+			&& self.surface.alpha_cutoff.is_none()
+			&& self.water_sort_center.is_none()
+			&& self.base_color_factor[3] >= 1.0
 	}
 
 	pub fn base_color_factor(&self) -> [f32; 4] {

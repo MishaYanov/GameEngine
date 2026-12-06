@@ -18,11 +18,12 @@ use crate::scene_data::{
 use crate::{Camera, SceneData};
 
 mod limits;
+mod mesh_visibility;
 mod render;
 mod synchronization;
 
 pub use limits::MAX_SCENE_RENDER_OBJECTS;
-pub use render::RenderVisibility;
+pub use render::{RenderVisibility, WorldViewDetailSettings, WorldViewDetailState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EntityId(u64);
@@ -42,12 +43,14 @@ struct SceneEntry {
 	collider: Option<ColliderData>,
 	mesh_index: Option<usize>,
 	mesh_id: Option<engine_core::asset_catalog::MeshSubassetId>,
+	visibility_assets: Option<Arc<mesh_visibility::MeshVisibilityAssets>>,
 	renderable: bool,
 	component_ids: BTreeMap<String, engine_core::components::ComponentId>,
 	native_behaviors: Vec<engine_core::components::NativeBehaviorComponent>,
 	scripts: Vec<engine_core::components::ScriptComponent>,
 	linked_prefab: Option<engine_core::linked_prefab::LinkedPrefabInstance>,
 	foliage_instance: Option<FoliageInstance>,
+	biome_provenance: Option<Box<engine_core::biome::BiomeProvenance>>,
 	animation: Option<engine_core::animation::AnimationComponent>,
 	animator: Option<Box<engine_core::animation::AnimatorComponent>>,
 	interactable: Option<engine_core::components::InteractableComponent>,
@@ -58,9 +61,17 @@ struct SceneEntry {
 	sky: Option<Box<engine_core::components::SkyComponent>>,
 	light: Option<Box<engine_core::components::LightComponent>>,
 	particle_emitter: Option<engine_core::components::ParticleEmitterComponent>,
+	terrain_tile: Option<Box<engine_core::components::TerrainTileComponent>>,
+	water_surface: Option<Box<engine_core::components::WaterSurfaceComponent>>,
 }
 
 impl SceneEntry {
+	fn is_renderable(&self) -> bool {
+		self.terrain_tile.as_ref().is_some_and(|tile| tile.enabled)
+			|| self.water_surface.as_ref().is_some_and(|water| water.enabled)
+			|| self.renderable
+	}
+
 	fn matches_asset_source(&self, entity: &EntityData) -> bool {
 		self.model_path.as_deref() == Some(entity.model_path.as_str())
 			&& self.asset_id == entity.asset_id
@@ -68,6 +79,10 @@ impl SceneEntry {
 			&& self.mesh_id == entity.mesh_id
 			&& self.animation == entity.animation
 			&& self.animator == entity.animator
+			&& self.terrain_tile == entity.terrain_tile
+			&& self.water_surface == entity.water_surface
+			&& self.material.as_ref().and_then(|material| material.pbr.as_ref())
+				== entity.material.as_ref().and_then(|material| material.pbr.as_ref())
 	}
 
 	fn can_reuse_model(&self, entity: &EntityData) -> bool {
@@ -95,6 +110,7 @@ impl SceneEntry {
 		self.scripts.clone_from(&entity.scripts);
 		self.linked_prefab.clone_from(&entity.linked_prefab);
 		self.foliage_instance = entity.foliage_instance;
+		self.biome_provenance.clone_from(&entity.biome_provenance);
 		self.animation.clone_from(&entity.animation);
 		self.animator.clone_from(&entity.animator);
 		self.interactable.clone_from(&entity.interactable);
@@ -106,6 +122,8 @@ impl SceneEntry {
 		self.sky.clone_from(&entity.sky);
 		self.light.clone_from(&entity.light);
 		self.particle_emitter.clone_from(&entity.particle_emitter);
+		self.terrain_tile.clone_from(&entity.terrain_tile);
+		self.water_surface.clone_from(&entity.water_surface);
 	}
 }
 
@@ -148,9 +166,11 @@ pub struct Scene {
 	bindings: BTreeMap<String, EntityKey>,
 	organization: SceneOrganization,
 	environment: SceneEnvironment,
+	navigation: Option<engine_core::npc_navigation::SceneNavigation>,
 	next_id: u64,
 	lights: Vec<LightData>,
 	light_objects: BTreeSet<EntityId>,
+	flowing_water_objects: BTreeSet<EntityId>,
 	camera_follow: Option<FollowCameraSettings>,
 	camera_orbit: Option<OrbitCameraSettings>,
 	camera_first_person: Option<FirstPersonCameraSettings>,
@@ -161,6 +181,7 @@ pub struct Scene {
 	presentation_matrices: Arc<BTreeMap<EntityKey, glam::Mat4>>,
 	authored_children: Option<Vec<Vec<usize>>>,
 	animation_root: Option<std::path::PathBuf>,
+	prepared_mesh_visibility: Option<engine_core::visibility::VisibilitySettings>,
 }
 
 impl Scene {
@@ -310,6 +331,7 @@ impl Scene {
 		self.bindings == data.bindings
 			&& self.organization == data.organization
 			&& self.environment == data.environment
+			&& self.navigation == data.navigation
 			&& self.lights == data.lights
 			&& self.default_game_camera == data.default_game_camera
 			&& self.camera_follow == data.camera.follow
@@ -341,6 +363,7 @@ impl Scene {
 						&& entry.scripts == saved.scripts
 						&& entry.linked_prefab == saved.linked_prefab
 						&& entry.foliage_instance == saved.foliage_instance
+						&& entry.biome_provenance == saved.biome_provenance
 						&& entry.animation == saved.animation
 						&& entry.animator == saved.animator
 						&& entry.character_controller == saved.character_controller
@@ -350,10 +373,13 @@ impl Scene {
 						&& entry.audio_source == saved.audio_source
 						&& entry.sky == saved.sky
 						&& entry.particle_emitter == saved.particle_emitter
+						&& entry.terrain_tile == saved.terrain_tile
+					&& entry.water_surface == saved.water_surface
 				}) && camera.position == saved_camera.position
 			&& camera.yaw == saved_camera.yaw
 			&& camera.pitch == saved_camera.pitch
 			&& camera.vertical_fov == saved_camera.vertical_fov
+			&& camera.projection == saved_camera.projection
 			&& camera.near == saved_camera.near_plane
 			&& camera.far == saved_camera.far_plane
 	}
@@ -362,7 +388,8 @@ impl Scene {
 			.id_indices
 			.get(&id)
 			.ok_or_else(|| format!("Cannot snapshot missing entity {id:?}"))?;
-		let entry = self.entries[index].clone();
+		let mut entry = self.entries[index].clone();
+		entry.visibility_assets = None;
 		let bindings = self
 			.bindings
 			.iter()
@@ -499,7 +526,11 @@ impl Scene {
 			.ok_or("Scene entity IDs exhausted")?;
 		let index = snapshot.index.min(self.entries.len());
 		self.entries.insert(index, entry.clone());
+		self.prepared_mesh_visibility = None;
 		self.track_light(entry.id, entry.light.is_some());
+		if entry.instance.model().flowing_water() {
+			self.flowing_water_objects.insert(entry.id);
+		}
 		for (position, entry) in self.entries.iter().enumerate().skip(index) {
 			self.id_indices.insert(entry.id, position);
 		}
@@ -624,6 +655,10 @@ impl Scene {
 			self.key_ids.insert(key.clone(), id);
 		}
 		*self.world_cache.get_mut() = None;
+		self.prepared_mesh_visibility = None;
+		if instance.model().flowing_water() {
+			self.flowing_water_objects.insert(id);
+		}
 		self.entries.push(SceneEntry {
 			id,
 			key,
@@ -638,12 +673,14 @@ impl Scene {
 			collider: None,
 			mesh_index: None,
 			mesh_id: None,
+			visibility_assets: None,
 			renderable: true,
 			component_ids: BTreeMap::new(),
 			native_behaviors: Vec::new(),
 			scripts: Vec::new(),
 			linked_prefab: None,
 			foliage_instance: None,
+			biome_provenance: None,
 			animation: None,
 			animator: None,
 			interactable: None,
@@ -654,6 +691,8 @@ impl Scene {
 			sky: None,
 			light: None,
 			particle_emitter: None,
+			terrain_tile: None,
+		water_surface: None,
 		});
 		self.authored_children = None;
 
@@ -680,6 +719,7 @@ impl Scene {
 		}
 		let entry = self.entries.remove(index);
 		self.light_objects.remove(&id);
+		self.flowing_water_objects.remove(&id);
 		self.authored_children = None;
 		self.id_indices.remove(&id);
 		for (position, entry) in self.entries.iter().enumerate().skip(index) {
@@ -777,6 +817,7 @@ impl Scene {
 				scripts: entry.scripts.clone(),
 				linked_prefab: entry.linked_prefab.clone(),
 				foliage_instance: entry.foliage_instance,
+				biome_provenance: entry.biome_provenance.clone(),
 				animation: entry.animation.clone(),
 				animator: entry.animator.clone(),
 				interactable: entry.interactable.clone(),
@@ -787,6 +828,8 @@ impl Scene {
 				sky: entry.sky.clone(),
 				light: entry.light.clone(),
 				particle_emitter: entry.particle_emitter.clone(),
+				terrain_tile: entry.terrain_tile.clone(),
+				water_surface: entry.water_surface.clone(),
 			});
 		}
 
@@ -794,6 +837,7 @@ impl Scene {
 			schema_version: CURRENT_SCHEMA_VERSION,
 			organization: self.organization.clone(),
 			environment: self.environment.clone(),
+			navigation: self.navigation.clone(),
 			default_game_camera: self.default_game_camera.clone(),
 			bindings: self.bindings.clone(),
 			entities,
@@ -805,6 +849,7 @@ impl Scene {
 				yaw: camera.yaw,
 				pitch: camera.pitch,
 				vertical_fov: camera.vertical_fov,
+				projection: camera.projection,
 				near_plane: camera.near,
 				far_plane: camera.far,
 			},
@@ -829,7 +874,7 @@ impl Scene {
 	pub fn is_renderable(&self, id: EntityId) -> bool {
 		self.id_indices
 			.get(&id)
-			.is_some_and(|&index| self.entries[index].renderable)
+			.is_some_and(|&index| self.entries[index].is_renderable())
 	}
 
 	/// Prepared native model resources available to runtime visibility actions.
@@ -941,6 +986,7 @@ impl Scene {
 		}
 		entry.linked_prefab = source_metadata.linked_prefab;
 		entry.foliage_instance = source_metadata.foliage_instance;
+		entry.biome_provenance = source_metadata.biome_provenance;
 		entry.animation = source_metadata.animation;
 		entry.animator = source_metadata.animator;
 		entry.character_controller = source_metadata.character_controller;
@@ -975,6 +1021,7 @@ impl Scene {
 		}
 		entry.mesh_index = data.mesh_index;
 		entry.mesh_id.clone_from(&data.mesh_id);
+		self.prepared_mesh_visibility = None;
 		entry.apply_document_properties(data);
 		self.track_light(id, data.light.is_some());
 		self.authored_children = None;
@@ -1004,6 +1051,16 @@ impl Scene {
 		!self.light_objects.is_empty()
 	}
 
+	/// Whether this native scene presents any active water with nonzero flow.
+	pub fn has_flowing_water(&self) -> bool {
+		self.flowing_water_objects.iter().any(|id| {
+			self.id_indices.get(id).is_some_and(|&index| {
+				let entry = &self.entries[index];
+				entry.active && entry.water_surface.as_ref().is_some_and(|water| water.enabled)
+			})
+		})
+	}
+
 	pub fn lights(&self) -> &[LightData] {
 		&self.lights
 	}
@@ -1017,6 +1074,13 @@ impl Scene {
 
 	pub(crate) fn set_environment(&mut self, environment: &SceneEnvironment) {
 		self.environment.clone_from(environment);
+	}
+
+	pub(crate) fn set_navigation(
+		&mut self,
+		navigation: &Option<engine_core::npc_navigation::SceneNavigation>,
+	) {
+		self.navigation.clone_from(navigation);
 	}
 
 	pub fn world_matrices(&self) -> Result<Vec<glam::Mat4>, String> {

@@ -198,19 +198,27 @@ impl EditorWorkspace {
 		}) {
 			previous.state.clone()
 		} else if let Some(settings) = camera.orbit.clone() {
-			CameraPreviewState::Orbit(Box::new(FrozenOrbitPreview::from_document(
-				session.authored_document(),
+			let document = session.authored_document();
+			let terrain = bridge::terrain_asset::prepare_colliders(&self.asset_root, &document)?;
+			CameraPreviewState::Orbit(Box::new(FrozenOrbitPreview::from_document_with_terrain(
+				document,
 				settings,
 				camera.to_camera(),
 				1.0 / session.project().fixed_hz as f32,
+				terrain,
 			)?))
 		} else if let Some(settings) = camera.first_person.clone() {
-			CameraPreviewState::FirstPerson(Box::new(FrozenFirstPersonPreview::from_document(
-				session.authored_document(),
-				settings,
-				camera.to_camera(),
-				1.0 / session.project().fixed_hz as f32,
-			)?))
+			let document = session.authored_document();
+			let terrain = bridge::terrain_asset::prepare_colliders(&self.asset_root, &document)?;
+			CameraPreviewState::FirstPerson(Box::new(
+				FrozenFirstPersonPreview::from_document_with_terrain(
+					document,
+					settings,
+					camera.to_camera(),
+					1.0 / session.project().fixed_hz as f32,
+					terrain,
+				)?,
+			))
 		} else if camera.follow.is_some() {
 			let mut document = session.authored_document();
 			if document.default_game_camera != camera_key {
@@ -218,7 +226,8 @@ impl EditorWorkspace {
 					.default_game_camera
 					.clone_from(&camera_key);
 			}
-			let world = runtime::world::RuntimeWorld::new(document)?;
+			let terrain = bridge::terrain_asset::prepare_colliders(&self.asset_root, &document)?;
+			let world = runtime::world::RuntimeWorld::with_prepared_terrain(document, terrain)?;
 			let controller = runtime::GameCameraController::new(&world)?;
 			CameraPreviewState::Follow(controller.camera().clone())
 		} else {

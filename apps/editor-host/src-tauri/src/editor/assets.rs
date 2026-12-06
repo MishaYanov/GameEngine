@@ -5,6 +5,7 @@ use runtime::{
 	},
 	assets::gltf_loader::GltfLoaderError,
 	components::ComponentId,
+	material::pbr::PbrMaterialOverride,
 };
 
 const BOUNDS_JOB_BYTES: usize = 64 * 1024 * 1024;
@@ -15,6 +16,30 @@ const BOUNDS_RESERVATION_LIMIT_BYTES: usize = 128 * 1024 * 1024;
 pub struct ModelReferenceUsage {
 	pub legacy: HashSet<usize>,
 	pub stable: HashSet<runtime::asset_catalog::MeshSubassetId>,
+	pbr: Vec<(Option<runtime::asset_catalog::MeshSubassetId>, usize, PbrMaterialOverride)>,
+}
+
+impl ModelReferenceUsage {
+	pub fn validate_pbr_replacement(&self, root: &Path, change: &runtime::assets::project_assets::PreparedAssetChange) -> Result<Vec<(usize, PbrMaterialOverride)>, String> {
+		if self.pbr.is_empty() {
+			return Ok(Vec::new());
+		}
+		let source = change.candidate_path().strip_prefix(root)
+			.map_err(|_| "PBR replacement candidate escaped the asset root")?
+			.to_string_lossy().replace('\\', "/");
+		let mut variants = Vec::with_capacity(self.pbr.len());
+		for (mesh, legacy_index, settings) in &self.pbr {
+			let index = if let Some(id) = mesh {
+				change.asset().mesh_by_id(id).ok_or("PBR replacement removed a stable mesh binding")?.index
+			} else {
+				*legacy_index
+			};
+			let reference = AssetRef::new(&source, Some(index))?;
+			runtime::assets::validate_pbr_asset(root, &reference, settings)?;
+			variants.push((index, settings.clone()));
+		}
+		Ok(variants)
+	}
 }
 
 pub(super) enum PendingAsset {
@@ -272,31 +297,41 @@ impl EditorWorkspace {
 			.map(|path| path.to_lowercase())
 			.collect();
 		let mut usage = ModelReferenceUsage::default();
-		let mut record = |entity: &EntityData| {
+		let mut record = |entity: &EntityData| -> Result<(), String> {
 			if let Some(entity_asset) = &entity.asset_id {
 				if entity_asset != id {
-					return;
+					return Ok(());
 				}
 			} else if !model_paths.contains(&entity.model_path.to_lowercase()) {
-				return;
+				return Ok(());
 			}
 			if let Some(mesh_id) = &entity.mesh_id {
 				usage.stable.insert(mesh_id.clone());
 			} else {
 				usage.legacy.insert(entity.mesh_index.unwrap_or(0));
 			}
+			if let Some(settings) = entity.material.as_ref().and_then(|material| material.pbr.as_ref()) {
+				let index = entity.mesh_index.unwrap_or(0);
+				if !usage.pbr.iter().any(|(mesh, old_index, old)| mesh == &entity.mesh_id && *old_index == index && old == settings) {
+					if usage.pbr.len() >= 64 {
+						return Err("A model replacement can validate up to 64 distinct PBR variants".into());
+					}
+					usage.pbr.push((entity.mesh_id.clone(), index, settings.clone()));
+				}
+			}
+			Ok(())
 		};
 		self.backend
 			.session()
 			.try_for_each_retained_entity(|entity| {
-				record(entity);
+				record(entity)?;
 				// A placement override can hide the source mesh until Revert.
 				if let Some(link) = &entity.linked_prefab {
 					link.source
 						.prefab
 						.expanded_entities()?
 						.iter()
-						.for_each(&mut record);
+						.try_for_each(&mut record)?;
 				}
 				Ok(())
 			})?;
@@ -310,9 +345,19 @@ impl EditorWorkspace {
 			let prefab =
 				PrefabData::from_json(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)?;
 			for entity in prefab.expanded_entities()?.iter() {
-				record(entity);
+				record(entity)?;
 			}
 		}
+		let visibility = &self.backend.session().project().visibility;
+		let lod_meshes = visibility.mesh_lods.iter().flat_map(|chain| {
+			std::iter::once(&chain.base).chain(chain.variants.iter().map(|level| &level.source))
+		});
+		usage.stable.extend(
+			lod_meshes
+				.chain(&visibility.occluders)
+				.filter(|mesh| &mesh.model == id)
+				.map(|mesh| mesh.mesh.clone()),
+		);
 		Ok(usage)
 	}
 	pub fn asset_published(&mut self) -> Result<EditorSnapshotDto, String> {

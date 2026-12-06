@@ -5,6 +5,7 @@ import {vi} from 'vitest';
 import {EditorService} from './editor.service';
 import type {ClipAssetDocument, ClipTimelineDraft} from './authored-clip.models';
 import {applyEditorUpdate} from './editor-updates';
+import type {ComponentRecord, ComponentTypeDescriptor, TerrainTileAttachment} from './editor-components';
 import type {
     Camera,
     CommandReceipt,
@@ -19,6 +20,9 @@ import type {
     ViewportStatus,
 } from './editor.models';
 import {CommandBuilder} from './editor.models';
+import type {ProbeGridBakeScope} from './probe-grid.models';
+import type {EnvironmentValues} from './environment-profiles.models';
+import type {PlaytestRouteSummary} from './playtest.models';
 
 vi.mock('@tauri-apps/api/core', () => ({invoke: vi.fn(), isTauri: vi.fn(() => true)}));
 vi.mock('@tauri-apps/api/event', () => ({listen: vi.fn()}));
@@ -103,6 +107,37 @@ function commandUpdate(next: EditorSnapshot): EditorCommandUpdate {
     return {kind: 'snapshot', snapshot: next, receipt: receipt(next)};
 }
 
+it('accepts oriented and compound collider edits in both views of a native entity delta', () => {
+    const object = entity('arch');
+    const current = snapshot(1);
+    const previous = {...current, document: {...current.document, entities: [object]}};
+    const next = snapshot(2);
+    const outcome = receipt(next);
+    const box = {kind: 'oriented_box', half_extents: [.3, 1, .25], offset: [0, 0, 0]};
+    const part = {...box, rotation: [0, .5, 0]};
+    const compound = {kind: 'compound', offset: [0, 0, 0], parts: [part,
+        {kind: 'sphere', radius: .4, offset: [1, 0, 0]}]};
+    const read = (projection: unknown, component: unknown) => {
+        const view = {id: 'shape', schema_version: 1, enabled: true, data: {kind: 'collider', collider: component}};
+        return applyEditorUpdate(previous, {kind: 'delta', state: next,
+            receipt: {...outcome, changes: {...outcome.changes, changed_entities: [object.key]}},
+            entities: [{...object, collider: projection, component_views: [view]}], camera: null, lights: null,
+        }).document.entities[0];
+    };
+    for (const collider of [box, compound]) {
+        expect(read(collider, collider)).toMatchObject({collider, component_views: [{data: {collider}}]});
+    }
+    for (const collider of [
+        {...box, half_extents: [.3, 1e-60, .25]}, {...box, rotation: [0, 0, 0]},
+        {...compound, parts: []}, {...compound, parts: Array.from({length: 17}, () => part)},
+        {...compound, parts: [compound]}, {...compound, parts: [{...part, rotation: [0, Infinity, 0]}]},
+        {...compound, parts: [{...part, interaction: {sensor: true}}]},
+    ]) {
+        expect(() => read(collider, box)).toThrow('inconsistent');
+        expect(() => read(box, collider)).toThrow('inconsistent');
+    }
+});
+
 it('preserves scene folders from a version six snapshot', () => {
     const previous = snapshot(1);
     const next = snapshot(2);
@@ -159,6 +194,20 @@ it('preserves a migrated Camera object alongside scene folders and the native ga
     expect(() => applyEditorUpdate(snapshot(1), commandUpdate({
         ...next, document: {...document, default_game_camera: 'removed-camera'},
     }))).toThrow('inconsistent');
+});
+
+it('reads the authored Scene camera projection and rejects out-of-range wire values', () => {
+    const previous = snapshot(1);
+    const next = snapshot(2);
+    const projection = {mode: 'orthographic', vertical_height: 6} as const;
+    const orthographic = {...next.document.camera, projection};
+    const document = {...next.document, schema_version: 8 as const, camera: orthographic};
+    expect(applyEditorUpdate(previous, commandUpdate({...next, document})).document.camera).toEqual(orthographic);
+    for (const vertical_height of [0, 1e-8, 1e40]) {
+        const camera = {...orthographic, projection: {...projection, vertical_height}};
+        expect(() => applyEditorUpdate(previous, commandUpdate({...next, document: {...document, camera}})))
+            .toThrow('inconsistent');
+    }
 });
 
 function delta(
@@ -282,6 +331,32 @@ describe('EditorService native command and viewport queues', () => {
         });
     });
 
+    it('checks Rust source with exact native scope without queueing an edit or publishing state', async () => {
+        const service = TestBed.inject(EditorService);
+        vi.mocked(invoke).mockResolvedValueOnce(snapshot(7));
+        await service.open('assets', 'scenes/main.json');
+        const opened = service.snapshot();
+        const scope = {workspaceGeneration: service.workspaceGeneration(), nativeGeneration: 17, revision: 7};
+        const response = deferred<{elapsed_ms: number; wasm_bytes: number}>();
+        vi.mocked(invoke).mockClear().mockReturnValueOnce(response.promise);
+        const checking = service.checkRustScript('scripts/test.rs', '// unsaved', scope);
+        expect(invoke).toHaveBeenCalledExactlyOnceWith('editor_check_rust_script', {
+            destinationPath: 'scripts/test.rs', source: '// unsaved', expectedGeneration: 17, expectedRevision: 7,
+        });
+        expect(service.busy()).toBe(false);
+        response.resolve({elapsed_ms: 34, wasm_bytes: 720});
+        await expect(checking).resolves.toEqual({elapsed_ms: 34, wasm_bytes: 720});
+        expect(service.snapshot()).toBe(opened);
+
+        const diagnostics = 'error: expected item\n --> scripts/test.rs:1:1';
+        vi.mocked(invoke).mockRejectedValueOnce(diagnostics);
+        await expect(service.checkRustScript('scripts/test.rs', 'invalid', scope)).rejects.toThrow(diagnostics);
+        vi.mocked(invoke).mockResolvedValueOnce({elapsed_ms: 0, wasm_bytes: 0});
+        await expect(service.checkRustScript('scripts/test.rs', '// unsaved', scope)).rejects.toThrow('invalid result');
+        expect(service.error()).toBeNull();
+        expect(service.snapshot()).toBe(opened);
+    });
+
     it('publishes a clip catalog change for both accepted clip saves and skips ordinary snapshots and failed saves', async () => {
         const asset = {
             asset_id: '90000000-0000-4000-8000-000000000053', path: 'animations/bell.clip.json',
@@ -340,6 +415,40 @@ describe('EditorService native command and viewport queues', () => {
         const service = TestBed.inject(EditorService);
         await expect(service.authoringScope(service.workspaceGeneration())).rejects.toThrow('invalid authoring scope');
         expect(invoke).toHaveBeenCalledExactlyOnceWith('editor_authoring_scope', undefined);
+    });
+
+    it('does not derive floor cells for a different selection that was queued ahead of the bake', async () => {
+        const service = TestBed.inject(EditorService);
+        const oldSelection = {...snapshot(7), selection: ['hall-floor']};
+        const newSelection = {...snapshot(8), selection: ['tower-floor']};
+        const refreshing = deferred<EditorSnapshot>();
+        vi.mocked(invoke).mockResolvedValueOnce(oldSelection).mockReturnValueOnce(refreshing.promise)
+            .mockResolvedValueOnce({workspace_generation: 17, revision: 8});
+        await service.open('assets', 'scenes/main.json');
+        const refresh = service.refresh();
+        const bake = expect(service.navigationFloorCells(3)).rejects.toThrow('floor selection changed');
+        refreshing.resolve(newSelection);
+        await refresh;
+        await bake;
+        expect(invoke).not.toHaveBeenCalledWith('editor_navigation_floor_cells', expect.anything());
+    });
+
+    it('drops a floor bake result after a same-revision selection refresh', async () => {
+        const service = TestBed.inject(EditorService);
+        const oldSelection = {...snapshot(7), selection: ['hall-floor']};
+        const response = deferred<unknown>();
+        vi.mocked(invoke).mockResolvedValueOnce(oldSelection)
+            .mockResolvedValueOnce({workspace_generation: 17, revision: 7})
+            .mockReturnValueOnce(response.promise)
+            .mockResolvedValueOnce({...oldSelection, selection: ['tower-floor']});
+        await service.open('assets', 'scenes/main.json');
+        const bake = expect(service.navigationFloorCells(3)).rejects.toThrow('floor selection changed');
+        await vi.waitFor(() => expect(invoke).toHaveBeenLastCalledWith('editor_navigation_floor_cells', {
+            clearanceHeight: 3, expectedGeneration: 17, expectedRevision: 7,
+        }));
+        await service.refresh();
+        response.resolve([{id: 'hall-floor', min: [0, 0], max: [4, 4], floor_y: 0, ceiling_y: 3}]);
+        await bake;
     });
 
     it('keeps the Input Actions catalog read from blocking scene edits', async () => {
@@ -1284,6 +1393,235 @@ describe('EditorService native command and viewport queues', () => {
         expect(service.document()?.schema_version).toBe(4);
         expect(service.document()?.entities[0].component_views?.[0].enabled).toBe(false);
         expect(service.document()?.entities[0].renderable).toBe(false);
+    });
+
+    it('uses native playtest scope and refreshes the authored snapshot only after a replay starts or is canceled', async () => {
+        const authored = snapshot(7);
+        const playing: EditorSnapshot = {...authored, mode: 'play', revision: 8, play_session_id: 'replay'};
+        const stopped = {...authored, revision: 9};
+        const summary: PlaytestRouteSummary = {
+            identity: {entry_scene_id: 'main', entry_scene_path: 'scenes/main.json', fixed_hz: 60, playable_fingerprint: 'ab'.repeat(32)},
+            end: 'complete', elapsed_ticks: 1, sampled_ticks: 0, idle_ticks: 0, position_samples: 0,
+            scenes: [{scene_id: 'main', scene_generation: 0, entry_tick: 0}], checkpoints: [],
+        };
+        const comparison = {baseline: summary, revised: summary, same_identity: true, same_checkpoint_order: true,
+            elapsed_seconds_delta: 0, idle_seconds_delta: 0};
+        vi.mocked(invoke).mockResolvedValueOnce(authored).mockResolvedValueOnce(null)
+            .mockResolvedValueOnce({recording: 'armed', replaying: false}).mockResolvedValueOnce(summary)
+            .mockResolvedValueOnce(comparison).mockResolvedValueOnce(null).mockResolvedValueOnce(true)
+            .mockResolvedValueOnce(playing).mockResolvedValueOnce(null).mockResolvedValueOnce(stopped);
+        const editor = TestBed.inject(EditorService);
+        await editor.openProject('project.json');
+        const scope = {workspaceGeneration: editor.workspaceGeneration(), nativeGeneration: 19, revision: 7};
+        await editor.armPlaytest(scope);
+        expect(await editor.playtestStatus(scope)).toEqual({recording: 'armed', replaying: false});
+        expect(await editor.exportPlaytest(scope)).toEqual(summary);
+        expect(await editor.comparePlaytests(scope)).toEqual(comparison);
+        expect(await editor.openPlaytestReplay(scope)).toBe(false);
+        expect(editor.snapshot()).toBe(authored);
+        expect(await editor.openPlaytestReplay(scope)).toBe(true);
+        expect(editor.snapshot()).toBe(playing);
+        await editor.cancelPlaytest({...scope, revision: 8});
+        expect(editor.snapshot()).toBe(stopped);
+        expect(invoke).toHaveBeenNthCalledWith(2, 'editor_playtest_arm', {expectedGeneration: 19, expectedRevision: 7});
+        expect(invoke).toHaveBeenNthCalledWith(3, 'editor_playtest_status', {expectedGeneration: 19});
+        expect(invoke).toHaveBeenNthCalledWith(4, 'editor_playtest_export', {expectedGeneration: 19});
+        expect(invoke).toHaveBeenNthCalledWith(5, 'editor_playtest_compare', {expectedGeneration: 19});
+        expect(invoke).toHaveBeenNthCalledWith(6, 'editor_playtest_open_replay', {expectedGeneration: 19, expectedRevision: 7});
+        expect(invoke).toHaveBeenNthCalledWith(8, 'editor_snapshot', undefined);
+        expect(invoke).toHaveBeenNthCalledWith(9, 'editor_playtest_cancel', {expectedGeneration: 19});
+        expect(invoke).toHaveBeenNthCalledWith(10, 'editor_snapshot', undefined);
+        await expect(editor.playtestStatus({...scope, workspaceGeneration: scope.workspaceGeneration + 1}))
+            .rejects.toThrow('The workspace changed');
+        expect(invoke).toHaveBeenCalledTimes(10);
+    });
+
+    it('serializes scoped environment preview and restore without publishing an authored snapshot', async () => {
+        const editor = TestBed.inject(EditorService);
+        const pending = deferred<unknown>();
+        const scene = snapshot(6);
+        vi.mocked(invoke).mockResolvedValueOnce(scene).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(null);
+        await editor.openProject('project.json');
+        const generation = editor.workspaceGeneration();
+        const scope = {scene_id: 'main', expected_generation: 7, expected_revision: 6};
+        const values: EnvironmentValues = {sun_direction: [0, -1, 0], sun_color: [1, 1, 1], sun_intensity: 1,
+            sky_zenith: [0, 0.1, 0.2], sky_horizon: [0.1, 0.2, 0.3], sky_exposure_ev: 0, ambient_linear: [0.2, 0.2, 0.2],
+            fog_density: 0.1, wet_intensity: 1, precipitation_scale: 0.8};
+        const sample = {profile_id: 'weather', phase_ticks: 10, values, sun: null, precipitation: null};
+        const preview = editor.previewEnvironment({...scope, phase_ticks: 10}, generation);
+        const restore = editor.previewEnvironment({...scope, phase_ticks: null}, generation);
+        await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+        expect(invoke).toHaveBeenNthCalledWith(2, 'editor_preview_environment', {request: {...scope, phase_ticks: 10}});
+        pending.resolve(sample);
+        expect(await preview).toEqual(sample);
+        expect(await restore).toBeNull();
+        expect(invoke).toHaveBeenNthCalledWith(3, 'editor_preview_environment', {request: {...scope, phase_ticks: null}});
+        expect(editor.snapshot()).toBe(scene);
+        vi.mocked(invoke).mockResolvedValueOnce({...sample, phase_ticks: 11});
+        await expect(editor.previewEnvironment({...scope, phase_ticks: 10}, generation)).rejects.toThrow('invalid environment preview');
+        await expect(editor.previewEnvironment({...scope, phase_ticks: null}, generation + 1)).rejects.toThrow('The workspace changed');
+        expect(invoke).toHaveBeenCalledTimes(4);
+    });
+
+    it('accepts new project environment profiles only when their scene references exist', () => {
+        const before = snapshot(1);
+        const after = snapshot(2);
+        const values: EnvironmentValues = {sun_direction: [0, -1, 0], sun_color: [1, 1, 1], sun_intensity: 3,
+            sky_zenith: [0.1, 0.2, 0.3], sky_horizon: [0.3, 0.2, 0.1], sky_exposure_ev: 0, ambient_linear: [0, 0, 0],
+            fog_density: 0, precipitation_scale: 0, wet_intensity: 0};
+        const profile = {id: 'rain', schema_version: 1, duration_ticks: 8, start_phase_ticks: 0,
+            members: [{scene_id: 'main'}], keyframes: [{tick: 0, values}]};
+        const publication = (environment: unknown) => ({kind: 'snapshot', receipt: receipt(after),
+            snapshot: {...after, project: {...after.project, environment}}});
+        expect(applyEditorUpdate(before, commandUpdate(after)).project.environment).toBeUndefined();
+        expect(applyEditorUpdate(before, publication({profiles: [profile]})).project.environment).toEqual({profiles: [profile]});
+        expect(() => applyEditorUpdate(before, publication({profiles: [{...profile, members: [{scene_id: 'unknown'}]}]})))
+            .toThrow('inconsistent');
+    });
+
+    it('scopes a probe bake and its concurrent cancel and only invalidates the asset catalog on a valid result', async () => {
+        const opened = snapshot(7);
+        const bake = deferred<unknown>();
+        const id = '11111111-1111-4111-8111-111111111111';
+        const result = {asset_id: id, samples: 64};
+        vi.mocked(invoke).mockResolvedValueOnce(opened).mockResolvedValueOnce([]).mockReturnValueOnce(bake.promise)
+            .mockResolvedValueOnce(true).mockResolvedValueOnce([{kind: 'probe_grid', path: 'lighting/probes.probe-grid',
+                name: 'Probe Grid', asset_id: id}]).mockResolvedValueOnce({...result, samples: 63}).mockResolvedValueOnce({});
+        const editor = TestBed.inject(EditorService);
+        await editor.openProject('project.json');
+        await editor.assets();
+        const generation = editor.workspaceGeneration();
+        const scope: ProbeGridBakeScope = {scene_id: 'main', expected_generation: 15, expected_revision: 7,
+            request_id: '22222222-2222-4222-8222-222222222222'};
+        const request = {...scope, min: [-5, 0, -5], max: [5, 5, 5], dimensions: [4, 4, 4]} as const;
+        const pending = editor.bakeProbeGrid(request, generation);
+        expect(await editor.cancelProbeGrid(scope, generation)).toBe(true);
+        expect(invoke).toHaveBeenNthCalledWith(3, 'editor_bake_probe_grid', {request});
+        expect(invoke).toHaveBeenNthCalledWith(4, 'editor_cancel_probe_grid', {request: scope});
+        expect(editor.catalogueFiles()).toEqual([]);
+
+        bake.resolve(result);
+        expect(await pending).toEqual(result);
+        expect(editor.snapshot()).toBe(opened);
+        await editor.assets();
+        expect(editor.catalogueFiles().map(file => file.asset_id)).toEqual([id]);
+        await expect(editor.bakeProbeGrid(request, generation)).rejects.toThrow('invalid probe-grid bake result');
+        await expect(editor.cancelProbeGrid(scope, generation)).rejects.toThrow('invalid probe-grid cancellation');
+        await expect(editor.cancelProbeGrid(scope, generation + 1)).rejects.toThrow('The workspace changed');
+        await editor.assets();
+        expect(invoke).toHaveBeenCalledTimes(7);
+    });
+
+    it('validates Spot settings, scene exposure and the local shadow entity in incremental snapshots', () => {
+        const settings = {kind: 'spot', color: [1, 0.8, 0.7], intensity: 2, range: 20,
+            spot: {inner_degrees: 0, outer_degrees: 35}};
+        const view = {id: 'light', enabled: true, settings};
+        const exposure = {mode: 'adaptive', compensation_ev: 0, min_ev: -8, max_ev: 8, brighten_seconds: 0.05, darken_seconds: 10};
+        const lighting = {local_shadow_light: 'lamp', exposure};
+        const read = (environment: unknown, attachment: unknown = view, projected: unknown = settings) => {
+            const next = snapshot(2);
+            return applyEditorUpdate(snapshot(1), {kind: 'snapshot', receipt: receipt(next),
+                snapshot: {...next, document: {...next.document, schema_version: 8, environment,
+                    entities: [{...entity('lamp'), light: attachment}],
+                    lights: [{key: 'lamp', name: 'Lamp', position: [0, 0, 0], direction: [0, -1, 0], ...projected as object}],
+                }},
+            }).document;
+        };
+        expect(read({lighting}).environment).toEqual({lighting});
+        expect(read({}, {...view, settings: {...settings, kind: 'point', spot: undefined}},
+            {...settings, kind: 'point', spot: undefined}).environment).toEqual({});
+        expect(() => read({lighting}, {...view, enabled: false})).toThrow('inconsistent');
+        expect(() => read({lighting: {...lighting, local_shadow_light: 'missing'}})).toThrow('inconsistent');
+        expect(() => read({lighting: {...lighting, probe_grid: '../raw.probe-grid'}})).toThrow('inconsistent');
+        expect(() => read({lighting: {...lighting, exposure: {...exposure, min_ev: 7, max_ev: -7}}})).toThrow('inconsistent');
+        expect(() => read({lighting: {...lighting, exposure: {...exposure, brighten_seconds: 0.01}}})).toThrow('inconsistent');
+        for (const spot of [null, {inner_degrees: 40, outer_degrees: 35}, {inner_degrees: 0, outer_degrees: 90},
+            {inner_degrees: 0, outer_degrees: 35, unknown: true}]) {
+            expect(() => read({}, {...view, settings: {...settings, spot}})).toThrow('inconsistent');
+            expect(() => read({}, view, {...settings, spot})).toThrow('inconsistent');
+        }
+    });
+
+    it('validates PBR in both material views of an incremental snapshot', () => {
+        const color = {base_color_factor: [1, 1, 1, 1] as const};
+        const layer = {mask_asset_id: '11111111-1111-4111-8111-111111111111', base_color_linear: [0, 1, 0.5],
+            metallic: 0, roughness: 1, strength: 0};
+        const material = {...color, pbr: {metallic: null, roughness: 0, weathering: layer}};
+        const renderable = entity('stone');
+        const read = (entityMaterial: unknown, componentMaterial: unknown) => {
+            const view = {id: 'mesh', schema_version: 1, enabled: true,
+                data: {kind: 'mesh_renderer', model_path: 'stone.glb', material: componentMaterial}};
+            const next = snapshot(2);
+            return applyEditorUpdate(snapshot(1), {kind: 'snapshot', receipt: receipt(next),
+                snapshot: {...next, document: {...next.document, schema_version: 8,
+                    entities: [{...renderable, material: entityMaterial, component_views: [view]}],
+                }},
+            }).document.entities[0];
+        };
+        expect(read(material, material).material).toEqual(material);
+        expect(read(color, {...color, pbr: null}).material).toEqual(color);
+        for (const pbr of [{metallic: -1}, {roughness: Infinity}, {unknown: true},
+            {weathering: {...layer, mask_asset_id: '../textures/mask.png'}},
+            {weathering: {...layer, base_color_linear: [1, NaN, 1]}},
+            {weathering: {...layer, strength: 1.01}}, {weathering: {...layer, unknown: true}},
+        ]) {
+            const invalid = {...color, pbr};
+            expect(() => read(material, invalid)).toThrow('inconsistent');
+            expect(() => read(invalid, material)).toThrow('inconsistent');
+        }
+    });
+
+    it('reads Terrain Tile capabilities and accepts a single compatible tile view', async () => {
+        const type: ComponentTypeDescriptor = {kind: 'terrain_tile', type_id: 'engine.terrain_tile', label: 'Terrain Tile',
+            description: 'Terrain revision and collision settings.', max_per_object: 1};
+        vi.mocked(invoke).mockResolvedValueOnce({...capabilities, scene_schema_version: 8, component_types: [type]});
+        const service = TestBed.inject(EditorService);
+        expect((await service.loadCapabilities()).component_types).toEqual([type]);
+
+        const settings = {asset_id: '11111111-1111-4111-8111-111111111111', max_walkable_slope_degrees: 38};
+        const tile: TerrainTileAttachment = {id: 'hill', enabled: true, settings: {
+            ...settings, interaction: {sensor: false, layers: 7, mask: 0xffff_ffff},
+        }};
+        const view: ComponentRecord = {id: tile.id, enabled: tile.enabled, schema_version: 1,
+            data: {kind: 'terrain_tile', settings: tile.settings}};
+        const next = snapshot(2);
+        const hill = {...entity('hill'), renderable: false, terrain_tile: tile, component_views: [view]};
+        const replace = (entities: readonly unknown[]) => ({kind: 'snapshot', receipt: receipt(next),
+            snapshot: {...next, document: {...next.document, schema_version: 8, entities}}});
+        expect(applyEditorUpdate(snapshot(1), replace([hill])).document.entities).toEqual([hill]);
+        expect(applyEditorUpdate(snapshot(1), replace([{...hill, terrain_tile: {...tile, settings}}]))
+            .document.entities[0].terrain_tile?.settings).toEqual(settings);
+        expect(() => applyEditorUpdate(snapshot(1), replace([{...hill, component_views: [view, {...view, id: 'duplicate'}]}])))
+            .toThrow('inconsistent');
+        for (const invalid of [
+            {...settings, asset_id: '00000000-0000-0000-0000-000000000000'},
+            {...settings, max_walkable_slope_degrees: 90},
+            {...settings, interaction: {sensor: false}},
+            {...settings, interaction: {sensor: true, layers: 7, mask: 0xffff_ffff}},
+        ]) {
+            expect(() => applyEditorUpdate(snapshot(1), replace([{...hill, terrain_tile: {...tile, settings: invalid}}])))
+                .toThrow('inconsistent');
+        }
+    });
+
+    it('decodes a standalone Water Surface with its authored catalog reference', async () => {
+        const type: ComponentTypeDescriptor = {kind: 'water_surface', type_id: 'engine.water_surface', label: 'Water Surface',
+            description: 'Authored water recipe.', max_per_object: 1};
+        vi.mocked(invoke).mockResolvedValueOnce({...capabilities, scene_schema_version: 8, component_types: [type]});
+        const service = TestBed.inject(EditorService);
+        expect((await service.loadCapabilities()).component_types).toEqual([type]);
+
+        const attachment = {id: 'lake-surface', enabled: true, settings: {asset_id: '11111111-1111-4111-8111-111111111111'}};
+        const view: ComponentRecord = {id: attachment.id, enabled: true, schema_version: 1,
+            data: {kind: 'water_surface', settings: attachment.settings}};
+        const lake: SceneEntity = {...entity('lake'), renderable: false, water_surface: attachment, component_views: [view]};
+        const next = snapshot(2);
+        const read = (surface: SceneEntity) => applyEditorUpdate(snapshot(1), commandUpdate({...next,
+            document: {...next.document, schema_version: 8, entities: [surface]},
+        }));
+        expect(read(lake).document.entities[0].water_surface).toEqual(attachment);
+        expect(() => read({...lake, water_surface: {...attachment, settings: {asset_id: '../river.water.json'}}})).toThrow('inconsistent');
+        expect(() => read({...lake, component_views: [view, {...view, id: 'duplicate'}]})).toThrow('inconsistent');
     });
 
     it('adopts a source-save snapshot while preserving catalog selection until a fresh query', async () => {

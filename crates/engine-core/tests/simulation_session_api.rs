@@ -27,6 +27,21 @@ fn project(data: &engine_core::SceneData, behaviors: Vec<BehaviorSpec>) -> Proje
 	p
 }
 
+#[test]
+fn direct_simulation_tick_demand_respects_pause_and_presentation_demand() {
+	let document = Arc::new(scene(vec![]));
+	let mut session = SimulationSession::new(project(&document, vec![]), document).unwrap();
+	assert!(!session.needs_tick());
+	session.require_presentation_clock(true);
+	assert!(session.needs_tick());
+	session.set_paused(true);
+	assert!(!session.needs_tick());
+	session.set_paused(false);
+	assert!(session.needs_tick());
+	session.require_presentation_clock(false);
+	assert!(!session.needs_tick());
+}
+
 fn controlled(target: &str, speed: f32, space: BehaviorSpace) -> BehaviorSpec {
 	BehaviorSpec::ControlledMove {
 		entity: key(target),

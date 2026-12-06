@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+base64 = "0.13.1"
 bevy_mikktspace = "1.0.0"
 engine-core = { path = "../engine-core" }
 engine-logger = { path = "../logger" }

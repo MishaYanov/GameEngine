@@ -55,7 +55,31 @@ pub struct DrawMetrics {
 	pub triangles: u64,
 	pub instanced_draw_calls: u64,
 	pub skinned_draw_calls: u64,
+	pub water_draw_calls: u64,
+	pub pbr_draw_calls: u64,
+	pub directional_shadow_draw_calls: u64,
+	pub local_shadow_draw_calls: u64,
+	pub exposure_draw_calls: u64,
+	pub exposure_meter_dispatches: u64,
+	pub atmosphere_integration_dispatches: u64,
+	pub atmosphere_ray_steps: u32,
+	pub atmosphere_resolve_draw_calls: u64,
+	pub atmosphere_resolution: [u32; 2],
+	pub atmosphere_allocation_bytes: u64,
+	pub atmosphere_integration_gpu_ms: Option<f64>,
+	pub atmosphere_resolve_gpu_ms: Option<f64>,
 	pub skin_palette_matrices: u64,
 	pub gpu_time_ms: Option<f64>,
 	pub gpu_timestamps_supported: bool,
+}
+
+impl DrawMetrics {
+	pub(super) fn add_color_work(&mut self, pass: Self) {
+		self.draw_calls += pass.draw_calls;
+		self.triangles += pass.triangles;
+		self.instanced_draw_calls += pass.instanced_draw_calls;
+		self.skinned_draw_calls += pass.skinned_draw_calls;
+		self.water_draw_calls += pass.water_draw_calls;
+		self.pbr_draw_calls += pass.pbr_draw_calls;
+	}
 }

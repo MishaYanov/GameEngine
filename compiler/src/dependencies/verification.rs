@@ -96,6 +96,30 @@ pub fn inspect_scene_dependencies(
 		return Ok(verification.problems);
 	}
 	verification.closure.capture_clip_owner_pins(scene)?;
+	verification.terrain_layout(scene);
+	if let Err(message) = verification.closure.check_probe_grid(scene, Some(scene_id)) {
+		let target = scene.environment.lighting.as_ref().and_then(|settings| settings.probe_grid.as_ref())
+			.map(|id| verification.target(id));
+		verification.push(DependencyProblem { code: "probe_grid_stale_or_invalid", severity: DependencySeverity::Error, owner: None, target, open: None, message });
+	}
+	for assignment in project
+		.biome_assignments
+		.iter()
+		.filter(|assignment| &assignment.scene_id == scene_id)
+		.take(MAX_PROBLEMS)
+	{
+		if let Err(message) = verification.closure.record_biome_assignment(assignment) {
+			let target = verification.target(&assignment.rule_revision);
+			verification.push(DependencyProblem {
+				code: "biome_assignment_invalid",
+				severity: DependencySeverity::Error,
+				owner: None,
+				target: Some(target),
+				open: None,
+				message,
+			});
+		}
+	}
 	for entity in &scene.entities {
 		if verification.problems.len() >= MAX_PROBLEMS {
 			verification.push(DependencyProblem {
@@ -137,8 +161,48 @@ pub fn inspect_scene_dependencies(
 }
 
 impl Verification<'_> {
+	fn terrain_layout(&mut self, scene: &SceneData) {
+		let mut asset_failed = false;
+		let prepared = bridge::terrain_asset::prepare_scene_with(scene, |id| {
+			let tile = self.closure.prepare_terrain_tile(id);
+			asset_failed = tile.is_err();
+			tile
+		});
+		// The per-entity pass reports asset errors with their owner and revision.
+		if let Err(message) = prepared
+			&& !asset_failed
+		{
+			self.push(DependencyProblem {
+				code: "terrain_layout_invalid",
+				severity: DependencySeverity::Error,
+				owner: None,
+				target: None,
+				open: None,
+				message,
+			});
+		}
+	}
+
 	fn entity(&mut self, scene_id: &SceneId, scene: &SceneData, entity: &EntityData) {
 		let initial = self.problems.len();
+		if let Some(component) = &entity.terrain_tile {
+			self.asset(
+				entity,
+				&component.id,
+				&component.settings.asset_id,
+				AssetKind::TerrainTile,
+				"terrain_asset_invalid",
+			);
+		}
+		if let Some(component) = &entity.water_surface {
+			self.asset(
+				entity,
+				&component.id,
+				&component.settings.asset_id,
+				AssetKind::WaterRecipe,
+				"water_recipe_invalid",
+			);
+		}
 		for script in entity.scripts.iter().filter(|script| script.enabled) {
 			let descriptor = self
 				.script_descriptors

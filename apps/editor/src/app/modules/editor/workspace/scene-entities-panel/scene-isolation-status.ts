@@ -19,12 +19,13 @@ export class SceneIsolation {
 
     async toggle(): Promise<void> {
         const snapshot = this.editor.snapshot();
-        if (!snapshot || !this.enabled()) return;
+        const generation = this.viewport.state()?.workspace_generation;
+        if (!snapshot || !this.enabled() || generation == null) return;
         this.pending.set(true);
         try {
             await this.viewport.action({
                 type: 'set_selection_isolation', enabled: !this.active(),
-                scene_id: snapshot.active_scene_id, expected_generation: this.editor.workspaceGeneration(),
+                scene_id: snapshot.active_scene_id, expected_generation: generation,
                 expected_revision: snapshot.revision,
             });
         } catch {

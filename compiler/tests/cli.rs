@@ -1,4 +1,8 @@
 use engine_core::{project::ProjectData, scene_catalog::SceneId, scene_data::SceneData};
+use serde_json::{Value, json};
+
+#[path = "cli/retarget.rs"]
+mod retarget;
 use std::{
 	fs,
 	path::PathBuf,
@@ -30,6 +34,227 @@ impl Drop for Fixture {
 	fn drop(&mut self) {
 		let _ = fs::remove_dir_all(&self.0);
 	}
+}
+
+#[test]
+fn semantic_scene_diff_uses_entity_identity_and_ignores_json_whitespace() {
+	let fixture = Fixture::new();
+	let scene = r#"{
+		"schema_version":3,"bindings":{},"lights":[],"entities":[
+			{"key":"gate","name":"Gate","model_path":"models/gate.glb",
+			 "transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}}
+		],"camera":{"position":[0,0,5],"yaw":0,"pitch":0,"vertical_fov":1,"near":0.1,"far":100}
+	}"#;
+	fs::write(fixture.0.join("before.json"), scene).unwrap();
+	let mut changed: Value = serde_json::from_str(scene).unwrap();
+	let invoke = || {
+		let output = fixture
+			.command()
+			.args(["--diff-scene", "before.json", "after.json"])
+			.output()
+			.unwrap();
+		assert!(
+			output.status.success(),
+			"{}",
+			String::from_utf8_lossy(&output.stderr)
+		);
+		serde_json::from_slice::<Value>(&output.stdout).unwrap()
+	};
+	fs::write(fixture.0.join("after.json"), changed.to_string()).unwrap();
+	assert_eq!(invoke()["changed"], false);
+	changed["entities"][0]["transform"]["position"] = json!([0, 2, 0]);
+	fs::write(fixture.0.join("after.json"), changed.to_string()).unwrap();
+	let report = invoke();
+	assert_eq!(
+		report["entities"],
+		json!([{"entity": "gate", "change": "modified", "fields": ["/transform/position"]}])
+	);
+	assert_eq!(report["entity_order_changed"], false);
+	assert_eq!(
+		fs::read_to_string(fixture.0.join("before.json")).unwrap(),
+		scene
+	);
+}
+
+#[test]
+fn semantic_prefab_diff_reports_reordering_and_rejects_invalid_documents() {
+	let fixture = Fixture::new();
+	let object = |key| json!({"key": key, "name": key, "transform": {"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}, "components": []});
+	let before = json!({"schema_version": 3, "entities": [object("gate"), object("post")]});
+	let after = json!({"schema_version": 3, "entities": [object("post"), object("gate")]});
+	fs::write(fixture.0.join("before.json"), before.to_string()).unwrap();
+	fs::write(fixture.0.join("after.json"), after.to_string()).unwrap();
+	let invoke = || {
+		fixture
+			.command()
+			.args(["--diff-prefab", "before.json", "after.json"])
+			.output()
+			.unwrap()
+	};
+	let output = invoke();
+	assert!(
+		output.status.success(),
+		"{}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+	assert_eq!(report["entity_order_changed"], true);
+	assert_eq!(report["entities"], json!([]));
+	fs::write(fixture.0.join("after.json"), "{}").unwrap();
+	let rejected = invoke();
+	assert_eq!(rejected.status.code(), Some(1));
+	assert!(String::from_utf8_lossy(&rejected.stderr).contains("after.json"));
+}
+
+#[test]
+fn semantic_conflicts_distinguish_disjoint_fields_and_delete_versus_edit() {
+	let fixture = Fixture::new();
+	let base = json!({"schema_version": 3, "entities": [
+		{"key":"gate", "name":"Gate", "components":[], "transform": {"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}},
+		{"key":"post", "name":"Post", "components":[], "transform": {"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}}
+	]});
+	let mut left = base.clone();
+	left["entities"][0]["name"] = json!("Outer Gate");
+	let mut right = base.clone();
+	right["entities"][0]["transform"]["position"] = json!([1, 0, 0]);
+	fs::write(fixture.0.join("base.json"), base.to_string()).unwrap();
+	fs::write(fixture.0.join("left.json"), left.to_string()).unwrap();
+	let check = |right: &Value| {
+		fs::write(fixture.0.join("right.json"), right.to_string()).unwrap();
+		let output = fixture
+			.command()
+			.args([
+				"--check-prefab-conflicts",
+				"base.json",
+				"left.json",
+				"right.json",
+			])
+			.output()
+			.unwrap();
+		assert!(
+			output.status.success(),
+			"{}",
+			String::from_utf8_lossy(&output.stderr)
+		);
+		serde_json::from_slice::<Value>(&output.stdout).unwrap()
+	};
+	assert_eq!(check(&right)["conflicted"], false);
+	right["entities"][0]["name"] = json!("Inner Gate");
+	assert_eq!(
+		check(&right)["entities"],
+		json!([{"entity": "gate", "fields": ["/name"]}])
+	);
+	right["entities"].as_array_mut().unwrap().remove(0);
+	assert_eq!(
+		check(&right)["entities"],
+		json!([{"entity": "gate", "fields": [""]}])
+	);
+}
+
+#[test]
+fn semantic_conflicts_reports_incompatible_insertions_rejected_by_merge() {
+	let fixture = Fixture::new();
+	let object = |key: &str| json!({"key":key,"name":key,"transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[]});
+	let prefab = |keys: &[&str]| json!({"schema_version":3,"entities":keys.iter().map(|key| object(*key)).collect::<Vec<_>>()});
+	let paths = ["base.json", "left.json", "right.json"];
+	let cases = [
+		(
+			prefab(&["gate", "post"]),
+			prefab(&["gate", "sign", "post"]),
+			prefab(&["gate", "post", "sign"]),
+		),
+		(
+			prefab(&["gate", "post"]),
+			prefab(&["gate", "sign", "floor", "post"]),
+			prefab(&["gate", "floor", "sign", "post"]),
+		),
+	];
+	for (base, left, right) in cases {
+		for (path, value) in paths.into_iter().zip([base, left, right]) {
+			fs::write(fixture.0.join(path), value.to_string()).unwrap();
+		}
+		let checked = fixture
+			.command()
+			.arg("--check-prefab-conflicts")
+			.args(paths)
+			.output()
+			.unwrap();
+		assert!(
+			checked.status.success(),
+			"{}",
+			String::from_utf8_lossy(&checked.stderr)
+		);
+		let report: Value = serde_json::from_slice(&checked.stdout).unwrap();
+		assert_eq!(report["conflicted"], true);
+		assert_eq!(report["entity_order_conflict"], true);
+		assert_eq!(report["entities"], json!([]));
+		let merged = fixture
+			.command()
+			.arg("--merge-prefab")
+			.args(paths)
+			.output()
+			.unwrap();
+		assert_eq!(merged.status.code(), Some(1));
+		assert!(merged.stdout.is_empty());
+	}
+}
+
+#[test]
+fn semantic_merge_emits_valid_prefab_with_independent_edits_and_preserved_insertions() {
+	let fixture = Fixture::new();
+	let object = |key| json!({"key":key,"name":key,"transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[]});
+	let base = json!({"schema_version":3,"entities":[object("gate"),object("post")]});
+	let mut left = base.clone();
+	left["entities"][0]["name"] = json!("Main Gate");
+	left["entities"]
+		.as_array_mut()
+		.unwrap()
+		.insert(1, object("plaque"));
+	let mut right = base.clone();
+	right["entities"][0]["transform"]["position"] = json!([1, 2, 3]);
+	right["entities"]
+		.as_array_mut()
+		.unwrap()
+		.push(object("floor"));
+	for (name, value) in [("base", &base), ("left", &left), ("right", &right)] {
+		fs::write(fixture.0.join(format!("{name}.json")), value.to_string()).unwrap();
+	}
+	let invoke = || {
+		fixture
+			.command()
+			.args(["--merge-prefab", "base.json", "left.json", "right.json"])
+			.output()
+			.unwrap()
+	};
+	let output = invoke();
+	assert!(
+		output.status.success(),
+		"{}",
+		String::from_utf8_lossy(&output.stderr)
+	);
+	let prefab =
+		engine_core::editor::PrefabData::from_json(std::str::from_utf8(&output.stdout).unwrap())
+			.unwrap();
+	assert_eq!(
+		prefab
+			.entities
+			.iter()
+			.map(|item| item.key.as_str())
+			.collect::<Vec<_>>(),
+		["gate", "plaque", "post", "floor"]
+	);
+	assert_eq!(prefab.entities[0].name, "Main Gate");
+	assert_eq!(prefab.entities[0].transform.position, [1.0, 2.0, 3.0]);
+	right["entities"][0]["name"] = json!("Service Gate");
+	fs::write(fixture.0.join("right.json"), right.to_string()).unwrap();
+	let rejected = invoke();
+	assert_eq!(rejected.status.code(), Some(1));
+	assert!(rejected.stdout.is_empty());
+	assert!(String::from_utf8_lossy(&rejected.stderr).contains("/entities/gate/name"));
+	assert_eq!(
+		fs::read_to_string(fixture.0.join("left.json")).unwrap(),
+		left.to_string()
+	);
 }
 
 #[test]

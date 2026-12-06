@@ -364,6 +364,21 @@ describe('Scene Flow', () => {
         expect(execute).not.toHaveBeenCalled();
     });
 
+    it('clears the authored budget in the same commit when removing the final region', async () => {
+        const initial = snapshot();
+        const {click, execute} = await createFlow({...initial, project: {...initial.project,
+            world_regions: [{world: 'hall', scene: 'arena', bounds: {min: [0, 0, 0], max: [20, 20, 20]},
+                preload_distance: 12, release_distance: 16}],
+            world_residency: [{world: 'hall', max_resident_cells: 2}],
+        }});
+        await click('World Regions');
+        await click('Remove Region');
+        await click('Apply Scene Flow');
+        expect(execute).toHaveBeenCalledExactlyOnceWith({type: 'set_project', project: expect.objectContaining({
+            world_regions: [], world_residency: [],
+        })}, 7, 3);
+    });
+
     it('validates region bounds and retains independent world and region scene IDs', async () => {
         const {button, click, write, execute} = await createFlow();
         await click('World Regions');

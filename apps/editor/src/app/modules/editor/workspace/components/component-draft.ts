@@ -47,6 +47,9 @@ import {type AnimationSettings, validAnimationSettings,} from '../../../../core/
 
 import type {ScriptDescriptor} from '../../../../core/editor/object-scripts.models';
 import {scriptDraft, type ScriptDraft, scriptSettings} from './script-component-draft';
+import {pbrMaterialDraft, pbrMaterialFromDraft, type PbrMaterialDraft} from './pbr-material-draft';
+import type {LightKind} from '../../../../core/editor/lighting.models';
+import {spotConeDraft, type SpotConeDraft, spotConeValues} from './spot-cone-draft';
 
 export interface ComponentTarget {
 	readonly key: string;
@@ -67,6 +70,7 @@ export interface ComponentDraft {
 	mesh_id: string;
 	tint: boolean;
 	color: { r: string; g: string; b: string; a: string };
+	pbr: PbrMaterialDraft;
     behavior_kind: NativeBehaviorSpec['kind'];
 	machine: MachineDefinition;
 	controller: Record<ControllerNumberKey, string> & { jump_action: string };
@@ -74,16 +78,17 @@ export interface ComponentDraft {
 	animation: AnimationSettings | null;
 	camera: CameraComponentDraft;
 	sky: SkyComponentDraft;
-	light: {kind: 'directional' | 'point'; color: Record<'red' | 'green' | 'blue', string>; intensity: string; range: string};
+	light: {kind: LightKind; color: Record<'red' | 'green' | 'blue', string>; intensity: string; range: string; spot: SpotConeDraft};
 	particle: Record<ParticleNumberKey | 'r' | 'g' | 'b' | 'sprite_asset_id', string> & {
 		linger_on_despawn: boolean;
 		spawn: ParticleSpawnDraft;
 		motion: ParticleMotionDraft;
         physics: ParticleCollisionDraft;
+		lifetime_curve?: ParticleEmitterSettings['lifetime_curve'];
 	};
     audioSource: {
         clipId: string; gain: string; loop: boolean; playback: AudioSourcePlayback; bus: AudioSourceBus;
-        spatial: 'two_d' | 'spatial'; near: string; far: string;
+        spatial: 'two_d' | 'spatial'; near: string; far: string; occlusion: boolean;
         eventKind: AudioEventBinding['kind'] | 'none'; signal: AudioGameplaySignal;
         eventClip: string; eventMarker: string; replacesCue: LegacyCombatCue | '';
     };
@@ -130,6 +135,7 @@ export function componentDraft(
 		mesh_id: '',
 		tint: false,
 		color: { r: '1', g: '1', b: '1', a: '1' },
+		pbr: pbrMaterialDraft(),
 		behavior_kind: 'key_door',
 		machine: defaultMachine(),
 		controller: {
@@ -142,11 +148,11 @@ export function componentDraft(
 		animation: null,
 		camera: cameraComponentDraft(),
 		sky: skyComponentDraft(),
-		light: {kind: 'point', color: {red: '1', green: '1', blue: '1'}, intensity: '0.75', range: '10'},
+		light: {kind: 'point', color: {red: '1', green: '1', blue: '1'}, intensity: '0.75', range: '10', spot: spotConeDraft()},
 		particle: particleDraft(value?.data.kind === 'particle_emitter'
 			? value.data.settings : {...DEFAULT_PARTICLE_EMITTER, simulation_space: 'world'}),
         audioSource: {clipId: '', gain: '1', loop: false, playback: 'on_scene_enter', bus: 'effects',
-            spatial: 'two_d', near: '1', far: '20', eventKind: 'none', signal: 'activated',
+            spatial: 'two_d', near: '1', far: '20', occlusion: false, eventKind: 'none', signal: 'activated',
             eventClip: '', eventMarker: '', replacesCue: ''},
         interactable: {action: 'interact', reach: '1'},
 		actor: '',
@@ -173,8 +179,10 @@ export function componentDraft(
 		draft.model_path = value.data.model_path;
 		draft.mesh_index = value.data.mesh_index == null ? '' : String(value.data.mesh_index);
 		draft.mesh_id = value.data.mesh_id ?? '';
-		draft.tint = !!value.data.material;
-		const color = value.data.material?.base_color_factor ?? [1, 1, 1, 1];
+		const material = value.data.material;
+		const color = material?.base_color_factor ?? [1, 1, 1, 1];
+		draft.tint = !!material && (!material.pbr || color.some(channel => channel !== 1));
+		draft.pbr = pbrMaterialDraft(material?.pbr);
 		draft.color = {
 			r: String(color[0]),
 			g: String(color[1]),
@@ -201,18 +209,20 @@ export function componentDraft(
 		const {input, space, control_graph} = value.data.settings;
 		draft.playerController = {input, space, ...(control_graph ? {control_graph} : {})};
 	} else if (value.data.kind === 'audio_source') {
-        const {clip, gain, loop, playback, bus, spatial, event, replaces_cue} = value.data.settings;
+        const {clip, gain, loop, playback, bus, spatial, occlusion, event, replaces_cue} = value.data.settings;
         const distance = spatial?.mode === 'spatial' ? spatial : undefined;
         draft.audioSource = {clipId: clip?.asset ?? '', gain: String(gain), loop, playback, bus,
             spatial: spatial?.mode ?? 'two_d', near: String(distance?.near ?? 1), far: String(distance?.far ?? 20),
+            occlusion: occlusion ?? false,
             eventKind: event?.kind ?? 'none', signal: event?.kind === 'gameplay_signal' ? event.signal : 'activated',
             eventClip: event?.kind === 'animation_marker' ? event.clip : '',
             eventMarker: event?.kind === 'animation_marker' ? event.marker : '', replacesCue: replaces_cue ?? ''};
 	} else if (value.data.kind === 'camera') {
 		draft.camera = cameraComponentDraft(value.data.settings);
     } else if (value.data.kind === 'light') {
-        const {kind, color: [r, g, b], intensity, range} = value.data.settings;
-        draft.light = {kind, color: {red: String(r), green: String(g), blue: String(b)}, intensity: String(intensity), range: String(range)};
+        const {kind, color: [r, g, b], intensity, range, spot} = value.data.settings;
+        draft.light = {kind, color: {red: String(r), green: String(g), blue: String(b)}, intensity: String(intensity),
+            range: String(range), spot: spotConeDraft(spot)};
 	} else if (value.data.kind === 'sky') {
 		draft.sky = skyComponentDraft(value.data.settings);
     } else if (value.data.kind === 'interactable') {
@@ -290,6 +300,7 @@ function particleDraft(settings: ParticleEmitterSettings): ComponentDraft['parti
 		spawn: particleSpawnDraft(settings.spawn_radius),
 		motion: particleMotionDraft(settings),
         physics: particleCollisionDraft(settings),
+		...(settings.lifetime_curve ? {lifetime_curve: settings.lifetime_curve} : {}),
     };
 }
 
@@ -307,6 +318,7 @@ function particleSettings(draft: ComponentDraft['particle']): ParticleEmitterSet
 		...(spawnRadius ? {spawn_radius: spawnRadius} : {}),
 		...particleMotionSettings(draft.motion),
         ...physics,
+		...(draft.lifetime_curve ? {lifetime_curve: draft.lifetime_curve} : {}),
         ...(draft.sprite_asset_id ? {sprite_asset_id: draft.sprite_asset_id} : {}),
         ...(draft.linger_on_despawn ? {linger_on_despawn: true} : {}),
     };
@@ -378,18 +390,19 @@ export function componentFromDraft(
     } else if (draft.kind === 'particle_emitter') {
         data = {kind: 'particle_emitter', settings: particleSettings(draft.particle)};
     } else if (draft.kind === 'light') {
-        const {kind, color: {red, green, blue}, intensity, range: rangeText} = draft.light;
+        const {kind, color: {red, green, blue}, intensity, range: rangeText, spot} = draft.light;
         const parsedRange = parseF32(rangeText);
         const range = parsedRange != null && parsedRange > 0 ? parsedRange : null;
-        if (kind === 'point' && range == null) throw new Error('Light range must be positive.');
+        if (kind !== 'directional' && range == null) throw new Error('Light range must be positive.');
         data = {kind: 'light', settings: {
             kind, color: [finite(red, 'Red', 0, 1), finite(green, 'Green', 0, 1), finite(blue, 'Blue', 0, 1)],
             intensity: finite(intensity, 'Intensity', 0, 1_000_000), range: range ?? 10,
+            ...(kind === 'spot' ? {spot: spotConeValues(spot)} : {}),
         }};
     } else if (draft.kind === 'sky') {
 		data = {kind: 'sky', settings: skyComponentFromDraft(draft.sky)};
 	} else if (draft.kind === 'audio_source') {
-        const {clipId, gain, loop, playback, bus, spatial, near, far, eventKind, signal, eventClip, eventMarker, replacesCue} = draft.audioSource;
+        const {clipId, gain, loop, playback, bus, spatial, near, far, occlusion, eventKind, signal, eventClip, eventMarker, replacesCue} = draft.audioSource;
         if (clipId && !models.some(asset => asset.kind === 'audio_clip' && asset.asset_id === clipId)) {
             throw new Error('Assign an Audio Clip from this project.');
         }
@@ -406,6 +419,7 @@ export function componentFromDraft(
         data = {kind: 'audio_source', settings: {
             clip: clipId ? {asset: clipId} : null, gain: finite(gain, 'Gain', 0, 1), loop, playback, bus,
             ...(distances ? {spatial: distances} : {}), ...(event ? {event} : {}),
+            ...(occlusion && distances && bus === 'effects' ? {occlusion: true} : {}),
             ...(event && replacesCue ? {replaces_cue: replacesCue} : {}),
         }};
     } else if (draft.kind === 'mesh_renderer') {
@@ -413,6 +427,7 @@ export function componentFromDraft(
 			throw new Error('Choose an asset-relative model path.');
 		const sourceMaterial = original?.data.kind === 'mesh_renderer' && original.data.material?.source_graph
 			? original.data.material : null;
+		const pbr = pbrMaterialFromDraft(draft.pbr);
 		const color: Vec4 = sourceMaterial
 			? [sourceMaterial.base_color_factor[0], sourceMaterial.base_color_factor[1],
 				sourceMaterial.base_color_factor[2], finite(draft.color.a, 'Material A', 0, 1)]
@@ -439,10 +454,11 @@ export function componentFromDraft(
 				? uint(draft.mesh_index, 'Mesh index', 0, 1_000_000)
 				: null),
 			...(draft.mesh_id ? {mesh_id: draft.mesh_id} : {}),
-			material: sourceMaterial ? {
+			material: sourceMaterial || draft.tint || pbr ? {
 				base_color_factor: color,
-				source_graph: sourceMaterial.source_graph,
-			} : draft.tint ? {base_color_factor: color} : null,
+				...(sourceMaterial ? {source_graph: sourceMaterial.source_graph} : {}),
+				...(pbr ? {pbr} : {}),
+			} : null,
 		};
 	} else if (draft.kind === 'collider') data = { kind: 'collider', collider };
 	else if (draft.kind === 'character_controller') {

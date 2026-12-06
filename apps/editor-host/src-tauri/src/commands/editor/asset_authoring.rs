@@ -9,7 +9,9 @@ use std::{fs, path::PathBuf};
 use tauri_plugin_dialog::DialogExt;
 
 mod rustrover;
+mod script_check;
 pub use rustrover::*;
+pub use script_check::*;
 
 #[derive(Serialize)]
 pub struct AssetOperationDto {
@@ -359,13 +361,14 @@ async fn operate(
 					project_assets::prepare_move(&root, &id, &destination)?
 				}
 			};
+			let pbr_variants = used.validate_pbr_replacement(&root, &prepared)?;
 			progress(&window, &operation_id, "publishing", 1, None);
 			// Never take this mutex while holding the workspace mutex: the native worker
 			// obtains the workspace guard for its final revision/publication transaction.
 			let (asset, snapshot) = viewport
 				.lock()
 				.map_err(|_| "Viewport state lock failed")?
-				.request_asset_change(prepared, generation, expected_revision)?;
+				.request_asset_change(prepared, generation, expected_revision, pbr_variants)?;
 			Ok(AssetOperationDto {
 				operation_id: operation_id.clone(),
 				asset: ModelAssetDto::from_asset(&asset),

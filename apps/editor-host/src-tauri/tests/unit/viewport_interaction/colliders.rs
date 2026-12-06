@@ -36,10 +36,16 @@ fn selected_collider_outlines_use_effective_hierarchy_geometry_including_hidden_
 	controller.settings.tool = ViewportTool::Hand;
 	for shape in expected {
 		let (entity, min, max, count) = match shape {
-			DebugShape::Box { entity, min, max } | DebugShape::Heightfield { entity, min, max } | DebugShape::ParticleSurface { entity, min, max } => (entity, min, max, 12),
+			DebugShape::Box { entity, min, max }
+			| DebugShape::OrientedBox { entity, min, max, .. }
+			| DebugShape::Heightfield { entity, min, max }
+			| DebugShape::ParticleSurface { entity, min, max } => (entity, min, max, 12),
 			DebugShape::Sphere {
 				entity, min, max, ..
 			} => (entity, min, max, 96),
+			DebugShape::Compound { .. } | DebugShape::ConvexHull { .. } | DebugShape::StaticTriMesh { .. } => {
+				unreachable!("Only primitive colliders are present in this fixture")
+			}
 		};
 		command(
 			&mut workspace,
@@ -63,6 +69,33 @@ fn selected_collider_outlines_use_effective_hierarchy_geometry_including_hidden_
 		}
 	}
 	assert!(controller.state().collider_error.is_none());
+}
+
+#[test]
+fn selected_oriented_box_outlines_follow_the_rotated_edges() {
+	use runtime::scene_data::ColliderData;
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut document = (*workspace.backend.session().authored_document()).clone();
+	document.entities[0].transform.rotation = [0.0, std::f32::consts::FRAC_PI_4, 0.0];
+	document.entities[0].collider = Some(ColliderData::OrientedBox {
+		half_extents: [2.0, 0.75, 0.25],
+		offset: [0.0; 3],
+		interaction: Default::default(),
+	});
+	workspace.backend.replace_document(document).unwrap();
+	let mut controller = controller(&mut workspace);
+	controller.settings.tool = ViewportTool::Hand;
+	select(&mut workspace, &["entity-0"]);
+	controller.action(ViewportActionDto::SetColliders { visible: true }, &mut workspace, EXTENT).unwrap();
+	controller.sync(&mut workspace).unwrap();
+	let visuals = collider_overlay(&controller);
+	assert_eq!(visuals.lines.len(), 12);
+	assert!(visuals.lines.iter().any(|line| {
+		let x_span = (line.end[0] - line.start[0]).abs();
+		let z_span = (line.end[2] - line.start[2]).abs();
+		x_span > 2.0 && (x_span - z_span).abs() < 1e-4
+	}));
 }
 
 #[test]

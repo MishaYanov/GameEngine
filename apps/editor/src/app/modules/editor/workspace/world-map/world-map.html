@@ -155,6 +155,9 @@
                 }
             }
             @if (worldId(); as selectedWorld) {
+                @if (!playing() && residencyAuthoring()) {
+                    <editor-world-residency-budget [world]="selectedWorld" [editable]="authoringAvailable()"/>
+                }
                 @if (trailOpen() && !playing()) {
                     <editor-world-trail (closed)="trailOpen.set(false)"
                                         (openWorldRequested)="openWorldRequested.emit($event)"

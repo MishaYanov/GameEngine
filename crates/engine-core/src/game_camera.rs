@@ -9,7 +9,7 @@ use crate::{Camera, EntityKey, scene_data::CameraData, world::RuntimeWorld};
 
 pub use first_person::{FirstPersonCameraSettings, FirstPersonRuntimeState};
 pub use follow::FollowCameraSettings;
-pub use object::{CameraComponent, CameraRig, CameraSettings, PerspectiveLens};
+pub use object::{CameraComponent, CameraLens, CameraRig, CameraSettings, PerspectiveLens};
 pub(crate) use obstruction::obstruction_query;
 pub use orbit::{
 	CameraTargetSnapshot, MAX_GAME_ASPECT, OrbitArmLimit, OrbitCameraSettings, OrbitRuntimeState,

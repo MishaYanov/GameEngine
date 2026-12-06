@@ -253,6 +253,7 @@ fn orbit_document() -> Arc<SceneData> {
 	Arc::new(SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: Default::default(),
@@ -270,6 +271,7 @@ fn orbit_document() -> Arc<SceneData> {
 			yaw: template.yaw,
 			pitch: template.pitch,
 			vertical_fov: template.vertical_fov,
+			projection: template.projection,
 			near_plane: template.near,
 			far_plane: template.far,
 		},

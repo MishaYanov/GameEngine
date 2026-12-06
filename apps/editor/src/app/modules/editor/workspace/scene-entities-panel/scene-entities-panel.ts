@@ -28,7 +28,8 @@ import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/co
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import type {Config} from '../../../../shared/models/config.model';
 import type {DrawerSettings} from '../../../../shared/components/drawer/drawer-settings';
-import {hierarchyIcon, hierarchyTypes, matchesHierarchyType, type SceneEntitiesModel} from './scene-entities.model';
+import {hierarchyQuery} from './hierarchy-query';
+import {hierarchyIcon, hierarchyTypes, type SceneEntitiesModel} from './scene-entities.model';
 import {HierarchyMeshVisibility} from './hierarchy-mesh-visibility';
 import {EditorComponentService} from '../../../../shared/services/editor-component.service';
 import {folderColors, HierarchyPreferences, type HierarchyFilter} from './hierarchy-preferences';
@@ -153,7 +154,10 @@ export class SceneEntitiesPanel {
     protected readonly types = Object.entries(hierarchyTypes);
     protected readonly typeFilter = signal('');
     protected readonly filtering = computed(() => !!this.search().trim() || !!this.typeFilter());
-    protected readonly rowHeight = computed(() => this.theme?.density?.() === 'compact' ? 24 : 28);
+    protected readonly rowHeight = computed(() => {
+        const density = this.theme?.density?.();
+        return density === 'compact' ? 24 : density === 'comfortable' ? 32 : 28;
+    });
     protected readonly rename = signal<{key: EntityKey; name: string; generation: number; scene: string} | null>(null);
     private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
     protected readonly treeId = `editor-hierarchy-${nextHierarchyId++}`;
@@ -223,13 +227,21 @@ export class SceneEntitiesPanel {
         return selected && this.filtering() && !this.rowIndices().has(entityHierarchyKey(selected.key)) ? selected : null;
     });
     protected readonly totalHeight = computed(() => this.rows().length * this.rowHeight());
+    protected readonly knownEntities = computed(() => this.forest().byKey);
+    private readonly query = computed(() => hierarchyQuery(this.search(), this.typeFilter(), {
+        hidden: this.meshes.hidden(), locked: this.meshes.locked(),
+    }));
     protected readonly rows = computed(() => {
-        const type = this.typeFilter();
-        const matches = (item: HierarchyItem) => item.kind === 'entity' && (
-            type === 'hidden' ? this.meshes.hidden().has(item.entity.key) :
-                type === 'locked' ? this.meshes.locked().has(item.entity.key) : matchesHierarchyType(item.entity, type)
-        );
-        return visibleHierarchyRows(this.forest(), this.collapsed(), this.search(), type ? matches : undefined);
+        const {text, include} = this.query();
+        return visibleHierarchyRows(this.forest(), this.collapsed(), text,
+            include ? item => item.kind === 'entity' && include(item.entity) : undefined);
+    });
+    protected readonly directMatches = computed(() => {
+        if (!this.filtering()) return [];
+        const {text, include} = this.query();
+        const query = text.toLocaleLowerCase();
+        return this.scene().entities.filter(entity =>
+            entity.name.toLocaleLowerCase().includes(query) && (!include || include(entity))).map(entity => entity.key);
     });
     protected readonly canCollapseAll = computed(() =>
         !this.disabled() && (this.filtering()
@@ -1128,6 +1140,12 @@ export class SceneEntitiesPanel {
         if (this.tree()) this.tree()!.nativeElement.scrollTop = 0;
         this.filtersOpen.set(false);
         this.searchBox()?.nativeElement.focus();
+    }
+
+    protected recallGroup(keys: readonly EntityKey[]): void {
+        if (this.disabled() || !keys.length || keys.length > this.preferences.selectionLimit()) return;
+        this.filtersOpen.set(false);
+        this.selectRelated(keys);
     }
 
     private selectRelated(keys: readonly EntityKey[]): void {

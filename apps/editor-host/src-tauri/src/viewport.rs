@@ -217,6 +217,7 @@ impl ViewportHost {
 		change: runtime::assets::project_assets::PreparedAssetChange,
 		generation: u64,
 		revision: u64,
+		pbr_variants: Vec<(usize, runtime::material::pbr::PbrMaterialOverride)>,
 	) -> crate::asset_reimport_gpu::AssetChangeResult {
 		#[cfg(windows)]
 		{
@@ -240,7 +241,7 @@ impl ViewportHost {
 				let (reply, receiver) = mpsc::sync_channel(1);
 				control.request_asset_change(
 					crate::asset_reimport_gpu::AssetChangeRequest::new(
-						change, generation, revision, reply,
+						change, pbr_variants, generation, revision, reply,
 					),
 				)?;
 				return receiver.recv().map_err(|_| {
@@ -248,6 +249,8 @@ impl ViewportHost {
 				})?;
 			}
 		}
+		#[cfg(not(windows))]
+		let _ = pbr_variants;
 		// Audio Clip publication uses only the catalog. If the viewport is
 		// detached, other asset kinds also have no GPU caches to replace.
 		let mut shared = self
@@ -274,6 +277,11 @@ impl ViewportHost {
 			status.draw_calls = 0;
 			status.instances = 0;
 			status.triangles = 0;
+			status.atmosphere_dispatches = 0;
+			status.atmosphere_resolution = [0, 0];
+			status.atmosphere_diagnostic = None;
+			status.render_visibility = None;
+			status.visibility_diagnostic = None;
 			status.gpu_time_ms = None;
 			status.scene_load = None;
 			status.width = 0;

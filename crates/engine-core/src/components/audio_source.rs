@@ -91,6 +91,8 @@ pub struct AudioSourceSettings {
 	pub bus: AudioSourceBus,
 	#[serde(default, skip_serializing_if = "AudioSourceSpatial::is_two_d")]
 	pub spatial: AudioSourceSpatial,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub occlusion: bool,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub event: Option<AudioEventBinding>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,6 +108,7 @@ impl Default for AudioSourceSettings {
 			playback: AudioSourcePlayback::OnSceneEnter,
 			bus: AudioSourceBus::Effects,
 			spatial: AudioSourceSpatial::TwoD,
+			occlusion: false,
 			event: None,
 			replaces_cue: None,
 		}
@@ -114,6 +117,9 @@ impl Default for AudioSourceSettings {
 
 impl AudioSourceSettings {
 	pub fn validate(&self) -> Result<(), String> {
+		if self.occlusion && (self.spatial.is_two_d() || self.bus != AudioSourceBus::Effects) {
+			return Err("Audio occlusion requires a spatial Effects source".into());
+		}
 		if self.event.is_some()
 			&& (self.playback != AudioSourcePlayback::OnEvent
 				|| self.r#loop

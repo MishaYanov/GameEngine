@@ -16,6 +16,7 @@ use std::collections::HashMap;
 mod authoring;
 mod play;
 mod play_input;
+mod playtest;
 mod world_regions;
 pub use authoring::movement_direction;
 pub use engine_core::game_session::PreparedScene;
@@ -40,8 +41,18 @@ impl SceneEditor {
 		camera: &Camera,
 		project: ProjectData,
 	) -> Result<Self, String> {
+		let startup = project.startup_scene_id.clone();
+		Self::for_project_scene(scene, camera, project, startup)
+	}
+
+	pub fn for_project_scene(
+		scene: &Scene,
+		camera: &Camera,
+		project: ProjectData,
+		entry_scene: engine_core::scene_catalog::SceneId,
+	) -> Result<Self, String> {
 		let mut editor = Self {
-			session: Some(EditorSession::for_project(scene.to_data(camera)?, project)?),
+			session: Some(EditorSession::for_project_scene(scene.to_data(camera)?, project, entry_scene)?),
 			..Self::default()
 		};
 		editor.capture_resources(scene)?;

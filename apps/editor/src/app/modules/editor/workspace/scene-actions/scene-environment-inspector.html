@@ -1,43 +1,66 @@
 <fieldset [disabled]="!editable() || busy()">
     <legend>Scene Environment</legend>
-    <div class="channels" role="group" aria-label="Ambient light (linear RGB)">
-        @for (channel of channels; track channel.key) {
-            <label>Ambient {{ channel.label.toLowerCase() }}
-                <input inputmode="decimal" [formField]="fields.ambient[channel.key]"/>
-            </label>
-        }
-    </div>
+    <editor-linear-color-field label="Ambient" [fields]="fields.ambient"/>
     <label>Sky Exposure (EV)<input inputmode="decimal" [formField]="fields.exposure"/></label>
     <button type="button" [disabled]="!canApply()" (click)="apply()">Apply Environment</button>
     @if (candidate().error; as message) {
         <small role="status">{{ message }}</small>
     }
 </fieldset>
-@if (fogSupported()) {
+@if (lightingSupported()) {
     <fieldset [disabled]="!editable() || busy()">
-        <legend>Atmospheric Fog</legend>
-        <label><input type="checkbox" [formField]="fogFields.enabled"/> Enable height fog</label>
-        @if (fogFields.enabled().value()) {
-            <div class="channels" role="group" aria-label="Fog color (linear RGB)">
-                @for (channel of channels; track channel.key) {
-                    <label>Fog {{ channel.label.toLowerCase() }}
-                        <input inputmode="decimal" [formField]="fogFields.color[channel.key]"/>
-                    </label>
-                }
-            </div>
-            <div class="fog-settings">
-                <label>Density<input inputmode="decimal" [formField]="fogFields.density"/></label>
-                <label>Base height (m)<input inputmode="decimal" [formField]="fogFields.baseHeight"/></label>
-                <label>Height falloff<input inputmode="decimal" [formField]="fogFields.heightFalloff"/></label>
-                <label>Start distance (m)<input inputmode="decimal" [formField]="fogFields.startDistance"/></label>
-            </div>
+        <legend>Scene Lighting</legend>
+        <editor-search-picker label="Local shadow caster" placeholder="Find a Point or Spot Light…"
+                              [options]="localShadowOptions()" [value]="lightingFields.localShadow().value() || null"
+                              [clearable]="true" [disabled]="!editable() || busy()" (picked)="chooseLocalShadow($event)"/>
+        @if (probeBakingSupported()) {
+            <editor-search-picker label="Diffuse probe grid" placeholder="Find a baked probe grid…"
+                                  [options]="probeGridOptions()" [value]="lightingFields.probeGrid().value() || null"
+                                  [clearable]="true" [disabled]="!editable() || busy()" (picked)="chooseProbeGrid($event)"/>
+            <editor-scene-probe-baker [editable]="editable() && !busy()" (baked)="selectBakedGrid($event)"/>
         }
-        <button type="button" [disabled]="!canApplyFog()" (click)="applyFog()">Apply Fog</button>
-        @if (fogCandidate().error; as message) {
+        <editor-scene-exposure-fields [fields]="lightingFields.exposure"/>
+        <button type="button" [disabled]="!canApplyLighting()" (click)="applyLighting()">Apply Lighting</button>
+        @if (lightingCandidate().error; as message) {
             <small role="status">{{ message }}</small>
         }
     </fieldset>
 }
+@if (fogSupported() || volumetricFogSupported()) {
+    <fieldset [disabled]="!editable() || busy()">
+        <legend>Atmospheric Fog</legend>
+        @if (volumetricFogSupported()) {
+            <label>Fog mode
+                <select #fogMode [formField]="volumetricFields.mode">
+                    <option value="analytic">Analytic</option>
+                    <option value="volumetric">Volumetric</option>
+                </select>
+            </label>
+        }
+        @if (volumetricFogSupported() && volumetricFields.mode().value() === 'volumetric') {
+            @if (volumetricExposureHint(); as message) { <small role="status">{{ message }}</small> }
+            <editor-volumetric-fog-fields [fields]="volumetricFields"/>
+            <button type="button" [disabled]="!canApplyVolumetricFog()" (click)="applyVolumetricFog()">Apply Volumetric Fog</button>
+            @if (volumetricCandidate().error; as message) { <small role="status">{{ message }}</small> }
+        } @else if (clearingVolumetricFog()) {
+            <button type="button" [disabled]="!canApplyVolumetricFog()" (click)="applyVolumetricFog()">Use Analytic Fog</button>
+        } @else if (fogSupported()) {
+            <label><input type="checkbox" [formField]="fogFields.enabled"/> Enable height fog</label>
+            @if (fogFields.enabled().value()) {
+                <editor-linear-color-field label="Fog" [fields]="fogFields.color"/>
+                <div class="fog-settings">
+                    <label>Density<input inputmode="decimal" [formField]="fogFields.density"/></label>
+                    <label>Base height (m)<input inputmode="decimal" [formField]="fogFields.baseHeight"/></label>
+                    <label>Height falloff<input inputmode="decimal" [formField]="fogFields.heightFalloff"/></label>
+                    <label>Start distance (m)<input inputmode="decimal" [formField]="fogFields.startDistance"/></label>
+                </div>
+            }
+            <button type="button" [disabled]="!canApplyFog()" (click)="applyFog()">Apply Fog</button>
+            @if (fogCandidate().error; as message) { <small role="status">{{ message }}</small> }
+        }
+    </fieldset>
+}
+<editor-scene-acoustics-editor [editable]="editable() && !busy()"/>
 @if (error(); as message) {
     <p role="alert">{{ message }}</p>
 }

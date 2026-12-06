@@ -13,6 +13,17 @@ const WIREFRAME_EDGE_COLOR: u32 = 32;
 const VERTEX_MARKER_COLOR: u32 = 64;
 const WIREFRAME_SURFACE_COLOR: u32 = 128;
 
+#[derive(Clone, Copy)]
+enum DrawTarget {
+	Color,
+	HdrWorld,
+	AtmosphereOpaque,
+	AtmosphereEffects,
+	Overlay,
+	DirectionalShadow,
+	LocalShadow(u32),
+}
+
 impl VulkanFrame {
 	pub(super) fn record_draw_commands(
 		&self,
@@ -21,6 +32,7 @@ impl VulkanFrame {
 		pipelines: &VulkanMaterialPipelines,
 		camera: &VulkanCamera,
 		shadow_enabled: bool,
+		local_shadow_enabled: bool,
 		objects: &[RenderObject<'_>],
 		view: &FrameView<'_>,
 	) -> Result<DrawMetrics, VulkanFrameError> {
@@ -30,6 +42,8 @@ impl VulkanFrame {
 		let extent = targets.swapchain.extent();
 		let depth_image = targets.depth_buffer.image();
 		let depth_view = targets.depth_buffer.view();
+		let exposure = view.exposure.as_ref();
+		let atmosphere = view.atmosphere.as_ref();
 
 		let begin_info = vk::CommandBufferBeginInfo::default()
 			.flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
@@ -43,13 +57,46 @@ impl VulkanFrame {
 		}
 
 		let camera_descriptor_set = camera.descriptor_set();
+		let mut shadow_draw_calls = 0;
 		if let Some(shadow) = camera.shadow_map() {
+			let draw = shadow_enabled.then_some(|| {
+				shadow_draw_calls = self
+					.record_mesh_draws(
+						pipelines,
+						camera_descriptor_set,
+						objects,
+						view,
+						DrawTarget::DirectionalShadow,
+					)
+					.draw_calls;
+			});
+			if atmosphere.is_some() {
+				let stages = vk::PipelineStageFlags::FRAGMENT_SHADER
+					| vk::PipelineStageFlags::COMPUTE_SHADER;
+				shadow.record_for_stages(self.command_buffer, stages, draw);
+			} else {
+				shadow.record(self.command_buffer, draw);
+			}
+		}
+		let mut local_shadow_draw_calls = 0;
+		if let Some(shadow) = camera.local_shadow_map() {
 			shadow.record(
 				self.command_buffer,
-				shadow_enabled.then_some(|| {
-					self.record_mesh_draws(pipelines, camera_descriptor_set, objects, view, true);
+				local_shadow_enabled.then_some(|layer| {
+					local_shadow_draw_calls += self
+						.record_mesh_draws(
+							pipelines,
+							camera_descriptor_set,
+							objects,
+							view,
+							DrawTarget::LocalShadow(layer),
+						)
+						.draw_calls;
 				}),
 			);
+		}
+		if let Some(timer) = &self.timer {
+			unsafe { timer.record_boundary(self.command_buffer) };
 		}
 
 		let range = vk::ImageSubresourceRange::default()
@@ -79,6 +126,9 @@ impl VulkanFrame {
 				&[],
 				&[to_color_attachment],
 			);
+		}
+		if let Some(exposure) = exposure {
+			exposure.target.prepare_attachment(self.command_buffer);
 		}
 
 		let depth_range = vk::ImageSubresourceRange::default()
@@ -121,20 +171,23 @@ impl VulkanFrame {
 			},
 		};
 
+		let black = vk::ClearValue {
+			color: vk::ClearColorValue {
+				float32: [0.0, 0.0, 0.0, 1.0],
+			},
+		};
 		let color_attachment = vk::RenderingAttachmentInfo::default()
-			.image_view(image_view)
+			.image_view(exposure.map_or(image_view, |frame| frame.target.view()))
 			.image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
 			.load_op(vk::AttachmentLoadOp::CLEAR)
 			.store_op(vk::AttachmentStoreOp::STORE)
-			.clear_value(if region.extent == extent {
-				clear_value
-			} else {
-				vk::ClearValue {
-					color: vk::ClearColorValue {
-						float32: [0.0, 0.0, 0.0, 1.0],
-					},
-				}
-			});
+			.clear_value(
+				if region.extent == extent && view.shading != Some(EditorShadingMode::Overdraw) {
+					clear_value
+				} else {
+					black
+				},
+			);
 
 		let color_attachments = [color_attachment];
 
@@ -149,7 +202,11 @@ impl VulkanFrame {
 			.image_view(depth_view)
 			.image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
 			.load_op(vk::AttachmentLoadOp::CLEAR)
-			.store_op(vk::AttachmentStoreOp::DONT_CARE)
+			.store_op(if exposure.is_some() {
+				vk::AttachmentStoreOp::STORE
+			} else {
+				vk::AttachmentStoreOp::DONT_CARE
+			})
 			.clear_value(depth_clear_value);
 
 		let render_area = vk::Rect2D {
@@ -188,7 +245,7 @@ impl VulkanFrame {
 			max_depth: 1.0,
 		};
 
-		let mesh_metrics;
+		let mut mesh_metrics;
 		unsafe {
 			self.device
 				.cmd_set_viewport(self.command_buffer, 0, &[viewport]);
@@ -205,8 +262,116 @@ impl VulkanFrame {
 				);
 			}
 
-			mesh_metrics =
-				self.record_mesh_draws(pipelines, camera_descriptor_set, objects, view, false);
+			mesh_metrics = self.record_mesh_draws(
+				exposure.map_or(pipelines, |frame| frame.world_pipelines),
+				camera_descriptor_set,
+				objects,
+				view,
+				match (atmosphere, exposure) {
+					(Some(_), _) => DrawTarget::AtmosphereOpaque,
+					(None, Some(_)) => DrawTarget::HdrWorld,
+					(None, None) => DrawTarget::Color,
+				},
+			);
+
+			if let Some(exposure) = exposure {
+				self.device.cmd_end_rendering(self.command_buffer);
+				if let Some(atmosphere) = atmosphere {
+					let fog = atmosphere.target;
+					fog.record_integrate(self.command_buffer, targets.depth_buffer, region.extent);
+					fog.record_resolve(self.command_buffer, color_attachment, region);
+					fog.resume_depth(self.command_buffer, depth_image);
+					if objects
+						.iter()
+						.any(|object| object.visible() && atmosphere_effect(object))
+					{
+						let dependency = vk::MemoryBarrier::default()
+							.src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+							.dst_access_mask(
+								vk::AccessFlags::COLOR_ATTACHMENT_READ
+									| vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+							);
+						let color_output = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT;
+						self.device.cmd_pipeline_barrier(
+							self.command_buffer,
+							color_output,
+							color_output,
+							vk::DependencyFlags::BY_REGION,
+							&[dependency],
+							&[],
+							&[],
+						);
+						let color = [color_attachment.load_op(vk::AttachmentLoadOp::LOAD)];
+						let depth = depth_attachment.load_op(vk::AttachmentLoadOp::LOAD);
+						let translucent = rendering_info
+							.color_attachments(&color)
+							.depth_attachment(&depth);
+						self.device
+							.cmd_begin_rendering(self.command_buffer, &translucent);
+						let draws = self.record_mesh_draws(
+							exposure.world_pipelines,
+							camera_descriptor_set,
+							objects,
+							view,
+							DrawTarget::AtmosphereEffects,
+						);
+						self.device.cmd_end_rendering(self.command_buffer);
+						mesh_metrics.add_color_work(draws);
+					}
+					mesh_metrics.draw_calls += 1;
+					mesh_metrics.triangles += 1;
+					mesh_metrics.atmosphere_integration_dispatches = 1;
+					mesh_metrics.atmosphere_ray_steps = atmosphere.profile.quality.steps();
+					mesh_metrics.atmosphere_resolve_draw_calls = 1;
+					let half = crate::vulkan::atmosphere::half_extent(region.extent);
+					mesh_metrics.atmosphere_resolution = [half.width, half.height];
+					mesh_metrics.atmosphere_allocation_bytes = fog.allocation_bytes();
+				}
+				exposure
+					.target
+					.prepare_sample(self.command_buffer, exposure.meter);
+				let depth_tests = vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
+					| vk::PipelineStageFlags::LATE_FRAGMENT_TESTS;
+				let depth_dependency = vk::MemoryBarrier::default()
+					.src_access_mask(vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE)
+					.dst_access_mask(
+						vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ
+							| vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE,
+					);
+				self.device.cmd_pipeline_barrier(
+					self.command_buffer,
+					depth_tests,
+					depth_tests,
+					vk::DependencyFlags::BY_REGION,
+					&[depth_dependency],
+					&[],
+					&[],
+				);
+				let display = [color_attachment.image_view(image_view).clear_value(black)];
+				let depth = depth_attachment
+					.load_op(vk::AttachmentLoadOp::LOAD)
+					.store_op(vk::AttachmentStoreOp::DONT_CARE);
+				let composite = rendering_info
+					.color_attachments(&display)
+					.depth_attachment(&depth);
+				self.device
+					.cmd_begin_rendering(self.command_buffer, &composite);
+				exposure
+					.target
+					.record_present(self.command_buffer, exposure.present);
+				let overlays = self.record_mesh_draws(
+					pipelines,
+					camera_descriptor_set,
+					objects,
+					view,
+					DrawTarget::Overlay,
+				);
+				mesh_metrics.add_color_work(overlays);
+				mesh_metrics.draw_calls += 1;
+				mesh_metrics.triangles += 1;
+				mesh_metrics.exposure_draw_calls = 1;
+				mesh_metrics.exposure_meter_dispatches = u64::from(exposure.meter.is_some());
+			}
 
 			if let Some(editor) = &view.editor {
 				editor.pass.record(&self.device, self.command_buffer);
@@ -241,6 +406,8 @@ impl VulkanFrame {
 			self.device.end_command_buffer(self.command_buffer)?;
 		}
 
+		mesh_metrics.directional_shadow_draw_calls = shadow_draw_calls;
+		mesh_metrics.local_shadow_draw_calls = local_shadow_draw_calls;
 		Ok(mesh_metrics)
 	}
 
@@ -250,11 +417,17 @@ impl VulkanFrame {
 		camera_descriptor_set: vk::DescriptorSet,
 		objects: &[RenderObject<'_>],
 		view: &FrameView<'_>,
-		shadow: bool,
+		target: DrawTarget,
 	) -> DrawMetrics {
+		let shadow = matches!(
+			target,
+			DrawTarget::DirectionalShadow | DrawTarget::LocalShadow(_)
+		);
 		let wireframe = view.shading == Some(EditorShadingMode::Wireframe);
 		let passes = if shadow {
 			[Some(MeshPass::Shadow), None, None]
+		} else if matches!(target, DrawTarget::Overlay | DrawTarget::AtmosphereEffects) {
+			[Some(MeshPass::Surface), None, None]
 		} else {
 			[
 				Some(MeshPass::Surface),
@@ -301,12 +474,36 @@ impl VulkanFrame {
 				let material = object.material();
 				let object_flags = object.transform().flags[0];
 				let overlay = object_flags & (2 | 8) != 0;
+				let water_material = material.water_sort_center().is_some();
+				let included_in_shadow = match target {
+					DrawTarget::Color
+					| DrawTarget::HdrWorld
+					| DrawTarget::Overlay
+					| DrawTarget::AtmosphereOpaque
+					| DrawTarget::AtmosphereEffects => false,
+					DrawTarget::DirectionalShadow => object.shadow_caster(),
+					DrawTarget::LocalShadow(layer) => {
+						object.local_shadow_faces() & (1 << layer) != 0
+					}
+				};
 				if (shadow
-					&& (!object.shadow_caster()
-						|| material.surface().wet_surface
-						|| object_flags & (1 | 2 | 4 | 8) != 0))
-					|| (!shadow && !object.visible())
+					&& !casts_shadow(
+						included_in_shadow,
+						object_flags,
+						material.surface().wet_surface,
+						water_material,
+					)) || (!shadow && !object.visible())
 				{
+					continue;
+				}
+				let omitted = match target {
+					DrawTarget::HdrWorld => overlay,
+					DrawTarget::Overlay => !overlay,
+					DrawTarget::AtmosphereOpaque => overlay || atmosphere_effect(object),
+					DrawTarget::AtmosphereEffects => !atmosphere_effect(object),
+					_ => false,
+				};
+				if omitted {
 					continue;
 				}
 				let edges = if wireframe && !overlay && object.uses_full_mesh() {
@@ -315,9 +512,22 @@ impl VulkanFrame {
 					None
 				};
 				let mesh_pass = match pass {
+					MeshPass::Surface
+						if !overlay && view.shading == Some(EditorShadingMode::Overdraw) =>
+					{
+						if water_material || material.surface().wet_surface {
+							continue;
+						}
+						MeshPass::Overdraw
+					}
+					MeshPass::Surface if water_material && !overlay => MeshPass::Water,
+					MeshPass::Surface if object_flags & ModelPushConstants::PARTICLE_OPACITY != 0 => MeshPass::ParticleAlpha,
 					MeshPass::Surface if wireframe && edges.is_some() => MeshPass::WireSurface,
 					MeshPass::Surface if material.surface().wet_surface && !overlay => {
 						MeshPass::WetSurface
+					}
+					MeshPass::Surface if material.pbr_binding().is_some() && !overlay => {
+						MeshPass::PbrSurface
 					}
 					MeshPass::WireEdges if edges.is_none() => continue,
 					MeshPass::VertexMarkers if overlay => continue,
@@ -333,10 +543,14 @@ impl VulkanFrame {
 						(mesh.index_buffer(), range.start, range.end - range.start)
 					}
 				};
-				let palette = object
-					.skin_palette()
-					.and(self.palettes.as_ref())
-					.and_then(|storage| storage.ranges[batch.object]);
+				let palette = if mesh_pass == MeshPass::Water {
+					None
+				} else {
+					object
+						.skin_palette()
+						.and(self.palettes.as_ref())
+						.and_then(|storage| storage.ranges[batch.object])
+				};
 				let pipeline = pipelines.for_mesh_pass(
 					mesh_pass,
 					palette.is_some(),
@@ -346,8 +560,10 @@ impl VulkanFrame {
 				let pipeline_layout = pipeline.layout();
 				let winding = front_winding(object.reflected(), overlay || markers);
 				let normal_map = (view.normal_maps
-					&& matches!(mesh_pass, MeshPass::Surface | MeshPass::WetSurface)
-					&& !overlay && !wireframe
+					&& matches!(
+						mesh_pass,
+						MeshPass::Surface | MeshPass::PbrSurface | MeshPass::WetSurface
+					) && !overlay && !wireframe
 					&& view.shading != Some(EditorShadingMode::Unlit)
 					&& object_flags & (1 | 4) == 0)
 					.then(|| material.normal_map())
@@ -439,8 +655,14 @@ impl VulkanFrame {
 					}
 					// A valid descriptor stays bound even when the normal branch is disabled.
 					// In that case set 3 reuses the base-color set and is never sampled.
-					let normal_set = normal_map.map_or(material_sets[0], |(set, _)| set);
-					if mesh_pass != MeshPass::Shadow && bound_normal != normal_set {
+					let normal_set = if mesh_pass == MeshPass::PbrSurface {
+						material.pbr_binding().expect("resolved PBR material").set()
+					} else {
+						normal_map.map_or(material_sets[0], |(set, _)| set)
+					};
+					if !matches!(mesh_pass, MeshPass::Shadow | MeshPass::Water)
+						&& bound_normal != normal_set
+					{
 						self.device.cmd_bind_descriptor_sets(
 							self.command_buffer,
 							vk::PipelineBindPoint::GRAPHICS,
@@ -452,6 +674,10 @@ impl VulkanFrame {
 						bound_normal = normal_set;
 					}
 					let mut push_constants = *object.transform();
+					if let DrawTarget::LocalShadow(layer) = target {
+						push_constants.flags[0] |= ModelPushConstants::LOCAL_SHADOW
+							| (layer << ModelPushConstants::LOCAL_SHADOW_LAYER_SHIFT);
+					}
 					if let Some((_, scale)) = normal_map {
 						push_constants.flags[0] |= ModelPushConstants::NORMAL_MAP;
 						push_constants.emissive_factor[3] = scale;
@@ -477,18 +703,38 @@ impl VulkanFrame {
 								push_constants.flags[0] |= ModelPushConstants::WET_VERTEX_COVERAGE;
 							}
 						}
+						MeshPass::Overdraw => push_constants.flags[0] |= 5 << 19,
 						MeshPass::WireSurface => push_constants.flags[0] |= WIREFRAME_SURFACE_COLOR,
 						MeshPass::WireEdges => push_constants.flags[0] |= WIREFRAME_EDGE_COLOR,
 						MeshPass::VertexMarkers => {
 							push_constants.flags[0] |= VERTEX_MARKER_COLOR;
 							push_constants.flags[3] = viewport_width | (viewport_height << 16);
 						}
-						MeshPass::Surface
+						MeshPass::Surface | MeshPass::PbrSurface
 							if !overlay && view.shading == Some(EditorShadingMode::Unlit) =>
 						{
 							push_constants.flags[0] |= 1;
 						}
-						MeshPass::Surface | MeshPass::Shadow => {}
+						MeshPass::Surface
+						| MeshPass::PbrSurface
+						| MeshPass::Shadow
+						| MeshPass::ParticleAlpha
+						| MeshPass::Water => {}
+					}
+
+					if !overlay && matches!(mesh_pass, MeshPass::Surface | MeshPass::PbrSurface) {
+						// Bits 19..21 select an editor diagnostic. Bits 22..29 hold its
+						// parameter, leaving skinning and alpha cutoff inputs untouched.
+						let (mode, parameter) = match view.shading {
+							Some(EditorShadingMode::Normals) => (1, 0),
+							Some(EditorShadingMode::Slope(degrees)) => (2, u32::from(degrees)),
+							Some(EditorShadingMode::Lighting) => (3, 0),
+							Some(EditorShadingMode::Complexity) => {
+								(4, (index_count / 3).max(1).ilog2())
+							}
+							_ => (0, 0),
+						};
+						push_constants.flags[0] |= mode << 19 | parameter << 22;
 					}
 
 					self.device.cmd_push_constants(
@@ -520,12 +766,28 @@ impl VulkanFrame {
 					}
 				}
 				metrics.draw_calls += 1;
+				metrics.water_draw_calls += u64::from(mesh_pass == MeshPass::Water);
+				metrics.pbr_draw_calls += u64::from(mesh_pass == MeshPass::PbrSurface);
 				metrics.instanced_draw_calls += u64::from(batch.count > 1);
 				metrics.skinned_draw_calls += u64::from(palette.is_some());
 			}
 		}
 		metrics
 	}
+}
+
+fn casts_shadow(in_light_volume: bool, object_flags: u32, wet_film: bool, water: bool) -> bool {
+	in_light_volume
+		&& object_flags & (1 | 2 | 4 | 8 | ModelPushConstants::ATMOSPHERE_TRANSLUCENT) == 0
+		&& !wet_film
+		&& !water
+}
+
+fn atmosphere_effect(object: &RenderObject<'_>) -> bool {
+	let flags = object.transform().flags[0];
+	flags & (2 | 8) == 0
+		&& (flags & ModelPushConstants::ATMOSPHERE_TRANSLUCENT != 0
+			|| object.material().water_sort_center().is_some())
 }
 
 fn front_winding(reflected: bool, screen_space: bool) -> vk::FrontFace {
@@ -544,6 +806,203 @@ mod tests {
 	use crate::vulkan::CameraUniform;
 	use glam::{Mat4, Vec3};
 
+	#[test]
+	#[ignore = "requires a Vulkan 1.3 GPU and validation-layer SDK"]
+	fn local_shadow_passes_record_on_device_without_a_surface() {
+		use crate::vulkan::{
+			Light, LightingUniform, MaterialSurface, Vertex, VulkanDevice, VulkanInstance,
+			VulkanMaterial, VulkanMaterialLayout, VulkanMesh, VulkanTexture,
+			local_shadow_map::LocalShadowMap,
+		};
+		use ash::ext::debug_utils;
+		use std::{
+			ffi::CStr,
+			sync::{
+				Arc,
+				atomic::{AtomicUsize, Ordering},
+			},
+		};
+
+		static ERRORS: AtomicUsize = AtomicUsize::new(0);
+		unsafe extern "system" fn report(
+			_: vk::DebugUtilsMessageSeverityFlagsEXT,
+			_: vk::DebugUtilsMessageTypeFlagsEXT,
+			data: *const vk::DebugUtilsMessengerCallbackDataEXT<'_>,
+			_: *mut std::ffi::c_void,
+		) -> vk::Bool32 {
+			if let Some(data) = unsafe { data.as_ref() } {
+				eprintln!("{:?}", unsafe { CStr::from_ptr(data.p_message) });
+				ERRORS.fetch_add(1, Ordering::Relaxed);
+			}
+			vk::FALSE
+		}
+		let instance = VulkanInstance::new().unwrap();
+		let raw_instance = instance.raw();
+		let debug = debug_utils::Instance::new(instance.entry(), raw_instance);
+		let error_report = unsafe {
+			debug.create_debug_utils_messenger(
+				&vk::DebugUtilsMessengerCreateInfoEXT::default()
+					.message_severity(vk::DebugUtilsMessageSeverityFlagsEXT::ERROR)
+					.message_type(vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION)
+					.pfn_user_callback(Some(report)),
+				None,
+			)
+		}
+		.unwrap();
+		{
+			let device = VulkanDevice::rendering_for_test(raw_instance).unwrap();
+			let raw = device.raw();
+			let mut camera = VulkanCamera::new(raw_instance, &device).unwrap();
+			let material_layout = Arc::new(VulkanMaterialLayout::new(raw).unwrap());
+			let pipelines = VulkanMaterialPipelines::new(
+				raw,
+				vk::Format::B8G8R8A8_SRGB,
+				vk::Format::D32_SFLOAT,
+				camera.descriptor_set_layout(),
+				material_layout.raw(),
+			)
+			.unwrap();
+			let mut frame = VulkanFrame::with_image_count(&device, 1).unwrap();
+			let vertices = [
+				Vertex::new([-0.5, -0.5, -3.0], [0.0, 0.0]),
+				Vertex::new([0.0, 0.5, -3.0], [0.5, 1.0]),
+				Vertex::new([0.5, -0.5, -3.0], [1.0, 0.0]),
+			];
+			let mesh = VulkanMesh::new(raw_instance, &device, &vertices, &[0, 1, 2]).unwrap();
+			let texture = Arc::new(
+				VulkanTexture::from_rgba8(
+					raw_instance,
+					&device,
+					material_layout,
+					2,
+					1,
+					&[255, 255, 255, 255, 255, 255, 255, 0],
+				)
+				.unwrap(),
+			);
+			let material =
+				VulkanMaterial::new(texture, true, [1.0; 4]).with_surface(MaterialSurface {
+					alpha_cutoff: Some(0.5),
+					..Default::default()
+				});
+			let uniform = CameraUniform::from_view_projection(Mat4::IDENTITY);
+			let view = FrameView {
+				uniform: &uniform,
+				region: vk::Rect2D::default(),
+				editor: None,
+				sky: None,
+				shading: None,
+				vertex_markers: false,
+				normal_maps: true,
+				local_shadow: None,
+				exposure: None,
+				atmosphere: None,
+				atmosphere_transparent: false,
+			};
+			for (light, expected_layers) in [
+				(
+					Light::Point {
+						position: [0.0; 3],
+						color: [1.0; 3],
+						intensity: 1.0,
+						range: 12.0,
+					},
+					6,
+				),
+				(
+					Light::Spot {
+						position: [0.0; 3],
+						color: [1.0; 3],
+						intensity: 1.0,
+						range: 12.0,
+						direction: [0.0, 0.0, -1.0],
+						inner_half_angle: 0.3,
+						outer_half_angle: 0.45,
+					},
+					1,
+				),
+			] {
+				let shadow = LightingUniform::prepare_local_shadow(&[light], Some(0))
+					.unwrap()
+					.unwrap();
+				assert_eq!(shadow.layer_count(), expected_layers);
+				camera.replace_local_shadow(
+					LocalShadowMap::new(raw_instance, &device, expected_layers).unwrap(),
+				);
+				camera.update_local_shadow(&shadow.uniform()).unwrap();
+				let mask = 1 << (expected_layers - 1);
+				let objects = [
+					RenderObject::new(&mesh, &material, ModelPushConstants::identity())
+						.with_pass_visibility(false, false)
+						.with_local_shadow_visibility(mask),
+				];
+				frame
+					.prepare_instances(&device, &objects, &uniform)
+					.unwrap();
+				let mut layer_count = 0;
+				let mut draw_count = 0;
+				let mut directional_count = 0;
+				crate::vulkan::upload::submit(&device, (), |_, _, command| {
+					// The test submits through the regular renderer's command
+					// owner to keep uploads and resource lifetimes identical.
+					let previous = frame.command_buffer;
+					frame.command_buffer = command;
+					camera.shadow_map().unwrap().record(
+						command,
+						Some(|| {
+							directional_count = frame
+								.record_mesh_draws(
+									&pipelines,
+									camera.descriptor_set(),
+									&objects,
+									&view,
+									DrawTarget::DirectionalShadow,
+								)
+								.draw_calls;
+						}),
+					);
+					camera.local_shadow_map().unwrap().record(
+						command,
+						Some(|layer| {
+							layer_count += 1;
+							draw_count += frame
+								.record_mesh_draws(
+									&pipelines,
+									camera.descriptor_set(),
+									&objects,
+									&view,
+									DrawTarget::LocalShadow(layer),
+								)
+								.draw_calls;
+						}),
+					);
+					frame.command_buffer = previous;
+				})
+				.unwrap();
+				assert_eq!(layer_count, expected_layers);
+				assert_eq!(
+					draw_count, 1,
+					"only the selected view submits the masked caster"
+				);
+				assert_eq!(
+					directional_count, 0,
+					"local-only casters do not leak into directional draws"
+				);
+			}
+		}
+		unsafe { debug.destroy_debug_utils_messenger(error_report, None) };
+		assert_eq!(ERRORS.load(Ordering::Relaxed), 0);
+	}
+
+	#[test]
+	fn transparent_water_never_submits_shadow_geometry() {
+		assert!(casts_shadow(true, 0, false, false));
+		assert!(!casts_shadow(true, 0, false, true));
+		assert!(!casts_shadow(true, 0, true, false));
+		assert!(!casts_shadow(false, 0, false, false));
+		assert!(!casts_shadow(true, 2, false, false));
+		assert_eq!(DrawMetrics::default().water_draw_calls, 0);
+	}
 	#[test]
 	fn projected_outward_triangle_faces_the_camera_even_when_mirrored() {
 		let eye = [0., 0., 3.];

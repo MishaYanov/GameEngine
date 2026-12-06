@@ -41,3 +41,25 @@ fn failed_persistent_map_releases_the_bound_buffer_and_memory() {
 		assert!(state.memory.is_empty());
 	});
 }
+
+#[test]
+fn texture_regions_write_disjoint_ranges_in_one_mapped_staging_buffer() {
+	reset();
+	let device = device();
+	let buffer = VulkanBuffer::host_vertex(&device, 8).unwrap();
+	buffer.write_bytes_at(0, &[1, 2, 3, 4]).unwrap();
+	buffer.write_bytes_at(4, &[5, 6, 7, 8]).unwrap();
+	for offset in [5, 8, u64::MAX] {
+		assert!(matches!(
+			buffer.write_bytes_at(offset, &[9; 4]),
+			Err(VulkanBufferError::DataTooLarge { .. }),
+		));
+	}
+	state(|state| {
+		assert_eq!(state.calls["map_memory"], 1);
+		assert_eq!(
+			state.memory.values().next().unwrap().as_ref(),
+			&[1, 2, 3, 4, 5, 6, 7, 8]
+		);
+	});
+}

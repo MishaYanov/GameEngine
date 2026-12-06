@@ -1,8 +1,11 @@
 //! Resolve catalog identities and freeze catalog input and output.
 
-use engine_core::animation::AnimationClipRef;
-use engine_core::asset_catalog::{
-	AssetCatalog, AssetId, AssetKind, CATALOG_FILE, MAX_CATALOG_BYTES,
+use bridge::particle_sprite::SpriteImage;
+use engine_core::{
+	animation::AnimationClipRef,
+	asset_catalog::{AssetCatalog, AssetId, AssetKind, CATALOG_FILE, MAX_CATALOG_BYTES, PersistentAsset},
+	biome::BiomeAssignment,
+	terrain::TerrainTile,
 };
 
 use super::{
@@ -10,11 +13,18 @@ use super::{
 };
 
 impl Closure<'_> {
+	pub(super) fn record_weathering_mask(&mut self, id: &AssetId) -> Result<(), String> {
+		let asset = bridge::weathering_mask::entry(&self.catalog, id)?.clone();
+		self.record_png_revision(asset, bridge::weathering_mask::read)
+	}
+
 	pub(super) fn record_particle_sprite(&mut self, id: &AssetId) -> Result<(), String> {
-		if self.particle_sprites.contains(id) { return Ok(()); }
+		if self.verified_png_textures.contains(id) {
+			return Ok(());
+		}
 		bridge::particle_sprite::read_project(self.root, id)?;
 		self.record_expected(id, AssetKind::Texture)?;
-		self.particle_sprites.insert(id.clone());
+		self.verified_png_textures.insert(id.clone());
 		Ok(())
 	}
 	pub(super) fn record_expected(&mut self, id: &AssetId, kind: AssetKind) -> Result<(), String> {
@@ -88,6 +98,24 @@ impl Closure<'_> {
 			.by_id(id)
 			.ok_or("Unresolved dependency asset identity")?
 			.clone();
+		if asset.kind == AssetKind::TerrainTile {
+			return self.record_terrain_tile(&asset).map(drop);
+		}
+		if asset.kind == AssetKind::WaterRecipe {
+			return self.record_water_recipe(&asset);
+		}
+		if asset.kind == AssetKind::TerrainDrainage {
+			return self.record_drainage(&asset);
+		}
+		if asset.kind == AssetKind::BiomeRule {
+			return self.record_biome_rule(&asset);
+		}
+		if asset.kind == AssetKind::ProbeGrid {
+			let relative = self.key(Path::new(&asset.path))?;
+			self.check_budget(&relative, asset.bytes)?;
+			let (bytes, _) = bridge::probe_bake_scene::read(self.root, &asset)?;
+			return self.record_bytes(relative, &bytes);
+		}
 		if let Some(bytes) = self.pinned_clip_sources.get(id).cloned() {
 			let prefab = engine_core::editor::PrefabData::from_json(
 				std::str::from_utf8(&bytes).map_err(|error| error.to_string())?,
@@ -150,7 +178,9 @@ impl Closure<'_> {
 				let scene = SceneData::from_json(
 					std::str::from_utf8(&bytes).map_err(|error| error.to_string())?,
 				)?;
-				self.entities(&scene.entities)?;
+				let scene_id = self.project.scenes.iter().find(|scene| scene.asset_path() == asset.path)
+					.map(|scene| scene.id().clone());
+				self.scene_entities(&scene, scene_id.as_ref())?;
 			}
 			AssetKind::AnimationClip => self.validate_animation_clip(&asset, &bytes)?,
 			AssetKind::AnimatorGraph => {
@@ -179,8 +209,132 @@ impl Closure<'_> {
 				asset.dependencies = dependencies;
 				self.catalog.replace(asset)?;
 			}
-			AssetKind::Texture | AssetKind::RustScript => {}
+			AssetKind::BiomeRule
+			| AssetKind::Texture
+			| AssetKind::RustScript
+			| AssetKind::TerrainDrainage
+			| AssetKind::ProbeGrid
+			| AssetKind::TerrainTile
+			| AssetKind::WaterRecipe => {}
 		}
+		Ok(())
+	}
+
+	pub(super) fn prepare_terrain_tile(
+		&mut self,
+		id: &AssetId,
+	) -> Result<(PersistentAsset, TerrainTile), String> {
+		let asset = self
+			.catalog
+			.by_id(id)
+			.filter(|asset| asset.kind == AssetKind::TerrainTile)
+			.ok_or_else(|| format!("Missing Terrain Tile asset {}", id.as_str()))?
+			.clone();
+		let tile = self.record_terrain_tile(&asset)?;
+		self.ids.insert(id.clone());
+		Ok((asset, tile))
+	}
+
+	fn record_terrain_tile(&mut self, asset: &PersistentAsset) -> Result<TerrainTile, String> {
+		let relative = self.key(Path::new(&asset.path))?;
+		self.check_budget(&relative, asset.bytes)?;
+		let (bytes, tile) = bridge::terrain_asset::read(self.root, asset)?;
+		bridge::terrain_asset::validate_layer_assets(&self.catalog, asset, &tile)?;
+		self.record_bytes(relative, &bytes)?;
+		for texture in &tile.layers {
+			let layer = self
+				.catalog
+				.by_id(texture)
+				.ok_or("Missing Terrain Tile layer")?
+				.clone();
+			self.record_png_revision(layer, bridge::terrain_asset::read_layer_revision)?;
+		}
+		Ok(tile)
+	}
+
+	fn record_water_recipe(&mut self, asset: &PersistentAsset) -> Result<(), String> {
+		let (bytes, recipe) = bridge::water_asset::read(self.root, asset)?;
+		let pattern =
+			bridge::water_asset::validate_pattern_asset(&self.catalog, asset, &recipe)?.cloned();
+		self.freeze_water_recipe(asset, &bytes, pattern.as_ref())
+	}
+
+	pub(super) fn freeze_water_recipe(
+		&mut self,
+		asset: &PersistentAsset,
+		bytes: &[u8],
+		pattern: Option<&PersistentAsset>,
+	) -> Result<(), String> {
+		let relative = self.key(Path::new(&asset.path))?;
+		self.check_budget(&relative, asset.bytes)?;
+		self.record_bytes(relative, bytes)?;
+		if let Some(pattern) = pattern {
+			self.record_png_revision(pattern.clone(), bridge::water_asset::read_pattern_revision)?;
+		}
+		Ok(())
+	}
+
+	fn record_drainage(&mut self, asset: &PersistentAsset) -> Result<(), String> {
+		let relative = self.key(Path::new(&asset.path))?;
+		self.check_budget(&relative, asset.bytes)?;
+		let (bytes, drainage) = bridge::drainage_asset::read(self.root, asset)?;
+		bridge::drainage_asset::validate_source_assets(&self.catalog, asset, &drainage)?;
+		self.record_bytes(relative, &bytes)?;
+		for source in drainage.sources {
+			self.record_expected(&source.asset_id, AssetKind::TerrainTile)?;
+		}
+		Ok(())
+	}
+
+	pub(super) fn record_biome_assignment(&mut self, assignment: &BiomeAssignment) -> Result<(), String> {
+		self.record_expected(&assignment.rule_revision, AssetKind::BiomeRule)?;
+		let (owner, requires_drainage) = self.biome_rule_requirements
+			.get(&assignment.rule_revision)
+			.ok_or("Biome rule revision is missing from the dependency closure")?;
+		if owner != &assignment.rule_id {
+			return Err("Biome assignment points to a revision of another rule".into());
+		}
+		if *requires_drainage != assignment.drainage.is_some() {
+			return Err("Biome assignment drainage does not match its rule's moisture requirement".into());
+		}
+		if let Some(drainage) = &assignment.drainage {
+			self.record_expected(drainage, AssetKind::TerrainDrainage)?;
+		}
+		Ok(())
+	}
+
+	fn record_biome_rule(&mut self, asset: &PersistentAsset) -> Result<(), String> {
+		let relative = self.key(Path::new(&asset.path))?;
+		self.check_budget(&relative, asset.bytes)?;
+		let (bytes, rule) = bridge::biome_asset::read(self.root, asset)?;
+		let palette = bridge::biome_asset::validate_palette_assets(&self.catalog, asset, &rule)?;
+		bridge::biome_asset::verify_palette_files(self.root, &palette)?;
+		self.record_bytes(relative, &bytes)?;
+		for model in &asset.dependencies {
+			self.record_expected(model, AssetKind::Model)?;
+		}
+		for binding in palette {
+			self.model(Path::new(&binding.path), Some(binding.mesh_index))?;
+		}
+		self.biome_rule_requirements
+			.insert(asset.id.clone(), (rule.rule_id, rule.moisture.is_some()));
+		Ok(())
+	}
+
+	fn record_png_revision(
+		&mut self,
+		asset: PersistentAsset,
+		read: impl FnOnce(&Path, &PersistentAsset) -> Result<(Vec<u8>, SpriteImage), String>,
+	) -> Result<(), String> {
+		if self.verified_png_textures.contains(&asset.id) {
+			return Ok(());
+		}
+		let relative = self.key(Path::new(&asset.path))?;
+		self.check_budget(&relative, asset.bytes)?;
+		let (bytes, _) = read(self.root, &asset)?;
+		self.record_bytes(relative, &bytes)?;
+		self.ids.insert(asset.id.clone());
+		self.verified_png_textures.insert(asset.id);
 		Ok(())
 	}
 
@@ -240,7 +394,7 @@ pub(crate) fn read_catalog(root: &Path) -> Result<AssetCatalog, String> {
 }
 
 pub(super) fn capture_catalog(root: &Path) -> Result<(AssetCatalog, Option<PackageAsset>), String> {
-	let snapshot = if root.join(CATALOG_FILE).exists() {
+	let snapshot = if crate::catalog_file_present(root).map_err(|error| error.to_string())? {
 		let path =
 			checked_asset_path(root, Path::new(CATALOG_FILE)).map_err(|error| error.to_string())?;
 		let mut bytes = Vec::new();

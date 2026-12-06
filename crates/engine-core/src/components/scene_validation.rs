@@ -21,6 +21,14 @@ pub fn validate_scene_components_with_slots(
 	for entity in &scene.entities {
 		entity.validate_components()?;
 		if entity
+			.parent
+			.as_ref()
+			.and_then(|key| entities.get(key.as_str()))
+			.is_some_and(|parent| parent.water_surface.is_some())
+		{
+			return Err("Water Surface objects cannot have children".into());
+		}
+		if entity
 			.particle_emitter
 			.as_ref()
 			.is_some_and(|emitter| emitter.enabled)

@@ -79,9 +79,21 @@ test('Assets renders model thumbnails and switches to a compact list', desktop, 
         const model = '.asset-file[title="models/block.glb"] button';
         await view.waitFor(`document.querySelector('${model} img')?.naturalWidth === 160`, 'native mesh thumbnail');
         await view.click(model);
-        await view.click('.asset-details details:has(.swatch) summary');
-        await view.waitFor('document.querySelector(".swatch img")?.naturalWidth === 160', 'base material preview');
+        const ready = 'document.querySelector("editor-asset-preview img")?.naturalWidth === 384 && ' +
+            'document.querySelector("editor-asset-preview [aria-busy]").ariaBusy === "false"';
+        await view.waitFor(ready, 'larger model preview');
+        await view.click('editor-asset-preview button[aria-label="Rotate right"]');
+        await view.waitFor(ready + ' && document.querySelector("editor-asset-preview output").textContent.includes("30°")',
+            'rotated asset preview');
+        await view.click('editor-asset-preview button', {label: 'Material'});
+        await view.waitFor(ready + ' && document.querySelector("editor-asset-preview img").alt.includes("material")',
+            'base material preview');
+        await view.click('editor-asset-preview button[aria-label="Expand asset preview"]');
+        await view.waitFor('document.querySelector("editor-asset-preview :popover-open img")?.naturalWidth === 384',
+            'expanded material preview');
         await view.capture(join(root, 'asset-previews.png'));
+        await view.key('Escape', {code: 'Escape', windowsVirtualKeyCode: 27});
+        await view.waitFor('!document.querySelector("editor-asset-preview :popover-open")', 'dismissed preview');
         await view.click('editor-assets-panel button', {label: 'Compact list'});
         await view.waitFor(`document.querySelector('${model}[aria-pressed="true"]') && !document.querySelector('${model} img')`,
             'compact row retaining selection');
@@ -137,17 +149,21 @@ async function chooseKnight(view) {
     const knight = snapshot.document.entities.find(entity => entity.name === knightName);
     assert.ok(knight);
     await view.click(hierarchy + '[data-key=' + JSON.stringify(knight.key) + ']');
-    await view.waitFor(textAt('inspector-panel .object-identity h3', knightName), 'Knight in the Inspector');
+    await view.waitFor(predicate('scene', 'scene.selection.length === 1 && scene.selection[0] === ' +
+        JSON.stringify(knight.key)), 'the selected Knight');
     return knight.key;
 }
 
 async function createCube(view) {
+    const {revision} = await view.invoke('editor_snapshot');
     await view.click(newObjectButton);
     await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(status =>' +
         ' status.visible && !!document.querySelector(\'.menu-layer:popover-open [aria-label="Create scene object"]\'))',
         'the Create Object menu above the native viewport');
     await view.click('[role="menuitem"]', {label: 'Cube'});
-    await view.waitFor(textAt('inspector-panel .object-identity h3', 'Cube'), 'Cube in the Inspector');
+    await view.waitFor(predicate('scene', 'scene.revision > ' + revision +
+        ' && scene.selection.length === 1 && scene.document.entities.some(entity => ' +
+        'entity.key === scene.selection[0] && entity.name === "Cube")'), 'the newly selected Cube');
     const scene = await view.invoke('editor_snapshot');
     const cube = scene.document.entities.find(entity => scene.selection.includes(entity.key));
     assert.equal(cube?.name, 'Cube');
@@ -155,11 +171,9 @@ async function createCube(view) {
 }
 
 async function showWorkspacePanel(view, label) {
-    const trigger = 'button[popovertarget="editor-workspace-docks"]';
-    await view.click(trigger);
-    await view.click('#editor-workspace-docks:popover-open button[aria-pressed="false"]', {label});
-    await view.click(trigger);
-    await view.waitFor('!document.querySelector("#editor-workspace-docks:popover-open")', 'the Layout menu to close');
+    const tabs = '[aria-label="Side panel tabs"] button';
+    await view.click(tabs, {label});
+    await view.waitFor(textAt(tabs + '[aria-pressed="true"]', label), label + ' panel shown');
 }
 
 async function makeChildOfKnight(view) {
@@ -212,16 +226,27 @@ test('Hierarchy and Inspector track selection, creation, rename, Undo and parent
         const knight = await chooseKnight(view);
         const cube = await createCube(view);
         const cubeRow = hierarchy + '[data-key=' + JSON.stringify(cube) + ']';
-        assert.equal(await view.evaluate('document.querySelector(' + JSON.stringify(cubeRow) + ')?.getAttribute("aria-selected")'), 'true');
-        await view.waitFor(`(() => {
+        await view.waitFor('document.querySelector(' + JSON.stringify(cubeRow) + ')?.ariaSelected === "true"',
+            'the selected Cube row');
+        const cubeRowLayout = `(() => {
             const row = document.querySelector(${JSON.stringify(cubeRow)});
             const tree = row?.closest('[role="tree"]');
-            if (!tree || !tree.closest('scene-entities-panel').textContent.includes('Created Cube.')) return false;
-            const rowBounds = row.getBoundingClientRect();
-            const treeBounds = tree.getBoundingClientRect();
-            return rowBounds.height > 0 && rowBounds.top >= treeBounds.top - 1 &&
-                rowBounds.bottom <= treeBounds.top + tree.clientHeight + 1;
-        })()`, 'the entire selected Cube row is visible below the creation feedback');
+            if (!tree) return null;
+            const bounds = row.getBoundingClientRect();
+            const top = tree.getBoundingClientRect().top + tree.clientTop;
+            const rowStyle = getComputedStyle(row);
+            return {rowTop: bounds.top, rowBottom: bounds.bottom, treeTop: top,
+                treeBottom: top + tree.clientHeight,
+                rowStride: rowStyle.getPropertyValue('--row-height'), minRowHeight: rowStyle.minHeight,
+                feedback: tree.closest('scene-entities-panel').textContent.includes('Created Cube.')};
+        })()`;
+        try {
+            await view.waitFor(`((layout) => layout?.feedback && layout.rowBottom > layout.rowTop &&
+                layout.rowTop >= layout.treeTop - 1 && layout.rowBottom <= layout.treeBottom + 1)(${cubeRowLayout})`,
+                'the entire selected Cube row is visible with creation feedback');
+        } catch (error) {
+            throw new Error('Cube and Hierarchy layout ' + JSON.stringify(await view.evaluate(cubeRowLayout)), {cause: error});
+        }
 
         const name = 'Acceptance Block with a Longer Name';
         await showWorkspacePanel(view, 'Details');
@@ -239,20 +264,22 @@ test('Hierarchy and Inspector track selection, creation, rename, Undo and parent
         await makeChildOfKnight(view);
         await view.waitFor(predicate('scene', 'scene.document.entities.some(entity => entity.key === ' +
             JSON.stringify(cube) + ' && entity.parent === ' + JSON.stringify(knight) + ')'), 'Cube parented to Knight');
+        await showWorkspacePanel(view, 'Details');
         await view.waitFor(textAt('inspector-panel .object-identity h3', 'Cube'), 'the same selected object after parenting');
         await view.capture(join(root, 'parented-cube.png'));
+        await showWorkspacePanel(view, 'Hierarchy');
 
-            await view.click(hierarchy + '[data-key=' + JSON.stringify(knight) + ']');
-            await view.waitFor(predicate('scene', 'scene.selection[0] === ' + JSON.stringify(knight)), 'Knight selected');
-            const menu = '[role="menu"][aria-label="Cube actions"]';
-            await view.click(cubeRow, {button: 'right'});
-            await view.click(menu + ' [role="menuitem"]', {label: 'Delete'});
-            const alive = key => 'scene.document.entities.some(entity => entity.key === ' + JSON.stringify(key) + ')';
-            await view.waitFor(predicate('scene', alive(knight) + ' && !' + alive(cube) + ' && scene.transaction === null'),
-                'the clicked Cube deleted while Knight survives');
-            await view.click('workspace-toolbar button', {label: 'Undo'});
-            await view.waitFor(predicate('scene', alive(cube) + ' && scene.selection[0] === ' + JSON.stringify(knight)),
-                'the clicked Cube and previous selection restored by one Undo');
+        await view.click(hierarchy + '[data-key=' + JSON.stringify(knight) + ']');
+        await view.waitFor(predicate('scene', 'scene.selection[0] === ' + JSON.stringify(knight)), 'Knight selected');
+        const menu = '[role="menu"][aria-label="Cube actions"]';
+        await view.click(cubeRow, {button: 'right'});
+        await view.click(menu + ' [role="menuitem"]', {label: 'Delete'});
+        const alive = key => 'scene.document.entities.some(entity => entity.key === ' + JSON.stringify(key) + ')';
+        await view.waitFor(predicate('scene', alive(knight) + ' && !' + alive(cube) + ' && scene.transaction === null'),
+            'the clicked Cube deleted while Knight survives');
+        await view.click('workspace-toolbar button', {label: 'Undo'});
+        await view.waitFor(predicate('scene', alive(cube) + ' && scene.selection[0] === ' + JSON.stringify(knight)),
+            'the clicked Cube and previous selection restored by one Undo');
     }));
 
 test('Inspector numeric edits keep focus across native preview and commit', desktop, () =>
@@ -434,6 +461,7 @@ test('Material Graph edit review stays visible and restores focus in a short win
     withEditor('material-review', async ({view, root}) => {
         await view.resize(800, 500);
         const knight = await chooseKnight(view);
+        await showWorkspacePanel(view, 'Details');
         const before = await view.invoke('editor_snapshot');
         const materialButton = 'editor-material-graph > button';
         await view.click(materialButton, {label: 'Create Material Graph'});
@@ -554,6 +582,7 @@ test('Windows Back and Forward traverse Assets and workspace views without leavi
         await view.openAssets();
         const folders = '.asset-grid li button';
         const header = 'editor-header [aria-label="Editor navigation"] button';
+        const editorRoot = 'editor > .editor-main';
         await view.click(folders, {label: 'actors'});
         await locationIs('actors');
         await view.click('.folder-location button', {label: 'Assets'});
@@ -566,15 +595,16 @@ test('Windows Back and Forward traverse Assets and workspace views without leavi
         await view.key('ArrowLeft', {code: 'ArrowLeft', modifiers: 1, windowsVirtualKeyCode: 37});
         await activeTab('Scene');
         await locationIs('architecture');
-        await view.click('.folder-location [aria-current="location"]', {button: 'back'});
+        await view.click(editorRoot, {button: 'back'});
         await locationIs('Assets');
         await view.click(header, {label: 'Back'});
         await locationIs('actors');
+        await view.openAssets();
         await view.click('nav[aria-label="Asset folders"] button', {label: 'Forward'});
         await locationIs('Assets');
         await view.key('ArrowRight', {code: 'ArrowRight', modifiers: 1, windowsVirtualKeyCode: 39});
         await locationIs('architecture');
-        await view.click('.folder-location [aria-current="location"]', {button: 'forward'});
+        await view.click(editorRoot, {button: 'forward'});
         await activeTab('Animation');
         await view.click(header, {label: 'Back'});
         await activeTab('Scene');

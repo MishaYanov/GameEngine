@@ -45,6 +45,7 @@ impl Scene {
 		self.lights.clone_from(&data.lights);
 		self.set_organization(&data.organization);
 		self.set_environment(&data.environment);
+		self.set_navigation(&data.navigation);
 		self.synchronize_camera_settings(camera, &data.default_game_camera);
 		true
 	}
@@ -174,6 +175,9 @@ impl Scene {
 		if changes.environment_changed {
 			self.set_environment(&data.environment);
 		}
+		if changes.navigation_changed {
+			self.set_navigation(&data.navigation);
+		}
 		if changes.lights_changed {
 			self.lights.clone_from(&data.lights);
 		}
@@ -260,6 +264,9 @@ impl Scene {
 		if changes.environment_changed {
 			self.set_environment(&world.data().environment);
 		}
+		if changes.navigation_changed {
+			self.set_navigation(&world.data().navigation);
+		}
 		if changes.camera_changed {
 			self.synchronize_camera_settings(
 				&world.data().camera,
@@ -271,7 +278,7 @@ impl Scene {
 
 	/// Prepare only the incoming region's models. Keep surviving native IDs and
 	/// GPU owners in a candidate so a rejected publish leaves the current view.
-	pub fn prepare_region_geometry(
+	fn prepare_region_geometry(
 		&self,
 		prepared: &mut engine_core::simulation_session::PreparedRegionChange,
 		assets: &mut crate::assets::AssetManager,
@@ -288,10 +295,11 @@ impl Scene {
 					camera: Default::default(),
 					default_game_camera: None,
 					organization: Default::default(),
+					navigation: None,
 					environment: Default::default(),
 					lights: Vec::new(),
 				};
-				let (incoming, _) = crate::scene_io::instantiate(&fragment, assets, renderer)?;
+				let (incoming, _) = crate::scene_io::instantiate_prepared_region(&fragment, assets, renderer, prepared.animation_bindings())?;
 				for (entry, entity) in incoming.entries.into_iter().zip(added) {
 					let id = candidate
 						.spawn_keyed_model(
@@ -305,6 +313,9 @@ impl Scene {
 				}
 			}
 			candidate.synchronize_retained(prepared.document(), &HashMap::new(), None)?;
+			if let Some(bank) = prepared.animations() {
+				candidate.synchronize_animation(bank)?;
+			}
 			prepared.set_visibility_capabilities(candidate.visibility_capabilities())?;
 			Ok(candidate)
 		})();
@@ -312,7 +323,11 @@ impl Scene {
 			Ok(candidate) => {
 				// Shared scene models remain owned by the candidate across publication.
 				// A model that leaves the scene may be dropped when the asset cache prunes.
-				if self.releases_draw_models(prepared.removed_entities(), &candidate) {
+				let retires_derived_meshes = prepared.removed_entities().iter().any(|key| {
+					self.key_ids.get(key).and_then(|id| self.id_indices.get(id))
+						.is_some_and(|&index| self.entries[index].visibility_assets.is_some())
+				});
+				if retires_derived_meshes || self.releases_draw_models(prepared.removed_entities(), &candidate) {
 					renderer.wait_for_scene_draw()?;
 				}
 				Ok(candidate)
@@ -322,6 +337,48 @@ impl Scene {
 				Err(error)
 			}
 		}
+	}
+
+	/// Stage a collision/visual transition with the old live allocations still
+	/// charged. On rejection the caller keeps its scene and prunes staged caches.
+	pub fn prepare_budgeted_region(
+		&self,
+		prepared: &mut engine_core::simulation_session::PreparedRegionChange,
+		assets: &mut crate::assets::AssetManager,
+		renderer: &renderer::WindowRenderer,
+		limits: engine_core::project::WorldResidencyLimits,
+		live_animations: &[std::sync::Arc<engine_core::animation::AnimationAsset>],
+		visibility: &engine_core::visibility::VisibilitySettings,
+	) -> Result<Self, crate::world_streaming::RegionApplyError> {
+		use crate::world_streaming::{RegionApplyError, ResidencyUsage};
+
+		let attaching = !prepared.added_entities().is_empty();
+		let measured_caps = limits.max_retained_cpu_bytes.is_some() || limits.max_live_gpu_bytes.is_some();
+		if attaching && measured_caps {
+			let usage = ResidencyUsage::measure_with_transition(assets, 0, live_animations.iter(), prepared.animations());
+			if let Some(budget) = usage.exceeds_memory(limits) {
+				return Err(RegionApplyError::Budget(budget));
+			}
+		}
+		let candidate = if attaching || measured_caps {
+			assets.with_streaming_gpu_limit(limits.max_live_gpu_bytes, |assets| {
+				let mut candidate = self.prepare_region_geometry(prepared, assets, renderer)?;
+				if measured_caps && !visibility.is_empty() {
+					let settings = super::WorldViewDetailState::authored_settings_from_environment(visibility);
+					candidate.prepare_mesh_visibility(assets, renderer, &settings)?;
+				}
+				Ok(candidate)
+			})?
+		} else {
+			self.prepare_region_geometry(prepared, assets, renderer)?
+		};
+		if attaching && measured_caps {
+			let usage = ResidencyUsage::measure_with_transition(assets, 0, live_animations.iter(), prepared.animations());
+			if let Some(budget) = usage.exceeds_memory(limits) {
+				return Err(RegionApplyError::Budget(budget));
+			}
+		}
+		Ok(candidate)
 	}
 
 	fn releases_draw_models(&self, removed: &[EntityKey], candidate: &Scene) -> bool {
@@ -367,6 +424,7 @@ impl Scene {
 			lights: data.lights.clone(),
 			organization: data.organization.clone(),
 			environment: data.environment.clone(),
+			navigation: data.navigation.clone(),
 			..Scene::default()
 		};
 		next.synchronize_camera_settings(&camera, &data.default_game_camera);
@@ -422,12 +480,14 @@ impl Scene {
 					collider: entity.collider.clone(),
 					mesh_index: entity.mesh_index,
 					mesh_id: entity.mesh_id.clone(),
+					visibility_assets: None,
 					renderable: entity.renderable,
 					component_ids: entity.component_ids.clone(),
 					native_behaviors: entity.native_behaviors.clone(),
 					scripts: entity.scripts.clone(),
 					linked_prefab: entity.linked_prefab.clone(),
 					foliage_instance: entity.foliage_instance,
+					biome_provenance: entity.biome_provenance.clone(),
 					animation: entity.animation.clone(),
 					animator: entity.animator.clone(),
 					interactable: entity.interactable.clone(),
@@ -438,6 +498,8 @@ impl Scene {
 					sky: entity.sky.clone(),
 					light: entity.light.clone(),
 					particle_emitter: entity.particle_emitter.clone(),
+					terrain_tile: entity.terrain_tile.clone(),
+					water_surface: entity.water_surface.clone(),
 				}
 			};
 			entry.parent.clone_from(&entity.parent);
@@ -453,6 +515,9 @@ impl Scene {
 			next.id_indices.insert(entry.id, next.entries.len());
 			next.key_ids.insert(entity.key.clone(), entry.id);
 			next.track_light(entry.id, entry.light.is_some());
+			if entry.instance.model().flowing_water() {
+				next.flowing_water_objects.insert(entry.id);
+			}
 			next.entries.push(entry);
 		}
 		*next.world_cache.get_mut() = Some(world);

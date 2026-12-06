@@ -1,15 +1,17 @@
 //! CPU world owned by a running authored project. GPU resources never live here.
 mod changes;
 mod hierarchy;
+mod terrain;
 pub(crate) use changes::ChangeAccumulator;
 pub use changes::{MAX_CHANGE_KEYS, WorldChange};
 pub use hierarchy::RuntimeReparentMode;
+pub use terrain::{PreparedTerrainColliders, TerrainColliderResolver};
 
 use crate::game_camera::CameraTargetSnapshot;
 use crate::runtime_lifecycle::RuntimeEntityHandle;
 use crate::{
-	EntityKey,
-	scene_data::{MaterialOverrideData, SceneData, TransformData},
+	Bounds3, EntityKey,
+	scene_data::{ColliderData, MaterialOverrideData, SceneData, TransformData},
 };
 use glam::Mat4;
 use std::{
@@ -22,6 +24,7 @@ pub struct RuntimeWorld {
 	// even when both contain the same authored keys. Ordinary edits retain this token.
 	instance_token: OnceLock<Arc<()>>,
 	document: Arc<SceneData>,
+	terrain_colliders: PreparedTerrainColliders,
 	indices: HashMap<EntityKey, usize>,
 	parents: Vec<Option<usize>>,
 	children: Vec<Vec<usize>>,
@@ -29,8 +32,16 @@ pub struct RuntimeWorld {
 	matrix_updates: u64,
 }
 impl RuntimeWorld {
-	pub fn new(mut document: Arc<SceneData>) -> Result<Self, String> {
+	pub fn new(document: Arc<SceneData>) -> Result<Self, String> {
+		Self::with_prepared_terrain(document, PreparedTerrainColliders::default())
+	}
+
+	pub fn with_prepared_terrain(
+		mut document: Arc<SceneData>,
+		terrain_colliders: PreparedTerrainColliders,
+	) -> Result<Self, String> {
 		let matrices = document.validated_world_matrices()?;
+		terrain_colliders.validate_for_scene(&document)?;
 		if let Some(key) = &document.default_game_camera {
 			let camera = document.object_camera(key, &matrices)?;
 			if camera != document.camera {
@@ -56,6 +67,7 @@ impl RuntimeWorld {
 		Ok(Self {
 			instance_token: OnceLock::new(),
 			document,
+			terrain_colliders,
 			indices,
 			parents,
 			children,
@@ -73,10 +85,35 @@ impl RuntimeWorld {
 	pub fn document(&self) -> Arc<SceneData> {
 		Arc::clone(&self.document)
 	}
+	pub fn prepared_terrain_colliders(&self) -> &PreparedTerrainColliders {
+		&self.terrain_colliders
+	}
+	/// Resolve legacy inline geometry or the prepared heightfield. Callers apply
+	/// the object's collision-enabled flag for queries that require it.
+	pub fn effective_collider(&self, index: usize) -> Option<&ColliderData> {
+		self.collider_and_bounds(index).map(|(collider, _)| collider)
+	}
+
+	pub(crate) fn collider_and_bounds(
+		&self,
+		index: usize,
+	) -> Option<(&ColliderData, Option<Bounds3>)> {
+		self.terrain_colliders
+			.collider_and_bounds(self.document.entities.get(index)?)
+	}
 	pub(crate) fn remove_runtime_entities(
 		&mut self,
 		keys: &HashSet<EntityKey>,
 	) -> Result<WorldChange, String> {
+		for index in keys.iter().filter_map(|key| self.entity_index(key)) {
+			let object = &self.document.entities[index];
+			if object.terrain_tile.is_some() {
+				return Err("Terrain tiles cannot be removed during Play".into());
+			}
+			if object.water_surface.is_some() {
+				return Err("Water surfaces cannot be removed during Play".into());
+			}
+		}
 		let mut data = self.data().clone();
 		data.entities.retain(|entity| !keys.contains(&entity.key));
 		data.bindings.retain(|_, key| !keys.contains(key));
@@ -110,6 +147,12 @@ impl RuntimeWorld {
 		{
 			return Ok(WorldChange::default());
 		}
+		if self.document.entities[index].terrain_tile.is_some() {
+			return Err("Terrain tile visibility is fixed during Play".into());
+		}
+		if self.document.entities[index].water_surface.is_some() {
+			return Err("Water surface visibility is fixed during Play".into());
+		}
 		Arc::make_mut(&mut self.document).entities[index].renderable = visible;
 		Ok(WorldChange {
 			changed_entities: vec![key.clone()],
@@ -130,6 +173,12 @@ impl RuntimeWorld {
 		{
 			return Ok(WorldChange::default());
 		}
+		if self.document.entities[index].terrain_tile.is_some() {
+			return Err("Terrain tile collision is fixed during Play".into());
+		}
+		if self.document.entities[index].water_surface.is_some() {
+			return Err("Water surfaces cannot acquire collision during Play".into());
+		}
 		Arc::make_mut(&mut self.document).entities[index].collision_enabled = enabled;
 		Ok(WorldChange {
 			changed_entities: vec![key.clone()],
@@ -139,7 +188,7 @@ impl RuntimeWorld {
 	pub fn set_material(
 		&mut self,
 		key: &EntityKey,
-		material: Option<MaterialOverrideData>,
+		mut material: Option<MaterialOverrideData>,
 	) -> Result<WorldChange, String> {
 		let index = self.entity_index(key).ok_or("Material target is missing")?;
 		if material.as_ref().is_some_and(|value| {
@@ -150,8 +199,27 @@ impl RuntimeWorld {
 		}) {
 			return Err("Runtime material channels must be finite and within 0..=1".into());
 		}
-		if self.document.entities[index].material == material {
+		let current = &self.document.entities[index].material;
+		let authored_pbr = current.as_ref().and_then(|value| value.pbr.as_ref());
+		let requested_pbr = material.as_ref().and_then(|value| value.pbr.as_ref());
+		if requested_pbr.is_some() && requested_pbr != authored_pbr {
+			return Err("Physically based material settings are fixed during Play".into());
+		}
+		if let Some(pbr) = authored_pbr {
+			material.get_or_insert_with(|| MaterialOverrideData {
+				base_color_factor: [1.0; 4],
+				source_graph: None,
+				pbr: None,
+			}).pbr = Some(pbr.clone());
+		}
+		if *current == material {
 			return Ok(WorldChange::default());
+		}
+		if self.document.entities[index].terrain_tile.is_some() {
+			return Err("Terrain tile material is fixed during Play".into());
+		}
+		if self.document.entities[index].water_surface.is_some() {
+			return Err("Water surface material is fixed during Play".into());
 		}
 		Arc::make_mut(&mut self.document).entities[index].material = material;
 		Ok(WorldChange {
@@ -209,6 +277,12 @@ impl RuntimeWorld {
 			.ok_or("World entity does not exist")?;
 		if self.document.entities[index].transform == transform {
 			return Ok(WorldChange::default());
+		}
+		if self.document.entities[index].terrain_tile.is_some() {
+			return Err("Terrain tile transforms are fixed during Play".into());
+		}
+		if self.document.entities[index].water_surface.is_some() {
+			return Err("Water surface transforms are fixed during Play".into());
 		}
 		let local = transform.matrix();
 		if !transform

@@ -1,0 +1,33 @@
+@if (supported()) {
+    <details [hidden]="!visible()" [open]="expanded()" (toggle)="toggle(panel.open)" #panel>
+        <summary>Playtest@if (hint()) { <span class="summary-state"> · {{ hint() }}</span> }</summary>
+        <div class="playtest-panel">
+            <div class="actions" role="group" aria-label="Playtest actions">
+                <button type="button" [disabled]="!canStart()" (click)="arm()">Record Next Play</button>
+                <button type="button" [disabled]="!canExport()" (click)="exportTrace()">Export Playtest</button>
+                <button type="button" [disabled]="!canStart()" (click)="replay()">Replay Playtest</button>
+                <button type="button" [disabled]="!available() || live()" (click)="compare()">Compare Playtests</button>
+                @if (status() && !idle()) {
+                    <button type="button" [disabled]="!canCancel()" (click)="cancel()">{{ status()?.replaying ? 'Cancel Replay' : 'Cancel Recording' }}</button>
+                }
+            </div>
+            @if (needsSave() && !live()) { <p>Save All before recording or replaying a playtest.</p> }
+            @if (pending()) { <p role="status">Working on the playtest…</p> }
+            @if (message(); as feedback) { <p role="status">{{ feedback }}</p> }
+            @if (error() ?? status()?.error; as failure) { <p class="error" role="alert">{{ failure }}</p> }
+            @if (lastResult(); as result) { <editor-playtest-route label="Last playtest result" [summary]="result"/> }
+            @if (comparison(); as compare) {
+                <section aria-label="Playtest comparison" class="comparison">
+                    <h3>Playtest comparison</h3>
+                    <p>{{ compare.same_identity ? 'Same playable identity' : 'Playable identities differ' }} ·
+                        {{ compare.same_checkpoint_order ? 'Same checkpoint order' : 'Checkpoint order differs' }}</p>
+                    <p>Elapsed change {{ seconds(compare.elapsed_seconds_delta, true) }} · Idle change {{ seconds(compare.idle_seconds_delta, true) }}</p>
+                    <div class="comparison-routes">
+                        <editor-playtest-route label="Baseline" [summary]="compare.baseline"/>
+                        <editor-playtest-route label="Revised" [summary]="compare.revised"/>
+                    </div>
+                </section>
+            }
+        </div>
+    </details>
+}

@@ -11,6 +11,8 @@ mod projectile;
 mod scene_validation;
 mod script;
 mod sky;
+mod terrain_tile;
+mod water_surface;
 
 use crate::{
 	asset_catalog::AssetId,
@@ -25,12 +27,19 @@ pub use fog::SceneFog;
 pub use interactable::{
 	interaction_reachable, InteractableComponent, InteractableSettings, MAX_INTERACTION_REACH,
 };
-pub use light::{LightComponent, LightSettings};
+pub use light::{LightComponent, LightSettings, SpotCone};
+mod scene_lighting;
+pub use scene_lighting::{ExposureSettings, SceneLighting};
+mod scene_acoustics;
+pub use scene_acoustics::{AcousticZone, MAX_ACOUSTIC_ZONES, RoomAcoustics, SceneAcoustics};
+mod volumetric_fog;
+pub use volumetric_fog::{VolumetricFog, VolumetricQuality};
 pub use native_behavior::{NativeBehaviorComponent, NativeBehaviorSpec};
 pub(crate) use particle_emitter::MAX_PARTICLES_PER_EMITTER;
 pub use particle_emitter::{
 	ParticleBurstSettings, ParticleCollisionSettings, ParticleEmissionDirection, ParticleEmitterComponent,
-	ParticleEmitterSettings, ParticleSimulationSpace, MAX_ENABLED_PARTICLE_EMITTERS,
+	ParticleEmitterSettings, ParticleLifetimeCurve, ParticleLifetimeKey, ParticleSimulationSpace,
+	MAX_ENABLED_PARTICLE_EMITTERS, MAX_PARTICLE_LIFETIME_KEYS,
 };
 pub use player_controller::{
 	InputActionsRef, PlayerControllerComponent, PlayerControllerSettings, PlayerMovementSpace,
@@ -49,6 +58,8 @@ pub use sky::{
 	MAX_SKY_PANORAMA_WIDTH,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
+pub use terrain_tile::{TerrainTileComponent, TerrainTileSettings};
+pub use water_surface::{WaterSurfaceComponent, WaterSurfaceSettings};
 
 pub const MAX_COMPONENTS_PER_OBJECT: usize = 16;
 pub const MAX_NATIVE_BEHAVIORS_PER_OBJECT: usize = 8;
@@ -67,6 +78,8 @@ pub const AUDIO_SOURCE_TYPE: &str = "engine.audio_source";
 pub const LIGHT_TYPE: &str = "engine.light";
 pub const SKY_TYPE: &str = "engine.sky";
 pub const PARTICLE_EMITTER_TYPE: &str = "engine.particle_emitter";
+pub const TERRAIN_TILE_TYPE: &str = "engine.terrain_tile";
+pub const WATER_SURFACE_TYPE: &str = "engine.water_surface";
 pub const NO_MESH_PATH: &str = "__no_mesh__";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -144,6 +157,12 @@ pub enum ComponentData {
 		#[serde(default)]
 		material: Option<MaterialOverrideData>,
 	},
+	TerrainTile {
+		settings: TerrainTileSettings,
+	},
+	WaterSurface {
+		settings: WaterSurfaceSettings,
+	},
 	Collider {
 		collider: ColliderData,
 	},
@@ -176,6 +195,8 @@ impl ComponentRecord {
 			ComponentData::Animator { .. } => ANIMATOR_TYPE,
 			ComponentData::Interactable { .. } => INTERACTABLE_TYPE,
 			ComponentData::MeshRenderer { .. } => MESH_TYPE,
+			ComponentData::TerrainTile { .. } => TERRAIN_TILE_TYPE,
+			ComponentData::WaterSurface { .. } => WATER_SURFACE_TYPE,
 			ComponentData::Collider { .. } => COLLIDER_TYPE,
 			ComponentData::NativeBehavior { .. } => NATIVE_TYPE,
 			ComponentData::Script { .. } => SCRIPT_TYPE,
@@ -219,6 +240,8 @@ impl ComponentRecord {
 					.map_or(Ok(()), MaterialOverrideData::validate)
 			}
 			ComponentData::Collider { collider } => collider.validate(),
+			ComponentData::TerrainTile { settings } => settings.validate(),
+			ComponentData::WaterSurface { .. } => Ok(()),
 			ComponentData::NativeBehavior { behavior } => behavior.validate(),
 			ComponentData::Script { settings } => settings.validate(),
 		}
@@ -275,7 +298,7 @@ pub fn descriptors() -> Vec<ComponentTypeDescriptor> {
 			CAMERA_TYPE,
 			"camera",
 			"Camera",
-			"Perspective lens and Fixed, Follow or Orbit game camera.",
+			"Game camera lens and Fixed, Follow, Orbit, or First Person rig.",
 			1,
 		),
 		(
@@ -318,6 +341,20 @@ pub fn descriptors() -> Vec<ComponentTypeDescriptor> {
 			"collider",
 			"Collider",
 			"Authored shape, sensor/filter data and enabled state.",
+			1,
+		),
+		(
+			TERRAIN_TILE_TYPE,
+			"terrain_tile",
+			"Terrain Tile",
+			"Terrain revision, collision layers, and walkable slope settings.",
+			1,
+		),
+		(
+			WATER_SURFACE_TYPE,
+			"water_surface",
+			"Water Surface",
+			"Water geometry, color, and flow from an authored recipe.",
 			1,
 		),
 		(

@@ -54,16 +54,19 @@ impl EditorSession {
 			.as_mut()
 			.ok_or("Play mode is not active")?
 			.active_mut();
-		if active.input_action_map().is_some() {
-			return active.submit_local_action_codes(scope, sequence, keys, physical);
+		let (accepted, observed) = if active.input_action_map().is_some() {
+			(active.submit_local_action_codes(scope, sequence, keys, physical)?, physical)
+		} else {
+			let defaults = InputProfile::default();
+			let profile = self.project.input_profile.as_ref().unwrap_or(&defaults);
+			let accepted = active.submit_local_controls(scope, sequence, profile.resolve_controls_from_codes(keys, logical))?;
+			let observed = super::playtest::legacy_playtest_gamepad(logical);
+			(accepted, observed)
+		};
+		if accepted {
+			self.record_accepted_playtest_codes(keys, observed);
 		}
-		let defaults = InputProfile::default();
-		let profile = self.project.input_profile.as_ref().unwrap_or(&defaults);
-		active.submit_local_controls(
-			scope,
-			sequence,
-			profile.resolve_controls_from_codes(keys, logical),
-		)
+		Ok(accepted)
 	}
 
 	pub fn has_runtime_instances(&self) -> bool {

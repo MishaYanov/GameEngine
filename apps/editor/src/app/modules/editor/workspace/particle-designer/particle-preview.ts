@@ -1,4 +1,5 @@
 import type {ParticleEmitterSettings} from '../../../../core/editor/editor.models';
+import {particleAppearanceAt} from '../../../../core/editor/particle-emitter.models';
 
 interface PreviewParticle {
     readonly born: number;
@@ -36,15 +37,20 @@ export class ParticlePreview {
         }
     }
 
-    * positions(): Iterable<{ x: number; y: number; z: number; size: number }> {
+    * positions(): Iterable<{ x: number; y: number; z: number; size: number; time: number;
+        opacity: number; color: ParticleEmitterSettings['color'] }> {
         for (const particle of this.particles) {
             const age = (this.tick - particle.born) / PREVIEW_HZ;
             const [x, y, z] = particle.velocity;
+            const appearance = particleAppearanceAt(this.settings, age / this.settings.lifetime_seconds);
             yield {
                 x: particle.origin[0] + x * age,
                 y: y * age + this.settings.gravity * age * age / 2,
                 z: particle.origin[1] + z * age,
-                size: this.settings.size * (1 - .75 * age / this.settings.lifetime_seconds),
+                size: this.settings.size * appearance.size_scale,
+                time: appearance.time,
+                opacity: appearance.opacity,
+                color: appearance.color,
             };
         }
     }

@@ -5,6 +5,7 @@ mod asset;
 mod authored_clip;
 mod foot_ik;
 mod instance;
+mod retarget;
 mod root_motion;
 mod sample;
 mod settings;
@@ -12,6 +13,7 @@ pub use asset::*;
 pub use authored_clip::*;
 pub use foot_ik::FootIkSettings;
 pub use instance::*;
+pub use retarget::{MAX_RETARGET_MAP_BYTES, RetargetJoint, RetargetMap, retarget_clip};
 pub use sample::*;
 pub use settings::*;
 

@@ -125,6 +125,7 @@ fn publication_rejects_stale_workspace_or_revision_without_replacing_files() {
 	let (reply, _) = mpsc::sync_channel(1);
 	let request = AssetChangeRequest {
 		change,
+		pbr_variants: Vec::new(),
 		generation: workspace.generation,
 		revision: workspace.backend.session().revision(),
 		reply,

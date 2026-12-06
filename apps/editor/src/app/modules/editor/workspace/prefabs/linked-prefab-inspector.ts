@@ -9,6 +9,7 @@ import {
 	untracked,
 } from '@angular/core';
 import type { EntityKey, SceneEntity } from '../../../../core/editor/editor.models';
+import {LIGHT_KIND_LABELS} from '../../../../core/editor/lighting.models';
 import type {
 	LinkedPrefabConflictChoice,
 	LinkedPrefabOverride,
@@ -560,7 +561,12 @@ export class LinkedPrefabInspector {
         if (data.kind === 'collider') {
             if (data.collider.kind === 'heightfield') return `${enabled} · Terrain ${data.collider.columns} × ${data.collider.rows} · Maximum slope ${data.collider.max_walkable_slope_degrees}°`;
             if (data.collider.kind === 'particle_surface') return `${enabled} · Particle collision surface · ${data.collider.indices.length / 3} triangles`;
-			return `${enabled} · ${data.collider.kind === 'box' ? 'Box ' + data.collider.half_extents.join(', ') : 'Sphere radius ' + data.collider.radius} · Offset ${data.collider.offset.join(', ')}`;
+			if (data.collider.kind === 'convex_hull') return `${enabled} · Convex hull · ${data.collider.vertices.length} vertices`;
+			if (data.collider.kind === 'static_tri_mesh') return `${enabled} · Static triangle mesh · ${data.collider.indices.length / 3} triangles`;
+			if (data.collider.kind === 'compound') return `${enabled} · Compound · ${data.collider.parts.length} parts · Offset ${data.collider.offset.join(', ')}`;
+			const shape = data.collider.kind === 'sphere' ? `Sphere radius ${data.collider.radius}`
+				: `${data.collider.kind === 'box' ? 'Box' : 'Oriented Box'} ${data.collider.half_extents.join(', ')}`;
+			return `${enabled} · ${shape} · Offset ${data.collider.offset.join(', ')}`;
         }
 		if (data.kind === 'character_controller')
 			return `${enabled} · Walk ${data.settings.walk_speed} · Jump ${data.settings.jump_action}`;
@@ -572,8 +578,10 @@ export class LinkedPrefabInspector {
         if (data.kind === 'audio_source') return `${enabled} · ${data.settings.clip?.asset ?? 'No Audio Clip'}`;
         if (data.kind === 'animator') return `${enabled} · Animator ${data.settings.asset_id}`;
         if (data.kind === 'sky') return `${enabled} · Sky`;
-        if (data.kind === 'light') return `${enabled} ${data.settings.kind === 'point' ? 'Point Light' : 'Directional Light'}`;
+        if (data.kind === 'light') return `${enabled} ${LIGHT_KIND_LABELS[data.settings.kind]} Light`;
         if (data.kind === 'particle_emitter') return `${enabled} · ${data.settings.rate_per_second} / s`;
+        if (data.kind === 'terrain_tile') return `${enabled} · Terrain Tile`;
+        if (data.kind === 'water_surface') return `${enabled} · Water Surface`;
 		if (data.kind === 'script') return `${enabled} · ${data.settings.script_id}`;
 		return `${enabled} · ${data.behavior.kind.replaceAll('_', ' ')} · ${JSON.stringify(data.behavior)}`;
 	}

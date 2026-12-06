@@ -39,12 +39,21 @@
         </button>
         <div id="editor-workspace-docks" class="workspace-docks" popover="auto" role="group" aria-label="Workspace layout">
             <div class="dock-options" role="group" aria-label="Layout presets">
+                <strong>Workspace presets</strong>
                 @for (preset of layoutPresets; track preset.id) {
                     <button type="button" class="workspace-action" [attr.aria-pressed]="layout.preset() === preset.id"
-                            (click)="layout.select(preset.id); maximizeScene.set(false)">{{ preset.label }}</button>
+                            (click)="applyProfile(preset.id)">{{ preset.label }}</button>
                 }
             </div>
+            <div class="dock-options" role="group" aria-label="Workspace tools">
+                <strong>Inspection tools</strong>
+                <button type="button" [attr.aria-pressed]="workbenchPanel() === 'history'" (click)="showWorkbenchTool('history')">History</button>
+                <button type="button" [attr.aria-pressed]="workbenchPanel() === 'performance'" (click)="showWorkbenchTool('performance')">Performance</button>
+                <button type="button" [attr.aria-pressed]="workbenchPanel() === 'inspectors'" (click)="showWorkbenchTool('inspectors')">Lock Inspector</button>
+                <button type="button" [attr.aria-pressed]="quad()" [disabled]="editorService.playing()" (click)="showWorkbenchTool('quad')">Four views</button>
+            </div>
             <div class="dock-options" role="group" aria-label="Visible panels">
+                <strong>Panels</strong>
                 <button type="button" class="workspace-action"
                         [disabled]="workspaceView.animationView() || workspaceView.uiView()"
                         [attr.aria-pressed]="layout.hierarchy() && !sceneMaximized()"
@@ -58,7 +67,7 @@
             </div>
             <div class="dock-options">
                 <button type="button" class="workspace-action" (click)="layout.swapSides()">Swap side panels</button>
-                <button type="button" class="workspace-action" (click)="panels.closeAll(); docking.maximized.set(null); layout.reset(); maximizeScene.set(false)">Reset layout</button>
+                <button type="button" class="workspace-action" (click)="restoreLayout()">Reset layout</button>
             </div>
             <div class="dock-options">
                 <button type="button" class="workspace-action" [attr.aria-pressed]="layout.grouped()"
@@ -86,7 +95,7 @@
                 <div class="saved-layouts" role="group" aria-label="Saved layouts">
                     @for (item of layout.saved(); track item.name) {
                         <div class="saved-layout">
-                            <button type="button" class="workspace-action" (click)="layout.restore(item); maximizeScene.set(false)">{{ item.name }}</button>
+                            <button type="button" class="workspace-action" (click)="restoreLayout(item)">{{ item.name }}</button>
                             <button type="button" class="workspace-action" [attr.aria-label]="'Remove layout ' + item.name" (click)="layout.remove(item.name)"><editor-icon name="trash"/></button>
                         </div>
                     }
@@ -119,6 +128,16 @@
 
 
     <div [class.animation-active]="workspaceView.animationView()" class="workspace-main" [class.reversed]="reverseRow()">
+        @if (workspaceView.activeViewKind() === 'scene-viewport' && !editorService.playing() && !selectedCameraPreview.active() && !previewingCamera() && !componentPaneActive()) {
+            <aside class="landscape-tools" aria-label="World authoring">
+                <editor-terrain-tools [blocked]="workspaceActionBlocked()"/>
+                <editor-water-tools [blocked]="workspaceActionBlocked()"/>
+                <editor-biome-tools [blocked]="workspaceActionBlocked()"/>
+                    @if (editorService.capabilities()?.environment_profiles === true) {
+                        <editor-environment-preview [blocked]="workspaceActionBlocked()"/>
+                    }
+            </aside>
+        }
         <scene-entities-panel [drawerSide]="reverseRow() ? 'right' : 'left'"
                 [hidden]="!layout.hierarchy() || workspaceView.animationView() || workspaceView.uiView()"
                 data-editor-shortcut-scope="hierarchy"
@@ -146,10 +165,27 @@
         />
         <section aria-label="Workspace" class="workspace-center" data-editor-shortcut-scope="scene">
             @if (!workspaceView.worldView() && !workspaceView.uiView() && !workspaceView.gameView() && !workspaceView.propView() && !workspaceView.animationView() && !workspaceView.animatorView() && !workspaceView.controlsGraphView() && !componentPaneActive() && !previewingCamera()) {
+                @if (layout.preset() === 'lighting') {
+                    <div class="lighting-strip" role="group" aria-label="Lighting workspace">
+                        <button type="button" [disabled]="workspaceActionBlocked()" (click)="openLightingSettings()">Scene lighting</button>
+                        <select aria-label="Inspect light or sky" [disabled]="!sceneEditing.ready()"
+                            #lightPicker (change)="inspectLocked(lightPicker.value); lightPicker.value = ''">
+                            <option value="" disabled selected>Inspect lights and skies ({{lightingObjects().length}})</option>
+                            @for (item of lightingObjects(); track item.key) {
+                                <option [value]="item.key">{{item.name}}</option>
+                            }
+                        </select>
+                    </div>
+                }
                 <editor-viewport-toolbar [opening]="workspaceActionBlocked()" [maximized]="sceneMaximized()"
                                          [neighborPreviewAvailable]="activeRegion()"
+                                         [measurementStatus]="sceneMeasurementStatus()"
                                          (maximizeRequested)="maximizeScene.set(!sceneMaximized())"/>
 
+            }
+            @if (editorService.capabilities()?.playtest_traces === true) {
+                <editor-playtest-tools [blocked]="workspaceActionBlocked()"
+                    [visible]="workspaceView.activeViewKind() === 'scene-viewport' || workspaceView.gameView()"/>
             }
             <div
                     [attr.aria-labelledby]="tabs.activeTabId()"
@@ -191,7 +227,7 @@
                         <div [class.animation-layout]="workspaceView.animationView()"
                              [class.world-running]="workspaceView.worldView() && editorService.playing()"
                              [class.timeline-active]="animationPreview.authoredTimelineOpen()"
-                             class="workspace-content">
+                             class="workspace-content" [class.four-views]="fourViews()">
                             @if (workspaceView.animationView()) {
                                 <editor-animation-workspace/>
                             }
@@ -205,6 +241,9 @@
                                         workspaceView.propView() ? 'Isolated Prop viewport' : selectedCameraPreview.active() ? 'Selected camera preview viewport' :
                                         workspaceView.gameView() || workspaceView.worldView() ? 'Game preview viewport' : snapshot.active_scene_id + ' scene viewport'"
                             />
+                            @if (fourViews()) {
+                                <editor-orthographic-views (selected)="selectHierarchyObject($event)" (closeRequested)="layout.setFourViews(false)"/>
+                            }
                             @if (workspaceView.animationView() && !showingViewport()) {
                                 <section aria-label="Animation preview" class="animation-preview-empty">
                                     <editor-icon name="cube"/>
@@ -243,6 +282,7 @@
                                                   (selectionChanged)="cancelWorldFrame()"
                                                   [activeSceneId]="snapshot.active_scene_id"
                                                   [authoringAvailable]="canOpenWorldCell() && !workspaceActionBlocked()"
+                                                  [residencyAuthoring]="editorService.capabilities()?.world_residency_authoring === true"
                                                   [focusPosition]="viewportEditor.state()?.focus_position ?? null"
                                                   [liveWorldId]="workspaceView.gameStatus()?.scene_id ?? null"
                                                   [openAvailable]="canOpenWorldCell()"
@@ -306,6 +346,21 @@
                     }
                 </editor-pane>
             </div>
+            @if (workbenchPanel(); as tool) {
+                <section class="workbench-tool" [attr.aria-label]="tool" data-editor-shortcut-scope="inspector">
+                    <header><strong>{{tool === 'inspectors' ? 'Locked Inspectors' : tool === 'history' ? 'Edit History' : 'Performance'}}</strong>
+                        <button type="button" aria-label="Close workspace tool" title="Close" (click)="workbenchPanel.set(null)"><editor-icon name="close"/></button>
+                    </header>
+                    @switch (tool) {
+                        @case ('history') { <editor-edit-history [blocked]="workspaceActionBlocked()"/> }
+                        @case ('performance') { <editor-performance-panel/> }
+                        @case ('inspectors') {
+                            <editor-locked-inspectors [keys]="lockedKeys()" [blocked]="workspaceActionBlocked() || editorService.playing()"
+                                (lock)="lockSelection()" (unlock)="unlockInspector($event)" (select)="inspectLocked($event)"/>
+                        }
+                    }
+                </section>
+            }
         </section>
         @if (rightDrawerView() === 'runtime-inspector') {
             <editor-runtime-inspector [drawerSide]="reverseRow() ? 'left' : 'right'" [hidden]="!layout.details()" [opening]="workspaceActionBlocked()" drawerMaxWidth="var(--workspace-inspector-max)"/>
@@ -322,6 +377,7 @@
                         data-editor-shortcut-scope="inspector"
                         [entity]="sceneEditing.entity()" [batchSelection]="sceneEditing.batchSelection()"
                         (batchTransformRequested)="sceneEditing.batchTransform($event)"
+                        (batchMeshSetupRequested)="sceneEditing.setupSelectedMeshes($event)"
                         (activationRequested)="sceneEditing.setActive($event)"
                         [contextKey]="sceneContext()"
                         [editable]="sceneEditing.editable()"
@@ -333,6 +389,7 @@
                         (colliderChanged)="sceneEditing.collider($event)"
                         (colliderInvalid)="sceneEditing.invalidateCollider()"
                         (physicsLayersRequested)="openPhysicsLayers()"
+                        (lockRequested)="showWorkbenchTool('inspectors')"
                         (askAgentRequested)="openAgentForInspection()"
                         (colliderShapeChanged)="sceneEditing.replaceCollider($event)"
                         (colliderInteractionChanged)="sceneEditing.changeColliderInteraction($event)"
@@ -362,7 +419,7 @@
                 aria-controls="workspace-assets" aria-keyshortcuts="Control+Space" title="Toggle Assets (Ctrl+Space)" (click)="toggleAssets()">
             <editor-icon name="folder"/> Assets <kbd>Ctrl Space</kbd>
         </button>
-        <editor-footer [viewport]="editorService.viewport()" [selectionCount]="editorService.selection().length" [hint]="panels.notice() || statusHint()" [playing]="editorService.playing()"/>
+        <editor-footer (performanceRequested)="showWorkbenchTool('performance')" [viewport]="editorService.viewport()" [selectionCount]="editorService.selection().length" [hint]="panels.notice() || statusHint()" [playing]="editorService.playing()"/>
         <editor-scene-actions [opening]="opening()" (repairRequested)="repairSceneDependency($event)"/>
         <editor-scene-flow [opening]="workspaceActionBlocked()"/>
         <editor-game-input [opening]="workspaceActionBlocked()"/>
@@ -414,6 +471,7 @@
                         [disabled]="workspaceActionBlocked() || !workspaceView.restartAvailable()" type="button">Restart
                     Run
                 </button>
+                <editor-game-acoustics-comparison [blocked]="workspaceActionBlocked()"/>
                 <button type="button" [disabled]="!playObservationTarget() || playObservationPending() || workspaceActionBlocked()"
                         [title]="playObservationTarget() ? 'Attach the selected object to your next Agent request' : 'Select an object in Runtime Inspector'"
                         (click)="capturePlayObservation()">Use This Play Moment</button>
@@ -448,7 +506,9 @@
     <button type="button" (click)="componentWorkspace.settleNavigation('discard')"
             [disabled]="componentWorkspace.pending()">Discard Component Changes</button>
 </editor-dialog>
-<editor-command-palette (commandRequested)="dispatchEditorAction($event)" [(open)]="paletteOpen"
+<editor-command-palette [context]="sceneContext()" [destinations]="paletteDestinations"
+                        (destinationRequested)="visitDestination($event)"
+                        (commandRequested)="dispatchEditorAction($event)" [(open)]="paletteOpen"
                         [canRun]="canRunPaletteCommand" [disabledReason]="paletteDisabledReason"/>
 <editor-find-usages (closed)="closeUsages()" (revealRequested)="revealUsage($event)" [contextKey]="sceneContext()"
                     [disabled]="!canRevealReference()" [references]="sceneReferences()"

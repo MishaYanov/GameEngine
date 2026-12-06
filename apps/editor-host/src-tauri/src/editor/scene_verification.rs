@@ -300,11 +300,14 @@ impl SceneVerificationInput {
 		document: Arc<SceneData>,
 		factory: &Arc<dyn GameModuleFactory>,
 	) -> Result<GameSession, String> {
-		GameSession::with_factory_for_scene(
+		GameSession::with_factory_for_scene_and_terrain(
 			Arc::clone(&self.project),
 			id.clone(),
 			document,
 			Arc::clone(factory),
+			Some(runtime::scene_io::terrain_collider_resolver(
+				self.asset_root.clone(),
+			)),
 		)
 	}
 

@@ -11,5 +11,6 @@ pub fn editor_compile_material_graph(
 	Ok(MaterialOverrideData {
 		base_color_factor,
 		source_graph: Some(Box::new(graph)),
+		pbr: None,
 	})
 }

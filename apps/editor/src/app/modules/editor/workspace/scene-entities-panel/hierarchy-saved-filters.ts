@@ -7,6 +7,15 @@ import {HierarchyPreferences, type HierarchyFilter} from './hierarchy-preference
     imports: [EditorIcon],
     template: `
         <section aria-label="Saved hierarchy filters">
+            <strong>Filters</strong>
+            <small>Combine names with asset:wall, component:light, material:pbr, missing:collider, is:hidden or is:locked.</small>
+            @if (query().trim() || type()) {
+                <button type="button" [disabled]="disabled() || !matches().length || matches().length > preferences.selectionLimit()"
+                        (click)="recalled.emit(matches())">Select matching objects ({{ matches().length }})</button>
+                @if (matches().length > preferences.selectionLimit()) {
+                    <small>Narrow the filter to {{preferences.selectionLimit()}} objects or fewer.</small>
+                }
+            }
             <form (submit)="$event.preventDefault(); save()">
                 <input aria-label="Filter name" placeholder="Filter name" maxlength="48" required
                        #nameInput [value]="name()" (input)="name.set(nameInput.value)"/>
@@ -27,9 +36,29 @@ import {HierarchyPreferences, type HierarchyFilter} from './hierarchy-preference
                 </div>
             }
         </section>
+        <section aria-label="Selection groups">
+            <strong>Selection groups</strong>
+            <form (submit)="$event.preventDefault(); saveGroup()">
+                <input aria-label="Group name" placeholder="Group name" maxlength="64" required
+                       #groupInput [value]="groupName()" (input)="groupName.set(groupInput.value)"/>
+                <button type="submit" [disabled]="disabled() || !groupName().trim() || !selected().length">
+                    {{ replacingGroup() ? 'Replace' : 'Save' }}
+                </button>
+            </form>
+            @if (!selected().length) { <small>Select objects to save a group for this scene.</small> }
+            @for (group of groups(); track group.name) {
+                <div>
+                    <button type="button" class="name" [disabled]="disabled() || !group.keys.length"
+                            [title]="group.name" (click)="recalled.emit(group.keys)">{{group.name}} ({{group.keys.length}})</button>
+                    <button type="button" [attr.aria-label]="'Remove group ' + group.name"
+                            (click)="preferences.removeGroup(group.name)"><editor-icon name="trash"/></button>
+                </div>
+                @if (group.missing) { <small>{{group.missing}} missing from this scene. Recall selects the remaining objects.</small> }
+            }
+        </section>
     `,
     styles: [`
-        :host {min-height: 0; flex: 0 1 auto; overflow: auto; max-height: 35%}
+        :host {min-height: 0; flex: 0 1 auto; overflow: auto; max-height: 48%}
         section {display: grid; gap: var(--space-1); padding: var(--space-2); border-bottom: 1px solid var(--color-pane-edge)}
         form, div {display: flex; gap: var(--space-1); min-width: 0}
         button, input {font: inherit; font-size: var(--font-size-xs); color: var(--color-text);
@@ -46,9 +75,26 @@ import {HierarchyPreferences, type HierarchyFilter} from './hierarchy-preference
 export class HierarchySavedFilters {
     readonly query = input.required<string>();
     readonly type = input.required<string>();
+    readonly selected = input.required<readonly string[]>();
+    readonly known = input.required<ReadonlyMap<string, unknown>>();
+    readonly matches = input.required<readonly string[]>();
+    readonly disabled = input(false);
+    readonly recalled = output<readonly string[]>();
     readonly applied = output<HierarchyFilter>();
     protected readonly preferences = inject(HierarchyPreferences);
     protected readonly name = signal('');
+    protected readonly groupName = signal('');
+    protected readonly groups = computed(() => this.preferences.groups().map(group => {
+        const keys = group.keys.filter(key => this.known().has(key));
+        return {name: group.name, keys, missing: group.keys.length - keys.length};
+    }));
+    protected readonly replacingGroup = computed(() => this.groups().some(group => group.name === this.groupName().trim()));
+
+    protected saveGroup(): void {
+        if (this.disabled()) return;
+        this.preferences.saveGroup(this.groupName(), this.selected());
+        this.groupName.set('');
+    }
     protected readonly replacing = computed(() => this.preferences.filters().some(filter => filter.name === this.name().trim()));
 
     protected save(): void {

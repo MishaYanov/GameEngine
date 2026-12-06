@@ -9,6 +9,7 @@ import {
     type UiWidgetPreview
 } from './ui-document.models';
 import {type AudioClipDetails, readAudioClipDetails} from './audio-clip.models';
+import {type SceneNavigationCell, validNavigationCell} from './npc-navigation.models';
 import {readSkyPanoramas, type SkyPanoramaAsset, type SkyPanoramaScope} from './sky.models';
 import {
     type ControlActionSample,
@@ -90,6 +91,23 @@ import {
     type VisualClipPreview,
 } from './authored-clip.models';
 import {readRuntimeInspection, type RuntimeInspection} from './runtime-inspection';
+import type {TerrainCommitRequest, TerrainEditScope, TerrainTileDraft} from './terrain.models';
+import {type EnvironmentPreview, type EnvironmentPreviewRequest, readEnvironmentPreview} from './environment-profiles.models';
+import {
+    type PlaytestComparison, type PlaytestRouteSummary, type PlaytestStatus, readPlaytestComparison,
+    readPlaytestOpen, readPlaytestStatus, readPlaytestSummary,
+} from './playtest.models';
+import {
+    type ProbeGridBakeRequest, type ProbeGridBakeResult, type ProbeGridBakeScope, readProbeGridBake, readProbeGridCancel,
+} from './probe-grid.models';
+import {
+    type BiomePreview, type BiomePreviewControl, type BiomePreviewRequest, type BiomeRule, type BiomeRuleRevision,
+    type KeepBiomeFoliageRequest, readBiomePreview, readBiomeRule, readBiomeRuleRevision,
+} from './biome.models';
+import {
+    readWaterPreview, readWaterRecipe, readWatershedPreview, type CancelWatershedRequest, type WaterPreview, type WaterPreviewControl,
+    type WaterRecipe, type WaterSurfaceRequest, type WatershedPreview, type WatershedRequest,
+} from './water.models';
 import type {
     FoliageDraft,
     FoliagePreview,
@@ -386,6 +404,42 @@ export class EditorService {
         return result;
     }
 
+    async bakeMeshCollider(key: string, kind: import('./editor.models').MeshCollider['kind']): Promise<import('./editor.models').MeshCollider> {
+        const generation = this.workspaceGeneration();
+        const scope = await this.authoringScope(generation);
+        const result = await this.native<unknown>('editor_bake_mesh_collider', {
+            key, kind, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        });
+        if (!validCollider(result) || result.kind !== kind) throw new Error('Could not read the baked mesh collider.');
+        if (this.workspaceGeneration() !== generation || this.snapshot()?.revision !== scope.revision ||
+            this.snapshot()?.selection[0] !== key) throw new Error('The selected mesh changed during the collision bake.');
+        return result;
+    }
+
+    async navigationFloorCells(clearanceHeight: number): Promise<readonly SceneNavigationCell[]> {
+        const generation = this.workspaceGeneration();
+        const captured = this.snapshot();
+        const requireFloorSelection = (revision: number) => {
+            const current = this.snapshot();
+            if (!captured || !current || this.workspaceGeneration() !== generation || captured.revision !== revision ||
+                current.revision !== revision || current.active_scene_id !== captured.active_scene_id ||
+                current.selection.length !== captured.selection.length ||
+                current.selection.some((key, index) => key !== captured.selection[index])) {
+                throw new Error('The floor selection changed while deriving navigation cells.');
+            }
+        };
+        const scope = await this.authoringScope(generation);
+        requireFloorSelection(scope.revision);
+        const result = await this.native<unknown>('editor_navigation_floor_cells', {
+            clearanceHeight, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        });
+        requireFloorSelection(scope.revision);
+        if (!Array.isArray(result) || result.length < 1 || result.length > 256 || !result.every(validNavigationCell)) {
+            throw new Error('Could not read the derived navigation cells.');
+        }
+        return result;
+    }
+
     exportWarmingReport(expectedGeneration: number): Promise<number | null> {
         return this.native<number | null>('editor_export_warming_report', {expectedGeneration});
     }
@@ -513,6 +567,160 @@ export class EditorService {
         return this.snapshotOperation('editor_apply_foliage', {
             request: review.request, previewHash: review.preview.preview_hash,
         }, false, {expectedGeneration: review.workspaceGeneration, expectedRevision: review.request.expected_revision});
+    }
+
+    createTerrainTile(request: TerrainEditScope & TerrainTileDraft, workspaceGeneration: number): Promise<EditorSnapshot> {
+        return this.publishSurfaceEdit('editor_create_terrain_tile', request, workspaceGeneration);
+    }
+
+    commitTerrainStroke(request: TerrainCommitRequest, workspaceGeneration: number): Promise<EditorSnapshot> {
+        return this.publishSurfaceEdit('editor_commit_terrain_stroke', request, workspaceGeneration);
+    }
+
+    previewWaterSurface(request: WaterSurfaceRequest, workspaceGeneration: number): Promise<WaterPreview> {
+        return this.readSurfaceRequest('editor_preview_water_surface', {request}, workspaceGeneration, readWaterPreview);
+    }
+
+    previewWatershed(request: WatershedRequest, workspaceGeneration: number): Promise<WatershedPreview> {
+        return this.readSurfaceRequest('editor_preview_watershed', {request}, workspaceGeneration, readWatershedPreview);
+    }
+
+    loadWaterRecipe(sceneId: SceneId, key: EntityKey, scope: WorkspaceAssetScope): Promise<WaterRecipe> {
+        return this.readSurfaceRequest('editor_load_water_recipe', {
+            sceneId, key, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        }, scope.workspaceGeneration, readWaterRecipe);
+    }
+
+    cancelWaterPreview(request: WaterPreviewControl, workspaceGeneration: number): Promise<void> {
+        return this.readSurfaceRequest('editor_cancel_water_preview', {request}, workspaceGeneration, () => undefined);
+    }
+
+    cancelWatershed(request: CancelWatershedRequest, workspaceGeneration: number): Promise<void> {
+        return this.readSurfaceRequest('editor_cancel_watershed', {request}, workspaceGeneration, () => undefined);
+    }
+
+    commitWaterSurface(request: WaterPreviewControl, workspaceGeneration: number): Promise<EditorSnapshot> {
+        return this.publishSurfaceEdit('editor_commit_water_surface', request, workspaceGeneration);
+    }
+
+    commitWatershed(request: WaterPreviewControl, workspaceGeneration: number): Promise<EditorSnapshot> {
+        return this.publishSurfaceEdit('editor_commit_watershed', request, workspaceGeneration);
+    }
+
+    publishBiomeRule(request: TerrainEditScope & {readonly rule: BiomeRule}, workspaceGeneration: number): Promise<BiomeRuleRevision> {
+        return this.enqueue('editor_publish_biome_rule', async () => {
+            const published = await this.readSurfaceRequest('editor_publish_biome_rule', {request}, workspaceGeneration, readBiomeRuleRevision);
+            this.invalidateAssetCatalog();
+            return published;
+        }, false, workspaceGeneration);
+    }
+
+    loadBiomeRule(sceneId: SceneId, assetId: string, scope: WorkspaceAssetScope): Promise<BiomeRule> {
+        return this.readSurfaceRequest('editor_load_biome_rule', {
+            sceneId, assetId, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        }, scope.workspaceGeneration, readBiomeRule);
+    }
+
+    previewBiome(request: BiomePreviewRequest, workspaceGeneration: number): Promise<BiomePreview> {
+        return this.readSurfaceRequest('editor_preview_biome', {request}, workspaceGeneration, readBiomePreview);
+    }
+
+    cancelBiome(request: BiomePreviewControl, workspaceGeneration: number): Promise<void> {
+        return this.readSurfaceRequest('editor_cancel_biome', {request}, workspaceGeneration, () => undefined);
+    }
+
+    commitBiome(request: BiomePreviewControl, workspaceGeneration: number): Promise<EditorSnapshot> {
+        return this.publishSurfaceEdit('editor_commit_biome', request, workspaceGeneration);
+    }
+
+    keepBiomeFoliage(request: KeepBiomeFoliageRequest, workspaceGeneration: number): Promise<EditorSnapshot> {
+        return this.publishSurfaceEdit('editor_keep_biome_foliage', request, workspaceGeneration);
+    }
+
+    async bakeProbeGrid(request: ProbeGridBakeRequest, workspaceGeneration: number): Promise<ProbeGridBakeResult> {
+        const result = await this.readSurfaceRequest('editor_bake_probe_grid', {request}, workspaceGeneration,
+            response => readProbeGridBake(response, request));
+        this.invalidateAssetCatalog();
+        return result;
+    }
+
+    cancelProbeGrid(request: ProbeGridBakeScope, workspaceGeneration: number): Promise<boolean> {
+        return this.readSurfaceRequest('editor_cancel_probe_grid', {request}, workspaceGeneration, readProbeGridCancel);
+    }
+
+    previewEnvironment(request: EnvironmentPreviewRequest, workspaceGeneration: number): Promise<EnvironmentPreview | null> {
+        const operation = 'editor_preview_environment';
+        return this.enqueue(operation, () => this.readSurfaceRequest(operation, {request}, workspaceGeneration,
+            value => readEnvironmentPreview(value, request.phase_ticks)), false, workspaceGeneration);
+    }
+
+    armPlaytest(scope: WorkspaceAssetScope): Promise<void> {
+        return this.enqueue('editor_playtest_arm', () => this.readSurfaceRequest('editor_playtest_arm', {
+            expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        }, scope.workspaceGeneration, () => undefined), false, scope.workspaceGeneration);
+    }
+
+    exportPlaytest(scope: WorkspaceAssetScope): Promise<PlaytestRouteSummary | null> {
+        return this.readSurfaceRequest('editor_playtest_export', {expectedGeneration: scope.nativeGeneration},
+            scope.workspaceGeneration, readPlaytestSummary);
+    }
+
+    openPlaytestReplay(scope: WorkspaceAssetScope): Promise<boolean> {
+        const operation = 'editor_playtest_open_replay';
+        return this.enqueue(operation, async () => {
+            const started = await this.readSurfaceRequest(operation, {
+                expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+            }, scope.workspaceGeneration, readPlaytestOpen);
+            if (started !== true) return false;
+            const snapshot = await this.native<EditorSnapshot>('editor_snapshot');
+            this.requireGeneration(scope.workspaceGeneration);
+            this.accept(snapshot);
+            return true;
+        }, false, scope.workspaceGeneration);
+    }
+
+    comparePlaytests(scope: WorkspaceAssetScope): Promise<PlaytestComparison | null> {
+        return this.readSurfaceRequest('editor_playtest_compare', {expectedGeneration: scope.nativeGeneration},
+            scope.workspaceGeneration, readPlaytestComparison);
+    }
+
+    async cancelPlaytest(scope: WorkspaceAssetScope): Promise<void> {
+        const operation = 'editor_playtest_cancel';
+        return this.enqueue(operation, async () => {
+            await this.readSurfaceRequest(operation, {expectedGeneration: scope.nativeGeneration}, scope.workspaceGeneration, () => undefined);
+            if (!this.playing()) return;
+            const snapshot = await this.native<EditorSnapshot>('editor_snapshot');
+            this.requireGeneration(scope.workspaceGeneration);
+            this.accept(snapshot);
+        }, false, scope.workspaceGeneration);
+    }
+
+    playtestStatus(scope: Pick<WorkspaceAssetScope, 'nativeGeneration' | 'workspaceGeneration'>): Promise<PlaytestStatus> {
+        return this.readSurfaceRequest('editor_playtest_status', {expectedGeneration: scope.nativeGeneration},
+            scope.workspaceGeneration, readPlaytestStatus);
+    }
+
+    private async readSurfaceRequest<T>(
+        operation: string, args: Record<string, unknown>, workspaceGeneration: number, read: (value: unknown) => T,
+    ): Promise<T> {
+        this.requireGeneration(workspaceGeneration);
+        const reply = await this.native<unknown>(operation, args);
+        this.requireGeneration(workspaceGeneration);
+        return read(reply);
+    }
+
+    private publishSurfaceEdit(
+        operation: 'editor_create_terrain_tile' | 'editor_commit_terrain_stroke' | 'editor_commit_water_surface' | 'editor_commit_watershed' |
+            'editor_commit_biome' | 'editor_keep_biome_foliage',
+        request: TerrainEditScope, workspaceGeneration: number,
+    ): Promise<EditorSnapshot> {
+        return this.enqueue(operation, async () => {
+            this.requireGeneration(workspaceGeneration);
+            const snapshot = await this.native<EditorSnapshot>(operation, {request});
+            this.requireGeneration(workspaceGeneration);
+            this.invalidateAssetCatalog();
+            return this.accept(snapshot);
+        }, true, workspaceGeneration);
     }
 
     async searchProjectObjects(query: string): Promise<ProjectObjectSearch> {
@@ -801,7 +1009,7 @@ export class EditorService {
         return this.native<void>('editor_close_detached_panel', {label});
     }
 
-    async assetThumbnail(path: string, material = false): Promise<string | null> {
+    async assetThumbnail(path: string, material = false, orbit?: readonly [number, number]): Promise<string | null> {
         if (!this.capabilities()?.asset_thumbnails || !this.snapshot()) return null;
         const generation = this.workspaceGeneration();
         // Local generations count Angular project replacements. Native generations
@@ -809,10 +1017,14 @@ export class EditorService {
         const scope = await this.native<{workspace_generation: number}>('editor_authoring_scope');
         if (this.destroyed || generation !== this.workspaceGeneration()) return null;
         const image = await this.native<string | null>('editor_asset_thumbnail', {
-            path, material, expectedGeneration: scope.workspace_generation,
+            path, material, expectedGeneration: scope.workspace_generation, ...(orbit && {orbit}),
         });
         return !this.destroyed && generation === this.workspaceGeneration() && image?.startsWith('data:image/png;base64,')
             ? image : null;
+    }
+
+    scanScene(expectedGeneration: number, expectedRevision: number): Promise<import('./editor.models').SceneScan> {
+        return this.native('editor_scan_scene', {expectedGeneration, expectedRevision});
     }
 
     assets(refresh = false): Promise<readonly ModelAsset[]> {
@@ -1136,6 +1348,22 @@ export class EditorService {
         });
         this.requireGeneration(scope.workspaceGeneration);
         return document;
+    }
+
+    async checkRustScript(destinationPath: string, source: string,
+                          scope: WorkspaceAssetScope): Promise<import('./editor.models').RustScriptCheckResult> {
+        const operation = 'editor_check_rust_script';
+        this.requireGeneration(scope.workspaceGeneration);
+        const result = await this.native<unknown>(operation, {
+            destinationPath, source, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+        }).catch((cause: unknown) => { throw this.clientError(operation, cause); });
+        this.requireGeneration(scope.workspaceGeneration);
+        if (typeof result !== 'object' || !result || !('elapsed_ms' in result) || !('wasm_bytes' in result) ||
+            typeof result.elapsed_ms !== 'number' || !Number.isSafeInteger(result.elapsed_ms) || result.elapsed_ms < 0 ||
+            typeof result.wasm_bytes !== 'number' || !Number.isSafeInteger(result.wasm_bytes) || result.wasm_bytes <= 0) {
+            throw new EditorClientError('backend', operation, 'The native script check returned an invalid result.');
+        }
+        return {elapsed_ms: result.elapsed_ms, wasm_bytes: result.wasm_bytes};
     }
 
     async openRustScriptInRustRover(assetId: string, generation: number): Promise<void> {

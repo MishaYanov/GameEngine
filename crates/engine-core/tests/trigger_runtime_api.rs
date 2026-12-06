@@ -199,6 +199,7 @@ impl GameModule for Actions {
 					material: Some(MaterialOverrideData {
 						base_color_factor: [0.0, 1.0, 0.0, 1.0],
 						source_graph: None,
+						pbr: None,
 					}),
 				})?;
 			} else if self.0.load(Ordering::Relaxed) {
@@ -363,6 +364,7 @@ fn runtime_material_validation_is_atomic_and_visibility_does_not_disable_collisi
 				Some(MaterialOverrideData {
 					base_color_factor: [f32::NAN, 0.0, 0.0, 1.0],
 					source_graph: None,
+					pbr: None,
 				})
 			)
 			.is_err()

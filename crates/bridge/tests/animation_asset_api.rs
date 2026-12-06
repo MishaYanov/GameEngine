@@ -45,6 +45,7 @@ fn scene(looping: bool) -> SceneData {
 	SceneData {
 		schema_version: engine_core::scene_data::CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: BTreeMap::new(),
@@ -57,6 +58,7 @@ fn scene(looping: bool) -> SceneData {
 			yaw: camera.yaw,
 			pitch: camera.pitch,
 			vertical_fov: camera.vertical_fov,
+			projection: camera.projection,
 			near_plane: camera.near,
 			far_plane: camera.far,
 		},

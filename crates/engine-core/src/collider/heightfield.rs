@@ -73,6 +73,18 @@ impl HeightfieldData {
 		)
 	}
 
+	/// Upward-facing triangles indexed into the row-major height samples.
+	pub fn cell_triangles(&self, x: u32, z: u32) -> Option<[[u32; 3]; 2]> {
+		grid_cell_triangles(
+			self.columns,
+			self.rows,
+			&self.heights,
+			&self.diagonals,
+			x,
+			z,
+		)
+	}
+
 	pub(crate) fn world_scale(matrix: Mat4) -> Result<Vec3, String> {
 		let scale = Vec3::new(matrix.x_axis.x, matrix.y_axis.y, matrix.z_axis.z);
 		let off = [
@@ -87,5 +99,35 @@ impl HeightfieldData {
 			return Err("Terrain heightfield needs positive, world-axis-aligned scale. Bake rotation or shear into the source grid".into());
 		}
 		Ok(scale)
+	}
+}
+
+pub(crate) fn grid_cell_triangles(
+	columns: u32,
+	rows: u32,
+	heights: &[f32],
+	diagonals: &[u8],
+	x: u32,
+	z: u32,
+) -> Option<[[u32; 3]; 2]> {
+	let cell_columns = columns.checked_sub(1)?;
+	if x >= cell_columns || z >= rows.checked_sub(1)? {
+		return None;
+	}
+	let a = z.checked_mul(columns)?.checked_add(x)?;
+	let b = a.checked_add(1)?;
+	let c = a.checked_add(columns)?;
+	let d = c.checked_add(1)?;
+	heights.get(d as usize)?;
+	let index = z.checked_mul(cell_columns)?.checked_add(x)? as usize;
+	let diagonal = if diagonals.is_empty() {
+		0
+	} else {
+		*diagonals.get(index)?
+	};
+	match diagonal {
+		0 => Some([[a, c, d], [a, d, b]]),
+		1 => Some([[a, c, b], [b, c, d]]),
+		_ => None,
 	}
 }

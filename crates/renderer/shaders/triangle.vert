@@ -40,6 +40,7 @@ layout(set = 0, binding = 2, std140) uniform ShadowUniform {
 	mat4 lightViewProjection;
 	vec4 lightInfo;
 } shadow;
+#include "local-shadow-uniform.glsl"
 #endif
 
 layout(push_constant, std430)
@@ -77,12 +78,20 @@ void main() {
 	vec4 world = model * vec4(inPosition, 1.0);
 	outUv = inUv;
 #ifdef DIRECTIONAL_SHADOW
-	gl_Position = shadow.lightViewProjection * world;
+	if ((modelData.flags.x & (1u << 14)) != 0u) {
+		uint layer = (modelData.flags.x >> 15) & 7u;
+		gl_Position = localShadow.viewProjection[layer] * world;
+	} else {
+		gl_Position = shadow.lightViewProjection * world;
+	}
 	outNormal = vec3(0.0);
 	outWorldPosition = vec3(0.0);
 #else
 	gl_Position = camera.viewProjection * world;
 	outWorldPosition = world.xyz;
+	if ((modelData.flags.x & (1u << 30)) != 0u) {
+		outTint.a *= inNormalUv.x;
+	}
 	mat3 linear = mat3(model);
 	float determinantValue = determinant(linear);
 	// A collapsed transform has no inverse; retain a finite fallback normal.

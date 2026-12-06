@@ -20,7 +20,7 @@ impl GameApp {
 	pub(super) fn update_player(&mut self, delta_seconds: f32) {
 		let completed = self.game_completed();
 		// The completion message promises F10 even when gameplay normally owns it.
-		if self.play_trace.is_none()
+		if !self.recording_gameplay()
 			&& ((completed && self.input.just_pressed(Key::F10))
 				|| self.player_shortcut_pressed(Key::F10))
 		{
@@ -40,7 +40,7 @@ impl GameApp {
 		{
 			return;
 		}
-		if self.play_trace.is_none()
+		if !self.recording_gameplay()
 			&& !self.installed_project
 			&& self.failed_scene_transition.is_none()
 			&& self.world_streaming_status.is_none()
@@ -66,6 +66,7 @@ impl GameApp {
 	}
 
 	pub(super) fn tick_play(&mut self, delta_seconds: f32) -> Result<(), String> {
+		self.editor.require_presentation_clock(self.scene.has_flowing_water());
 		let result = self.advance_play(delta_seconds);
 		#[cfg(feature = "native-examples")]
 		let defeated = self.cinder_phase() == Some(gameplay_catalog::cinder_oath::Phase::Defeat);
@@ -83,8 +84,8 @@ impl GameApp {
 		if self.drive_authored_scene_transition()? {
 			return Ok(());
 		}
-		self.update_world_streaming()?;
-		if self.play_trace.is_none()
+		self.update_world_streaming(!self.recording_portable_playtest())?;
+		if !self.recording_gameplay()
 			&& self.input.just_pressed(Key::F8)
 			&& let Some(scene_id) = self.editor.pending_play_scene().cloned()
 		{
@@ -94,7 +95,7 @@ impl GameApp {
 			}
 			return result;
 		}
-		if self.play_trace.is_none() && self.input.just_pressed(Key::Enter) {
+		if !self.recording_gameplay() && self.input.just_pressed(Key::Enter) {
 			self.editor.skip_play_sequence();
 		}
 		let pad = self.logical_gamepad();
@@ -161,21 +162,10 @@ impl GameApp {
 			{
 				self.feedback_captions.push(cue, Instant::now());
 			}
-			if !outcome.audio_onsets.is_empty()
-				&& let Some(status) = self.editor.play_status()
-			{
-				self.scene_audio.queue_onsets(
-					runtime::scene_audio::SceneAudioOwner::from_play(&status),
-					std::mem::take(&mut outcome.audio_onsets),
-				);
-			}
-			self.scene_audio.settle_sequences(&outcome.sequence_events);
+			self.present_play_outcome(&mut outcome);
 			if let Some(trace) = self.play_trace.as_mut() {
 				trace.record_steps(outcome.steps);
 				trace.record_route_observation(&self.editor);
-			}
-			if let Some(camera) = self.editor.play_rig_camera() {
-				self.camera = camera;
 			}
 			if let Some(scene_id) = outcome.requested_scene {
 				if self.drive_authored_scene_transition()? {
@@ -187,12 +177,7 @@ impl GameApp {
 				}
 				return result;
 			}
-			self.fulfill_runtime_spawns()?;
-			if outcome.changes.topology_changed
-				&& let Some(assets) = &mut self.asset_manager
-			{
-				assets.prune_unused();
-			}
+			self.settle_play_resources(&outcome)?;
 			if outcome.pending_steps == 0 {
 				break;
 			}
@@ -203,6 +188,45 @@ impl GameApp {
 			outcome = self
 				.editor
 				.drain_play_with_draw(&mut self.scene, self.renderer.as_ref())?;
+		}
+		Ok(())
+	}
+
+	pub(super) fn tick_replayed_play(&mut self, elapsed: f64, replay: &mut runtime::playtest::PlaytestReplay) -> Result<(), String> {
+		let mut outcome = self.editor.tick_playtest_with_draw(&mut self.scene, elapsed, self.renderer.as_ref())
+			.map_err(|error| replay.failure(&error))?;
+		replay.accept_tick(&outcome)?;
+		self.present_play_outcome(&mut outcome);
+		if outcome.requested_scene.is_none() {
+			self.settle_play_resources(&outcome).map_err(|error| replay.failure(&error))?;
+		}
+		Ok(())
+	}
+
+	fn present_play_outcome(&mut self, outcome: &mut runtime::scene_editor::TickOutcome) {
+		if (!outcome.audio_onsets.is_empty() || !outcome.environment_cues.is_empty())
+			&& let Some(status) = self.editor.play_status()
+		{
+			if !outcome.audio_onsets.is_empty() {
+				self.scene_audio.queue_onsets(
+					runtime::scene_audio::SceneAudioOwner::from_play(&status),
+					std::mem::take(&mut outcome.audio_onsets),
+				);
+			}
+			for cue in &outcome.environment_cues {
+				cue.log_committed(&status.scene_id, &status.run_id, status.scene_generation);
+			}
+		}
+		self.scene_audio.settle_sequences(&outcome.sequence_events);
+		if let Some(camera) = self.editor.play_rig_camera() {
+			self.camera = camera;
+		}
+	}
+
+	fn settle_play_resources(&mut self, outcome: &runtime::scene_editor::TickOutcome) -> Result<(), String> {
+		self.fulfill_runtime_spawns()?;
+		if outcome.changes.topology_changed && let Some(assets) = &mut self.asset_manager {
+			assets.prune_unused();
 		}
 		Ok(())
 	}

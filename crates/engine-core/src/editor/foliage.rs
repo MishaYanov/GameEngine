@@ -4,10 +4,11 @@ use super::{EditorSession, operations};
 use crate::{
 	EntityKey, SceneData,
 	asset_catalog::{AssetCatalog, AssetId, AssetKind, MeshSubassetId},
-	collision::{DebugShape, debug_shape},
+	collision::{DebugShape, OrientedBoxSurface, debug_shape_with_bounds},
 	project::RegionBounds,
 	scene_catalog::SceneId,
 	scene_data::{ColliderData, EntityData, FoliageInstance},
+	world::PreparedTerrainColliders,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -43,6 +44,12 @@ impl Default for FoliageSurface {
 			max_y: MAX_COORDINATE,
 			layers: u32::MAX,
 		}
+	}
+}
+
+impl FoliageSurface {
+	pub(super) fn filtered([min_y, max_y]: [f32; 2], layers: u32) -> Self {
+		Self { min_y, max_y, layers }
 	}
 }
 
@@ -111,15 +118,33 @@ struct FoliageModel {
 	weight: f32,
 }
 
-struct Spacing {
+pub(super) struct Spacing {
 	distance: f32,
 	points: HashMap<(i64, i64), Vec<[f32; 2]>>,
 }
 
 pub(super) struct Ground {
-	shapes: Vec<DebugShape>,
-	terrain: HashMap<crate::EntityKey,crate::collision::TerrainSurface>,
+	shapes: Vec<GroundCollider>,
+	terrain: HashMap<usize, GroundTerrain>,
 	remaining: usize,
+}
+
+struct GroundCollider {
+	shape: DebugShape,
+	layers: u32,
+	oriented_box: Option<OrientedBoxSurface>,
+}
+
+struct GroundTerrain {
+	surface: crate::collision::TerrainSurface,
+	revision: Option<AssetId>,
+}
+
+pub(super) struct GroundSurface<'a> {
+	pub height: f32,
+	pub slope_degrees: f32,
+	pub terrain_revision: Option<&'a AssetId>,
+	layers: u32,
 }
 
 impl FoliageDraft {
@@ -218,10 +243,12 @@ impl EditorSession {
 						"This scene has room for {remaining} more foliage objects"
 					));
 				}
-				let mut ground = Ground::new(&self.data, draft)?;
+				let terrain = self.prepare_terrain_colliders(&draft.scene_id, &self.data)?;
+				let mut ground = Ground::new(&self.data, draft, &terrain)?;
 				if let Some(region) = region {
 					let world = self.scene_document(&region.world)?;
-					ground.extend(&world, draft)?;
+					let terrain = self.prepare_terrain_colliders(&region.world, &world)?;
+					ground.extend(&world, draft, &terrain)?;
 				}
 				let mut spacing = Spacing::new(*minimum_spacing_metres);
 				for (entity, matrix) in self.data.entities.iter().zip(self.data.world_matrices()?) {
@@ -380,7 +407,7 @@ impl EditorSession {
 }
 
 impl Spacing {
-	fn new(distance: f32) -> Self {
+	pub(super) fn new(distance: f32) -> Self {
 		Self {
 			distance,
 			points: HashMap::new(),
@@ -394,7 +421,7 @@ impl Spacing {
 		)
 	}
 
-	fn insert(&mut self, point: [f32; 2]) {
+	pub(super) fn insert(&mut self, point: [f32; 2]) {
 		self.points.entry(self.key(point)).or_default().push(point);
 	}
 
@@ -410,20 +437,51 @@ impl Spacing {
 			})
 		})
 	}
+
+	pub(super) fn is_clear_with_budget(
+		&self,
+		point: [f32; 2],
+		remaining: &mut usize,
+	) -> Result<bool, String> {
+		let (x, z) = self.key(point);
+		let minimum = self.distance * self.distance;
+		for x in (x - 1)..=(x + 1) {
+			for z in (z - 1)..=(z + 1) {
+				let Some(points) = self.points.get(&(x, z)) else {
+					continue;
+				};
+				*remaining = remaining.checked_sub(points.len())
+					.ok_or("Biome preview exceeded its spacing query budget")?;
+				if points.iter().any(|&prior| distance_squared(point, prior) < minimum) {
+					return Ok(false);
+				}
+			}
+		}
+		Ok(true)
+	}
 }
 
 impl Ground {
-	pub(super) fn new(data: &SceneData, draft: &FoliageDraft) -> Result<Self, String> {
+	pub(super) fn new(
+		data: &SceneData,
+		draft: &FoliageDraft,
+		terrain: &PreparedTerrainColliders,
+	) -> Result<Self, String> {
 		let mut result = Self {
 			shapes: Vec::new(),
 			terrain: HashMap::new(),
 			remaining: MAX_SURFACE_VISITS,
 		};
-		result.extend(data, draft)?;
+		result.extend(data, draft, terrain)?;
 		Ok(result)
 	}
 
-	pub(super) fn extend(&mut self, data: &SceneData, draft: &FoliageDraft) -> Result<(), String> {
+	pub(super) fn extend(
+		&mut self,
+		data: &SceneData,
+		draft: &FoliageDraft,
+		terrain: &PreparedTerrainColliders,
+	) -> Result<(), String> {
 		let active = if data.entities.iter().any(|entity| !entity.active) {
 			let mut copy = data.clone();
 			copy.project_runtime_activation();
@@ -432,29 +490,45 @@ impl Ground {
 			None
 		};
 		let data = active.as_ref().unwrap_or(data);
+		terrain.validate_for_scene(data)?;
 		for (entity, matrix) in data.entities.iter().zip(data.world_matrices()?) {
-			let Some(collider) = entity.collider.as_ref().filter(|collider| {
-				let layer = collider.interaction();
-				entity.collision_enabled
-					&& entity.active
-				&& !matches!(entity.collider, Some(ColliderData::ParticleSurface(_)))
-					&& !layer.sensor
-					&& layer.layers & draft.surface.layers != 0
-					&& entity.foliage_instance.is_none()
-					&& entity.character_controller.is_none()
-			}) else {
+			let Some((collider, prepared_bounds)) =
+				terrain.collider_and_bounds(entity).filter(|(collider, _)| {
+					let layer = collider.interaction();
+					entity.collision_enabled
+						&& entity.active
+						&& !matches!(collider, ColliderData::ParticleSurface(_))
+						&& !layer.sensor
+						&& layer.layers & draft.surface.layers != 0
+						&& entity.foliage_instance.is_none()
+						&& entity.character_controller.is_none()
+				})
+			else {
 				continue;
 			};
-			let shape = debug_shape(&entity.key, collider, matrix)?;
+			let shape = debug_shape_with_bounds(&entity.key, collider, prepared_bounds, matrix)?;
 			let (min, max) = shape_bounds(&shape);
 			if (min[0]..=max[0]).contains(&draft.center_xz[0])
 				|| axis_distance(draft.center_xz[0], min[0], max[0]) <= draft.radius_metres
 			{
 				if axis_distance(draft.center_xz[1], min[2], max[2]) <= draft.radius_metres {
-					if let ColliderData::Heightfield(grid)=collider {
-						self.terrain.insert(entity.key.clone(),crate::collision::TerrainSurface::new(grid,matrix)?);
+					if let ColliderData::Heightfield(grid) = collider {
+						self.terrain.insert(
+							self.shapes.len(),
+							GroundTerrain {
+								surface: crate::collision::TerrainSurface::new(grid, matrix)?,
+								revision: entity.terrain_tile.as_ref().map(|tile| tile.settings.asset_id.clone()),
+							},
+						);
 					}
-					self.shapes.push(shape);
+					self.shapes.push(GroundCollider {
+						shape,
+						layers: collider.interaction().layers,
+						oriented_box: match collider {
+							ColliderData::OrientedBox { .. } => Some(OrientedBoxSurface::new(collider, matrix)?),
+							_ => None,
+						},
+					});
 				}
 			}
 		}
@@ -471,34 +545,85 @@ impl Ground {
 			.remaining
 			.checked_sub(self.shapes.len())
 			.ok_or("Foliage preview exceeded the surface query budget. Use a smaller brush")?;
-		Ok(self
-			.shapes
-			.iter()
-			.filter_map(|shape| {
-				let (min, max) = shape_bounds(shape);
-				if !(min[0]..=max[0]).contains(&point[0]) || !(min[2]..=max[2]).contains(&point[1])
-				{
-					return None;
-				}
-				let height = match shape {
-					DebugShape::Heightfield {entity,..} => self.terrain.get(entity)?.height(point[0],point[1])?,
-					DebugShape::ParticleSurface {..} => return None,
-					DebugShape::Box { .. } => max[1],
-					DebugShape::Sphere { center, radius, .. } => {
-						let size =
-							radius * radius - distance_squared(point, [center[0], center[2]]);
-						if size < 0.0 {
-							return None;
-						}
-						center[1] + size.sqrt()
+		Ok(self.highest_hit(point, surface, bounds, false, false).map(|hit| hit.height))
+	}
+
+	pub(super) fn highest_surface(
+		&self,
+		point: [f32; 2],
+		surface: FoliageSurface,
+		bounds: Option<RegionBounds>,
+		remaining: &mut usize,
+		check_top_support: bool,
+	) -> Result<Option<GroundSurface<'_>>, String> {
+		*remaining = remaining.checked_sub(self.shapes.len())
+			.ok_or("Biome preview exceeded its surface query budget")?;
+		let best = self.highest_hit(point, surface, bounds, true, check_top_support);
+		Ok(best.filter(|hit| {
+			hit.layers & surface.layers != 0
+				&& (surface.min_y..=surface.max_y).contains(&hit.height)
+				&& bounds.is_none_or(|bounds| (bounds.min[1]..=bounds.max[1]).contains(&hit.height))
+		}))
+	}
+
+	fn highest_hit(
+		&self,
+		point: [f32; 2],
+		surface: FoliageSurface,
+		bounds: Option<RegionBounds>,
+		with_slope: bool,
+		check_top_support: bool,
+	) -> Option<GroundSurface<'_>> {
+		self.shapes.iter().enumerate().filter_map(|(index, collider)| {
+			let (min, max) = shape_bounds(&collider.shape);
+			if !(min[0]..=max[0]).contains(&point[0]) || !(min[2]..=max[2]).contains(&point[1]) {
+				return None;
+			}
+			let mut terrain_revision = None;
+			let (height, slope_degrees) = match &collider.shape {
+				DebugShape::Heightfield { .. } => {
+					let terrain = self.terrain.get(&index)?;
+					terrain_revision = terrain.revision.as_ref();
+					if with_slope {
+						terrain.surface.height_and_slope(point[0], point[1])?
+					} else {
+						(terrain.surface.height(point[0], point[1])?, 0.0)
 					}
-				};
-				((surface.min_y..=surface.max_y).contains(&height)
-					&& bounds
-					.is_none_or(|bounds| (bounds.min[1]..=bounds.max[1]).contains(&height)))
-					.then_some(height)
-			})
-			.reduce(f32::max))
+				}
+				DebugShape::ParticleSurface { .. } | DebugShape::Compound { .. }
+				| DebugShape::ConvexHull { .. } | DebugShape::StaticTriMesh { .. } => return None,
+				DebugShape::OrientedBox { .. } => {
+					collider.oriented_box.as_ref()?.height_and_slope(point[0], point[1])?
+				}
+				DebugShape::Box { .. } => (max[1], 0.0),
+				DebugShape::Sphere { center, radius, .. } => {
+					let size = radius * radius - distance_squared(point, [center[0], center[2]]);
+					if size < 0.0 {
+						return None;
+					}
+					let above = size.sqrt();
+					let slope = if with_slope { (above / radius).clamp(0.0, 1.0).acos().to_degrees() } else { 0.0 };
+					(center[1] + above, slope)
+				}
+			};
+			(check_top_support || ((surface.min_y..=surface.max_y).contains(&height)
+				&& bounds.is_none_or(|bounds| (bounds.min[1]..=bounds.max[1]).contains(&height))))
+				.then_some(GroundSurface {
+					height,
+					slope_degrees,
+					terrain_revision,
+					layers: collider.layers,
+				})
+		}).reduce(|best, next| {
+			if next.height > best.height
+				|| (with_slope && next.height == best.height
+					&& best.terrain_revision.is_some() && next.terrain_revision.is_none())
+			{
+				next
+			} else {
+				best
+			}
+		})
 	}
 }
 
@@ -508,7 +633,14 @@ fn axis_distance(value: f32, min: f32, max: f32) -> f32 {
 
 fn shape_bounds(shape: &DebugShape) -> ([f32; 3], [f32; 3]) {
 	match shape {
-		DebugShape::Box { min, max, .. } | DebugShape::Sphere { min, max, .. } | DebugShape::Heightfield {min,max,..} | DebugShape::ParticleSurface {min,max,..} => (*min, *max),
+		DebugShape::Box { min, max, .. }
+		| DebugShape::OrientedBox { min, max, .. }
+		| DebugShape::Compound { min, max, .. }
+		| DebugShape::ConvexHull { min, max, .. }
+		| DebugShape::StaticTriMesh { min, max, .. }
+		| DebugShape::Sphere { min, max, .. }
+		| DebugShape::Heightfield { min, max, .. }
+		| DebugShape::ParticleSurface { min, max, .. } => (*min, *max),
 	}
 }
 

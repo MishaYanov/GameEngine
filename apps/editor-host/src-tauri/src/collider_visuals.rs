@@ -1,10 +1,14 @@
 //! Selected collision outlines, independent of model bounds and renderer state.
+#[path = "collider_visuals/terrain.rs"]
+mod terrain;
+
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
 use renderer::{EditorLine, EditorVisuals, MAX_EDITOR_LINES};
 use runtime::{
 	collision::{debug_shape, DebugShape},
+	scene_data::ColliderData,
 	EntityKey, SceneData,
 };
 
@@ -23,6 +27,7 @@ pub(super) struct ColliderVisuals {
 	selection: Vec<EntityKey>,
 	indices: HashMap<EntityKey, usize>,
 	lines: Vec<EditorLine>,
+	terrain: Vec<terrain::TerrainOutline>,
 	error: Option<String>,
 	#[cfg(test)]
 	pub(super) rebuilds: usize,
@@ -39,6 +44,7 @@ impl ColliderVisuals {
 		if !enabled {
 			self.key = None;
 			self.lines.clear();
+			self.terrain.clear();
 			return self.error.take().is_some();
 		}
 		let session = workspace.backend.session();
@@ -53,6 +59,7 @@ impl ColliderVisuals {
 		self.key = Some(key);
 		self.selection = session.selection().to_vec();
 		self.lines.clear();
+		self.terrain.clear();
 		let previous_error = self.error.take();
 		#[cfg(test)]
 		{
@@ -62,11 +69,47 @@ impl ColliderVisuals {
 		let mut visits = MAX_PARENT_VISITS;
 		let mut omitted = 0;
 		let mut colliders = 0;
+		let mut edit_terrain = None;
 		for selected in 0..self.selection.len() {
 			let entity = self.selection[selected].clone();
-			let shape = (|| {
+			let shape = (|| -> Result<Option<(DebugShape, bool)>, String> {
 				let index = self.index(&document, &entity)?;
-				let Some(collider) = document.entities[index].collider.as_ref() else {
+				let object = &document.entities[index];
+				if object.active
+					&& object.collision_enabled
+					&& object.terrain_tile.as_ref().is_some_and(|tile| tile.enabled)
+				{
+					if colliders == MAX_SELECTED {
+						omitted += 1;
+						return Ok(None);
+					}
+					let collider = if let Some(world) = session.render_world() {
+						world.effective_collider(index)
+					} else {
+						edit_terrain
+							.get_or_insert_with(|| {
+								bridge::terrain_asset::prepare_colliders(
+									&workspace.asset_root,
+									&document,
+								)
+							})
+							.as_ref()
+							.map_err(Clone::clone)?
+							.collider_for_entity(object)
+					};
+					let Some(ColliderData::Heightfield(field)) = collider else {
+						return Err("Terrain collider is unavailable".into());
+					};
+					colliders += 1;
+					self.terrain.push(terrain::TerrainOutline {
+						origin: Vec3::from_array(object.transform.position)
+							+ Vec3::from_array(field.offset),
+						scale: Vec3::ONE,
+						field: field.as_ref().clone(),
+					});
+					return Ok(None);
+				}
+				let Some(collider) = object.collider.as_ref() else {
 					return Ok(None);
 				};
 				if colliders == MAX_SELECTED {
@@ -75,17 +118,21 @@ impl ColliderVisuals {
 				}
 				colliders += 1;
 				let matrix = self.world_matrix(&document, &entity, &mut matrices, &mut visits)?;
-				debug_shape(&entity, collider, matrix)
-					.map(|shape| Some((shape, collider.interaction().sensor)))
+				let shape = debug_shape(&entity, collider, matrix)?;
+				if let ColliderData::Heightfield(field) = collider {
+					// debug_shape validates the positive, axis-aligned transform used by physics.
+					self.terrain.push(terrain::TerrainOutline {
+						origin: matrix.transform_point3(Vec3::from_array(field.offset)),
+						scale: Vec3::new(matrix.x_axis.x, matrix.y_axis.y, matrix.z_axis.z),
+						field: field.as_ref().clone(),
+					});
+					return Ok(None);
+				}
+				Ok(Some((shape, collider.interaction().sensor)))
 			})();
 			match shape {
 				Ok(Some((shape, sensor))) => {
-					let count = match (&shape, sensor) {
-						(DebugShape::Sphere { .. }, false) => RING_SEGMENTS * 3,
-						(DebugShape::Sphere { .. }, true) => RING_SEGMENTS * 3 / 2,
-                        (_, false) => 12,
-                        (_, true) => 48,
-					};
+					let count = line_count(&shape, sensor);
 					if self.lines.len() + count <= MAX_LINES {
 						append_shape(&mut self.lines, shape, sensor);
 					} else {
@@ -117,6 +164,15 @@ impl ColliderVisuals {
 				line.width = (1.8 * dpi as f32).clamp(0.1, 32.0);
 				line
 			}));
+	}
+
+	pub fn append_terrain(&self, visuals: &mut EditorVisuals, dpi: f64, focus: Vec3) {
+		let limit = (visuals.lines.len() + MAX_LINES.saturating_sub(self.lines.len()))
+			.min(MAX_EDITOR_LINES);
+		let width = (1.65 * dpi as f32).clamp(0.1, 32.0);
+		for outline in &self.terrain {
+			outline.append(&mut visuals.lines, focus, width, limit);
+		}
 	}
 
 	fn reindex(&mut self, document: &SceneData) {
@@ -184,6 +240,19 @@ impl ColliderVisuals {
 	}
 }
 
+fn line_count(shape: &DebugShape, sensor: bool) -> usize {
+	match (shape, sensor) {
+		(DebugShape::ConvexHull { edges, .. } | DebugShape::StaticTriMesh { edges, .. }, sensor) => {
+			edges.len() * if sensor { 4 } else { 1 }
+		}
+		(DebugShape::Compound { parts, .. }, _) => parts.iter().map(|part| line_count(part, sensor)).sum(),
+		(DebugShape::Sphere { .. }, false) => RING_SEGMENTS * 3,
+		(DebugShape::Sphere { .. }, true) => RING_SEGMENTS * 3 / 2,
+		(_, false) => 12,
+		(_, true) => 48,
+	}
+}
+
 fn append_shape(lines: &mut Vec<EditorLine>, shape: DebugShape, sensor: bool) {
 	let color = if sensor { SENSOR_COLOR } else { COLOR };
 	match shape {
@@ -197,30 +266,17 @@ fn append_shape(lines: &mut Vec<EditorLine>, shape: DebugShape, sensor: bool) {
 					}
 				})
 			});
-			for i in 0..8 {
-				for axis in [1, 2, 4] {
-					let other = i ^ axis;
-					if i < other {
-						if sensor {
-							// Gaps distinguish sensors without relying only on color.
-							let start = Vec3::from_array(corners[i]);
-							let end = Vec3::from_array(corners[other]);
-							let point = |part: u32| {
-								let t = part as f32 / 7.0;
-								(start * (1.0 - t) + end * t).to_array()
-							};
-							for dash in 0..4 {
-								lines.push(EditorLine::new(
-									point(dash * 2),
-									point(dash * 2 + 1),
-									color,
-								));
-							}
-						} else {
-							lines.push(EditorLine::new(corners[i], corners[other], color));
-						}
-					}
-				}
+			append_box_edges(lines, &corners, sensor);
+		}
+		DebugShape::OrientedBox { corners, .. } => append_box_edges(lines, &corners, sensor),
+		DebugShape::ConvexHull { edges, .. } | DebugShape::StaticTriMesh { edges, .. } => {
+			for [start, end] in edges {
+				append_edge(lines, start, end, sensor);
+			}
+		}
+		DebugShape::Compound { parts, .. } => {
+			for part in parts {
+				append_shape(lines, part, sensor);
 			}
 		}
 		DebugShape::Sphere { center, radius, .. } => {
@@ -238,5 +294,33 @@ fn append_shape(lines: &mut Vec<EditorLine>, shape: DebugShape, sensor: bool) {
 				}
 			}
 		}
+	}
+}
+
+fn append_box_edges(lines: &mut Vec<EditorLine>, corners: &[[f32; 3]; 8], sensor: bool) {
+	for (index, &start) in corners.iter().enumerate() {
+		for axis in [1, 2, 4] {
+			if index & axis != 0 {
+				continue;
+			}
+			append_edge(lines, start, corners[index | axis], sensor);
+		}
+	}
+}
+
+fn append_edge(lines: &mut Vec<EditorLine>, start: [f32; 3], end: [f32; 3], sensor: bool) {
+	if sensor {
+		// Gaps distinguish sensors without relying only on color.
+		let start = Vec3::from_array(start);
+		let end = Vec3::from_array(end);
+		let point = |part: u32| {
+			let t = part as f32 / 7.0;
+			(start * (1.0 - t) + end * t).to_array()
+		};
+		for dash in 0..4 {
+			lines.push(EditorLine::new(point(dash * 2), point(dash * 2 + 1), SENSOR_COLOR));
+		}
+	} else {
+		lines.push(EditorLine::new(start, end, COLOR));
 	}
 }

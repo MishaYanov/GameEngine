@@ -27,6 +27,18 @@
             @if (informationOpen() && environmentSupported()) {
                 <editor-scene-environment-inspector [editable]="available()"/>
             }
+            @if (informationOpen()) {
+                <editor-scene-navigation-inspector [editable]="available()"/>
+            }
+            @if (informationOpen() && editor.capabilities()?.environment_profiles === true) {
+                <editor-environment-profiles [editable]="available()"/>
+            }
+            @if (informationOpen() && editor.capabilities()?.playtest_traces === true) {
+                <editor-playtest-checkpoints [editable]="available()"/>
+            }
+            @if (informationOpen() && editor.capabilities()?.mesh_visibility_authoring === true) {
+                <editor-mesh-visibility [editable]="available()"/>
+            }
             <div class="scene-actions">
                 <editor-search-picker class="scene-picker" label="Scene" placeholder="Find a scene…"
                                       [options]="sceneOptions()" [value]="warmTarget() ?? snapshot.active_scene_id"

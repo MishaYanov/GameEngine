@@ -1,0 +1,156 @@
+@if (supported()) {
+    <div class="terrain-header">
+        <button type="button" aria-label="Water and Watershed" title="Water and Watershed" (click)="toggle()" [disabled]="blocked() || pending() !== null"
+                [attr.aria-expanded]="open()" [attr.aria-controls]="open() ? 'scene-water-tools' : null"><editor-icon name="water"/><span>Water and Watershed</span></button>
+    </div>
+    @if (open()) {
+        <section id="scene-water-tools" aria-label="Water and Watershed tools">
+            <label>Workflow
+                <select #mode [value]="workflow()" (change)="changeWorkflow(mode.value)" [disabled]="!configurable()">
+                    <option value="water">Water Surface</option>
+                    <option value="watershed">Watershed</option>
+                </select>
+            </label>
+            @if (workflow() === 'water') {
+                <fieldset [disabled]="!configurable()">
+                    <legend>Water Surface</legend>
+                    <div class="terrain-grid">
+                        <label>Water surface
+                            <select #surface [value]="surfaceKey()" (change)="loadSurface(surface)">
+                                <option value="">New Water Surface</option>
+                                @for (item of surfaces(); track item.key) { <option [value]="item.key">{{ item.name }}</option> }
+                            </select>
+                        </label>
+                        @if (!surfaceKey()) { <label>Name <input [formField]="fields.name"/></label> }
+                        <label>Shape
+                            <select [formField]="fields.kind">
+                                <option value="river">River</option>
+                                <option value="body">Water body</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="terrain-grid">
+                        @if (!surfaceKey()) {
+                            <label>Origin X <input [formField]="fields.x" inputmode="decimal"/></label>
+                            <label>Origin Y <input [formField]="fields.y" inputmode="decimal"/></label>
+                            <label>Origin Z <input [formField]="fields.z" inputmode="decimal"/></label>
+                        }
+                        @if (settings().kind === 'body') {
+                            <label>Elevation <input [formField]="fields.elevation" inputmode="decimal"/></label>
+                        }
+                    </div>
+                    <div class="terrain-grid">
+                        <label>Red <input [formField]="fields.red" inputmode="decimal"/></label>
+                        <label>Green <input [formField]="fields.green" inputmode="decimal"/></label>
+                        <label>Blue <input [formField]="fields.blue" inputmode="decimal"/></label>
+                        <label>Opacity <input [formField]="fields.opacity" inputmode="decimal"/></label>
+                        @if (textures().length || settings().pattern) {
+                            <label>Surface pattern
+                                <select [formField]="fields.pattern">
+                                    <option value="">None</option>
+                                    @for (asset of textures(); track asset.path) {
+                                        <option [value]="asset.asset_id ?? ''">{{ asset.path }}</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                    </div>
+                    <p>Points are relative to the surface origin. Order river points downstream and water body points along the shoreline.</p>
+                    <ol class="water-rows" aria-label="Water points">
+                        @for (point of points(); track point.id; let index = $index) {
+                            <li>
+                                <div class="terrain-grid">
+                                    @for (field of pointFields; track field) {
+                                        @if (settings().kind === 'river' || field === 'x' || field === 'z') {
+                                            <label>{{ field[0].toUpperCase() + field.slice(1) }}
+                                                <input #value [value]="point[field]" (input)="changePoint(point.id, field, value.value)"
+                                                       [attr.aria-label]="'Point ' + (index + 1) + ' ' + field[0].toUpperCase() + field.slice(1)"
+                                                       inputmode="decimal"/>
+                                            </label>
+                                        }
+                                    }
+                                </div>
+                                <div class="water-actions">
+                                    <button type="button" (click)="movePoint(index, -1)" [disabled]="index === 0"
+                                            [attr.aria-label]="'Move point ' + (index + 1) + ' up'">Up</button>
+                                    <button type="button" (click)="movePoint(index, 1)" [disabled]="index === points().length - 1"
+                                            [attr.aria-label]="'Move point ' + (index + 1) + ' down'">Down</button>
+                                    <button type="button" (click)="removePoint(point.id)"
+                                            [attr.aria-label]="'Remove point ' + (index + 1)">Remove</button>
+                                </div>
+                            </li>
+                        }
+                    </ol>
+                    <button type="button" (click)="addPoint()" [disabled]="points().length >= maxPoints">Add Point</button>
+                </fieldset>
+            } @else {
+                <fieldset [disabled]="!configurable()">
+                    <legend>Watershed</legend>
+                    <label>Terrain tile
+                        <select #terrain [value]="terrainKey()" (change)="setTerrain(terrain.value)">
+                            <option value="" [disabled]="tiles().length > 0">Choose terrain</option>
+                            @for (item of tiles(); track item.key) { <option [value]="item.key">{{ item.name }}</option> }
+                        </select>
+                    </label>
+                    <label class="water-check"><input type="checkbox" [formField]="watershedFields.erosion"/> Apply thermal erosion</label>
+                    @if (watershedSettings().erosion) {
+                        <div class="terrain-grid">
+                            <label>Talus angle <input [formField]="watershedFields.talus" inputmode="decimal"/></label>
+                            <label>Strength <input [formField]="watershedFields.strength" inputmode="decimal"/></label>
+                            <label>Iterations <input [formField]="watershedFields.iterations" inputmode="numeric"/></label>
+                        </div>
+                    }
+                    <p>Outlets use zero-based column and row coordinates on the joined terrain’s outer edge. Columns follow +X and rows follow +Z.</p>
+                    <ol class="water-rows" aria-label="Watershed outlets">
+                        @for (outlet of outlets(); track outlet.id; let index = $index) {
+                            <li>
+                                <div class="terrain-grid">
+                                    <label>Column <input #column [value]="outlet.column" inputmode="numeric"
+                                                         [attr.aria-label]="'Outlet ' + (index + 1) + ' column'"
+                                                         (input)="changeOutlet(outlet.id, 'column', column.value)"/></label>
+                                    <label>Row <input #row [value]="outlet.row" inputmode="numeric"
+                                                      [attr.aria-label]="'Outlet ' + (index + 1) + ' row'"
+                                                      (input)="changeOutlet(outlet.id, 'row', row.value)"/></label>
+                                </div>
+                                <button type="button" (click)="removeOutlet(outlet.id)"
+                                        [attr.aria-label]="'Remove outlet ' + (index + 1)">Remove</button>
+                            </li>
+                        }
+                    </ol>
+                    <button type="button" (click)="addOutlet()" [disabled]="outlets().length >= 4096">Add Outlet</button>
+                </fieldset>
+            }
+            <div class="water-actions">
+                <button type="button" (click)="prepare()" [disabled]="!canPreview()">
+                    {{ workflow() === 'water' ? 'Preview Water Surface' : 'Preview Watershed' }}
+                </button>
+                @if (preview()) {
+                    <button type="button" (click)="commit()" [disabled]="!canCommit()">
+                        {{ workflow() === 'water' ? 'Commit Water Surface' : 'Commit Watershed' }}
+                    </button>
+                    <button type="button" (click)="cancel()" [disabled]="pending() !== null">Cancel Preview</button>
+                }
+                @if (watershedJob()) {
+                    <button type="button" (click)="cancelCalculation()" [disabled]="cancellingJob()">Cancel Calculation</button>
+                }
+            </div>
+            @if (preview(); as result) {
+                <p role="status">
+                    @if (result.kind === 'water') {
+                        Preview shows {{ result.report.vertices }} vertices and {{ result.report.triangles }} triangles.
+                    } @else {
+                        {{ result.report.columns }} × {{ result.report.rows }} samples,
+                        {{ result.report.changed_tiles }} changed tiles, {{ result.report.sinks }} sinks,
+                        peak accumulation {{ result.report.max_accumulation }}, {{ result.report.discharged }} discharged.
+                    }
+                </p>
+                @if (result.kind === 'watershed') {
+                    <p>Flow arrows appear over the current terrain until you commit.
+                        @if (result.report.changed_tiles) { Orange bars show raised samples. Green bars show lowered samples. }
+                    </p>
+                }
+            } @else if (pending() === 'preview') { <p role="status">{{ cancellingJob() ? 'Canceling calculation…' : 'Preparing preview…' }}</p> }
+            @if (error(); as message) { <p class="terrain-error" role="alert">{{ message }}</p> }
+        </section>
+    }
+}

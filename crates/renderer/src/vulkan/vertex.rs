@@ -29,6 +29,19 @@ impl Vertex {
 		self
 	}
 
+	/// Water uses the primary UV as the flow coordinate. Its downstream axis
+	/// increases with distance along the water and speed is in scene units per second.
+	pub const fn water(
+		position: [f32; 3],
+		flow_uv: [f32; 2],
+		speed: f32,
+		normal: [f32; 3],
+	) -> Self {
+		let mut vertex = Self::new(position, flow_uv).with_normal(normal);
+		vertex.normal_uv[0] = speed;
+		vertex
+	}
+
 	pub const fn with_normal_map(mut self, tangent: [f32; 4], normal_uv: [f32; 2]) -> Self {
 		self.tangent = tangent;
 		self.normal_uv = normal_uv;

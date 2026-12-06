@@ -1,6 +1,8 @@
 use glam::{Mat4, Vec3};
 
 use super::CameraUniform;
+use super::atmosphere_reference::{AtmosphereSun, VolumetricFog};
+use super::local_shadow_geometry::{LocalShadowViews, ShadowLight, SpotCone};
 
 /// A renderer light, independent of scene serialization or editor controls.
 /// Directional directions point in the direction the light rays travel.
@@ -17,6 +19,17 @@ pub enum Light {
 		intensity: f32,
 		range: f32,
 	},
+	/// A bounded cone directed away from the light position. Angles are half
+	/// angles in radians. Equal inner and outer angles form a hard cut-off.
+	Spot {
+		position: [f32; 3],
+		direction: [f32; 3],
+		color: [f32; 3],
+		intensity: f32,
+		range: f32,
+		inner_half_angle: f32,
+		outer_half_angle: f32,
+	},
 }
 
 /// Height and distance fog parameters in world units and linear RGB.
@@ -30,7 +43,7 @@ pub struct Fog {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct GpuFog {
 	color_density: [f32; 4],
 	settings: [f32; 4],
@@ -39,11 +52,12 @@ struct GpuFog {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct GpuLight {
 	position_kind: [f32; 4],
 	direction_range: [f32; 4],
 	color_intensity: [f32; 4],
+	cone_cosines: [f32; 4],
 }
 
 /// std140 layout shared with the fragment shader. Construction validates all
@@ -57,6 +71,10 @@ pub struct LightingUniform {
 	/// Linear horizon RGB and simulation seconds, zenith RGB and rain intensity.
 	wet_horizon_time: [f32; 4],
 	wet_zenith_rain: [f32; 4],
+	features: [u32; 4],
+	volume_tint_density: [f32; 4],
+	volume_falloff_base_start_end: [f32; 4],
+	volume_broad_radiance: [f32; 4],
 }
 
 impl LightingUniform {
@@ -89,6 +107,66 @@ impl LightingUniform {
 		});
 		self.wet_horizon_time[..3].copy_from_slice(&horizon);
 		self.wet_zenith_rain[..3].copy_from_slice(&zenith);
+	}
+
+	pub(crate) fn set_probe_grid_active(&mut self, active: bool) {
+		self.features[0] = u32::from(active);
+	}
+
+	pub(crate) fn suppress_analytic_fog(&mut self) {
+		self.fog.color_density[3] = 0.0;
+	}
+
+	pub(crate) fn set_forward_atmosphere(
+		&mut self,
+		profile: VolumetricFog,
+		broad_radiance: [f32; 3],
+	) {
+		self.suppress_analytic_fog();
+		let [r, g, b] = profile.tint_linear;
+		self.volume_tint_density = [
+			r * profile.scattering_intensity,
+			g * profile.scattering_intensity,
+			b * profile.scattering_intensity,
+			profile.density,
+		];
+		self.volume_falloff_base_start_end = [
+			profile.height_falloff,
+			profile.base_height,
+			profile.start_distance,
+			profile.end_distance,
+		];
+		let [r, g, b] = broad_radiance;
+		self.volume_broad_radiance = [r, g, b, 0.0];
+	}
+
+	pub(crate) fn atmosphere_broad_radiance(&self) -> [f32; 3] {
+		std::array::from_fn(|axis| {
+			0.5 * self.ambient_count[axis]
+				+ 0.25 * self.wet_horizon_time[axis]
+				+ 0.25 * self.wet_zenith_rain[axis]
+		})
+	}
+
+	pub(crate) fn atmosphere_sun(&self, shadow_projection: Option<Mat4>) -> Option<AtmosphereSun> {
+		let (index, direction) = self.shadow_light()?;
+		let light = self.lights[index];
+		Some(AtmosphereSun {
+			radiance: std::array::from_fn(|axis| {
+				light.color_intensity[axis] * light.color_intensity[3]
+			}),
+			direction: direction.to_array(),
+			shadow_projection,
+		})
+	}
+
+	/// Stable content terms used to wake a settled exposure view.
+	pub(crate) fn same_meter_lighting(&self, other: &Self) -> bool {
+		self.ambient_count == other.ambient_count
+			&& self.lights == other.lights
+			&& self.fog == other.fog
+			&& self.wet_horizon_time[..3] == other.wet_horizon_time[..3]
+			&& self.wet_zenith_rain == other.wet_zenith_rain
 	}
 	pub(crate) fn set_surface_time_seconds(&mut self, seconds: f64) {
 		if seconds.is_finite() {
@@ -149,6 +227,10 @@ impl LightingUniform {
 			fog: GpuFog::default(),
 			wet_horizon_time: [0.25, 0.25, 0.25, 0.0],
 			wet_zenith_rain: [0.25, 0.25, 0.25, 0.0],
+			features: [0; 4],
+			volume_tint_density: [0.0; 4],
+			volume_falloff_base_start_end: [0.0; 4],
+			volume_broad_radiance: [0.0; 4],
 		};
 		for (index, light) in lights.iter().enumerate() {
 			let (color, intensity) = match *light {
@@ -156,6 +238,9 @@ impl LightingUniform {
 					color, intensity, ..
 				}
 				| Light::Point {
+					color, intensity, ..
+				}
+				| Light::Spot {
 					color, intensity, ..
 				} => (color, intensity),
 			};
@@ -179,6 +264,7 @@ impl LightingUniform {
 						position_kind: [0.0; 4],
 						direction_range: [direction[0], direction[1], direction[2], 0.0],
 						color_intensity: [color[0], color[1], color[2], intensity],
+						cone_cosines: [0.0; 4],
 					}
 				}
 				Light::Point {
@@ -194,12 +280,78 @@ impl LightingUniform {
 						position_kind: [position[0], position[1], position[2], 1.0],
 						direction_range: [0.0, 0.0, 0.0, range],
 						color_intensity: [color[0], color[1], color[2], intensity],
+						cone_cosines: [0.0; 4],
+					}
+				}
+				Light::Spot {
+					position,
+					direction,
+					range,
+					inner_half_angle,
+					outer_half_angle,
+					..
+				} => {
+					if !position.iter().all(|value| value.is_finite())
+						|| !range.is_finite()
+						|| range <= 0.0
+					{
+						return Err(format!(
+							"light {index} requires a finite position and positive range"
+						));
+					}
+					let cone = SpotCone::new(direction, inner_half_angle, outer_half_angle)
+						.map_err(|error| format!("light {index}: {error}"))?;
+					let [x, y, z] = cone.direction().to_array();
+					let [outer, inner] = cone.cosine_limits();
+					GpuLight {
+						position_kind: [position[0], position[1], position[2], 2.0],
+						direction_range: [x, y, z, range],
+						color_intensity: [color[0], color[1], color[2], intensity],
+						cone_cosines: [outer, inner, 0.0, 0.0],
 					}
 				}
 			};
 			uniform.lights[index] = gpu;
 		}
 		Ok(uniform)
+	}
+
+	pub(crate) fn prepare_local_shadow(
+		lights: &[Light],
+		selected: Option<usize>,
+	) -> Result<Option<LocalShadowViews>, String> {
+		let Some(index) = selected else {
+			return Ok(None);
+		};
+		let mut shadow_lights = [None; Self::MAX_LIGHTS];
+		let entry = shadow_lights
+			.get_mut(index)
+			.ok_or("Local shadow selection exceeds renderer light limits")?;
+		*entry = match *lights
+			.get(index)
+			.ok_or("Local shadow selection is outside the active lights")?
+		{
+			Light::Directional { .. } => None,
+			Light::Point {
+				position, range, ..
+			} => Some(ShadowLight::Point { position, range }),
+			Light::Spot {
+				position,
+				direction,
+				range,
+				inner_half_angle,
+				outer_half_angle,
+				..
+			} => {
+				let cone = SpotCone::new(direction, inner_half_angle, outer_half_angle)?;
+				Some(ShadowLight::Spot {
+					position,
+					range,
+					cone,
+				})
+			}
+		};
+		LocalShadowViews::selected(selected, &shadow_lights).map_err(str::to_owned)
 	}
 
 	pub(crate) fn shadow_light(&self) -> Option<(usize, Vec3)> {
@@ -236,8 +388,14 @@ impl LightingUniform {
 				let offset = Vec3::from_slice(&light.position_kind[..3]) - eye;
 				let distance = offset.length();
 				let range = light.direction_range[3];
-				let falloff = (1.0 - distance / range).max(0.0).powi(2);
-				(offset.try_normalize().unwrap_or(forward), falloff)
+				let mut falloff = (1.0 - distance / range).max(0.0).powi(2);
+				let direction = offset.try_normalize().unwrap_or(forward);
+				if light.position_kind[3] > 1.5 {
+					let alignment = Vec3::from_slice(&light.direction_range[..3]).dot(-direction);
+					let [outer, inner, ..] = light.cone_cosines;
+					falloff *= cone_falloff(alignment, outer, inner);
+				}
+				(direction, falloff)
 			};
 			// A source behind the aperture contributes much less than one in front.
 			let aperture = 0.18 + 0.82 * forward.dot(direction).clamp(0.0, 1.0);
@@ -254,6 +412,15 @@ impl LightingUniform {
 	pub fn light_count(&self) -> usize {
 		self.ambient_count[3] as usize
 	}
+}
+
+fn cone_falloff(alignment: f32, outer: f32, inner: f32) -> f32 {
+	let span = inner - outer;
+	if span <= 1e-7 {
+		return if alignment >= outer { 1.0 } else { 0.0 };
+	}
+	let t = ((alignment - outer) / span).clamp(0.0, 1.0);
+	t * t * (3.0 - 2.0 * t)
 }
 
 impl Default for LightingUniform {
@@ -299,7 +466,7 @@ mod tests {
 			intensity: 3.0,
 			range: 8.0,
 		}])
-			.unwrap();
+		.unwrap();
 		scene.set_ambient([0.0; 3]).unwrap();
 
 		let near = scene.aperture_light([0.0, 0.0, 1.0], [0.0; 3]);

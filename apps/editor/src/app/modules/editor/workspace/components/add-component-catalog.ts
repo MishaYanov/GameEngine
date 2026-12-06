@@ -1,4 +1,4 @@
-import type {ComponentData, ComponentRecord, ComponentTypeDescriptor} from '../../../../core/editor/editor-components';
+import {type ComponentData, type ComponentRecord, type ComponentTypeDescriptor, isSurfaceComponent} from '../../../../core/editor/editor-components';
 
 export type SpecialistAttachment = 'animator' | 'controls_graph';
 type ComponentKind = ComponentData['kind'];
@@ -36,11 +36,12 @@ export function addComponentCatalog(
     specialized: readonly SpecialistAttachmentChoice[] = [],
     objectCapacity = attachments.length,
 ): readonly AddComponentChoice[] {
+    if (attachments.some(attachment => isSurfaceComponent(attachment.data.kind))) return [];
     const counts = new Map<ComponentKind, number>();
     for (const attachment of attachments) {
         counts.set(attachment.data.kind, (counts.get(attachment.data.kind) ?? 0) + 1);
     }
-    const choices = types.map<AddComponentChoice>(type => ({
+    const choices = types.filter(type => !isSurfaceComponent(type.kind)).map<AddComponentChoice>(type => ({
         id: type.kind,
         label: type.label,
         group: groups[type.kind] ?? 'Gameplay',

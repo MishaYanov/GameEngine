@@ -24,6 +24,11 @@ impl EditorSession {
 			.is_ok_and(|session| session.can_detach_region(scene_id))
 	}
 
+	pub fn can_reclaim_region(&self, scene_id: &SceneId) -> bool {
+		self.region_session()
+			.is_ok_and(|session| session.can_reclaim_region(scene_id))
+	}
+
 	pub fn prepare_region_attach(
 		&self,
 		scene_id: &SceneId,
@@ -33,11 +38,28 @@ impl EditorSession {
 			.prepare_region_attach(scene_id, document)
 	}
 
+	pub fn prepare_region_attach_with_animation_bindings(
+		&self,
+		scene_id: &SceneId,
+		document: Arc<SceneData>,
+		bindings: crate::animation::PreparedAnimationBindings,
+	) -> Result<PreparedRegionChange, String> {
+		self.region_session()?
+			.prepare_region_attach_with_animation_bindings(scene_id, document, bindings)
+	}
+
 	pub fn prepare_region_detach(
 		&self,
 		scene_id: &SceneId,
 	) -> Result<PreparedRegionChange, String> {
 		self.region_session()?.prepare_region_detach(scene_id)
+	}
+
+	pub fn prepare_region_reclaim(
+		&self,
+		scene_id: &SceneId,
+	) -> Result<PreparedRegionChange, String> {
+		self.region_session()?.prepare_region_reclaim(scene_id)
 	}
 
 	pub fn commit_region_change(

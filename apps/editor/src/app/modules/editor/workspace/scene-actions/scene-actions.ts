@@ -13,6 +13,10 @@ import {SceneEditingService} from '../scene-editing.service';
 import {SceneSwitchService} from './scene-switch.service';
 import {SceneVerification} from './scene-verification';
 import {SceneEnvironmentInspector} from './scene-environment-inspector';
+import {SceneNavigationInspector} from './scene-navigation-inspector';
+import {EnvironmentProfiles} from '../environment-profiles/environment-profiles';
+import {PlaytestCheckpoints} from '../playtest/playtest-checkpoints';
+import {MeshVisibility} from '../mesh-visibility/mesh-visibility';
 import {rolesForScene} from '../../../../core/editor/gameplay-modules';
 import type {EditorCommand, EntityKey, SceneId} from '../../../../core/editor/editor.models';
 import type {SceneDependencyRequest} from '../../../../core/editor/scene-verification.models';
@@ -26,7 +30,8 @@ interface WarmingContext {
 
 @Component({
     selector: 'editor-scene-actions',
-    imports: [EditorDialog, EditorSearchPicker, FormField, SceneVerification, SceneEnvironmentInspector],
+    imports: [EditorDialog, EditorSearchPicker, FormField, SceneVerification, SceneEnvironmentInspector, EnvironmentProfiles,
+        MeshVisibility, PlaytestCheckpoints, SceneNavigationInspector],
     templateUrl: './scene-actions.html',
     styleUrl: './scene-actions.scss',
 })

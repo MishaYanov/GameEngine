@@ -5,6 +5,7 @@ impl EditorSession {
 	pub(super) fn start_play(&mut self) -> Result<(), String> {
 		self.require_edit()?;
 		self.require_no_transaction()?;
+		self.check_playtest_start()?;
 		let run = self.prepare_play(self.active_scene_id.clone(), Arc::clone(&self.data))?;
 		self.install_play(run);
 		Ok(())
@@ -16,11 +17,12 @@ impl EditorSession {
 		document: Arc<SceneData>,
 	) -> Result<GameSession, String> {
 		let factory = (self.module_resolver)(&self.project)?;
-		let mut run = GameSession::with_factory_for_scene(
+		let mut run = GameSession::with_factory_for_scene_and_terrain(
 			Arc::clone(&self.project),
 			scene,
 			document,
 			factory,
+			self.terrain_collider_resolver.clone(),
 		)?;
 		if let Some(resolver) = &self.animation_resolver {
 			run.set_animation_resolver(Arc::clone(resolver))?;
@@ -41,7 +43,8 @@ impl EditorSession {
 		Ok(run)
 	}
 
-	pub(super) fn install_play(&mut self, run: GameSession) {
+	pub(super) fn install_play(&mut self, mut run: GameSession) {
+		self.playtest.begin(&mut run);
 		self.play = Some(run);
 		self.scene_revision += 1;
 		self.bump();
@@ -49,7 +52,9 @@ impl EditorSession {
 	}
 
 	pub(super) fn stop_play(&mut self) {
+		self.note_playtest_stop();
 		if self.play.take().is_some() {
+			self.playtest.stop();
 			self.scene_revision += 1;
 			self.bump();
 			engine_logger::info!(target: "engine_core::play", "Play stopped: revision={}", self.revision);
@@ -60,10 +65,20 @@ impl EditorSession {
 		let play = self.play.as_mut().ok_or("Play mode is not active")?;
 		if play.active().paused() != paused {
 			play.active_mut().set_paused(paused);
+			let scope = super::playtest::scope(play);
+			self.playtest.record(scope, crate::playtest_trace::PlaytestRecord::Pause { paused });
+			self.playtest.neutralize(scope);
 			self.bump();
 			engine_logger::debug!(target: "engine_core::play", "Play pause changed: paused={paused}, revision={}", self.revision);
 		}
 		Ok(())
+	}
+
+	/// Register a presentation clock requirement on the active Play scene.
+	pub fn require_presentation_clock(&mut self, required: bool) {
+		if let Some(play) = &mut self.play {
+			play.active_mut().require_presentation_clock(required);
+		}
 	}
 
 	pub(super) fn set_play_input(&mut self, movement: [f32; 3]) -> Result<(), String> {
@@ -120,6 +135,7 @@ impl EditorSession {
 			return Ok(TickOutcome::default());
 		};
 		let outcome = play.tick(elapsed)?;
+		self.playtest.committed(play, &outcome);
 		if !outcome.changes.is_empty() {
 			self.scene_revision += 1;
 		}
@@ -217,12 +233,23 @@ impl EditorSession {
 		&mut self,
 		run_id: &str,
 		scene_generation: u64,
-		intent: CameraIntent,
+		mut intent: CameraIntent,
 	) -> Result<(), String> {
-		self.play
+		let play = self.play
 			.as_mut()
-			.ok_or("Play mode is not active")?
-			.submit_camera_input(run_id, scene_generation, intent)
+			.ok_or("Play mode is not active")?;
+		play.submit_camera_input(run_id, scene_generation, intent)?;
+		if play.active().first_person_state().is_some() {
+			intent.log_distance_delta = 0.0;
+		}
+		if !intent.is_empty() {
+			self.playtest.record(super::playtest::scope(play), crate::playtest_trace::PlaytestRecord::Look {
+				yaw_delta: intent.yaw_delta,
+				pitch_delta: intent.pitch_delta,
+				log_distance_delta: intent.log_distance_delta,
+			});
+		}
+		Ok(())
 	}
 
 	/// Checks the owning run and scene generation without building a status DTO.
@@ -236,12 +263,20 @@ impl EditorSession {
 		self.play.as_ref().map(GameSession::status)
 	}
 
+	pub fn play_environment(&self) -> Option<&crate::environment_profile::RuntimeEnvironment> {
+		self.play.as_ref()?.environment()
+	}
+
 	/// The optional `surface_rain` scene binding names the emitter that drives ripples.
 	pub fn surface_weather(&self) -> SurfaceWeather {
 		let Some(play) = &self.play else {
 			return SurfaceWeather::default();
 		};
 		let active = play.active();
+		let elapsed_seconds = active.tick_index() as f64 / f64::from(active.project().fixed_hz);
+		if let Some(environment) = play.environment() {
+			return SurfaceWeather { elapsed_seconds, rain_intensity: environment.values.wet_intensity };
+		}
 		let world = active.world();
 		let raining = world
 			.binding_key("surface_rain")
@@ -249,7 +284,7 @@ impl EditorSession {
 			.and_then(|index| world.data().entities[index].particle_emitter.as_ref())
 			.is_some_and(|emitter| emitter.enabled && emitter.settings.rate_per_second > 0.0);
 		SurfaceWeather {
-			elapsed_seconds: active.tick_index() as f64 / f64::from(active.project().fixed_hz),
+			elapsed_seconds,
 			rain_intensity: if raining { 1.0 } else { 0.0 },
 		}
 	}
@@ -458,10 +493,11 @@ impl EditorSession {
 		self.require_no_transaction()?;
 		self.ensure_revision_capacity()?;
 
-		self.play
+		let play = self.play
 			.as_mut()
-			.ok_or("Play mode is not active")?
-			.commit_scene(prepared)?;
+			.ok_or("Play mode is not active")?;
+		play.commit_scene(prepared)?;
+		self.playtest.transition(play);
 
 		self.scene_revision += 1;
 		Ok(())

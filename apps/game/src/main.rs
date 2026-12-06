@@ -23,6 +23,7 @@ mod native_input;
 mod play;
 mod player_controls;
 mod playtrace;
+mod portable_playtest;
 mod project_sound;
 mod scene_documents;
 mod scene_prefetch;
@@ -49,6 +50,7 @@ use selection_overlay::SelectionOverlay;
 use ::game::launch::{LaunchMode, LaunchOptions};
 use engine_logger::ResultLogExt;
 use player_controls::PromptDevice;
+use portable_playtest::PortablePlaytest;
 use renderer::{WindowRenderer, vulkan::CameraUniform};
 use runtime::assets::AssetManager;
 use runtime::camera_input::{
@@ -94,6 +96,7 @@ struct GameApp {
 	// These external GPU resources must be released before the renderer/device.
 	scene: Scene,
 	authored: Option<AuthoredScene>,
+	world_detail: Option<runtime::scene::WorldViewDetailState>,
 	editor: SceneEditor,
 	tools: EditorTools,
 	selection_overlay: Option<SelectionOverlay>,
@@ -115,6 +118,7 @@ struct GameApp {
 	mouse_captured: bool,
 	game_camera_capture: Option<CameraInputOwner>,
 	last_heartbeat: Option<Instant>,
+	last_visibility_profile: Option<Instant>,
 	project_name: Option<String>,
 	asset_root: Option<PathBuf>,
 	scene_path: Option<PathBuf>,
@@ -129,6 +133,7 @@ struct GameApp {
 	input_profile_override: Option<InputProfile>,
 	player_controls: player_controls::PlayerControls,
 	play_trace: Option<playtrace::PlayTrace>,
+	portable_playtest: Option<PortablePlaytest>,
 	feedback_audio: feedback_audio::FeedbackAudio,
 	feedback_captions: feedback_captions::FeedbackCaptions,
 	project_sound: project_sound::ProjectSound,
@@ -157,6 +162,12 @@ impl GameApp {
 	fn update(&mut self, delta_seconds: f32) {
 		self.update_project_sound();
 		if self.standalone_runtime {
+			if self.replaying_playtest() {
+				if let Err(error) = self.update_portable_playtest() {
+					self.fatal_error = Some(error);
+				}
+				return;
+			}
 			if !self.player_controls.is_open() {
 				self.update_player(delta_seconds);
 			}
@@ -218,6 +229,8 @@ impl GameApp {
 	}
 
 	fn set_project_sound_focus(&mut self, focused: bool) {
+		use runtime::scene_audio::{SceneAudioMix, SceneAudioPresentation, VoiceObservation};
+
 		let visible = self.window.as_ref().is_some_and(|window| {
 			let size = window.inner_size();
 			size.width > 0 && size.height > 0
@@ -225,37 +238,51 @@ impl GameApp {
 		let active_window = focused && visible && !self.window_occluded;
 		let mix = self.player_controls.feedback_mix();
 		let total = mix.effective_percent();
-		let status = self.editor.play_status();
 		let document = self.editor.play_document();
-		let active = status
-			.as_ref()
+		let active = self
+			.editor
+			.scene_audio_scope()
 			.zip(document.as_deref())
 			.zip(self.asset_root.as_deref())
-			.map(|((status, document), path)| {
+			.map(|(((run_id, scene_generation), document), path)| {
 				(
-					runtime::scene_audio::SceneAudioOwner::from_play(status),
+					runtime::scene_audio::SceneAudioOwner {
+						run_id: run_id.to_owned(),
+						scene_generation,
+					},
 					document,
 					path,
 				)
 			});
+		let camera = self.editor.render_camera();
 		self.scene_audio.synchronize(
 			active,
-			active_window && !self.editor.simulation_paused() && !self.smoke_test,
-			runtime::scene_audio::SceneAudioMix {
-				master_percent: total,
-				effects_percent: mix
-					.category_percent(bridge::feedback_audio::FeedbackBus::Mechanisms),
-				music_percent: 100,
+			SceneAudioPresentation {
+				audible: active_window && !self.editor.simulation_paused() && !self.smoke_test,
+				mix: SceneAudioMix {
+					master_percent: total,
+					effects_percent: mix
+						.category_percent(bridge::feedback_audio::FeedbackBus::Mechanisms),
+					music_percent: 100,
+				},
+				listener_position: camera.as_ref().map(|camera| camera.position),
 			},
 			|_| true,
-			|voice| match (self.editor.play_world(), self.editor.render_camera()) {
-				(Some(world), Some(camera)) => runtime::scene_audio::scene_stereo_gains(
-					world,
-					&camera,
-					&voice.entity,
-					voice.spatial,
-				),
-				_ => [0.0; 2],
+			|voice, check_occlusion| match (self.editor.play_world(), &camera) {
+				(Some(world), Some(camera)) => VoiceObservation {
+					stereo_gain: runtime::scene_audio::scene_stereo_gains(
+						world,
+						camera,
+						&voice.entity,
+						voice.spatial,
+					),
+					obstructed: if check_occlusion {
+						self.editor.audio_occlusion(&voice.entity, camera.position)
+					} else {
+						None
+					},
+				},
+				_ => VoiceObservation::default(),
 			},
 		);
 		if self.project_sound.has_soundtrack() {
@@ -288,6 +315,9 @@ impl GameApp {
 	}
 
 	fn needs_continuous_redraw(&self) -> bool {
+		if self.replaying_playtest() {
+			return !self.window_occluded && self.fatal_error.is_none() && !self.replay_finished();
+		}
 		if self.window_occluded
 			|| (self.standalone_runtime
 			&& ((self.game_completed()
@@ -308,6 +338,7 @@ impl GameApp {
 		}
 
 		self.scene_transition.is_some()
+			|| self.renderer.as_ref().is_some_and(|renderer| renderer.exposure_needs_frames())
 			|| self.world_streaming.as_ref().is_some_and(|stream| {
 			self.editor.streaming_focus().is_some() && {
 				stream.waiting()
@@ -316,6 +347,7 @@ impl GameApp {
 				})
 			}
 		}) || self.editor.needs_tick()
+			|| (self.editor.is_playing() && !self.editor.simulation_paused() && self.scene.has_flowing_water())
 			|| self.editor.play_movement_held(&self.input)
 			|| (!self.standalone_runtime
 				&& self.authored.is_none()
@@ -508,6 +540,9 @@ impl GameApp {
 	}
 
 	fn clear_game_controls(&mut self) {
+		if self.replaying_playtest() {
+			return;
+		}
 		self.editor.clear_play_input();
 		self.reset_gamepad_input();
 		self.player_controls
@@ -604,6 +639,11 @@ impl GameApp {
 			if self.editor.simulation_paused() {
 				title.push_str(" | Paused");
 			}
+			match &self.portable_playtest {
+				Some(PortablePlaytest::Replay(_)) => title.push_str(" | Replaying playtest, Esc to cancel"),
+				Some(PortablePlaytest::Record { .. }) => title.push_str(" | Recording playtest, close to save"),
+				None => {}
+			}
 			title.push_str(&scene_status);
 			title.push_str(&pending);
 			if title != self.last_window_title {
@@ -690,9 +730,10 @@ impl GameApp {
 			.project
 			.clone()
 			.ok_or("Project configuration is not initialized")?;
+		let entry_scene = self.portable_playtest.as_ref().map_or(&project.startup_scene_id, PortablePlaytest::entry).clone();
 		let (scene_path, parsed) = scene_io::load_confined_data_from_canonical_root(
 			&asset_root,
-			Path::new(project.startup_scene_path()?),
+			Path::new(project.scene_path(&entry_scene)?),
 		)?;
 		if let Some(timing) = &mut self.scene_load_timing {
 			timing.cpu_ready();
@@ -700,7 +741,7 @@ impl GameApp {
 		}
 		let renderer = WindowRenderer::new(Arc::clone(&window), size.width, size.height)?;
 		let mut loaded = scene_io::load_parsed(&parsed, &asset_root, &renderer)?;
-		let mut editor = SceneEditor::for_project(&loaded.scene, &loaded.camera, project.clone())?;
+		let mut editor = SceneEditor::for_project_scene(&loaded.scene, &loaded.camera, project.clone(), entry_scene.clone())?;
 		editor.set_module_resolver(gameplay_catalog::project_resolver(
 			&asset_root,
 			gameplay_catalog::project_scripts::ScriptSource::Packaged,
@@ -743,12 +784,16 @@ impl GameApp {
 			audio_catalog,
 			!self.smoke_test,
 			self.player_controls.feedback_mix(),
-			&project.startup_scene_id,
+			&entry_scene,
 		)?;
 		// Install only after every fallible initialization step has succeeded.
 		if self.standalone_runtime {
-			editor.set_personal_input_layout_reader(self.personal_input_layout_reader());
-			editor.start_play(&mut loaded.scene)?;
+			if let Some(playtest) = &mut self.portable_playtest {
+				playtest.start(&mut editor, &mut loaded.scene)?;
+			} else {
+				editor.set_personal_input_layout_reader(self.personal_input_layout_reader());
+				editor.start_play(&mut loaded.scene)?;
+			}
 		}
 		self.scene = loaded.scene;
 		self.scene_prefetch = prefetch;
@@ -977,6 +1022,16 @@ impl ApplicationHandler for GameApp {
 
 		match event {
 			WindowEvent::CloseRequested => event_loop.exit(),
+			WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if self.replaying_playtest() => {
+				if event.physical_key == PhysicalKey::Code(winit::keyboard::KeyCode::Escape)
+					&& event.state == ElementState::Pressed && !event.repeat
+				{
+					self.fatal_error = Some("Playtest replay cancelled".into());
+					event_loop.exit();
+				}
+			}
+			WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+				if self.replaying_playtest() => {}
 			WindowEvent::CursorMoved { position, .. } => {
 				self.cursor_position = Some([position.x, position.y]);
 				if !self.standalone_runtime
@@ -1275,7 +1330,14 @@ impl ApplicationHandler for GameApp {
 						self.clock.tick(Instant::now()).as_secs_f32()
 					};
 				let update_start = Instant::now();
+				let _profile = renderer::profile_frame(None);
+				let profile_update = renderer::profile_player_update();
 				self.update(delta_seconds);
+				drop(profile_update);
+				if self.fatal_error.is_some() {
+					event_loop.exit();
+					return;
+				}
 				self.tools
 					.metrics
 					.record(update_start, update_start.elapsed().as_secs_f32());
@@ -1288,6 +1350,10 @@ impl ApplicationHandler for GameApp {
 					.log_error_for("game::renderer", "render frame")
 				{
 					self.fatal_error = Some(error.to_string());
+					event_loop.exit();
+					return;
+				}
+				if self.replay_finished() {
 					event_loop.exit();
 					return;
 				}
@@ -1314,7 +1380,7 @@ impl ApplicationHandler for GameApp {
 		_device_id: DeviceId,
 		event: DeviceEvent,
 	) {
-		if !self.mouse_captured
+		if self.replaying_playtest() || !self.mouse_captured
 			|| self
 				.window
 				.as_ref()
@@ -1331,13 +1397,20 @@ impl ApplicationHandler for GameApp {
 	fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
 		let now = Instant::now();
 		#[cfg(windows)]
-		let controller_deadline = self.poll_play_gamepad(now);
+		let controller_deadline = if self.replaying_playtest() { None } else { self.poll_play_gamepad(now) };
 		if self.ui_quit_requested {
 			event_loop.exit();
 			return;
 		}
 		#[cfg(not(windows))]
 		let controller_deadline: Option<Instant> = None;
+		if self
+			.scene_audio
+			.refill_deadline()
+			.is_some_and(|deadline| now >= deadline)
+		{
+			self.update_project_sound();
+		}
 		let Some(window) = self.window.as_ref() else {
 			event_loop.set_control_flow(ControlFlow::Wait);
 			return;
@@ -1390,6 +1463,7 @@ impl ApplicationHandler for GameApp {
 			.chain(caption_deadline)
 			.chain(sky_deadline.filter(|deadline| *deadline > now))
 			.chain(self.project_sound.preview_deadline())
+			.chain(self.scene_audio.refill_deadline())
 			.min();
 		event_loop.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
 	}
@@ -1510,7 +1584,7 @@ fn run() -> Result<(), String> {
 		suppress_smoke_error_dialogs();
 	}
 	app.standalone_runtime = options.mode == LaunchMode::Player;
-	if app.standalone_runtime && !app.smoke_test {
+	if app.standalone_runtime && !app.smoke_test && options.playtest.is_none() {
 		let authored = app
 			.project
 			.as_ref()
@@ -1541,6 +1615,18 @@ fn run() -> Result<(), String> {
 			app.effective_input_profile().unwrap_or(&defaults),
 		)?);
 	}
+	if let Some(request) = options.playtest {
+		let root = app.project_path.as_deref().and_then(Path::parent).ok_or("Playtest project has no parent directory")?.join("assets");
+		if app.installed_project {
+			let metadata = std::fs::symlink_metadata(&root)
+				.map_err(|error| format!("Cannot inspect installed assets: {error}"))?;
+			if !metadata.is_dir() || play::is_linked_package_entry(&metadata) {
+				return Err("Installed assets must be an ordinary directory".into());
+			}
+		}
+		let project = app.project.as_ref().ok_or("Playtest project is unavailable")?;
+		app.portable_playtest = Some(PortablePlaytest::prepare(request, project, &root)?);
+	}
 	engine_logger::debug!(target: "game", "Launch configuration selected: mode={:?}, installed={}", options.mode, app.installed_project);
 
 	// Validate launch configuration before creating platform/GPU resources.
@@ -1562,6 +1648,9 @@ fn run() -> Result<(), String> {
 	}
 	if let Some(trace) = app.play_trace.take() {
 		trace.finish()?;
+	}
+	if let Some(playtest) = app.portable_playtest.take() {
+		playtest.finish(&mut app.editor)?;
 	}
 	Ok(())
 }

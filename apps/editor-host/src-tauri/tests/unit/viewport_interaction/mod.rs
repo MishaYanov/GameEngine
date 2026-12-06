@@ -15,6 +15,7 @@ use std::{
 const EXTENT: [u32; 2] = [800, 600];
 
 mod isolation;
+mod navigation_debug;
 
 #[test]
 fn scene_mesh_restrictions_are_reversible_and_do_not_author_changes() {
@@ -350,6 +351,7 @@ impl Fixture {
 		let document = SceneData {
 			schema_version: runtime::scene_data::CURRENT_SCHEMA_VERSION,
 			organization: Default::default(),
+			navigation: None,
 			default_game_camera: None,
 			environment: Default::default(),
 			bindings: Default::default(),
@@ -374,6 +376,7 @@ impl Fixture {
 				yaw: camera.yaw,
 				pitch: camera.pitch,
 				vertical_fov: camera.vertical_fov,
+		projection: camera.projection,
 				near_plane: camera.near,
 				far_plane: camera.far,
 			},
@@ -428,15 +431,15 @@ fn controller(workspace: &mut EditorWorkspace) -> ViewportInteraction {
 }
 
 fn cache_targets(controller: &mut ViewportInteraction, workspace: &EditorWorkspace) {
-	controller.targets.clear();
+	let mut targets = Vec::new();
 	controller.target_indices.clear();
 	let document = workspace.backend.session().authored_document();
 	let worlds = document.world_matrices().unwrap();
 	for (entity, world) in document.entities.iter().zip(worlds) {
 		controller
 			.target_indices
-			.insert(entity.key.as_str().to_owned(), controller.targets.len());
-		controller.targets.push(PickTarget::new(
+			.insert(entity.key.as_str().to_owned(), targets.len());
+		targets.push(PickTarget::new(
 			entity.key.as_str().to_owned(),
 			Bounds3::new([-0.5; 3], [0.5; 3])
 				.unwrap()
@@ -444,6 +447,7 @@ fn cache_targets(controller: &mut ViewportInteraction, workspace: &EditorWorkspa
 				.unwrap(),
 		));
 	}
+	controller.targets = targets.into();
 	controller.initial_frame = false;
 	controller.target_revision = Some((
 		workspace.generation,

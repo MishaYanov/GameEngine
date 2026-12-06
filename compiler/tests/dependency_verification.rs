@@ -17,6 +17,10 @@ use engine_core::{
 		CURRENT_SCHEMA_VERSION, ColliderData, ColliderInteraction, EntityData, TransformData,
 	},
 };
+#[cfg(not(feature = "native-examples"))]
+use gameplay_catalog::resolve as resolve_gameplay;
+#[cfg(feature = "native-examples")]
+use native_game_examples::resolve as resolve_gameplay;
 use sha2::{Digest, Sha256};
 use std::{
 	fs,
@@ -76,6 +80,7 @@ fn script_diagnostics_match_play_and_package_preflight_until_repaired() {
 		lights: vec![],
 		bindings: Default::default(),
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 	};
@@ -89,7 +94,7 @@ fn script_diagnostics_match_play_and_package_preflight_until_repaired() {
 		}],
 		..Default::default()
 	});
-	let factory = gameplay_catalog::resolve(&project).unwrap();
+	let factory = resolve_gameplay(&project).unwrap();
 	let diagnose = |scene: &SceneData, code: &str| {
 		fs::write(root.join("scenes/main.json"), scene.to_json().unwrap()).unwrap();
 		let issues =
@@ -117,7 +122,15 @@ fn script_diagnostics_match_play_and_package_preflight_until_repaired() {
 	};
 	diagnose(&scene, "missing_script");
 	scene.entities[0].scripts[0].settings.script_id = "project.open_door_on_trigger".into();
+	#[cfg(feature = "native-examples")]
 	diagnose(&scene, "script_reference_invalid");
+	#[cfg(not(feature = "native-examples"))]
+	{
+		diagnose(&scene, "missing_script");
+		let settings = &mut scene.entities[0].scripts[0].settings;
+		settings.script_id = "engine.rotation_routine".into();
+		settings.references.clear();
+	}
 	sensor = sensor.with_collider(Some(ColliderData::Box {
 		half_extents: [0.5; 3],
 		offset: [0.; 3],
@@ -468,6 +481,7 @@ fn linked_collider_layer_override_reports_optional_and_required_contacts_during_
 	let scene = SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: Default::default(),

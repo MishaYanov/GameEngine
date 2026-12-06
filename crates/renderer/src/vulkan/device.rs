@@ -110,6 +110,18 @@ impl VulkanDevice {
 		}
 	}
 	pub fn new(instance: &Instance) -> Result<Self, VulkanDeviceError> {
+		Self::new_headless(instance, false)
+	}
+
+	#[cfg(test)]
+	pub(super) fn rendering_for_test(instance: &Instance) -> Result<Self, VulkanDeviceError> {
+		Self::new_headless(instance, true)
+	}
+
+	fn new_headless(
+		instance: &Instance,
+		dynamic_rendering: bool,
+	) -> Result<Self, VulkanDeviceError> {
 		let physical_device = Self::headless_physical_device(instance)?;
 
 		let graphics_queue_family = find_graphics_queue_family(instance, physical_device)
@@ -121,8 +133,13 @@ impl VulkanDevice {
 			.queue_family_index(graphics_queue_family)
 			.queue_priorities(&priorities)];
 
-		let device_create_info =
+		let mut device_create_info =
 			vk::DeviceCreateInfo::default().queue_create_infos(&queue_create_infos);
+		let mut rendering =
+			vk::PhysicalDeviceDynamicRenderingFeatures::default().dynamic_rendering(true);
+		if dynamic_rendering {
+			device_create_info = device_create_info.push_next(&mut rendering);
+		}
 
 		let device = unsafe { instance.create_device(physical_device, &device_create_info, None)? };
 

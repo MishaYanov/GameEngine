@@ -167,6 +167,11 @@ impl EditorPickGeometry {
 		}))
 	}
 
+	/// Borrow the retained picking triangles for editor projections without copying the mesh.
+	pub fn editor_triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+		self.triangles.iter().map(|face| face.map(|i| self.positions[i as usize]))
+	}
+
 	/// Find the nearest two-sided triangle on the ray segment in mesh-local space.
 	/// The returned value is a parameter along the given direction. Leave the
 	/// direction unnormalized after an inverse transform to preserve world distance.

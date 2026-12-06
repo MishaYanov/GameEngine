@@ -478,7 +478,8 @@ fn stale_candidate_conflicts_and_invalid_source_leave_authored_assets_untouched(
 	fs::remove_file(root.join("model.glb")).unwrap();
 	fs::write(&source, b"not a GLB").unwrap();
 	assert!(prepare_import(&root, &source, "model.glb").is_err());
-	assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+	let files = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().file_name()).collect::<Vec<_>>();
+	assert_eq!(files, [catalog_lock::CATALOG_LOCK]);
 	let source = f.source("valid.glb", "Triangle", 1.);
 	let first = prepare_import(&root, &source, "one.glb").unwrap();
 	let abandoned = first.candidate_path().to_owned();

@@ -8,9 +8,11 @@ import {
     type Vec3
 } from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
+import {LIGHT_KIND_LABELS, SCENE_LIGHTING_COMMAND} from '../../../../core/editor/lighting.models';
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
 import {SceneEditingService} from '../scene-editing.service';
+import {spotConeDraft, type SpotConeDraft, spotConeValues} from '../components/spot-cone-draft';
 
 type VectorField = 'position' | 'direction' | 'color';
 type ScalarField = 'intensity' | 'range';
@@ -22,6 +24,7 @@ interface LightDraft extends Pick<Light, 'key' | 'name' | 'kind'> {
     readonly color: VectorText;
     readonly intensity: string;
     readonly range: string;
+    readonly spot: SpotConeDraft;
 }
 
 const AXES = [0, 1, 2] as const;
@@ -78,17 +81,30 @@ export class SceneLightsDialog {
     protected readonly colorNames = ['Red', 'Green', 'Blue'] as const;
     protected readonly dialogConfig = {width: '32rem'};
     protected readonly lights = computed(() => this.editor.document()?.lights ?? []);
+    protected readonly spotAvailable = computed(() =>
+        this.editor.capabilities()?.commands?.some(command => command.name === SCENE_LIGHTING_COMMAND) === true);
+    protected readonly poseFields = computed<readonly ('position' | 'direction')[]>(() => {
+        const kind = this.draft()?.kind;
+        return kind === 'spot' ? ['position', 'direction'] : kind === 'point' ? ['position'] : ['direction'];
+    });
     protected readonly lightOptions = computed<readonly SearchPickerOption[]>(() => this.lights().map(light => ({
         id: light.key,
         label: light.name,
-        description: light.kind === 'point' ? 'Point light' : 'Sun (directional light)',
+        description: light.kind === 'directional' ? 'Sun (directional light)' : `${LIGHT_KIND_LABELS[light.kind]} Light`,
     })));
     private readonly parsed = computed<Light | null>(() => {
         const draft = this.draft();
-        return draft && {
-            ...draft, position: parseVector(draft.position), direction: parseVector(draft.direction),
-            color: parseVector(draft.color), intensity: parseNumber(draft.intensity), range: parseNumber(draft.range)
-        };
+        if (!draft) return null;
+        const {spot, ...light} = draft;
+        try {
+            return {
+                ...light, position: parseVector(draft.position), direction: parseVector(draft.direction),
+                color: parseVector(draft.color), intensity: parseNumber(draft.intensity), range: parseNumber(draft.range),
+                ...(light.kind === 'spot' ? {spot: spotConeValues(spot)} : {}),
+            };
+        } catch {
+            return null;
+        }
     });
     protected readonly changed = computed(() => !sameLight(this.parsed(), this.baseline()));
     protected readonly canApply = computed(() => {
@@ -137,9 +153,13 @@ export class SceneLightsDialog {
     }
 
     protected updateKind(kind: string): void {
-        if (kind === 'point' || kind === 'directional') {
+        if (kind === 'point' || kind === 'directional' || (kind === 'spot' && this.spotAvailable())) {
             this.draft.update(light => light && {...light, kind});
         }
+    }
+
+    protected updateSpot(field: keyof SpotConeDraft, value: string): void {
+        this.draft.update(light => light && {...light, spot: {...light.spot, [field]: value}});
     }
 
     protected updateName(name: string): void {
@@ -174,7 +194,8 @@ export class SceneLightsDialog {
         this.baseline.set(light);
         this.draft.set(light && {
             ...light, position: formatVector(light.position), direction: formatVector(light.direction),
-            color: formatVector(light.color), intensity: String(light.intensity), range: String(light.range)
+            color: formatVector(light.color), intensity: String(light.intensity), range: String(light.range),
+            spot: spotConeDraft(light.spot),
         });
         this.error.set(null);
     }

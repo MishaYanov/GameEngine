@@ -36,6 +36,7 @@ pub async fn editor_asset_thumbnail(
 	expected_generation: u64,
 	path: String,
 	material: bool,
+	orbit: Option<[i16; 2]>,
 ) -> Result<Option<String>, String> {
 	trusted_window(&window)?;
 	let shared = Arc::clone(&state.editor);
@@ -57,7 +58,7 @@ pub async fn editor_asset_thumbnail(
 			Ok::<_, String>((workspace.asset_root.clone(), scene))
 		};
 		let (root, scene) = scope()?;
-		let image = preview(&root, &path, scene, material)?;
+		let image = preview(&root, &path, scene, material, orbit)?;
 		let result = image
 			.map(|pixels| {
 				let mut bytes = Vec::new();
@@ -86,6 +87,7 @@ fn preview(
 	path: &str,
 	scene: bool,
 	material: bool,
+	orbit: Option<[i16; 2]>,
 ) -> Result<Option<RgbaImage>, String> {
 	let catalog = load_catalog(root)?;
 	let kind = if scene {
@@ -98,7 +100,7 @@ fn preview(
 			.kind
 	};
 	let file = asset_path(root, path, true)?;
-	let mut studio = raster::Studio::default();
+	let mut studio = raster::Studio::new(orbit);
 	match kind {
 		AssetKind::Texture | AssetKind::SkyPanorama => return texture(&file).map(Some),
 		AssetKind::Model => studio.add(

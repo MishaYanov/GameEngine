@@ -50,9 +50,25 @@
 :host-context(inspector-panel) {
   .component-heading {
     align-items: center;
+    min-height: var(--layout-pane-header-height);
+    padding-inline: var(--space-1);
+    border-inline-start: 2px solid var(--color-border-strong);
+  }
+
+  .component:focus-within .component-heading {
+    border-inline-start-color: var(--color-selection-edge);
+  }
+
+  .component-body {
+    padding: var(--layout-subject-gap) var(--space-1);
+  }
+
+  .component-form {
+    row-gap: var(--layout-subject-gap);
   }
 
   .component-heading h4 {
+    font-size: var(--font-size-sm);
     min-inline-size: 0;
     color: var(--color-text);
     font-weight: var(--font-weight-semibold);

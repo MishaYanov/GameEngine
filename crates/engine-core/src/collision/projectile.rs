@@ -66,6 +66,11 @@ impl CollisionWorld {
 				continue;
 			}
 			let (fraction, normal) = match collider.shape {
+				Shape::ConvexHull(ref mesh) | Shape::StaticTriMesh(ref mesh) => {
+					consume_candidates(remaining, mesh.work())?;
+					let Some((time, normal)) = mesh.segment(origin.as_dvec3(), delta.as_dvec3(), false) else { continue; };
+					(time as f32, normal)
+				}
 				Shape::ParticleSurface(_) => continue,
 				Shape::Heightfield(ref field) => {
 					let Some((t,n))=field.sweep(origin.as_dvec3(),delta.as_dvec3(),0.) else {continue;};
@@ -75,6 +80,20 @@ impl CollisionWorld {
 					box_time,
 					box_normal(collider.bounds, origin + delta * box_time),
 				),
+				Shape::Compound(ref parts) => {
+					consume_candidates(remaining, parts.len())?;
+					let Some((time, normal)) = parts.iter()
+						.filter_map(|(_, part)| part.part_segment(origin.as_dvec3(), delta.as_dvec3(), false))
+						.min_by(|(a, _), (b, _)| a.total_cmp(b)) else { continue; };
+					(time as f32, normal)
+				}
+				Shape::OrientedBox(ref shape) => {
+					let Some((time, normal)) = shape.geometry()
+						.segment(origin.as_dvec3(), delta.as_dvec3(), false) else {
+						continue;
+					};
+					(time as f32, normal)
+				}
 				Shape::Sphere { center, radius } => {
 					let Some(contact) = sphere_contact(center, radius, origin, delta) else {
 						continue;

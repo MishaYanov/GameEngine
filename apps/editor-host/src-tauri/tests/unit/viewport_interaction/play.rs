@@ -1,6 +1,109 @@
 use super::*;
 
 #[test]
+fn environment_subtitle_publishes_during_an_idle_fixed_tick() {
+	use runtime::{
+		environment_profile::{EnvironmentKeyframe, EnvironmentMember, EnvironmentProfile, EnvironmentValues},
+		sequence::{SequenceAction, SequenceAsset, SequenceCue, SequenceInstance},
+	};
+
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let scene = workspace.backend.session().active_scene_id().clone();
+	let mut project = workspace.backend.session().project().clone();
+	let key = |id: &str| EntityKey::new(id).unwrap();
+	let text = "Rain reaches the courtyard";
+	project.sequences.assets.push(SequenceAsset {
+		id: key("warning"), schema_version: 1, duration_ms: 300,
+		cues: vec![SequenceCue {
+			at_ms: 0,
+			action: SequenceAction::Subtitle { text: text.into(), duration_ms: 50 },
+		}],
+	});
+	project.sequences.instances.push(SequenceInstance {
+		id: key("warning-in-court"), scene_id: scene.clone(), sequence_id: key("warning"),
+		bindings: Default::default(), trigger: None, once_per_entry: false,
+	});
+	let values = EnvironmentValues {
+		sun_direction: [0.0, -1.0, 0.0], sun_color: [1.0; 3], sun_intensity: 1.0,
+		sky_zenith: [0.2; 3], sky_horizon: [0.4; 3], sky_exposure_ev: 0.0,
+		ambient_linear: [0.2; 3], fog_density: 0.0, precipitation_scale: 0.0, wet_intensity: 0.0,
+	};
+	project.environment.profiles.push(EnvironmentProfile {
+		id: key("weather"), schema_version: 1, duration_ticks: 120, start_phase_ticks: 0,
+		members: vec![EnvironmentMember { scene_id: scene, sun: None, precipitation: None,
+			cue_bindings: [(key("rain"), key("warning-in-court"))].into() }],
+		keyframes: vec![EnvironmentKeyframe { tick: 1, values, cue_slot: Some(key("rain")) }],
+	});
+	let step = 1.0 / f64::from(project.fixed_hz);
+	command(&mut workspace, Command::SetProject { project });
+	let mut view = controller(&mut workspace);
+	command(&mut workspace, Command::StartPlay);
+	view.sync(&mut workspace).unwrap();
+	let start = workspace.backend.session().revision();
+	let outcome = workspace.backend.tick(step);
+	let update = outcome.as_ref().unwrap();
+	assert!(!update.progress_changed && update.requested_scene.is_none() && update.changes.is_empty());
+	assert!(!update.sequence_events.is_empty());
+	view.sync_game_status_after_tick(&workspace, &outcome);
+	let sequence = view.state().game_status.unwrap().sequence.unwrap();
+	assert_eq!(sequence.instance, key("warning-in-court"));
+	assert_eq!(sequence.subtitle.as_deref(), Some(text));
+	for _ in 0..2 {
+		let outcome = workspace.backend.tick(step);
+		view.sync_game_status_after_tick(&workspace, &outcome);
+		outcome.unwrap();
+	}
+	assert_eq!(view.state().game_status.unwrap().sequence.unwrap().subtitle.as_deref(), Some(text));
+	let expiry = workspace.backend.tick(step);
+	assert!(expiry.as_ref().unwrap().sequence_subtitle_changed);
+	assert!(expiry.as_ref().unwrap().sequence_events.is_empty());
+	view.sync_game_status_after_tick(&workspace, &expiry);
+	assert!(view.state().game_status.unwrap().sequence.unwrap().subtitle.is_none());
+	for _ in 0..16 {
+		let outcome = workspace.backend.tick(step);
+		view.sync_game_status_after_tick(&workspace, &outcome);
+		outcome.unwrap();
+	}
+	assert!(view.state().game_status.unwrap().sequence.is_none());
+	assert_eq!(workspace.backend.session().revision(), start);
+}
+
+#[test]
+fn acoustics_comparison_is_local_to_the_active_game_run() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut view = controller(&mut workspace);
+	let comparison = |run_id: &str| ViewportActionDto::SetAcousticsBypass {
+		enabled: true,
+		run_id: run_id.to_owned(),
+	};
+	command(&mut workspace, Command::StartPlay);
+	let run = workspace.backend.play_status().unwrap().run_id;
+	assert!(view.action(comparison(&run), &mut workspace, EXTENT).is_err());
+	view.action(
+		ViewportActionDto::SetView { view: ViewportView::Game },
+		&mut workspace,
+		EXTENT,
+	)
+	.unwrap();
+	let revision = workspace.backend.session().revision();
+	let document = workspace.backend.session().authored_document();
+	view.action(comparison(&run), &mut workspace, EXTENT).unwrap();
+	assert!(view.acoustics_bypass(&run));
+	assert_eq!(workspace.backend.session().revision(), revision);
+	assert_eq!(workspace.backend.session().authored_document(), document);
+	command(&mut workspace, Command::StopPlay);
+	view.sync(&mut workspace).unwrap();
+	assert!(!view.state().settings.acoustics_bypass);
+	command(&mut workspace, Command::StartPlay);
+	let next = workspace.backend.play_status().unwrap().run_id;
+	assert_ne!(run, next);
+	assert!(view.action(comparison(&run), &mut workspace, EXTENT).is_err());
+	assert!(!view.acoustics_bypass(&next));
+}
+
+#[test]
 fn game_status_projects_only_on_changes_during_steady_ticks() {
 	#[derive(Clone, PartialEq)]
 	struct TestProgress(i32);

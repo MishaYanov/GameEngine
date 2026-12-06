@@ -72,6 +72,7 @@ fn engine_for(rows: &[&str]) -> Engine {
 		environment: Default::default(),
 		lights: Vec::new(),
 		organization: Default::default(),
+		navigation: None,
 	};
 	let scene_id = SceneId::new("maze").unwrap();
 	let mut project = ProjectData::for_scene_with_id(

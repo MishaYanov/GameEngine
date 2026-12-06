@@ -66,7 +66,7 @@ pub(super) fn signatures(
 		.preflight_json(json)
 		.map_err(|error| error.to_string())?;
 	let source_keys = source_keys(json)?;
-	let parsed = gltf::Gltf::from_slice(&bytes).map_err(|e| e.to_string())?;
+	let parsed = bridge::gltf_document::parse(&bytes).map_err(|error| error.to_string())?;
 	if parsed.skins().len() > 0 {
 		// The shared CPU decoder owns skin/clip validation; the static scene
 		// importer deliberately rejects skins and is not used for this path.

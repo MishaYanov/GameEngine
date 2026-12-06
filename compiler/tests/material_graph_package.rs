@@ -117,6 +117,7 @@ fn authored_material_graph_reaches_the_exported_scene_through_normal_editor_comm
 		environment: Default::default(),
 		lights: Vec::new(),
 		organization: Default::default(),
+		navigation: None,
 	};
 	let catalog = AssetCatalog {
 		schema_version: 1,
@@ -129,6 +130,7 @@ fn authored_material_graph_reaches_the_exported_scene_through_normal_editor_comm
 	let material = MaterialOverrideData {
 		base_color_factor: [0.25, 0.125, 0.375, 0.75],
 		source_graph: Some(Box::new(graph())),
+		pbr: None,
 	};
 	let mut forged_material = material.clone();
 	forged_material.base_color_factor[0] = 0.0;

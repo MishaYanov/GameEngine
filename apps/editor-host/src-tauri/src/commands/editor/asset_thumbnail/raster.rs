@@ -5,13 +5,15 @@ use image::{imageops, ImageBuffer, Rgba, RgbaImage};
 use runtime::assets::gltf_loader::ImportedPrimitive;
 
 pub(super) type Instance = (Mat4, Option<[f32; 4]>);
-const SIZE: u32 = 160;
+const THUMBNAIL_SIZE: u32 = 160;
+const DETAIL_SIZE: u32 = 384;
 const MAX_TRIANGLES: usize = 160_000;
 const MAX_MATERIALS: usize = 96;
 const MAX_PIXELS: usize = 24_000_000;
 
-#[derive(Default)]
 pub(super) struct Studio {
+	size: u32,
+	rotation: Mat4,
 	triangles: Vec<Triangle>,
 	materials: Vec<Swatch>,
 }
@@ -41,18 +43,21 @@ impl Swatch {
 		let rgb = (color.truncate() * light).sqrt() * 255.;
 		Some(Rgba([rgb.x as u8, rgb.y as u8, rgb.z as u8, 255]))
 	}
-	fn sphere(&self, tint: Vec4) -> RgbaImage {
-		let mut result = RgbaImage::new(SIZE, SIZE);
+	fn sphere(&self, tint: Vec4, size: u32, rotation: Mat4) -> RgbaImage {
+		let mut result = RgbaImage::new(size, size);
 		for (x, y, pixel) in result.enumerate_pixels_mut() {
-			let p = (Vec2::new(x as f32, y as f32) + 0.5 - Vec2::splat(SIZE as f32 * 0.5))
-				/ (SIZE as f32 * 0.42);
+			let p = (Vec2::new(x as f32, y as f32) + 0.5 - Vec2::splat(size as f32 * 0.5))
+				/ (size as f32 * 0.42);
 			if p.length_squared() > 1. {
 				continue;
 			}
 			let n = p.extend((1. - p.length_squared()).sqrt());
+			let local = rotation
+				.transpose()
+				.transform_vector3(Vec3::new(n.x, -n.y, n.z));
 			let uv = Vec2::new(
-				0.5 + n.x.atan2(n.z) / std::f32::consts::TAU,
-				0.5 + n.y.asin() / std::f32::consts::PI,
+				0.5 + local.x.atan2(local.z) / std::f32::consts::TAU,
+				0.5 - local.y.clamp(-1., 1.).asin() / std::f32::consts::PI,
 			);
 			if let Some(c) = self.sample(uv, tint, light(n)) {
 				*pixel = c
@@ -67,6 +72,24 @@ fn light(normal: Vec3) -> f32 {
 }
 
 impl Studio {
+	/// Only the selected-asset preview requests an orbit. Grid tiles keep their smaller budget.
+	pub(super) fn new(orbit: Option<[i16; 2]>) -> Self {
+		let size = if orbit.is_some() {
+			DETAIL_SIZE
+		} else {
+			THUMBNAIL_SIZE
+		};
+		let [yaw, pitch] = orbit
+			.unwrap_or_default()
+			.map(|degrees| f32::from(degrees).to_radians());
+		Self {
+			size,
+			rotation: Mat4::from_rotation_x(pitch) * Mat4::from_rotation_y(yaw),
+			triangles: Vec::new(),
+			materials: Vec::new(),
+		}
+	}
+
 	pub(super) fn full(&self) -> bool {
 		self.materials.len() >= MAX_MATERIALS || self.triangles.len() >= MAX_TRIANGLES
 	}
@@ -82,7 +105,8 @@ impl Studio {
 			let image = part.material.base_color_image.as_ref().and_then(|src| {
 				let img: ImageBuffer<Rgba<u8>, _> =
 					ImageBuffer::from_raw(src.width(), src.height(), src.pixels())?;
-				let ratio = (256. / src.width().max(src.height()) as f32).min(1.);
+				let ratio =
+					(self.size.max(256) as f32 / src.width().max(src.height()) as f32).min(1.);
 				Some(imageops::thumbnail(
 					&img,
 					(src.width() as f32 * ratio).max(1.) as u32,
@@ -100,7 +124,8 @@ impl Studio {
 				.div_ceil(MAX_TRIANGLES - self.triangles.len())
 				.max(1);
 			for &(world, tint) in instances {
-				let matrix = Mat4::from_scale(Vec3::new(1., -1., 1.)) * view * world;
+				let matrix =
+					Mat4::from_scale(Vec3::new(1., -1., 1.)) * self.rotation * view * world;
 				for tri in part.mesh.indices().chunks_exact(3).step_by(step) {
 					if self.triangles.len() >= MAX_TRIANGLES {
 						return;
@@ -121,9 +146,10 @@ impl Studio {
 		}
 	}
 	pub(super) fn finish(self, material: bool) -> Option<RgbaImage> {
+		let size = self.size;
 		let first = self.triangles.first()?;
 		if material {
-			return Some(self.materials[first.material].sphere(first.tint));
+			return Some(self.materials[first.material].sphere(first.tint, size, self.rotation));
 		}
 		let mut min = Vec2::splat(f32::INFINITY);
 		let mut max = -min;
@@ -131,13 +157,13 @@ impl Studio {
 			min = min.min(p.truncate());
 			max = max.max(p.truncate());
 		}
-		let scale = 0.88 * SIZE as f32 / (max - min).max_element().max(f32::EPSILON);
-		let mut image = RgbaImage::new(SIZE, SIZE);
-		let mut depth = vec![f32::NEG_INFINITY; (SIZE * SIZE) as usize];
-		let mut budget = MAX_PIXELS;
+		let scale = 0.88 * size as f32 / (max - min).max_element().max(f32::EPSILON);
+		let mut image = RgbaImage::new(size, size);
+		let mut depth = vec![f32::NEG_INFINITY; (size * size) as usize];
+		let mut budget = MAX_PIXELS * if size == DETAIL_SIZE { 6 } else { 1 };
 		for t in self.triangles {
 			let [a, b, c] = t.points.map(|p| {
-				((p.truncate() - (min + max) * 0.5) * scale + Vec2::splat(SIZE as f32 * 0.5))
+				((p.truncate() - (min + max) * 0.5) * scale + Vec2::splat(size as f32 * 0.5))
 					.extend(p.z * scale)
 			});
 			let mut normal = (b - a).cross(c - a).normalize_or_zero();
@@ -146,7 +172,7 @@ impl Studio {
 			}
 			let brightness = light(normal);
 			let lo = a.min(b).min(c).floor().max(Vec3::ZERO);
-			let hi = a.max(b).max(c).ceil().min(Vec3::splat(SIZE as f32));
+			let hi = a.max(b).max(c).ceil().min(Vec3::splat(size as f32));
 			let u = (b - a).truncate();
 			let v = (c - a).truncate();
 			let det = u.perp_dot(v);
@@ -168,7 +194,7 @@ impl Studio {
 						continue;
 					}
 					let z = a.z * i + b.z * j + c.z * k;
-					let old = &mut depth[(y * SIZE + x) as usize];
+					let old = &mut depth[(y * size + x) as usize];
 					if z <= *old {
 						continue;
 					}

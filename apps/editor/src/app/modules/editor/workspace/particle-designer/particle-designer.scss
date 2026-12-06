@@ -59,3 +59,16 @@ small {
 .close-review {
   margin-block-start: .6rem;
 }
+
+.lifetime-curve {
+  padding: var(--space-2);
+}
+
+.lifetime-key {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
+  padding: var(--space-2);
+}
+
+.lifetime-key label {
+  grid-template-columns: minmax(0, 1fr);
+}

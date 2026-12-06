@@ -22,6 +22,9 @@ impl EditorSession {
 	) -> Result<(), String> {
 		self.require_edit()?;
 		self.require_no_transaction()?;
+		if self.playtest_is_armed() {
+			return Err("Playtest recording starts from the authored entry. Clear the recording to Play From Here.".into());
+		}
 		self.ensure_revision_capacity()?;
 		let point = Vec3::from_array(position);
 		if !point.is_finite() || heading_radians.is_some_and(|heading| !heading.is_finite()) {
@@ -68,7 +71,9 @@ impl EditorSession {
 			collision_document = crate::linked_prefab::resolve_scene(&collision_document);
 		}
 		collision_document.project_runtime_activation();
-		let collision_world = RuntimeWorld::new(Arc::new(collision_document))?;
+		let terrain = self.prepare_terrain_colliders(&world, &document)?;
+		let collision_world =
+			RuntimeWorld::with_prepared_terrain(Arc::new(collision_document), terrain)?;
 		let matrix = InteractionMatrix::compile(self.project.physics_layers.as_ref())?;
 		let collisions = CollisionWorld::with_matrix(&collision_world, matrix)?;
 		let top = point + Vec3::Y * (half_extents[1] - offset[1] + PROBE_ABOVE_GROUND_METRES);

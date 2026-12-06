@@ -1,5 +1,6 @@
 import {EditorComponentService} from '../../../../shared/services/editor-component.service';
 import {SceneIsolationStatus} from '../scene-entities-panel/scene-isolation-status';
+import {ViewBookmarkControls} from './view-bookmarks';
 import {ToolPalette} from './tool-palette';
 import {ViewportPalettes} from './viewport-palettes';
 import {groups} from './palette-layout';
@@ -31,7 +32,7 @@ const TOOL_ICONS = {
 
 @Component({
     selector: 'editor-viewport-toolbar',
-    imports: [EditorIcon, EditorTooltip, ViewAxes, ToolPalette, SceneIsolationStatus],
+    imports: [ViewBookmarkControls, EditorIcon, EditorTooltip, ViewAxes, ToolPalette, SceneIsolationStatus],
     providers: [EditorComponentService, ViewportPalettes],
     templateUrl: './viewport-toolbar.html',
     styleUrl: './viewport-toolbar.scss',
@@ -57,6 +58,11 @@ export class ViewportToolbar {
                 return 'Lit';
             case 'unlit':
                 return 'Unlit';
+            case 'normals': return 'Normals';
+            case 'slope': return 'Slope ' + (this.settings().slope_limit_degrees ?? 45) + '°';
+            case 'lighting': return 'Lighting';
+            case 'complexity': return 'Triangles';
+            case 'overdraw': return 'Overdraw';
             case 'wireframe':
                 return 'Wireframe';
         }
@@ -120,10 +126,19 @@ export class ViewportToolbar {
         });
     }
 
+    protected setSlope(input: HTMLInputElement): void {
+        const degrees = input.valueAsNumber;
+        input.value = String(this.settings().slope_limit_degrees ?? 45);
+        if (this.displayAvailable() && Number.isInteger(degrees) && degrees >= 0 && degrees <= 89) {
+            this.dispatch({type: 'set_slope_limit', degrees});
+        }
+    }
+
     protected setShading(select: HTMLSelectElement): void {
         const shading = select.value;
         select.value = this.settings().shading;
-        if (this.displayAvailable() && (shading === 'lit' || shading === 'unlit' || shading === 'wireframe')) {
+        if (this.displayAvailable() && (shading === 'lit' || shading === 'unlit' || shading === 'wireframe' ||
+            shading === 'normals' || shading === 'slope' || shading === 'lighting' || shading === 'complexity' || shading === 'overdraw')) {
             this.dispatch({type: 'set_shading', shading});
         }
     }

@@ -1,9 +1,13 @@
 //! Optional instrumentation shared by renderer owners and raw-device helpers.
 use ash::{Device, vk};
-use engine_logger::metrics::{MetricsSnapshot, ResourceGuard, ResourceMetrics, ResourceRecord};
+use engine_logger::metrics::{
+	GpuFrameTiming, MetricsSnapshot, PresentationDetail, ResourceGuard, ResourceMetrics,
+	ResourceRecord,
+};
 use std::{
 	collections::HashMap,
 	sync::{Mutex, OnceLock},
+	time::Instant,
 };
 
 static TRACKERS: OnceLock<Mutex<HashMap<u64, ResourceMetrics>>> = OnceLock::new();
@@ -155,14 +159,40 @@ pub(crate) fn allocation<H: vk::Handle>(
 		released_ms: None,
 	})
 }
-pub(crate) fn frame(device: &Device, metrics: super::vulkan::DrawMetrics) {
-	if let Some(tracker) = tracker(device) {
+pub(crate) fn frame(device: &Device, metrics: super::vulkan::DrawMetrics) -> Option<u64> {
+	tracker(device).map(|tracker| {
 		tracker.frame(
 			metrics.draw_calls,
 			metrics.instances,
 			metrics.triangles,
 			metrics.gpu_time_ms,
-		);
+		)
+	})
+}
+
+pub(crate) fn presentation_start() -> Option<Instant> {
+	crate::frame_profile::frame_profile_enabled().then(Instant::now)
+}
+
+pub(crate) fn presented(
+	device: &Device,
+	started: Instant,
+	submission: Option<u64>,
+	gpu: Option<GpuFrameTiming>,
+) {
+	let completed = Instant::now();
+	if let Some(tracker) = tracker(device) {
+		let detail = submission
+			.zip(crate::frame_profile::snapshot(completed))
+			.map(
+				|(submission, (cpu, previous_frame_fences))| PresentationDetail {
+					submission,
+					cpu,
+					gpu,
+					previous_frame_fences,
+				},
+			);
+		tracker.presentation_with_detail(started, completed, detail);
 	}
 }
 

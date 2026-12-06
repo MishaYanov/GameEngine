@@ -298,6 +298,7 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 	let input_root = asset_root.clone();
 	let controls_root = asset_root.clone();
 	let animator_root = asset_root.clone();
+	let terrain_root = asset_root.clone();
 	let mut engine = EngineBuilder::new(parsed.data, project)
 		.with_scenes(documents)
 		.module_resolver(crate::project_gameplay::project_resolver(
@@ -306,6 +307,9 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 		))
 		.animation_resolver(Arc::new(move |scene| {
 			bridge::animation_asset::prepare_scene(&animation_root, scene)
+		}))
+		.terrain_collider_resolver(Arc::new(move |_, scene| {
+			bridge::terrain_asset::prepare_colliders(&terrain_root, scene)
 		}))
 		.input_actions_resolver(Arc::new(move |scene| {
 			bridge::input_actions::load_scene(&input_root, scene)

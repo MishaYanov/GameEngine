@@ -281,6 +281,7 @@ fn linked_light_values_round_trip_as_instance_overrides() {
 				color: [1.; 3],
 				intensity: 1.0,
 				range: 5.0,
+				spot: None,
 			},
 		},
 	};

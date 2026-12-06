@@ -1,0 +1,29 @@
+@let material = fields();
+<label class="check"><input type="checkbox" [formField]="material.enabled"/>PBR material</label>
+@if (material.enabled().value()) {
+    <div class="factors">
+        <label>Metallic <input inputmode="decimal" placeholder="Inherit from model" [formField]="material.metallic"/></label>
+        <label>Roughness <input inputmode="decimal" placeholder="Inherit from model" [formField]="material.roughness"/></label>
+    </div>
+    @let layer = material.weathering;
+    <label class="check"><input type="checkbox" [formField]="layer.enabled"/>Weathering layer</label>
+    @if (layer.enabled().value()) {
+        <editor-search-picker label="Weathering mask" placeholder="Find a project PNG Texture…"
+                              [options]="masks()" [value]="layer.mask().value() || null" [resultLimit]="80"
+                              [disabled]="disabled()" [clearable]="true" (picked)="chooseMask($event)"/>
+        <p>The mask’s red channel controls where weathering appears. Use a PNG up to 1024 × 1024 pixels and 4 MiB.</p>
+        <label>Mask strength <input inputmode="decimal" [formField]="layer.strength"/></label>
+        <div class="factors">
+            <label>Weathering metallic <input inputmode="decimal" [formField]="layer.metallic"/></label>
+            <label>Weathering roughness <input inputmode="decimal" [formField]="layer.roughness"/></label>
+        </div>
+        <fieldset>
+            <legend>Weathering color (linear RGB)</legend>
+            <div class="channels">
+                @for (channel of channels; track channel) {
+                    <label>{{ channel }} <input inputmode="decimal" [formField]="layer[channel]" [attr.aria-label]="'Weathering ' + channel"/></label>
+                }
+            </div>
+        </fieldset>
+    }
+}

@@ -24,6 +24,10 @@ impl ModelPushConstants {
 	pub(crate) const NORMAL_MAP: u32 = 1024;
 	pub(crate) const WET_SURFACE: u32 = 4096;
 	pub(crate) const WET_VERTEX_COVERAGE: u32 = 8192;
+	pub(crate) const LOCAL_SHADOW: u32 = 1 << 14;
+	pub(crate) const LOCAL_SHADOW_LAYER_SHIFT: u32 = 15;
+	pub(crate) const ATMOSPHERE_TRANSLUCENT: u32 = 1 << 18;
+	pub(crate) const PARTICLE_OPACITY: u32 = 1 << 30;
 
 	pub const SIZE: u32 = size_of::<Self>() as u32;
 

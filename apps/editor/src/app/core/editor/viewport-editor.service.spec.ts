@@ -128,6 +128,32 @@ describe('ViewportEditorService', () => {
         expect(service.error()).toBeNull();
     });
 
+    it('compares acoustics only for the current Game run', async () => {
+        await service.start();
+        snapshot.set({revision: 2, mode: 'play', play_session_id: 'play-1'});
+        const first = gameStatus('play-1', 'run-1');
+        const action = {type: 'set_acoustics_bypass', enabled: true, run_id: first.run_id} as const;
+        emit('editor://viewport-editor-state', {...state(2), game_status: first});
+        await expect(service.action(action)).rejects.toThrow('active Game view changed');
+        expect(actions()).toHaveLength(0);
+        service.clearError();
+        const gameView = {...DEFAULT_VIEWPORT_SETTINGS, view: 'game'} as const;
+        emit('editor://viewport-editor-state', {...state(3), settings: gameView, game_status: first});
+        const held = deferred<ViewportEditorState>();
+        vi.mocked(invoke).mockImplementationOnce(() => held.promise);
+        const compare = service.action(action);
+        await vi.waitFor(() => expect(actions()).toEqual([action]));
+        const second = gameStatus('play-1', 'run-2');
+        emit('editor://viewport-editor-state', {...state(5), settings: gameView, game_status: second});
+        held.resolve({...state(4), settings: {...gameView, acoustics_bypass: true}, game_status: first});
+        await compare;
+        expect(service.settings().acoustics_bypass).toBeUndefined();
+        expect(service.gameStatus()).toEqual(second);
+        await expect(service.action(action)).rejects.toThrow('active Game view changed');
+        expect(actions()).toEqual([action]);
+        expect(service.error()).toBeNull();
+    });
+
     it('coalesces a document-event burst into one authoritative refresh', async () => {
         await service.start();
         for (let revision = 2; revision <= 10; revision++) emit('editor://viewport-document-changed', {workspace_generation: 1, revision});

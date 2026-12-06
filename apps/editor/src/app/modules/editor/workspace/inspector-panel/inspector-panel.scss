@@ -30,7 +30,11 @@
 
 .object-identity { display: contents; }
 
-.transform { gap: var(--space-1); }
+.transform {
+  gap: var(--layout-subject-gap);
+  padding-block-end: var(--space-2);
+  border-bottom: 1px solid var(--color-pane-edge);
+}
 
 .selection-heading {
   position: sticky;
@@ -40,7 +44,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1);
-  padding-block: var(--space-1);
+  padding-block: var(--layout-subject-gap);
   border-bottom: var(--border-width) solid var(--color-pane-edge);
   background: var(--color-pane);
 }
@@ -61,6 +65,8 @@
 h3 {
   margin: 0;
   font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--font-line-height-normal);
   overflow-wrap: anywhere;
 }
 

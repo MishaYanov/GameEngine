@@ -3,6 +3,25 @@ use super::*;
 impl EntityData {
 	pub fn component_retained_bytes(&self) -> usize {
 		let mut bytes = self.component_ids.len().saturating_mul(128);
+		if let Some(crate::collider::ColliderData::Compound(compound)) = &self.collider {
+			bytes = bytes.saturating_add(std::mem::size_of_val(compound.as_ref())).saturating_add(
+				compound.parts.capacity().saturating_mul(std::mem::size_of::<crate::collider::ColliderPart>()),
+			);
+		}
+		match &self.collider {
+			Some(crate::collider::ColliderData::ConvexHull(data)) => {
+				bytes = bytes.saturating_add(std::mem::size_of_val(data.as_ref()) + std::mem::size_of_val(data.vertices.as_ref()));
+			}
+			Some(crate::collider::ColliderData::StaticTriMesh(data)) => {
+				bytes = bytes.saturating_add(std::mem::size_of_val(data.as_ref())
+					+ std::mem::size_of_val(data.vertices.as_ref()) + std::mem::size_of_val(data.indices.as_ref()));
+			}
+			_ => {}
+		}
+		if let Some(provenance) = &self.biome_provenance {
+			bytes = bytes.saturating_add(std::mem::size_of_val(provenance.as_ref()))
+				.saturating_add(provenance.rule_id.as_str().len());
+		}
 		if let Some(mesh_id) = &self.mesh_id {
 			bytes = bytes.saturating_add(mesh_id.as_str().len());
 		}
@@ -15,9 +34,24 @@ impl EntityData {
 		}
 		if let Some(emitter) = &self.particle_emitter {
 			bytes = bytes.saturating_add(emitter.id.as_str().len());
+			if let Some(curve) = &emitter.settings.lifetime_curve {
+				bytes = bytes.saturating_add(std::mem::size_of_val(curve.keys()));
+			}
 			if let Some(sprite) = &emitter.settings.sprite_asset_id {
 				bytes = bytes.saturating_add(sprite.as_str().len());
 			}
+		}
+		if let Some(tile) = &self.terrain_tile {
+			bytes = bytes
+				.saturating_add(std::mem::size_of_val(tile.as_ref()))
+				.saturating_add(tile.id.as_str().len())
+				.saturating_add(tile.settings.asset_id.as_str().len());
+		}
+		if let Some(surface) = &self.water_surface {
+			bytes = bytes
+				.saturating_add(std::mem::size_of_val(surface.as_ref()))
+				.saturating_add(surface.id.as_str().len())
+				.saturating_add(surface.settings.asset_id.as_str().len());
 		}
 		if let Some(light) = &self.light {
 			bytes = bytes
@@ -265,6 +299,26 @@ impl EntityData {
 				},
 			});
 		}
+		if let Some(tile) = &self.terrain_tile {
+			records.push(ComponentRecord {
+				id: tile.id.clone(),
+				schema_version: 1,
+				enabled: tile.enabled,
+				data: ComponentData::TerrainTile {
+					settings: tile.settings.clone(),
+				},
+			});
+		}
+		if let Some(surface) = &self.water_surface {
+			records.push(ComponentRecord {
+				id: surface.id.clone(),
+				schema_version: 1,
+				enabled: surface.enabled,
+				data: ComponentData::WaterSurface {
+					settings: surface.settings.clone(),
+				},
+			});
+		}
 		records.extend(
 			self.native_behaviors
 				.iter()
@@ -288,11 +342,54 @@ impl EntityData {
 		records
 	}
 	pub fn validate_components(&self) -> Result<(), String> {
+		if self.material.as_ref().is_some_and(|material| material.pbr.is_some())
+			&& (!self.has_mesh_component() || self.animation.is_some() || self.animator.is_some())
+		{
+			return Err("Physically based material overrides require a static mesh renderer".into());
+		}
 		if self.native_behaviors.len() > MAX_NATIVE_BEHAVIORS_PER_OBJECT
 			|| self.scripts.len() > MAX_SCRIPTS_PER_OBJECT
-			|| self.component_records().len() > MAX_COMPONENTS_PER_OBJECT
 		{
 			return Err("Object component count exceeds its limit".into());
+		}
+		let records = self.component_records();
+		if records.len() > MAX_COMPONENTS_PER_OBJECT {
+			return Err("Object component count exceeds its limit".into());
+		}
+		if let Some(provenance) = &self.biome_provenance
+			&& (provenance.candidate as usize >= crate::biome::MAX_CANDIDATES_PER_REGION
+				|| self.foliage_instance.is_none()
+				|| self.parent.is_some()
+				|| self.linked_prefab.is_some()
+				|| !self.has_mesh_component()
+				|| self.asset_id.is_none()
+				|| self.mesh_id.is_none())
+		{
+			return Err("Generated biome foliage requires a distinct candidate and a scene-root catalog mesh".into());
+		}
+		let standalone = if self.water_surface.is_some() {
+			Some("Water Surface")
+		} else if self.terrain_tile.is_some() {
+			Some("Terrain Tile")
+		} else {
+			None
+		};
+		if let Some(component) = standalone
+			&& (records.len() != 1
+				|| self.parent.is_some()
+				|| self.linked_prefab.is_some()
+				|| self.foliage_instance.is_some()
+				|| self.renderable
+				|| self.asset_id.is_some()
+				|| self.mesh_index.is_some()
+				|| self.mesh_id.is_some()
+				|| self.material.is_some()
+				|| self.transform.rotation != [0.0; 3]
+				|| self.transform.scale != [1.0; 3])
+		{
+			return Err(format!(
+				"{component} must stand alone on a scene root with identity rotation and unit scale"
+			));
 		}
 		for (type_id, id) in &self.component_ids {
 			if (type_id != MESH_TYPE && type_id != COLLIDER_TYPE)
@@ -307,7 +404,7 @@ impl EntityData {
 			ComponentId::new(id.as_str())?;
 		}
 		let mut ids = HashSet::new();
-		for component in self.component_records() {
+		for component in records {
 			component.validate()?;
 			if !ids.insert(component.id) {
 				return Err("Component IDs must be unique within an object".into());
@@ -438,6 +535,20 @@ impl EntityData {
 				self.component_ids
 					.insert(COLLIDER_TYPE.into(), component.id);
 			}
+			ComponentData::TerrainTile { settings } => {
+				self.terrain_tile = Some(Box::new(TerrainTileComponent {
+					id: component.id,
+					enabled: component.enabled,
+					settings,
+				}));
+			}
+			ComponentData::WaterSurface { settings } => {
+				self.water_surface = Some(Box::new(WaterSurfaceComponent {
+					id: component.id,
+					enabled: component.enabled,
+					settings,
+				}));
+			}
 			ComponentData::Script { settings } => {
 				let attachment = ScriptComponent {
 					id: component.id,
@@ -486,6 +597,8 @@ impl EntityData {
 			ComponentData::Animation { .. } => self.animation = None,
 			ComponentData::Animator { .. } => self.animator = None,
 			ComponentData::Interactable { .. } => self.interactable = None,
+			ComponentData::TerrainTile { .. } => self.terrain_tile = None,
+			ComponentData::WaterSurface { .. } => self.water_surface = None,
 			ComponentData::MeshRenderer { .. } => {
 				self.model_path = NO_MESH_PATH.into();
 				self.asset_id = None;

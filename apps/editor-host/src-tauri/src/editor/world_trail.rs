@@ -6,9 +6,43 @@ use runtime::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs::File, io::Read};
+use std::{fs::File, io::Read, path::Path};
 
 const MAX_TRAILS_PER_WORLD: usize = 128;
+
+pub(crate) fn read_world_trails(
+	root: &Path,
+	world: &SceneId,
+	document: &runtime::SceneData,
+) -> Result<Vec<(runtime::EntityKey, TrailDraft)>, String> {
+	let mut trails = Vec::new();
+	for entity in document
+		.entities
+		.iter()
+		.filter(|entity| is_trail_path(&entity.model_path))
+	{
+		if trails.len() == MAX_TRAILS_PER_WORLD {
+			return Err("This world has too many authored trail objects".into());
+		}
+		let path = resolve_existing(root, &entity.model_path)?;
+		let mut contents = Vec::new();
+		File::open(path)
+			.map_err(|error| error.to_string())?
+			.take((MAX_TRAIL_BYTES + 1) as u64)
+			.read_to_end(&mut contents)
+			.map_err(|error| error.to_string())?;
+		let recipe = read_trail_recipe(&contents)?;
+		// An object copied to a different world becomes local to that world.
+		let recipe = TrailDraft {
+			world_id: world.clone(),
+			object_key: Some(entity.key.clone()),
+			name: entity.name.clone(),
+			..recipe
+		};
+		trails.push((entity.key.clone(), recipe));
+	}
+	Ok(trails)
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct TrailRequest {
@@ -54,33 +88,7 @@ impl EditorWorkspace {
 		world: &SceneId,
 	) -> Result<Vec<(runtime::EntityKey, TrailDraft)>, String> {
 		let document = self.backend.session().scene_document(world)?;
-		let mut trails = Vec::new();
-		for entity in document
-			.entities
-			.iter()
-			.filter(|entity| is_trail_path(&entity.model_path))
-		{
-			if trails.len() == MAX_TRAILS_PER_WORLD {
-				return Err("This world has too many authored trail objects".into());
-			}
-			let path = resolve_existing(&self.asset_root, &entity.model_path)?;
-			let mut contents = Vec::new();
-			File::open(path)
-				.map_err(|error| error.to_string())?
-				.take((MAX_TRAIL_BYTES + 1) as u64)
-				.read_to_end(&mut contents)
-				.map_err(|error| error.to_string())?;
-			let recipe = read_trail_recipe(&contents)?;
-			// An object copied to a different world becomes local to that world.
-			let recipe = TrailDraft {
-				world_id: world.clone(),
-				object_key: Some(entity.key.clone()),
-				name: entity.name.clone(),
-				..recipe
-			};
-			trails.push((entity.key.clone(), recipe));
-		}
-		Ok(trails)
+		read_world_trails(&self.asset_root, world, &document)
 	}
 
 	pub(crate) fn preview_world_trail(

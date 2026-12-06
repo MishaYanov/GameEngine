@@ -15,9 +15,11 @@ mod clips;
 mod decode;
 mod identity;
 mod mesh;
+mod retarget;
 mod rig;
 
 pub use decode::decode;
+pub use retarget::retarget_glb;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct AnimationClipMetadata {

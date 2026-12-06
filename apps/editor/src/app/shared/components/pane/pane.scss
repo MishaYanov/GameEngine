@@ -40,7 +40,11 @@
 }
 
 .pane-title > editor-icon {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
+}
+
+:host(:focus-within) .pane-title > editor-icon {
+  color: var(--color-selection-edge);
 }
 
 .drawer-toggle {
@@ -70,7 +74,8 @@
 h2 {
   margin: 0;
   font-size: var(--font-size-sm);
-  letter-spacing: .015em;
+  line-height: var(--font-line-height-normal);
+  letter-spacing: .025em;
   font-weight: var(--font-weight-semibold);
   overflow: hidden;
   text-overflow: ellipsis;

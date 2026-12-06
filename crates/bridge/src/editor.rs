@@ -112,6 +112,18 @@ pub struct ViewportStatusDto {
 	pub width: u32,
 	pub height: u32,
 	pub draw_calls: usize,
+	#[serde(default)]
+	pub water_draw_calls: usize,
+	#[serde(default)]
+	pub atmosphere_dispatches: u64,
+	#[serde(default)]
+	pub atmosphere_resolution: [u32; 2],
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub atmosphere_diagnostic: Option<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub render_visibility: Option<engine_core::visibility::SceneRenderStats>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub visibility_diagnostic: Option<String>,
 	pub instances: usize,
 	pub triangles: usize,
 	pub gpu_time_ms: Option<f64>,
@@ -153,6 +165,8 @@ pub struct ViewportContextMenuDto {
 	pub position: Option<[f32; 3]>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub play_position: Option<[f32; 3]>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub measurement_position: Option<[f32; 3]>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

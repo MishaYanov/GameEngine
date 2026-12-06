@@ -1,5 +1,6 @@
 use crate::{
 	EntityKey,
+	npc_navigation::SceneNavigation,
 	project::ProjectData,
 	scene_catalog::SceneId,
 	scene_data::{
@@ -37,9 +38,10 @@ pub(super) struct Patch {
 	)>,
 	organization: Option<(SceneOrganization, SceneOrganization)>,
 	environment: Option<(SceneEnvironment, SceneEnvironment)>,
+	navigation: Option<(Option<SceneNavigation>, Option<SceneNavigation>)>,
 	selection: (Vec<EntityKey>, Vec<EntityKey>),
 	bytes: usize,
-	_label: String,
+	label: String,
 }
 impl Patch {
 	pub fn in_scene(mut self, id: SceneId) -> Self {
@@ -120,6 +122,16 @@ impl Patch {
 			.then(|| (before.organization.clone(), after.organization.clone()));
 		let environment = (before.environment != after.environment)
 			.then(|| (before.environment.clone(), after.environment.clone()));
+		let navigation = (before.navigation != after.navigation)
+			.then(|| (before.navigation.clone(), after.navigation.clone()));
+		let label = match changes.as_slice() {
+			[] => label,
+			[change] => match change.after.as_ref().or(change.before.as_ref()) {
+				Some((_, entity)) => format!("{label} · {}", entity.name),
+				None => label,
+			},
+			many => format!("{label} · {} objects", many.len()),
+		};
 		// Count owned Rust storage, including the two selection snapshots and
 		// heap strings. JSON length alone undercounts these allocations.
 		let mut bytes = size_of::<Self>()
@@ -199,6 +211,11 @@ impl Patch {
 				.saturating_add(a.retained_bytes())
 				.saturating_add(b.retained_bytes());
 		}
+		if let Some((a, b)) = &navigation {
+			for navigation in a.iter().chain(b) {
+				bytes = bytes.saturating_add(navigation.retained_bytes());
+			}
+		}
 		let project = (project_before != project_after)
 			.then(|| (project_before.clone(), project_after.clone()));
 		if let Some((a, b)) = &project {
@@ -244,9 +261,10 @@ impl Patch {
 			bindings,
 			organization,
 			environment,
+			navigation,
 			selection: (selection_before.to_vec(), selection_after.to_vec()),
 			bytes,
-			_label: label,
+			label,
 		})
 	}
 	fn empty(&self) -> bool {
@@ -259,6 +277,7 @@ impl Patch {
 			&& self.bindings.is_none()
 			&& self.organization.is_none()
 			&& self.environment.is_none()
+			&& self.navigation.is_none()
 	}
 	fn apply(
 		&self,
@@ -326,6 +345,7 @@ impl Patch {
 			schema_version: current.schema_version,
 			organization: current.organization.clone(),
 			environment: current.environment.clone(),
+			navigation: current.navigation.clone(),
 			bindings: current.bindings.clone(),
 			entities,
 			camera: current.camera.clone(),
@@ -367,6 +387,12 @@ impl Patch {
 				return Err("History source Scene Environment no longer matches".into());
 			}
 			next.environment = if forward { b } else { a }.clone();
+		}
+		if let Some((a, b)) = &self.navigation {
+			if &current.navigation != if forward { a } else { b } {
+				return Err("History source Scene Navigation no longer matches".into());
+			}
+			next.navigation = if forward { b } else { a }.clone();
 		}
 		next.validate()?;
 		let selection = if forward {
@@ -517,6 +543,15 @@ impl History {
 			.any(|patch| !patch.related.is_empty())
 	}
 
+	pub fn entries(&self) -> (usize, Vec<(&str, &str)>) {
+		let entries = self
+			.undo
+			.iter()
+			.chain(self.redo.iter().rev())
+			.map(|patch| (patch.scene_id.as_str(), patch.label.as_str()))
+			.collect();
+		(self.undo.len(), entries)
+	}
 	pub fn can_undo(&self) -> bool {
 		!self.undo.is_empty()
 	}
@@ -524,12 +559,21 @@ impl History {
 		!self.redo.is_empty()
 	}
 	pub fn record(&mut self, patch: Patch) -> Result<(), String> {
+		self.record_after(patch, || Ok(()))
+	}
+
+	pub(super) fn record_after(
+		&mut self,
+		patch: Patch,
+		publish: impl FnOnce() -> Result<(), String>,
+	) -> Result<(), String> {
 		if patch.empty() {
 			return Ok(());
 		}
 		if patch.bytes > HISTORY_PAYLOAD_BUDGET {
 			return Err("Edit exceeds the 16 MiB undo budget; split the operation".into());
 		}
+		publish()?;
 		for discarded in self.redo.drain(..) {
 			self.bytes -= discarded.bytes;
 		}

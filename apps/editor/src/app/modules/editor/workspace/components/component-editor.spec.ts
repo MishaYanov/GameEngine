@@ -8,6 +8,7 @@ import {
     validComponentRecord,
 } from '../../../../core/editor/editor-components';
 import {DEFAULT_PARTICLE_EMITTER} from '../../../../core/editor/particle-emitter.models';
+import type {MaterialOverride, ProjectAssetFile} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 
 const interactable: ComponentTypeDescriptor = {
@@ -18,6 +19,30 @@ const nativeBehavior: ComponentTypeDescriptor = {
     type_id: 'engine.native_behavior', kind: 'native_behavior', label: 'Native Behavior',
     description: 'Built-in behavior.', max_per_object: 8,
 };
+
+it('shows an existing Terrain Tile without generic component controls', async () => {
+    const fixture = TestBed.createComponent(ComponentEditor);
+    const host: HTMLElement = fixture.nativeElement;
+    const intents: ComponentEditIntent[] = [];
+    const tile: ComponentRecord = {id: 'hill', schema_version: 1, enabled: true, data: {kind: 'terrain_tile', settings: {
+        asset_id: '11111111-1111-4111-8111-111111111111', max_walkable_slope_degrees: 38,
+    }}};
+    fixture.componentInstance.actionRequested.subscribe(intent => intents.push(intent));
+    fixture.componentRef.setInput('components', [tile]);
+    fixture.componentRef.setInput('types', [interactable]);
+    fixture.componentRef.setInput('editable', true);
+    await fixture.whenStable();
+
+    const article = host.querySelector<HTMLElement>('article[aria-label="Terrain Tile"]');
+    expect(article?.textContent).toContain('Maximum walkable slope 38°');
+    expect(article?.textContent).toContain('Terrain settings are read-only');
+    expect(article?.querySelector('button[role="switch"], .component-actions, details')).toBeNull();
+    expect(host.querySelector('.component-add')).toBeNull();
+    fixture.componentInstance.revealReference(tile.id, 'Terrain');
+    await fixture.whenStable();
+    expect(host.querySelector('.component-form')).toBeNull();
+    expect(intents).toEqual([]);
+});
 
 it('filters closed property names, folds components and orders favorite types first', async () => {
     const fixture = TestBed.createComponent(ComponentEditor);
@@ -41,6 +66,140 @@ it('filters closed property names, folds components and orders favorite types fi
     fixture.componentInstance.expand('mesh');
     await fixture.whenStable();
     expect(host.querySelector<HTMLElement>('.component-body')?.hidden).toBe(false);
+});
+
+it('authors the range and ordered half-angles of a typed Spot Light', async () => {
+    TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {
+        capabilities: () => ({commands: [{name: 'set_scene_lighting'}]}),
+    }}]});
+    const fixture = TestBed.createComponent(ComponentEditor);
+    const root: HTMLElement = fixture.nativeElement;
+    const light: ComponentRecord = {id: 'lamp', schema_version: 1, enabled: true, data: {kind: 'light', settings: {
+        kind: 'point', color: [1, 1, 1], intensity: 1, range: 12,
+    }}};
+    const intents: ComponentEditIntent[] = [];
+    fixture.componentInstance.actionRequested.subscribe(intent => intents.push(intent));
+    fixture.componentRef.setInput('components', [light]);
+    fixture.componentRef.setInput('editable', true);
+    fixture.componentRef.setInput('ownerKey', 'lamp');
+    await fixture.whenStable();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit Light"]')!.click();
+    await fixture.whenStable();
+    const kind = root.querySelector<HTMLSelectElement>('fieldset.component-form select')!;
+    kind.value = 'spot';
+    kind.dispatchEvent(new Event('input', {bubbles: true}));
+    kind.dispatchEvent(new Event('change', {bubbles: true}));
+    await fixture.whenStable();
+    const set = async (label: string, text: string) => {
+        const field = [...root.querySelectorAll('label')].find(labelElement => labelElement.textContent.trim() === label)!
+            .querySelector('input')!;
+        field.value = text;
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+        await fixture.whenStable();
+    };
+    const apply = [...root.querySelectorAll('button')].find(button => button.textContent.trim() === 'Apply Component')!;
+    await set('Outer half-angle (degrees)', '89.999999');
+    expect(apply.disabled).toBe(true);
+    await set('Outer half-angle (degrees)', '15');
+    expect(apply.disabled).toBe(true);
+    await set('Inner half-angle (degrees)', '0');
+    await set('Range (metres)', '0');
+    expect(apply.disabled).toBe(true);
+    await set('Range (metres)', '12');
+    apply.click();
+    expect(intents).toEqual([{kind: 'replace', expected: JSON.stringify(light), component: {
+        ...light, data: {kind: 'light', settings: {kind: 'spot', color: [1, 1, 1], intensity: 1, range: 12,
+            spot: {inner_degrees: 0, outer_degrees: 15}}},
+    }}]);
+});
+
+describe('PBR material Inspector', () => {
+    const maskId = '11111111-1111-4111-8111-111111111111';
+    const files: readonly ProjectAssetFile[] = [
+        {name: 'Weather gradient', path: 'textures/weather.PNG', kind: 'texture', asset_id: maskId},
+        {name: 'Other Texture', path: 'textures/color.jpg', kind: 'texture', asset_id: '22222222-2222-4222-8222-222222222222'},
+        {name: 'Uncataloged PNG', path: 'textures/uncatalogued.png', kind: 'texture'},
+    ];
+
+    async function setup(material: MaterialOverride | null, capability: boolean) {
+        TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {
+            capabilities: () => capability ? {pbr_materials: true} : {}, catalogueFiles: () => files, assets: async () => [],
+        }}]});
+        const fixture = TestBed.createComponent(ComponentEditor);
+        const host: HTMLElement = fixture.nativeElement;
+        const intents: ComponentEditIntent[] = [];
+        fixture.componentInstance.actionRequested.subscribe(intent => intents.push(intent));
+        fixture.componentRef.setInput('components', [{id: 'stone', schema_version: 1, enabled: true,
+            data: {kind: 'mesh_renderer', model_path: 'models/stone.glb', material},
+        } satisfies ComponentRecord]);
+        fixture.componentRef.setInput('editable', true);
+        fixture.componentRef.setInput('ownerKey', 'stone');
+        fixture.componentRef.setInput('contextKey', 'main:stone');
+        await fixture.whenStable();
+        host.querySelector<HTMLButtonElement>('[aria-label="Edit Mesh Renderer"]')!.click();
+        await fixture.whenStable();
+        const field = (label: string) => [...host.querySelectorAll('label')]
+            .find(element => element.textContent.trim() === label)?.querySelector('input') ?? null;
+        const apply = [...host.querySelectorAll('button')].find(button => button.textContent.trim() === 'Apply Component')!;
+        const toggle = async (label: string) => { field(label)!.click(); await fixture.whenStable(); };
+        const set = async (input: HTMLInputElement, value: string) => {
+            input.value = value;
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            await fixture.whenStable();
+        };
+        return {fixture, host, intents, field, apply, toggle, set};
+    }
+
+    it('keeps legacy tint editable when PBR capability is absent', async () => {
+        const material: MaterialOverride = {base_color_factor: [0.25, 0.5, 0.75, 0.5]};
+        const editor = await setup(material, false);
+        expect(editor.field('PBR material')).toBeNull();
+        expect(editor.field('Override material color')?.checked).toBe(true);
+        editor.apply.click();
+        expect(editor.intents).toMatchObject([{kind: 'replace', component: {data: {material}}}]);
+    });
+
+    it('authors an inherited PBR material using a catalog PNG mask and zero-valued factors', async () => {
+        const editor = await setup(null, true);
+        await editor.toggle('PBR material');
+        await editor.set(editor.field('Metallic')!, '0');
+        expect(editor.field('Roughness')?.value).toBe('');
+        await editor.toggle('Weathering layer');
+        expect(editor.apply.disabled).toBe(true);
+
+        const picker = editor.host.querySelector<HTMLInputElement>('editor-pbr-material-fields input[role="combobox"]')!;
+        picker.click();
+        await editor.fixture.whenStable();
+        const options = [...editor.host.querySelectorAll<HTMLElement>('editor-pbr-material-fields [role="option"]')];
+        expect(options).toHaveLength(1);
+        expect(options[0].textContent).toContain('Weather gradient');
+        expect(options[0].textContent).toContain('textures/weather.PNG');
+        picker.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+        await editor.fixture.whenStable();
+        await editor.set(editor.field('Mask strength')!, '1.001');
+        expect(editor.apply.disabled).toBe(true);
+        expect(editor.host.querySelector('[role="status"].error')?.textContent).toContain('Mask strength must be');
+        await editor.set(editor.field('Mask strength')!, '0');
+        await editor.set(editor.host.querySelector('[aria-label="Weathering red"]')!, '0.25');
+        editor.apply.click();
+
+        expect(editor.intents).toMatchObject([{kind: 'replace', component: {data: {material: {
+            base_color_factor: [1, 1, 1, 1], pbr: {metallic: 0, weathering: {mask_asset_id: maskId,
+                base_color_linear: [0.25, 0.5, 0.5], strength: 0, metallic: 0, roughness: 0.8}},
+        }}}}]);
+        const intent = editor.intents[0];
+        if (intent.kind !== 'replace' || intent.component.data.kind !== 'mesh_renderer') throw new Error('Expected material edit');
+        expect(intent.component.data.material?.pbr).not.toHaveProperty('roughness');
+    });
+
+    it('restores the untinted legacy material when PBR-only settings are disabled', async () => {
+        const editor = await setup({base_color_factor: [1, 1, 1, 1], pbr: {roughness: 0}}, true);
+        expect(editor.field('Roughness')?.value).toBe('0');
+        expect(editor.field('Override material color')?.checked).toBe(false);
+        await editor.toggle('PBR material');
+        editor.apply.click();
+        expect(editor.intents).toMatchObject([{kind: 'replace', component: {data: {material: null}}}]);
+    });
 });
 
 describe('Interactable Inspector', () => {
@@ -399,6 +558,29 @@ describe('Interactable Inspector', () => {
         expect(panel.intents).toEqual([{kind: 'replace', expected: JSON.stringify(light), component: {
             ...light, data: {kind: 'light', settings: {kind: 'point', color: [1, 0.75, 0.5], intensity: 2.5, range: 12}},
         }}]);
+    });
+
+    it('opens a local particle preview only on demand and releases it on close', async () => {
+        const panel = await setup();
+        panel.fixture.componentRef.setInput('components', [{
+            id: 'mist', schema_version: 1, enabled: true,
+            data: {kind: 'particle_emitter', settings: DEFAULT_PARTICLE_EMITTER},
+        }]);
+        await panel.fixture.whenStable();
+        const preview = panel.host.querySelector<HTMLElement>('editor-particle-inspector-preview')!;
+        const press = async (name: string) => {
+            [...preview.querySelectorAll('button')].find(button => button.textContent.includes(name))!.click();
+            await panel.fixture.whenStable();
+        };
+        expect(preview.querySelector('canvas')).toBeNull();
+        await press('Preview particles');
+        expect(preview.querySelector('canvas')).not.toBeNull();
+        await press('Pause preview');
+        expect(preview.textContent).toContain('Resume preview');
+        await press('Restart preview');
+        expect(preview.textContent).toContain('Pause preview');
+        await press('Close preview');
+        expect(preview.querySelector('canvas')).toBeNull();
     });
 
     it('saves a disc radius through the compact Particle Emitter inspector', async () => {

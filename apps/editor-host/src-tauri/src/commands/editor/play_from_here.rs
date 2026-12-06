@@ -17,6 +17,9 @@ pub async fn editor_play_from_here(
 	let (snapshot, change_cursor) =
 		workspace(state, true, Some("play_from_here"), move |workspace| {
 			workspace.check_revision(expected_revision)?;
+			if workspace.uses_portable_playtest_input() {
+				return Err("Start the playtest from the scene's authored Play entry".into());
+			}
 			if workspace.generation != expected_generation
 				|| workspace.backend.session().active_scene_id() != &scene_id
 			{

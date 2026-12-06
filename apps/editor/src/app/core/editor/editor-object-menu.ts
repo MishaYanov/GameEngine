@@ -1,4 +1,5 @@
 import type {EditorCommand, PrimitiveKind} from './editor.models';
+import {SCENE_LIGHTING_COMMAND} from './lighting.models';
 
 type CreateAction =
     | {readonly kind: 'browse'; readonly asset: 'model' | 'prefab'}
@@ -10,6 +11,7 @@ interface CreateEntry {
     readonly id: string;
     readonly label: string;
     readonly capability?: EditorCommand['type'];
+    readonly requires?: EditorCommand['type'];
     readonly action: CreateAction;
 }
 
@@ -43,6 +45,8 @@ export const OBJECT_MENU_GROUPS = [
             action: {kind: 'create', command: {type: 'create_light', light_kind: 'point'}, allowFolder: true}},
         {id: 'create_directional_light', label: 'Directional Light', capability: 'create_light',
             action: {kind: 'create', command: {type: 'create_light', light_kind: 'directional'}, allowFolder: true}},
+        {id: 'create_spot_light', label: 'Spot Light', capability: 'create_light', requires: SCENE_LIGHTING_COMMAND,
+            action: {kind: 'create', command: {type: 'create_light', light_kind: 'spot'}, allowFolder: true}},
         {id: 'edit_lights', label: 'Edit Lights…', capability: 'upsert_light', action: {kind: 'scene-settings'}},
     ],
 ] as const satisfies readonly (readonly CreateEntry[])[];
@@ -56,7 +60,8 @@ export function availableObjectMenuActions(
 ): readonly ObjectMenuAction[] {
     return entries.filter(entry => entry.action.kind === 'primitive'
         ? primitivesAvailable
-        : !('capability' in entry) || commands.has(entry.capability)).map(entry => entry.id);
+        : (!('capability' in entry) || commands.has(entry.capability)) &&
+            (!('requires' in entry) || commands.has(entry.requires))).map(entry => entry.id);
 }
 
 export function allowsFolder(entry: ObjectMenuEntry): boolean {

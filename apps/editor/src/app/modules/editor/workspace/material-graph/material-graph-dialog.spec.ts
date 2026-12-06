@@ -2,8 +2,9 @@ import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {invoke} from '@tauri-apps/api/core';
 import {vi} from 'vitest';
-import type {EditorCommand, EditorSnapshot, SceneEntity} from '../../../../core/editor/editor.models';
+import type {EditorCommand, EditorSnapshot, MaterialOverride, SceneEntity} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
+import {emptyGraph} from '../../../../shared/components/graph/graph.models';
 import {LAYOUT_PREFERENCES_STORAGE} from '../../../../shared/services/layout-preferences-storage';
 import type {InspectorSubject} from '../inspector-panel/inspector-subject';
 import {SceneEditingService} from '../scene-editing.service';
@@ -34,13 +35,13 @@ describe('Material Graph dialog', () => {
         else Reflect.deleteProperty(prototype, 'close');
     });
 
-    async function setup() {
+    async function setup(material: MaterialOverride = {base_color_factor: [0.25, 0.5, 0.75, 0.5]}) {
         const snapshot = signal<Pick<EditorSnapshot, 'mode' | 'revision' | 'scene_revision' | 'active_scene_id' | 'selection'>>({
             mode: 'edit', revision: 8, scene_revision: 3, active_scene_id: 'level', selection: ['cube'],
         });
         const entity: SceneEntity = {
             key: 'cube', name: 'Cube', model_path: 'cube.glb', renderable: true,
-            material: {base_color_factor: [0.25, 0.5, 0.75, 0.5]},
+            material,
             transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
         };
         const subject: InspectorSubject = {
@@ -70,7 +71,7 @@ describe('Material Graph dialog', () => {
             button!.click();
             await fixture.whenStable();
         };
-        await click('Create Material Graph');
+        await click(material.source_graph ? 'Edit Material Graph' : 'Create Material Graph');
         return {click, root, execute, snapshot};
     }
 
@@ -94,6 +95,21 @@ describe('Material Graph dialog', () => {
             },
         }, 2, 8);
         expect(root.querySelector('dialog[open]')).toBeNull();
+    });
+
+    it.each([false, true])('preserves PBR and opacity when applying or detaching a graph (detach %s)', async detach => {
+        const source = emptyGraph('shader');
+        const pbr = {metallic: 0, weathering: {mask_asset_id: '11111111-1111-4111-8111-111111111111',
+            base_color_linear: [0.2, 0.4, 0.6] as const, metallic: 1, roughness: 0.9, strength: 0.5}};
+        const {click, execute} = await setup({base_color_factor: [0.25, 0.5, 0.75, 0.5], source_graph: source, pbr});
+        vi.mocked(invoke).mockResolvedValueOnce({source_graph: source, base_color_factor: [0.2, 0.4, 0.6, 1]});
+        await click(detach ? 'Detach graph' : 'Apply to Mesh');
+
+        if (detach) expect(invoke).not.toHaveBeenCalled();
+        expect(execute).toHaveBeenCalledExactlyOnceWith({type: 'set_material', key: 'cube', material: detach
+            ? {base_color_factor: [0.25, 0.5, 0.75, 0.5], pbr}
+            : {base_color_factor: [0.2, 0.4, 0.6, 0.5], source_graph: source, pbr},
+        }, 2, 8);
     });
 
     it('replaces the canvas with a focused discard decision and restores the edited graph', async () => {

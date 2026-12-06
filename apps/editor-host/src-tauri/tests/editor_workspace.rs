@@ -7,6 +7,9 @@ mod camera_preview;
 mod editor;
 #[path = "../src/project_location.rs"]
 mod project_location;
+#[allow(dead_code, unused_imports)]
+#[path = "../src/viewport_tools.rs"]
+mod viewport_tools;
 #[path = "../../../../tests/support/project_fixture.rs"]
 mod test_project;
 use bridge::editor::{EditorCommandDto as Command, EditorCommandRequest};
@@ -22,6 +25,9 @@ use std::{
 };
 
 struct Fixture(PathBuf);
+
+#[path = "editor_workspace/playtest.rs"]
+mod playtest;
 impl Fixture {
 	fn new() -> Self {
 		static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -47,6 +53,7 @@ impl Fixture {
 		let data = runtime::scene_data::SceneData {
 			schema_version: runtime::scene_data::CURRENT_SCHEMA_VERSION,
 			organization: Default::default(),
+			navigation: None,
 			default_game_camera: None,
 			environment: Default::default(),
 			bindings: Default::default(),
@@ -63,6 +70,7 @@ impl Fixture {
 				yaw: camera.yaw,
 				pitch: camera.pitch,
 				vertical_fov: camera.vertical_fov,
+				projection: camera.projection,
 				near_plane: camera.near,
 				far_plane: camera.far,
 			},
@@ -827,6 +835,8 @@ fn apply_collider_update(
 	update
 }
 
+#[path = "editor_workspace/acoustics.rs"]
+mod acoustics;
 #[path = "editor_workspace/agent_context.rs"]
 mod agent_context;
 #[path = "editor_workspace/agent_context_workshop.rs"]
@@ -864,6 +874,8 @@ mod prop_roundtrip;
 mod animator_graph;
 #[path = "editor_workspace/input_actions.rs"]
 mod input_actions;
+#[path = "editor_workspace/mesh_visibility.rs"]
+mod mesh_visibility;
 
 #[test]
 fn a_new_asset_source_replaces_only_its_own_format_grant() {

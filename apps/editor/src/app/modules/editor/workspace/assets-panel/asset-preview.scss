@@ -1,0 +1,64 @@
+:host {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  border-block: 1px solid var(--color-pane-edge);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+.modes, .tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+button {
+  display: grid;
+  place-items: center;
+  min-width: max(24px, var(--layout-control-height));
+  min-height: max(24px, var(--layout-control-height));
+  padding: 2px 5px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+button:hover { background: var(--color-control-hover); color: var(--color-text); }
+button[aria-pressed=true] { background: var(--color-selected); color: var(--color-text); }
+output, .tools button:last-child { margin-left: auto; }
+output { font-variant-numeric: tabular-nums; }
+.stage {
+  display: grid;
+  place-items: center;
+  height: clamp(115px, 22vh, 320px);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  border-radius: var(--radius-sm);
+  background: radial-gradient(ellipse at 50% 36%, var(--color-surface-raised), var(--color-canvas) 83%);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.stage:active { cursor: grabbing; }
+.stage[aria-busy=true] { box-shadow: inset 0 -2px var(--color-action); }
+img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+small { font: inherit; }
+
+// Keep the rotation controls within reach when Assets shares a short window with Scene.
+@container asset-workspace (max-height: 21rem) {
+  :host > .stage { height: clamp(80px, calc(100cqh - 6rem), 220px); }
+}
+.large {
+  width: min(90vw, 28rem);
+  max-height: 90vh;
+  box-sizing: border-box;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-pane);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+}
+.large:popover-open { display: grid; gap: var(--space-2); }
+.large .stage { height: min(384px, 60vh); }

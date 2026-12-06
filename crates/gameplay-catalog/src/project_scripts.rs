@@ -15,10 +15,10 @@ pub use widget::{WidgetEvent, WidgetInstance, WidgetProgram, WidgetUpdate};
 
 use bridge::script_assets;
 use engine_core::{
-	asset_catalog::{AssetId, AssetKind},
+	asset_catalog::{AssetId, AssetKind, PersistentAsset},
 	components::{
-		ParticleBurstSettings, ParticleEmitterSettings, ScriptDescriptor, ScriptProperty,
-		ScriptSettings,
+		MAX_RUST_SCRIPT_BYTES, ParticleBurstSettings, ParticleEmitterSettings, ScriptDescriptor,
+		ScriptProperty, ScriptSettings,
 	},
 	simulation_session::{
 		ObjectScript, ObjectScriptAction, ObjectScriptCommands, ObjectScriptContext,
@@ -72,7 +72,7 @@ impl ProjectScripts {
 			}
 			let packaged = matches!(self.source, ScriptSource::Packaged)
 				|| matches!(self.source, ScriptSource::Auto)
-				&& self.root.join("script-compiled").is_dir();
+					&& self.root.join("script-compiled").is_dir();
 			let text = if packaged {
 				script_assets::read_packaged_source(&self.root, asset)?
 			} else {
@@ -104,6 +104,22 @@ pub fn descriptors(root: &Path) -> Result<Vec<ScriptDescriptor>, String> {
 		.filter(|asset| asset.kind == AssetKind::RustScript)
 		.map(|asset| script_assets::descriptor(asset, &script_assets::read_source(root, asset)?))
 		.collect()
+}
+
+/// Validate a draft's metadata and load the compiled script through the production ABI.
+/// Returns the artifact size. Compilation uses the same disposable workspace as Play.
+pub fn check_draft(asset: &PersistentAsset, source: &str) -> Result<usize, String> {
+	if asset.kind != AssetKind::RustScript {
+		return Err("Choose a Rust script asset".into());
+	}
+	if source.len() > MAX_RUST_SCRIPT_BYTES || asset.bytes != source.len() as u64 {
+		return Err("Rust script draft size must match its metadata and fit within 64 KiB".into());
+	}
+	asset.validate()?;
+	script_assets::metadata(asset, source)?;
+	let bytes = compile(&asset.path, source)?;
+	ScriptModule::load(&bytes).map_err(|error| format!("{}: {error}", asset.path))?;
+	Ok(bytes.len())
 }
 
 pub fn compile(path: &str, text: &str) -> Result<Vec<u8>, String> {
@@ -150,7 +166,13 @@ pub fn compile(path: &str, text: &str) -> Result<Vec<u8>, String> {
 		"-o",
 		"script.wasm",
 	])?;
-	let bytes = fs::read(scratch.0.join("script.wasm")).map_err(|error| error.to_string())?;
+	let mut bytes = Vec::new();
+	File::open(scratch.0.join("script.wasm"))
+		.and_then(|file| {
+			file.take(script_assets::MAX_SCRIPT_ARTIFACT_BYTES as u64 + 1)
+				.read_to_end(&mut bytes)
+		})
+		.map_err(|error| error.to_string())?;
 	if bytes.len() > script_assets::MAX_SCRIPT_ARTIFACT_BYTES {
 		return Err(format!(
 			"{path}: Compiled script exceeds the 8 MiB artifact limit"
@@ -188,8 +210,14 @@ fn run_rustc(mut command: Command, log: &Path, asset: &str) -> Result<(), String
 		.map_err(|error| format!("{asset}: Could not start rustc: {error}"))?;
 	let deadline = Instant::now() + Duration::from_secs(30);
 	let status = loop {
-		if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-			break status;
+		match child.try_wait() {
+			Ok(Some(status)) => break status,
+			Ok(None) => {}
+			Err(error) => {
+				let _ = child.kill();
+				let _ = child.wait();
+				return Err(format!("{asset}: Could not monitor rustc: {error}"));
+			}
 		}
 		if Instant::now() >= deadline {
 			let _ = child.kill();
@@ -388,5 +416,61 @@ impl ObjectScript for Instance {
 	}
 	fn on_destroy(&mut self, context: &ObjectScriptContext<'_>) -> Result<(), String> {
 		self.call(Hook::Destroy, context).map(|_| ())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	const VALID_SCRIPT: &str = "+use engine_script_sdk::Script;
+#[derive(Default)]
+struct Behavior;
+impl Script for Behavior {}
+engine_script_sdk::export_script!(Behavior);
+";
+
+	fn draft(path: &str, source: &str) -> PersistentAsset {
+		PersistentAsset {
+			id: AssetId::generate(),
+			path: path.into(),
+			kind: AssetKind::RustScript,
+			aliases: Vec::new(),
+			revision: 1,
+			fingerprint: "0".repeat(64),
+			bytes: source.len() as u64,
+			source_path: None,
+			meshes: Vec::new(),
+			dependencies: Vec::new(),
+		}
+	}
+
+	#[test]
+	fn draft_checks_paths_metadata_and_source_budget_before_rustc() {
+		for path in ["../behavior.rs", "scripts/behavior.txt"] {
+			assert!(check_draft(&draft(path, VALID_SCRIPT), VALID_SCRIPT).is_err());
+		}
+		let path = "scripts/behavior.rs";
+		let bad_metadata = "// engine-script {not-json}";
+		let error = check_draft(&draft(path, bad_metadata), bad_metadata).unwrap_err();
+		assert!(error.starts_with("scripts/behavior.rs:1: "), "{error}");
+		let oversize = " ".repeat(MAX_RUST_SCRIPT_BYTES + 1);
+		let error = check_draft(&draft(path, VALID_SCRIPT), &oversize).unwrap_err();
+		assert!(error.contains("64 KiB"), "{error}");
+	}
+
+	#[test]
+	#[ignore = "requires the wasm32-unknown-unknown Rust standard library"]
+	fn draft_check_reports_source_line_checks_wasm_abi_and_can_retry() {
+		let path = "scripts/behavior.rs";
+		let invalid_source = "compile_error!(\"draft is incomplete\");";
+		let error = check_draft(&draft(path, invalid_source), invalid_source).unwrap_err();
+		assert!(error.contains("scripts/behavior.rs:1:"), "{error}");
+		assert!(error.contains("draft is incomplete"), "{error}");
+		let missing_abi = "pub fn hello() {}";
+		let error = check_draft(&draft(path, missing_abi), missing_abi).unwrap_err();
+		assert!(!error.contains("Rust script compilation failed"), "{error}");
+		assert!(error.starts_with("scripts/behavior.rs: "), "{error}");
+		assert!(check_draft(&draft(path, VALID_SCRIPT), VALID_SCRIPT).unwrap() > 0);
 	}
 }

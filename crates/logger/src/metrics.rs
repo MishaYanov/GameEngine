@@ -10,13 +10,15 @@ use std::{
 		Arc, Mutex, OnceLock,
 		atomic::{AtomicBool, AtomicU64, Ordering},
 	},
-	time::{SystemTime, UNIX_EPOCH},
+	time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub const MAX_RESOURCES: usize = 2048;
 pub const MAX_RELEASED: usize = 128;
 pub const MAX_SNAPSHOT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DEVICES: usize = 64;
+const MAX_PRESENTATION_SAMPLES: usize = 8192;
+const MAX_PRESENTATION_DETAILS: usize = 2048;
 static NEXT_DEVICE: AtomicU64 = AtomicU64::new(1);
 static DEVICES: OnceLock<Mutex<Vec<Arc<Inner>>>> = OnceLock::new();
 
@@ -44,6 +46,79 @@ pub struct FrameMetrics {
 	pub instances: u64,
 	pub triangles: u64,
 	pub gpu_time_ms: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PresentationSample {
+	pub unix_ms: u64,
+	pub gap_us: Option<u64>,
+	pub queue_present_us: u64,
+	pub gpu_time_ms: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub detail: Option<Box<PresentationDetail>>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PresentationDetail {
+	pub submission: u64,
+	pub cpu: HostFrameTiming,
+	/// The previous submission whose GPU timestamp data is available now.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub gpu: Option<GpuFrameTiming>,
+	/// Fence readiness sampled before the first blocking frame-reuse wait.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub previous_frame_fences: Option<FrameFenceReadiness>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FrameFenceReadiness {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub acquisition_signaled: Option<bool>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub submission_signaled: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostFrameTiming {
+	pub frame_to_present_us: u64,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub player_update_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub prior_editor_update_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub scene_prepare_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub renderer_prepare_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub frame_prepare_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub frame_fence_wait_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub mesh_fence_wait_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub resource_fence_wait_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub device_idle_wait_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub acquire_image_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub record_commands_us: Option<u64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub queue_submit_us: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct GpuFrameTiming {
+	pub submission: u64,
+	pub total_ms: f64,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub shadow_and_setup_ms: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct PresentationMetrics {
+	pub discarded_samples: u64,
+	pub samples: VecDeque<PresentationSample>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -96,6 +171,9 @@ pub struct MetricsSnapshot {
 	pub inventory_truncated: bool,
 	pub totals: ResourceTotals,
 	pub frame: FrameMetrics,
+	/// Optional host-side pacing. The GPU sample is the latest completed timestamp pair.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub presentation: Option<PresentationMetrics>,
 	pub resources: Vec<ResourceRecord>,
 	pub recent_released: Vec<ResourceRecord>,
 }
@@ -111,6 +189,8 @@ struct State {
 	released: VecDeque<ResourceRecord>,
 	truncated: bool,
 	frame: FrameMetrics,
+	presentation: Option<PresentationMetrics>,
+	last_present: Option<Instant>,
 }
 struct Inner {
 	id: u64,
@@ -221,6 +301,8 @@ impl ResourceMetrics {
 				released: VecDeque::new(),
 				truncated: false,
 				frame: FrameMetrics::default(),
+				presentation: None,
+				last_present: None,
 			}),
 		});
 		devices.push(Arc::clone(&inner));
@@ -277,7 +359,13 @@ impl ResourceMetrics {
 		guard
 	}
 
-	pub fn frame(&self, draw_calls: u64, instances: u64, triangles: u64, gpu_time_ms: Option<f64>) {
+	pub fn frame(
+		&self,
+		draw_calls: u64,
+		instances: u64,
+		triangles: u64,
+		gpu_time_ms: Option<f64>,
+	) -> u64 {
 		let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
 		let frames = state.frame.frames + 1;
 		state.frame = FrameMetrics {
@@ -288,7 +376,48 @@ impl ResourceMetrics {
 			gpu_time_ms: gpu_time_ms.filter(|v| v.is_finite() && *v >= 0.0),
 		};
 		self.0.dirty.store(true, Ordering::Release);
+		frames
 	}
+
+	/// Record a successful host queue-present call for an explicitly enabled capture.
+	pub fn presentation(&self, started: Instant, completed: Instant) {
+		self.presentation_with_detail(started, completed, None);
+	}
+
+	/// Append a presentation sample with opt-in phase data. Earlier samples
+	/// retain their gap, queue call and GPU summary after phase detail expires.
+	pub fn presentation_with_detail(
+		&self,
+		started: Instant,
+		completed: Instant,
+		detail: Option<PresentationDetail>,
+	) {
+		let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+		let gap = state
+			.last_present
+			.replace(completed)
+			.map(|prior| micros(completed.saturating_duration_since(prior)));
+		let gpu_time_ms = state.frame.gpu_time_ms;
+		let capture = state
+			.presentation
+			.get_or_insert_with(PresentationMetrics::default);
+		if capture.samples.len() == MAX_PRESENTATION_SAMPLES {
+			capture.samples.pop_front();
+			capture.discarded_samples = capture.discarded_samples.saturating_add(1);
+		}
+		if let Some(index) = capture.samples.len().checked_sub(MAX_PRESENTATION_DETAILS) {
+			capture.samples[index].detail = None;
+		}
+		capture.samples.push_back(PresentationSample {
+			unix_ms: now_ms(),
+			gap_us: gap,
+			queue_present_us: micros(completed.saturating_duration_since(started)),
+			gpu_time_ms,
+			detail: detail.map(Box::new),
+		});
+		self.0.dirty.store(true, Ordering::Release);
+	}
+
 	pub fn close(&self) {
 		self.0.closed.store(true, Ordering::Release);
 		self.0.dirty.store(true, Ordering::Release);
@@ -333,10 +462,15 @@ impl Inner {
 			inventory_truncated: state.truncated,
 			totals,
 			frame: state.frame.clone(),
+			presentation: state.presentation.clone(),
 			resources: state.live.values().map(record).collect(),
 			recent_released: state.released.iter().map(record).collect(),
 		}
 	}
+}
+
+fn micros(duration: Duration) -> u64 {
+	u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 pub(crate) fn owned_file(name: &str) -> bool {

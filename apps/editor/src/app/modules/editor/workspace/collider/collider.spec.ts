@@ -1,9 +1,31 @@
 import {
     changeColliderInteraction, changeColliderNumber, colliderLayerEnabled, defaultCollider, DEFAULT_COLLIDER_INTERACTION,
-    normalizeCollider, normalizeColliderInteraction, parseColliderNumber, sameCollider,
+    normalizeCollider, normalizeColliderInteraction, parseColliderNumber, replaceColliderShape, sameCollider,
 } from './collider';
 
 describe('collider values', () => {
+    it('keeps the box dimensions, offset, and layer filters when enabling orientation', () => {
+        const box = {kind: 'box', half_extents: [1, 2, 3], offset: [0, -1, 2],
+            interaction: {sensor: false, layers: 4, mask: 16}} as const;
+        const oriented = replaceColliderShape('oriented_box', box)!;
+        expect(oriented).toEqual({...box, kind: 'oriented_box'});
+        expect(sameCollider(box, oriented)).toBe(false);
+        expect(changeColliderNumber(oriented, 'half_extents', 1, 4)).toEqual({...oriented, half_extents: [1, 4, 3]});
+        expect(replaceColliderShape('box', oriented)).toEqual(box);
+    });
+
+    it('converts a sphere to a compound part with the same size and position', () => {
+        const sphere = {kind: 'sphere', offset: [1, 2, 3], radius: 2,
+            interaction: {sensor: false, layers: 8, mask: 2}} as const;
+        const compound = replaceColliderShape('compound', sphere);
+        expect(compound).toEqual({kind: 'compound', offset: sphere.offset, interaction: sphere.interaction,
+            parts: [{kind: 'sphere', offset: [0, 0, 0], radius: 2}]});
+        if (compound?.kind !== 'compound') throw new Error('Expected compound collider');
+        expect(sameCollider(compound, {...compound, parts: [...compound.parts]})).toBe(true);
+        expect(sameCollider(compound, {...compound, parts: []})).toBe(false);
+        expect(() => normalizeCollider({...compound, parts: []})).toThrow('1 to 16');
+    });
+
     it('edits the grade while preserving baked terrain samples and triangle diagonals', () => {
         const terrain = {kind: 'heightfield', columns: 2, rows: 2, heights: [0, 1, 2, 3], diagonals: [1],
             offset: [0, 0, 0], cell_size: [1, 1], max_walkable_slope_degrees: 45} as const;

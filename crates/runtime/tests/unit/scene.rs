@@ -57,6 +57,7 @@ fn object_light_uses_world_transform_and_inherited_activation() {
 			color: [1.0; 3],
 			intensity: 2.0,
 			range: 5.0,
+			spot: None,
 		},
 	}));
 	scene.set_entity_metadata(light, &light_data).unwrap();

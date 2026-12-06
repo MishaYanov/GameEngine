@@ -68,9 +68,12 @@ vec4 wetFilm(vec2 dx, vec2 dy) {
         float len = length(toLight);
         vec3 l = toLight / max(len,.0001);
         float attenuation=directional ? 1. : pow(max(1.-len/light.directionRange.w,0.),2.);
+        if (light.positionKind.w > 1.5)
+            attenuation *= spotConeAttenuation(light.directionRange.xyz, -l, light.coneCosines.xy);
         float nl = dot(n,l);
         if (nl<=0. || attenuation<=0.) continue;
         if (directional && i+1 == int(shadow.lightInfo.x)) attenuation *= directionalVisibility(nl, normalize(inNormal));
+        if (!directional) attenuation *= localShadowVisibility(i, inWorldPosition, normalize(inNormal), nl);
         vec3 h = l + view;
         float nh = max(dot(n,h*inversesqrt(max(dot(h,h),.00001))),0.);
         glints += light.colorIntensity.rgb * light.colorIntensity.w * attenuation * nl * pow(nh,88.) * 1.55;

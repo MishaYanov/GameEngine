@@ -275,16 +275,29 @@ fn preparing_additional_mesh_images_updates_cached_bytes_without_duplicate_entri
 		.len() as usize;
 	assert!(encoded_bytes < 256);
 	let mut assets = AssetManager::new(&fixture.root).unwrap();
-	assets
+	let resources = assets
 		.source_cache
 		.prepare_resources(&assets.root, &path, 0)
 		.unwrap();
-	assert_eq!(assets.source_cache.resource_bytes, 36 + 256 + encoded_bytes);
+	let receipt = resources.pbr_external_fingerprint().unwrap();
+	assert_eq!(
+		receipt.len(),
+		64,
+		"the external sidecar SHA-256 is retained"
+	);
+	let geometry_and_receipt_bytes = 36 + receipt.len();
+	assert_eq!(
+		assets.source_cache.resource_bytes,
+		geometry_and_receipt_bytes + 256 + encoded_bytes
+	);
 	assets
 		.source_cache
 		.prepare_resources(&assets.root, &path, 1)
 		.unwrap();
-	assert_eq!(assets.source_cache.resource_bytes, 36 + 256 * 2);
+	assert_eq!(
+		assets.source_cache.resource_bytes,
+		geometry_and_receipt_bytes + 256 * 2
+	);
 	assert_eq!(
 		assets.source_cache.resource_cache[&path].1,
 		assets.source_cache.resource_bytes
@@ -293,7 +306,10 @@ fn preparing_additional_mesh_images_updates_cached_bytes_without_duplicate_entri
 		.source_cache
 		.prepare_resources(&assets.root, &path, 0)
 		.unwrap();
-	assert_eq!(assets.source_cache.resource_bytes, 36 + 256 * 2);
+	assert_eq!(
+		assets.source_cache.resource_bytes,
+		geometry_and_receipt_bytes + 256 * 2
+	);
 	assert_eq!(assets.source_cache.resource_order.len(), 1);
 	assets.prune_unused();
 	assert_eq!(assets.source_cache.resource_bytes, 0);
@@ -337,8 +353,8 @@ fn scene_switch_experiment_drops_idle_source_before_admission_and_checks_fingerp
 		"materials":[{"normalTexture":{"index":0}}],
 		"meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}]
 	})
-		.to_string()
-		.into_bytes();
+	.to_string()
+	.into_bytes();
 	let glb = gltf::binary::Glb {
 		header: gltf::binary::Header {
 			magic: *b"glTF",

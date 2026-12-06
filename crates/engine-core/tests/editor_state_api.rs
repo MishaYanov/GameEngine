@@ -31,6 +31,29 @@ fn assert_state_matches_snapshot(session: &EditorSession) {
 }
 
 #[test]
+fn history_tracks_the_cursor_and_discards_the_abandoned_branch() {
+	let mut session = EditorSession::new(scene(vec![entity("actor", [0.0; 3])])).unwrap();
+	let rename = |name: &str| Command::Rename {
+		key: "actor".into(),
+		name: name.into(),
+	};
+	run(&mut session, rename("First"));
+	run(&mut session, rename("Second"));
+	run(&mut session, Command::Undo);
+	let (cursor, entries) = session.edit_history();
+	assert_eq!(cursor, 1);
+	assert_eq!(entries.len(), 2);
+	assert!(entries[0].1.ends_with("First"));
+	assert!(entries[1].1.ends_with("Second"));
+	run(&mut session, rename("Replacement"));
+	let (cursor, entries) = session.edit_history();
+	assert_eq!(cursor, 2);
+	assert_eq!(entries.len(), 2);
+	assert!(entries[1].1.ends_with("Replacement"));
+	assert!(!session.state().can_redo);
+}
+
+#[test]
 fn dirty_queries_compare_contents_after_undo_and_redo_recreate_saved_snapshots() {
 	let mut session = EditorSession::new(scene(vec![entity("actor", [0.0; 3])])).unwrap();
 	let saved = session.authored_document();

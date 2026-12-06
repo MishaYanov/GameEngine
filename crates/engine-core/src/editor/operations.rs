@@ -7,6 +7,7 @@ use camera::{
 };
 mod entities;
 use entities::{duplicate, fresh_key};
+mod mesh_setup;
 mod organization;
 mod parenting;
 mod player;
@@ -29,11 +30,41 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 
 use crate::{
 	Bounds3,
+	components::{ComponentId, ComponentRecord, TERRAIN_TILE_TYPE, WATER_SURFACE_TYPE},
 	entity_key::EntityKey,
 	scene_data::{
 		CameraData, ColliderData, EntityData, MAX_SCENE_ENTITIES, SceneData, TransformData,
 	},
 };
+
+const TERRAIN_EDITOR_REQUIRED: &str = "Change Terrain Tiles through the terrain editor";
+const WATER_EDITOR_REQUIRED: &str = "Change Water Surfaces through the water editor";
+const KEEP_BIOME_MANUAL: &str = "Keep generated biome foliage as manual before editing it";
+
+fn require_manual_foliage(entity: &EntityData) -> Result<(), String> {
+	if entity.biome_provenance.is_some() {
+		return Err(KEEP_BIOME_MANUAL.into());
+	}
+	Ok(())
+}
+
+fn require_regular_component(entity: &EntityData, id: &ComponentId) -> Result<(), String> {
+	if entity.terrain_tile.as_ref().is_some_and(|tile| &tile.id == id) {
+		return Err(TERRAIN_EDITOR_REQUIRED.into());
+	}
+	if entity.water_surface.as_ref().is_some_and(|surface| &surface.id == id) {
+		return Err(WATER_EDITOR_REQUIRED.into());
+	}
+	Ok(())
+}
+
+fn require_regular_component_record(component: &ComponentRecord) -> Result<(), String> {
+	match component.type_id() {
+		TERRAIN_TILE_TYPE => Err(TERRAIN_EDITOR_REQUIRED.into()),
+		WATER_SURFACE_TYPE => Err(WATER_EDITOR_REQUIRED.into()),
+		_ => Ok(()),
+	}
+}
 
 pub(super) fn apply(
 	data: &mut SceneData,
@@ -109,6 +140,31 @@ pub(super) fn apply(
 			data.environment.sky_exposure_ev = sky_exposure_ev;
 		}
 		EditorCommandDto::SetSceneFog { fog } => data.environment.fog = fog,
+		EditorCommandDto::SetSceneLighting { lighting } => data.environment.lighting = lighting,
+		EditorCommandDto::SetSceneAcoustics { acoustics } => data.environment.acoustics = acoustics,
+		EditorCommandDto::SetSceneNavigation { navigation } => {
+			if let Some(navigation) = &navigation {
+				navigation.validate_follower_objects(data)?;
+				let indices = entity_indices(data);
+				for gate in &navigation.source().gates {
+					let index = indices.get(gate.entity.as_str()).ok_or_else(|| {
+						format!("Navigation gate {:?} needs an object in this scene", gate.entity.as_str())
+					})?;
+				if data.entities[*index].collider.as_ref().is_none_or(|collider| collider.interaction().sensor) {
+					return Err(format!("Navigation gate {:?} needs a solid collider", gate.entity.as_str()));
+					}
+				}
+			}
+			data.navigation = navigation;
+		}
+		EditorCommandDto::SetSceneVolumetricFog { fog } => {
+			if fog.is_some() && data.environment.lighting.as_ref().is_none_or(|settings| {
+				matches!(settings.exposure, crate::components::ExposureSettings::Legacy)
+			}) {
+				return Err("Set Scene Lighting to Manual or Adaptive exposure before applying volumetric fog".into());
+			}
+			data.environment.volumetric_fog = fog;
+		}
 		EditorCommandDto::SetLocalPlayer { key } => player::set_local_player(data, key.as_ref())?,
 		EditorCommandDto::AlignCameraToSceneView {
 			key,
@@ -137,6 +193,16 @@ pub(super) fn apply(
 				let mut transform = transform_from_dto(edit.transform)?;
 				if snapping(snap, enabled)? {
 					snap_transform(&mut transform, snap);
+				}
+				let object = &data.entities[index];
+				if object.transform != transform {
+					require_manual_foliage(object)?;
+					if object.terrain_tile.is_some() {
+						return Err(TERRAIN_EDITOR_REQUIRED.into());
+					}
+					if object.water_surface.is_some() {
+						return Err(WATER_EDITOR_REQUIRED.into());
+					}
 				}
 				if targets.insert(index, transform).is_some() {
 					return Err(format!(
@@ -177,6 +243,13 @@ pub(super) fn apply(
 			let world = data.world_matrices()?;
 			let mut positions = Vec::with_capacity(roots.len());
 			for index in roots {
+				require_manual_foliage(&data.entities[index])?;
+				if data.entities[index].terrain_tile.is_some() {
+					return Err(TERRAIN_EDITOR_REQUIRED.into());
+				}
+				if data.entities[index].water_surface.is_some() {
+					return Err(WATER_EDITOR_REQUIRED.into());
+				}
 				let target = world[index].w_axis.truncate() + delta;
 				let position = match hierarchy.parents[index] {
 					Some(parent) => inverse(world[parent])?.transform_point3(target),
@@ -204,6 +277,9 @@ pub(super) fn apply(
 			let roots = selection_roots(&hierarchy, selection)?;
 			if radians == Vec3::ZERO {
 				return Ok(());
+			}
+			for &index in &roots {
+				require_manual_foliage(&data.entities[index])?;
 			}
 			let delta = Quat::from_euler(EulerRot::XYZ, radians.x, radians.y, radians.z);
 			match space {
@@ -257,6 +333,9 @@ pub(super) fn apply(
 				}
 				if !scale.is_finite() {
 					return Err("Scale overflows the supported finite range".into());
+				}
+				if data.entities[index].transform.scale != scale.to_array() {
+					require_manual_foliage(&data.entities[index])?;
 				}
 				data.entities[index].transform.scale = scale.to_array();
 			}
@@ -318,6 +397,7 @@ pub(super) fn apply(
 		EditorCommandDto::RemoveFolder { id } => organization::remove(&mut data.organization, &id)?,
 		EditorCommandDto::SetMaterial { key, material } => {
 			let index = entity_index(data, &key)?;
+			require_manual_foliage(&data.entities[index])?;
 			data.entities[index].material = material;
 		}
 		EditorCommandDto::SetCollider { key, collider } => {
@@ -357,17 +437,26 @@ pub(super) fn apply(
 				data.entities[index].collider = Some(update.collider);
 			}
 		}
+		EditorCommandDto::SetupSelectedMeshes { keys, base_color, add_missing_colliders } => {
+			mesh_setup::apply(data, selection, bounds, keys, base_color, add_missing_colliders)?;
+		}
 		EditorCommandDto::AddComponent { key, component } => {
+			require_regular_component_record(&component)?;
 			let index = entity_index(data, &key)?;
+			require_manual_foliage(&data.entities[index])?;
 			data.entities[index].put_component(component, false)?;
 		}
 		EditorCommandDto::ReplaceComponent { key, component } => {
+			require_regular_component_record(&component)?;
 			let index = entity_index(data, &key)?;
+			require_manual_foliage(&data.entities[index])?;
 			data.entities[index].put_component(component, true)?;
 			data.clear_disabled_game_camera();
 		}
 		EditorCommandDto::RemoveComponent { key, component_id } => {
 			let index = entity_index(data, &key)?;
+			require_manual_foliage(&data.entities[index])?;
+			require_regular_component(&data.entities[index], &component_id)?;
 			data.entities[index].remove_component(&component_id)?;
 			data.clear_disabled_game_camera();
 		}
@@ -377,6 +466,8 @@ pub(super) fn apply(
 			enabled,
 		} => {
 			let index = entity_index(data, &key)?;
+			require_manual_foliage(&data.entities[index])?;
+			require_regular_component(&data.entities[index], &component_id)?;
 			data.entities[index].set_component_enabled(&component_id, enabled)?;
 			data.clear_disabled_game_camera();
 		}

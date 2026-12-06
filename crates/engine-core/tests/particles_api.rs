@@ -8,7 +8,7 @@ use engine_core::{
 	components::{
 		ComponentId, NO_MESH_PATH, NativeBehaviorComponent, NativeBehaviorSpec,
 		ParticleEmissionDirection, ParticleEmitterComponent, ParticleEmitterSettings,
-		ParticleSimulationSpace,
+		ParticleLifetimeCurve, ParticleLifetimeKey, ParticleSimulationSpace,
 	},
 	editor::{EditorSession, PrefabData},
 	particles::MAX_PARTICLES,
@@ -45,6 +45,75 @@ fn simulator(entities: Vec<EntityData>) -> SimulationSession {
 	let document = scene(entities);
 	let project = ProjectData::for_scene("Particles", "scenes/main.json", &document).unwrap();
 	SimulationSession::new(project, Arc::new(document)).unwrap()
+}
+
+#[test]
+fn saved_lifetime_keys_interpolate_size_color_and_opacity_at_fixed_ticks() {
+	let lifetime_curve = ParticleLifetimeCurve::new(vec![
+		ParticleLifetimeKey { time: 0.0, size_scale: 0.5, color: [1.0, 0.0, 0.0], opacity: 1.0 },
+		ParticleLifetimeKey { time: 0.5, size_scale: 2.0, color: [0.0, 1.0, 0.0], opacity: 0.4 },
+		ParticleLifetimeKey { time: 1.0, size_scale: 0.0, color: [0.0, 0.0, 1.0], opacity: 0.0 },
+	]).unwrap();
+	let settings = ParticleEmitterSettings { rate_per_second: 60.0, lifetime_seconds: 1.0, size: 0.2,
+		lifetime_curve: Some(lifetime_curve), ..Default::default() };
+	let authored = scene(vec![emitter("effect", [0.0; 3], settings.clone())]);
+	let reopened = engine_core::SceneData::from_json(&authored.to_json().unwrap()).unwrap();
+	assert_eq!(reopened.entities[0].particle_emitter.as_ref().unwrap().settings, settings);
+	let mut play = simulator(reopened.entities);
+	for _ in 0..46 { play.tick(STEP).unwrap(); }
+	let samples: Vec<_> = play.particles().collect();
+	let oldest = &samples[0];
+	assert!((oldest.size - 0.2).abs() < 0.0001);
+	assert_eq!(oldest.color, [0.0, 0.5, 0.5]);
+	assert!((oldest.opacity - 0.2).abs() < 0.0001);
+	let birth = samples.last().unwrap();
+	assert_eq!((birth.size, birth.color, birth.opacity), (0.1, [1.0, 0.0, 0.0], 1.0));
+	let old = serde_json::to_value(ParticleEmitterSettings::default()).unwrap();
+	assert!(old.get("lifetime_curve").is_none());
+}
+
+#[test]
+fn invalid_lifetime_keys_fail_above_budget_and_at_invalid_interpolation_domains() {
+	let first = serde_json::json!({"time": 0.0, "size_scale": 1.0, "color": [1, 0, 0], "opacity": 0.5});
+	let last = serde_json::json!({"time": 1.0, "size_scale": 1.0, "color": [1, 0, 0], "opacity": 0.0});
+	let mut same = first.clone();
+	same["opacity"] = serde_json::json!(0.1);
+	assert!(serde_json::from_value::<ParticleLifetimeCurve>(serde_json::json!([first, same, last])).unwrap_err().to_string().contains("increase"));
+	let mut too_large = last.clone();
+	too_large["size_scale"] = serde_json::json!(4.1);
+	assert!(serde_json::from_value::<ParticleLifetimeCurve>(serde_json::json!([first, too_large])).is_err());
+	assert!(serde_json::from_value::<ParticleLifetimeCurve>(serde_json::json!(vec![first; 9])).unwrap_err().to_string().contains("length"));
+}
+
+#[test]
+fn a_saved_two_emitter_prefab_plays_at_each_placement_with_its_own_pool() {
+	let root = EntityData::new(key("effect"), "Effect", NO_MESH_PATH).with_renderable(false);
+	let prefab = PrefabData {
+		schema_version: 3,
+		entities: vec![
+			root.clone(),
+			emitter("top", [0.0, 1.0, 0.0], ParticleEmitterSettings {
+				rate_per_second: 60.0, pool_capacity: Some(1), ..Default::default()
+			}).with_parent(Some(root.key.clone())),
+			emitter("bottom", [0.0, -1.0, 0.0], ParticleEmitterSettings {
+				rate_per_second: 60.0, pool_capacity: Some(1), ..Default::default()
+			}).with_parent(Some(root.key)),
+		],
+		gameplay: None, reference_slots: Default::default(), composition: Default::default(),
+	};
+	let prefab = PrefabData::from_json(&prefab.to_json().unwrap()).unwrap();
+	let authored = scene(Vec::new());
+	let project = ProjectData::for_scene("Two Emitters", "scenes/main.json", &authored).unwrap();
+	let mut editor = EditorSession::for_project(authored, project).unwrap();
+	editor.instantiate_prefab_command(prefab.clone(), [1.0, 0.0, 0.0]).unwrap();
+	editor.instantiate_prefab_command(prefab, [3.0, 0.0, 0.0]).unwrap();
+	editor.execute_command(EditorCommandRequest { expected_revision: editor.revision(), command: EditorCommandDto::StartPlay }).unwrap();
+	editor.tick(STEP).unwrap();
+	let mut births = editor.particles().map(|sample| sample.position.map(|value| value as i32)).collect::<Vec<_>>();
+	births.sort_unstable();
+	assert_eq!(births, [[1, -1, 0], [1, 1, 0], [3, -1, 0], [3, 1, 0]]);
+	editor.tick(STEP).unwrap();
+	assert_eq!(editor.particles().count(), 4);
 }
 
 #[test]

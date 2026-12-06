@@ -6,6 +6,27 @@ between scene authoring, game preview and specialized tools. [Objects, component
 walks through object creation, editing, reuse and Play. [Scene viewport](viewport-implementation.md) lists viewport
 controls and native ownership.
 
+## Scene acoustics
+
+Open **Scene Information → Scene Acoustics** to author axis-aligned rooms. The listener uses the highest-priority
+room it occupies, with zone ID breaking ties. Configure dry and wet gain, decay, and damping. In an object's
+**Audio Source** component, enable **Occlusion** for a spatial Effects source to attenuate and filter it through
+solid authored collision. The Game viewport's **Bypass Acoustics** control compares the current Play run with
+room and obstruction processing bypassed. The exported Player uses the same engine mixer and authored settings.
+
+## Record and replay a playtest
+
+Save All, then choose **Record Next Play** in the **Playtest** disclosure. Start the scene through **Play**.
+Use **Export Playtest** to write the captured gameplay to a new JSON file. **Replay Playtest** loads a trace
+through the native file picker and verifies the saved project and playable dependencies before entering Play.
+Replay owns gameplay input until it completes or you cancel. **Compare Playtests** shows elapsed and sampled
+idle time, ordered checkpoints, and the identities of saved traces from any project revision.
+
+In **Scene Information → Playtest Checkpoints**, assign checkpoint names to existing sensors. The trace samples
+positions every 12 committed fixed ticks and records checkpoint crossings. Scene transitions must come from
+authored game behavior for replay. Play From Here uses an independent start and is unavailable while a portable
+recording is armed. [Record and replay in the standalone Player](apps/game/README.md#record-and-replay-a-playtest).
+
 ## Open a desktop project
 
 1. Start the Tauri editor using `python launcher.py --run client` or `dev.ps1 editor` from the repository root.
@@ -90,9 +111,19 @@ discarding and restarting preparation at the threshold. The activation still con
 ### Add a streamed region
 
 Under **World Regions**, choose **Add Region** and select the **Persistent world** and a separate **Region scene**.
-Give the region its minimum and maximum world coordinates and its preload and release distances. Use static props
-and colliders in the region scene. Keep the player, camera, and active gameplay and presentation components in
-the world. After applying and saving, Play the persistent world and watch the map for loaded regions as you move.
+Give the region its minimum and maximum world coordinates and its preload and release distances. Region scenes
+can contain static props and colliders and an enabled **Animation** set to a single looping clip. Keep the player,
+camera, lights, audio, and gameplay components in the persistent world. Each loop pauses on unload and resumes
+from its saved phase when the cell returns. Changing its clip or speed restarts the loop.
+
+In the World Map, use **Residency budgets** to set the maximum resident cells and optional retained CPU source
+and logical GPU asset byte limits. **Use Engine Defaults** clears that draft. After applying and saving, Play the
+persistent world and check the World Streaming card as you move. If a cell cannot fit, the map reports the required
+and permitted amounts, and the scheduler reevaluates after residency changes. A missing cell retains its Retry action.
+The byte limits govern admission of streamed cells. The card reports a persistent-world baseline that already
+exceeds a configured limit. Retained CPU source accounting covers model data and animation sources. Logical GPU
+accounting includes shared assets and both sides of staged uploads. Renderer targets and driver allocations have
+separate counters.
 See [catalog validation](compiler/README.md#multi-scene-preparation-and-installation) for export requirements.
 
 ## Inspector and Agent
@@ -103,7 +134,7 @@ pane on its existing component card. Use **Game** for scene information and ligh
 layers and input layouts.
 
 Switch the right drawer to **Agent** to ask about the current selection. **Pin** keeps that exact object while you
-inspect another object. Choose an attachment under **Ask about** to bind the question to a component ID. Project
+inspect another object. Expand **Question options** and choose a component under **Ask about**. Project
 replacement clears the thread and pin. The answer displays the selection it captured, and **Show Object** or **Open
 Component Editor** revalidates the target before moving focus. During Play, the Game tab shows the Runtime Inspector.
 

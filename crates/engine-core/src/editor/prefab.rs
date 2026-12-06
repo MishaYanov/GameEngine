@@ -134,6 +134,15 @@ impl PrefabData {
 	}
 
 	fn validated(self) -> Result<Self, String> {
+		if self.entities.iter().any(|entity| entity.terrain_tile.is_some()) {
+			return Err("Prefab sources cannot contain Terrain Tiles; author tiles in a scene".into());
+		}
+		if self.entities.iter().any(|entity| entity.water_surface.is_some()) {
+			return Err("Prefab sources cannot contain Water Surfaces; author water in a scene".into());
+		}
+		if self.entities.iter().any(|entity| entity.biome_provenance.is_some()) {
+			return Err("Keep generated biome foliage as manual before including it in a Prop".into());
+		}
 		if self.schema_version == 4 {
 			return self.validated_composition();
 		}
@@ -226,6 +235,7 @@ impl PrefabData {
 		let mut validation = SceneData {
 			schema_version: CURRENT_SCHEMA_VERSION,
 			organization: Default::default(),
+			navigation: None,
 			default_game_camera: None,
 			environment: Default::default(),
 			entities,
@@ -241,6 +251,7 @@ impl PrefabData {
 				yaw: camera.yaw,
 				pitch: camera.pitch,
 				vertical_fov: camera.vertical_fov,
+				projection: camera.projection,
 				near_plane: camera.near,
 				far_plane: camera.far,
 			},

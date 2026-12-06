@@ -6,6 +6,7 @@ interface Request {
     readonly key: string;
     readonly path: string;
     readonly material: boolean;
+    readonly orbit?: readonly [number, number];
     readonly listeners: Set<(value: string | null) => void>;
 }
 
@@ -14,24 +15,26 @@ interface Request {
 @Injectable()
 export class AssetThumbnails {
     private readonly editor = inject(EditorService);
+    private readonly detailCache = new Map<string, string | null>();
     private readonly cache = new Map<string, string | null>();
     private readonly pending = new Map<string, Request>();
     private running = false;
     private readonly versions = new WeakMap<object, number>();
     private version = 0;
 
-    subscribe(path: string, material: boolean, notify: (value: string | null) => void): () => void {
+    subscribe(path: string, material: boolean, notify: (value: string | null) => void, orbit?: readonly [number, number]): () => void {
         const catalog = this.editor.modelAssets();
         if (catalog && !this.versions.has(catalog)) this.versions.set(catalog, ++this.version);
-        const key = JSON.stringify([this.editor.workspaceGeneration(), catalog && this.versions.get(catalog), path, material]);
-        if (this.cache.has(key)) {
-            const value = this.cache.get(key) ?? null;
-            this.cache.delete(key);
-            this.cache.set(key, value);
+        const key = JSON.stringify([this.editor.workspaceGeneration(), catalog && this.versions.get(catalog), path, material, orbit]);
+        const cache = orbit ? this.detailCache : this.cache;
+        if (cache.has(key)) {
+            const value = cache.get(key) ?? null;
+            cache.delete(key);
+            cache.set(key, value);
             notify(value);
             return () => {};
         }
-        const request = this.pending.get(key) ?? {key, path, material, listeners: new Set<(value: string | null) => void>()};
+        const request = this.pending.get(key) ?? {key, path, material, orbit, listeners: new Set<(value: string | null) => void>()};
         request.listeners.add(notify);
         this.pending.set(key, request);
         void this.pump();
@@ -41,22 +44,31 @@ export class AssetThumbnails {
         };
     }
 
+    private nextRequest(): Request {
+        for (const request of this.pending.values()) {
+            if (request.orbit) return request;
+        }
+        return this.pending.values().next().value!;
+    }
+
     private async pump(): Promise<void> {
         if (this.running) return;
         this.running = true;
         try {
             while (this.pending.size) {
-                const request = this.pending.values().next().value!;
+                // Prioritize inspection over thumbnails for the rest of a large folder.
+                const request = this.nextRequest();
                 let value: string | null = null;
                 try {
-                    value = await this.editor.assetThumbnail(request.path, request.material);
+                    value = await this.editor.assetThumbnail(request.path, request.material, request.orbit);
                 } catch {
                     // A missing, stale or unsupported asset keeps its type icon and all normal actions.
                 }
                 if (this.pending.get(request.key) !== request) continue;
                 this.pending.delete(request.key);
-                this.cache.set(request.key, value);
-                if (this.cache.size > 96) this.cache.delete(this.cache.keys().next().value!);
+                const cache = request.orbit ? this.detailCache : this.cache;
+                cache.set(request.key, value);
+                if (cache.size > (request.orbit ? 12 : 96)) cache.delete(cache.keys().next().value!);
                 for (const listen of request.listeners) listen(value);
             }
         } finally {

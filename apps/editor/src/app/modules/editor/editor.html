@@ -43,6 +43,7 @@
     <editor-document-recovery/>
 
     <editor-workspace #workspace
+            (settingsRequested)="settings.setOpen(true)"
             (openProjectRequested)="openProject()"
             [canOpenProject]="canOpenProject()"
             [opening]="opening()"

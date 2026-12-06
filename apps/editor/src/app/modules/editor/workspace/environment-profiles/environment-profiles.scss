@@ -1,0 +1,11 @@
+:host {display: block; min-width: 0}
+summary {cursor: var(--cursor-action)}
+fieldset {display: grid; gap: var(--space-2); min-width: 0; margin-block-start: var(--space-2)}
+details > summary + * {margin-block-start: var(--space-2)}
+.fields, .coordinates {display: grid; gap: var(--space-2)}
+.fields {grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr))}
+.coordinates {grid-template-columns: repeat(3, minmax(0, 1fr))}
+.actions {display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2)}
+label {display: grid; gap: var(--space-1)}
+input, select {box-sizing: border-box; width: 100%; min-width: 0}
+p {margin: 0}

@@ -1,4 +1,4 @@
-//! Draw committed particles as depth-tested diamonds or alpha-cutout PNG billboards.
+//! Draw committed particles as diamonds or PNG billboards with scene depth testing.
 
 pub use engine_core::particles::ParticleSample;
 use engine_core::{asset_catalog::AssetId, particles::MAX_PARTICLES};
@@ -16,19 +16,29 @@ const INDICES_PER_PARTICLE: usize = 6;
 // The world shader uses the normal attribute as RGB when this flag is set.
 const VERTEX_COLOR: u32 = 4;
 const SPRITE_CUTOUT: u32 = 256;
+// Bound the number of blend runs when many sprites interleave in depth.
+const ALPHA_DEPTH_BANDS: u8 = 8;
 
 pub struct ParticleDraw {
 	mesh: VulkanMesh,
 	white: VulkanMaterial,
 	vertices: Vec<Vertex>,
 	indices: Vec<u32>,
-	order: Vec<usize>,
+	order: Vec<DrawParticle>,
 	batches: Vec<SpriteBatch>,
 }
 
 struct SpriteBatch {
 	indices: Range<u32>,
 	material: Option<VulkanMaterial>,
+	blended: bool,
+}
+
+#[derive(Clone, Copy)]
+struct DrawParticle {
+	index: usize,
+	depth: f32,
+	band: u8,
 }
 
 impl ParticleDraw {
@@ -68,6 +78,12 @@ impl ParticleDraw {
 		if samples.len() > MAX_PARTICLES {
 			return Err("Particle frame exceeds its sample limit".into());
 		}
+		if samples
+			.iter()
+			.any(|sample| !(0.0..=1.0).contains(&sample.opacity))
+		{
+			return Err("Particle frame opacity must be between zero and one".into());
+		}
 		if draw.is_none() {
 			*draw = Some(Self::new(renderer)?);
 		}
@@ -77,22 +93,14 @@ impl ParticleDraw {
 		draw.indices.clear();
 		draw.indices.reserve(samples.len() * INDICES_PER_PARTICLE);
 		draw.batches.clear();
-		draw.order.clear();
-		draw.order.extend(0..samples.len());
-		draw.order.sort_unstable_by(|&a, &b| {
-			samples[a]
-				.sprite_asset_id
-				.cmp(&samples[b].sprite_asset_id)
-				.then_with(|| a.cmp(&b))
-		});
 		let view = Mat4::from_cols_array(&camera.view_projection).transpose();
+		order_particles(&mut draw.order, samples, view.z_axis);
 		let right = view.x_axis.truncate().normalize_or_zero();
 		let up = view.y_axis.truncate().normalize_or_zero();
-		for group in draw
-			.order
-			.chunk_by(|&a, &b| samples[a].sprite_asset_id == samples[b].sprite_asset_id)
-		{
-			let material = if let Some(id) = &samples[group[0]].sprite_asset_id {
+		for group in draw.order.chunk_by(|a, b| {
+			a.band == b.band && samples[a.index].sprite_asset_id == samples[b.index].sprite_asset_id
+		}) {
+			let material = if let Some(id) = &samples[group[0].index].sprite_asset_id {
 				let manager = assets
 					.as_deref_mut()
 					.ok_or("Particle sprites require project assets")?;
@@ -101,11 +109,11 @@ impl ParticleDraw {
 				None
 			};
 			let start = draw.indices.len() as u32;
-			for &index in group {
+			for particle in group {
 				push_billboard(
 					right,
 					up,
-					&samples[index],
+					&samples[particle.index],
 					&mut draw.vertices,
 					&mut draw.indices,
 				);
@@ -113,12 +121,13 @@ impl ParticleDraw {
 			draw.batches.push(SpriteBatch {
 				indices: start..draw.indices.len() as u32,
 				material,
+				blended: group[0].band > 0,
 			});
 		}
 		renderer.write_dynamic_mesh(&mut draw.mesh, &draw.vertices, &draw.indices)
 	}
 
-	pub fn objects(&self) -> impl Iterator<Item=RenderObject<'_>> {
+	pub fn objects(&self) -> impl Iterator<Item = RenderObject<'_>> {
 		self.batches.iter().filter_map(|batch| {
 			let mut constants = ModelPushConstants::identity();
 			constants.flags[0] = VERTEX_COLOR;
@@ -129,10 +138,62 @@ impl ParticleDraw {
 				}
 				None => &self.white,
 			};
-			RenderObject::new(&self.mesh, material, constants)
-				.with_index_range(batch.indices.clone())
+			let object = RenderObject::new(&self.mesh, material, constants);
+			let object = if batch.blended {
+				object.with_particle_opacity()
+			} else {
+				object.with_atmosphere_translucency()
+			};
+			object.with_index_range(batch.indices.clone())
 		})
 	}
+}
+
+fn order_particles(
+	order: &mut Vec<DrawParticle>,
+	samples: &[ParticleSample],
+	clip_depth: glam::Vec4,
+) {
+	order.clear();
+	let (mut near, mut far) = (f32::INFINITY, f32::NEG_INFINITY);
+	for (index, sample) in samples.iter().enumerate() {
+		if sample.opacity <= 0.0 || sample.size <= 0.0 {
+			continue;
+		}
+		let blended = sample.opacity < 1.0;
+		let mut depth = 0.0;
+		if blended {
+			depth = clip_depth.dot(Vec3::from_array(sample.position).extend(1.0));
+			if !depth.is_finite() {
+				depth = 0.0;
+			}
+			near = near.min(depth);
+			far = far.max(depth);
+		}
+		order.push(DrawParticle {
+			index,
+			depth,
+			band: u8::from(blended),
+		});
+	}
+	if near < far {
+		let span = f64::from(far) - f64::from(near);
+		for particle in order.iter_mut().filter(|particle| particle.band > 0) {
+			let fraction = (f64::from(far) - f64::from(particle.depth)) / span;
+			particle.band += (fraction * f64::from(ALPHA_DEPTH_BANDS - 1)) as u8;
+		}
+	}
+	order.sort_unstable_by(|a, b| {
+		a.band
+			.cmp(&b.band)
+			.then_with(|| {
+				samples[a.index]
+					.sprite_asset_id
+					.cmp(&samples[b.index].sprite_asset_id)
+			})
+			.then_with(|| b.depth.total_cmp(&a.depth))
+			.then_with(|| a.index.cmp(&b.index))
+	});
 }
 
 fn load_sprite_material(
@@ -185,8 +246,10 @@ fn push_billboard(
 		]
 	};
 	for (axis, uv) in corners {
-		vertices
-			.push(Vertex::new((center + radius * axis).to_array(), uv).with_normal(sample.color));
+		let mut vertex =
+			Vertex::new((center + radius * axis).to_array(), uv).with_normal(sample.color);
+		vertex.normal_uv[0] = sample.opacity;
+		vertices.push(vertex);
 	}
 	indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
 }
@@ -230,6 +293,7 @@ mod tests {
 			position: [2., 3., 4.],
 			size: 2.,
 			color: [0.9, 0.2, 0.1],
+			opacity: 1.0,
 			sprite_asset_id: None,
 			sprite_down: None,
 		};
@@ -254,6 +318,7 @@ mod tests {
 		indices.clear();
 		let sprite = ParticleSample {
 			sprite_asset_id: Some(Arc::new(AssetId::generate())),
+			opacity: 0.25,
 			..particle
 		};
 		push_billboard(right, up, &sprite, &mut vertices, &mut indices);
@@ -264,5 +329,43 @@ mod tests {
 		let clip_y =
 			|index: usize| (camera * Vec3::from_array(vertices[index].position).extend(1.0)).y;
 		assert!(clip_y(0) < clip_y(1) && clip_y(3) < clip_y(2));
+		assert!(vertices.iter().all(|vertex| vertex.normal_uv[0] == 0.25));
+	}
+
+	#[test]
+	fn alpha_samples_draw_after_opaque_and_back_to_front_by_depth_band() {
+		let sample = |depth, opacity| ParticleSample {
+			position: [0.0, 0.0, depth],
+			size: 0.2,
+			color: [1.0; 3],
+			opacity,
+			sprite_asset_id: None,
+			sprite_down: None,
+		};
+		let mut order = Vec::new();
+		order_particles(
+			&mut order,
+			&[
+				sample(2.0, 0.5),
+				sample(3.0, 0.0),
+				sample(4.0, 0.5),
+				sample(3.0, 1.0),
+			],
+			glam::Vec4::Z,
+		);
+		assert_eq!(
+			order
+				.iter()
+				.map(|particle| particle.index)
+				.collect::<Vec<_>>(),
+			[3, 2, 0]
+		);
+		assert_eq!(
+			order
+				.iter()
+				.map(|particle| particle.band)
+				.collect::<Vec<_>>(),
+			[0, 1, ALPHA_DEPTH_BANDS]
+		);
 	}
 }

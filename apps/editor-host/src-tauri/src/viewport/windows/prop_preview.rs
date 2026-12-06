@@ -153,7 +153,7 @@ impl Worker {
 					gpu.assets.prune_unused();
 				}
 				if returning_to_scene {
-					gpu.renderer.set_lights(&gpu.scene.renderer_lights())?;
+					gpu.scene.apply_renderer_lights(&mut gpu.renderer)?;
 				}
 			}
 			return Ok(false);
@@ -228,6 +228,8 @@ impl Worker {
 			// authored slot until the same renderer first enters Scene or Game.
 			self.gpu = Some(GpuState {
 				scene: Scene::default(),
+				world_detail: runtime::scene::WorldViewDetailState::from_environment(),
+				project_visibility: Default::default(),
 				prop_preview: None,
 				edit_regions: None,
 				particle_draw: None,
@@ -241,6 +243,7 @@ impl Worker {
 				generation: 0,
 				change_cursor: 0,
 				assets_invalidated: true,
+				environment_profile_active: false,
 			});
 		}
 		let token = &frame.state.token;
@@ -256,6 +259,9 @@ impl Worker {
 			.as_mut()
 			.ok_or("Viewport renderer is not initialized")?;
 		gpu.renderer.set_surface_weather(0.0, 0.0);
+		gpu.renderer.set_exposure(renderer::vulkan::ExposureSettings::Legacy, 0)?;
+		gpu.renderer.set_probe_grid(None)?;
+		gpu.renderer.set_volumetric_fog(None)?;
 		if gpu.prop_preview.as_ref().is_none_or(|preview| {
 			&preview.token != token || preview.content_revision != frame.content_revision
 		}) {
@@ -402,7 +408,7 @@ impl Worker {
 				&Default::default(),
 			)?;
 		}
-		let shading = display.map(|display| editor_shading_mode(display.shading));
+		let shading = display.map(|display| editor_shading_mode(display.shading, 45));
 		let visibility = RenderVisibility::from_camera(&gpu.renderer, &uniform, shading)?;
 		let marked = frame
 			.state
@@ -419,7 +425,7 @@ impl Worker {
 				&uniform,
 				&objects,
 				[0, 0, width, height],
-				editor_shading_mode(display.shading),
+				editor_shading_mode(display.shading, 45),
 				display.show_normal_detail,
 			)?,
 			None => gpu.renderer.draw(&uniform, &objects)?,
@@ -436,6 +442,12 @@ impl Worker {
 				status.width = width;
 				status.height = height;
 				status.draw_calls = metrics.draw_calls as usize;
+				status.water_draw_calls = metrics.water_draw_calls as usize;
+				status.atmosphere_dispatches = 0;
+				status.atmosphere_resolution = [0, 0];
+				status.atmosphere_diagnostic = None;
+				status.render_visibility = None;
+				status.visibility_diagnostic = None;
 				status.instances = metrics.instances as usize;
 				status.triangles = metrics.triangles as usize;
 				status.gpu_time_ms = metrics.gpu_time_ms;

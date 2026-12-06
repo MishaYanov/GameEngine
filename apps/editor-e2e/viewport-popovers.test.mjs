@@ -182,6 +182,31 @@ test('Dropdowns keep the native scene visible and preserve modal and click behav
     await view.key('Escape', {code: 'Escape', windowsVirtualKeyCode: 27});
 }));
 
+test('Stock Play advances simulation ticks with the Layout popover open', {
+    skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
+    timeout: 60_000,
+}, () => withEditor('stock-play-layout', async ({view, root}) => {
+    await view.evaluate(`(() => {
+        const select = document.querySelector('#project-template');
+        select.value = 'first_playable';
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+        return true;
+    })()`);
+    await view.fill('#project-name', 'Stock Play');
+    await view.fill('#destination', root);
+    await view.click('app-project-setup button[type=submit]');
+    await view.waitFor('!!document.querySelector("editor-workspace")', 'the stock workspace');
+    await view.click('workspace-toolbar button', {label: 'Play'});
+    const inspect = 'window.__TAURI_INTERNALS__.invoke("editor_runtime_inspect", {offset: 0, limit: 1})';
+    const menuOpen = '!!document.querySelector("#editor-workspace-docks:popover-open")';
+    await view.waitFor(inspect + '.then(s => s.tick > 0)', 'the running stock simulation');
+    await view.click('button[popovertarget="editor-workspace-docks"]');
+    await view.waitFor(menuOpen, 'the open Layout popover');
+    const before = await view.invoke('editor_runtime_inspect', {offset: 0, limit: 1});
+    await view.waitFor(inspect + '.then(s => s.run_id === ' + JSON.stringify(before.run_id) +
+        ' && s.tick >= ' + (before.tick + 10) + ' && ' + menuOpen + ')', 'simulation progress with Layout open');
+}, {openSample: false}));
+
 test('Play advances through the Cinder Oath intro with the Layout popover open', {
     skip: desktop ? false : 'Set GAME_ENGINE_EDITOR_E2E_PACKAGE and GAME_ENGINE_EDITOR_E2E_ROOT on Windows',
     timeout: 60_000,

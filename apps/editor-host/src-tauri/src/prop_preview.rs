@@ -533,6 +533,7 @@ pub(crate) fn preview_document(entities: Vec<EntityData>) -> Result<SceneData, S
 	let document = SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: Default::default(),
@@ -546,6 +547,7 @@ pub(crate) fn preview_document(entities: Vec<EntityData>) -> Result<SceneData, S
 			yaw: camera.yaw,
 			pitch: camera.pitch,
 			vertical_fov: camera.vertical_fov,
+			projection: camera.projection,
 			near_plane: camera.near,
 			far_plane: camera.far,
 		},

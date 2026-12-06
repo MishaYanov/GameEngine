@@ -1,12 +1,14 @@
 //! Authored configuration for bounded, deterministic visual particle emitters.
 
 use serde::{Deserialize, Serialize};
+use std::{fmt, sync::Arc};
 
 use super::ComponentId;
 use crate::asset_catalog::AssetId;
 
 pub const MAX_ENABLED_PARTICLE_EMITTERS: usize = 64;
 pub(crate) const MAX_PARTICLES_PER_EMITTER: usize = 192;
+pub const MAX_PARTICLE_LIFETIME_KEYS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,6 +67,10 @@ pub struct ParticleEmitterSettings {
 	pub gravity: f32,
 	pub size: f32,
 	pub color: [f32; 3],
+	/// Optional linear keyframes in normalized lifetime. Omission preserves
+	/// the existing RGB tint and the default size reduction over particle age.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub lifetime_curve: Option<ParticleLifetimeCurve>,
 	pub seed: u32,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sprite_asset_id: Option<AssetId>,
@@ -87,10 +93,109 @@ impl Default for ParticleEmitterSettings {
 			gravity: 0.5,
 			size: 0.15,
 			color: [1.0, 0.35, 0.08],
+			lifetime_curve: None,
 			seed: 1,
 			sprite_asset_id: None,
 			linger_on_despawn: false,
 		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticleLifetimeKey {
+	pub time: f32,
+	pub size_scale: f32,
+	pub color: [f32; 3],
+	pub opacity: f32,
+}
+
+/// A small immutable curve shared by emitter settings and playback snapshots.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct ParticleLifetimeCurve(Arc<[ParticleLifetimeKey]>);
+
+impl ParticleLifetimeCurve {
+	pub fn new(keys: Vec<ParticleLifetimeKey>) -> Result<Self, String> {
+		if !(2..=MAX_PARTICLE_LIFETIME_KEYS).contains(&keys.len()) {
+			return Err(format!(
+				"A particle lifetime curve requires 2 to {MAX_PARTICLE_LIFETIME_KEYS} keys"
+			));
+		}
+		if keys[0].time != 0.0
+			|| keys.last().is_none_or(|key| key.time != 1.0)
+			|| !keys.windows(2).all(|pair| pair[0].time < pair[1].time)
+		{
+			return Err("Particle lifetime keys must increase in time from 0 to 1".into());
+		}
+		if keys.iter().any(|key| {
+			!(0.0..=4.0).contains(&key.size_scale)
+				|| !(0.0..=1.0).contains(&key.opacity)
+				|| !key
+					.color
+					.iter()
+					.all(|channel| (0.0..=1.0).contains(channel))
+		}) {
+			return Err("Particle lifetime keys require size scale from 0 to 4 and color and opacity from 0 to 1".into());
+		}
+		Ok(Self(keys.into()))
+	}
+	pub fn keys(&self) -> &[ParticleLifetimeKey] {
+		&self.0
+	}
+	pub(crate) fn sample(&self, time: f32) -> ParticleLifetimeKey {
+		let time = time.clamp(0.0, 1.0);
+		let right = self
+			.0
+			.partition_point(|key| key.time < time)
+			.clamp(1, self.0.len() - 1);
+		let (from, to) = (self.0[right - 1], self.0[right]);
+		let fraction = (time - from.time) / (to.time - from.time);
+		let lerp = |a, b| a + (b - a) * fraction;
+		ParticleLifetimeKey {
+			time,
+			size_scale: lerp(from.size_scale, to.size_scale),
+			color: std::array::from_fn(|axis| lerp(from.color[axis], to.color[axis])),
+			opacity: lerp(from.opacity, to.opacity),
+		}
+	}
+}
+
+impl<'de> Deserialize<'de> for ParticleLifetimeCurve {
+	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		struct CurveVisitor;
+		impl<'de> serde::de::Visitor<'de> for CurveVisitor {
+			type Value = ParticleLifetimeCurve;
+			fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+				write!(
+					formatter,
+					"2 to {MAX_PARTICLE_LIFETIME_KEYS} particle lifetime keys"
+				)
+			}
+			fn visit_seq<A: serde::de::SeqAccess<'de>>(
+				self,
+				mut items: A,
+			) -> Result<Self::Value, A::Error> {
+				use serde::de::Error;
+				let mut keys = Vec::with_capacity(
+					items
+						.size_hint()
+						.unwrap_or(0)
+						.min(MAX_PARTICLE_LIFETIME_KEYS),
+				);
+				while let Some(key) = items.next_element()? {
+					if keys.len() == MAX_PARTICLE_LIFETIME_KEYS {
+						return Err(A::Error::invalid_length(
+							MAX_PARTICLE_LIFETIME_KEYS + 1,
+							&self,
+						));
+					}
+					keys.push(key);
+				}
+				ParticleLifetimeCurve::new(keys).map_err(A::Error::custom)
+			}
+		}
+		deserializer.deserialize_seq(CurveVisitor)
 	}
 }
 

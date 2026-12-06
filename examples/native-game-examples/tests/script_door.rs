@@ -70,6 +70,7 @@ fn registered_door_uses_authored_sensor_angle_and_speed() {
 		bindings: Default::default(),
 		lights: vec![],
 		organization: Default::default(),
+		navigation: None,
 		camera: Default::default(),
 		default_game_camera: None,
 		environment: Default::default(),

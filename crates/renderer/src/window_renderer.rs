@@ -1,4 +1,5 @@
 use std::{
+	cell::OnceCell,
 	mem::ManuallyDrop,
 	sync::{
 		Arc,
@@ -10,9 +11,15 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
 	EditorShadingMode,
+	frame_profile::{self, Phase},
 	vulkan::{mesh::EditorTopologyBudget, *},
 };
 
+use crate::vulkan::{local_shadow_geometry::LocalShadowViews, local_shadow_map::LocalShadowMap};
+
+mod adaptive_wake;
+mod atmosphere;
+mod exposure;
 mod targets;
 
 use targets::finish_draw;
@@ -23,7 +30,9 @@ impl<T: HasDisplayHandle + HasWindowHandle> WindowOwner for T {}
 struct RendererResources {
 	max_viewport_dimensions: [u32; 2],
 	viewport_bounds: [f32; 2],
+	atmosphere: Option<Box<crate::vulkan::atmosphere::AtmosphereTarget>>,
 	targets: Option<RenderTargets>,
+	hdr: Option<Box<exposure::ExposureResources>>,
 	editor: Option<crate::vulkan::editor::EditorPass>,
 	sky: Option<crate::vulkan::sky::SkyPass>,
 	sky_panorama_pass: Option<crate::vulkan::sky::SkyPass>,
@@ -31,6 +40,7 @@ struct RendererResources {
 	pipelines: Option<VulkanMaterialPipelines>,
 	camera: VulkanCamera,
 	material_layout: Arc<VulkanMaterialLayout>,
+	pbr_material_layout: OnceCell<Arc<pbr_material::PbrMaterialLayout>>,
 	device: VulkanDevice,
 	surface: VulkanSurface,
 	instance: VulkanInstance,
@@ -40,6 +50,7 @@ struct RendererResources {
 struct RenderTargets {
 	frame: VulkanFrame,
 	depth: VulkanDepthBuffer,
+	depth_sampled: bool,
 	swapchain: VulkanSwapchain,
 }
 
@@ -60,6 +71,11 @@ pub struct WindowRenderer {
 	size: [u32; 2],
 	dirty: bool,
 	lighting: LightingUniform,
+	local_shadow: Option<Box<LocalShadowViews>>,
+	local_shadow_source: Option<(usize, Light)>,
+	probe_grid_digest: Option<[u8; 32]>,
+	exposure: exposure::ExposureState,
+	atmosphere: atmosphere::AtmosphereState,
 	editor_visuals: crate::EditorVisuals,
 	sky: Option<SkyGradient>,
 	editor_topology: Option<EditorTopologyBudget>,
@@ -110,6 +126,8 @@ impl WindowRenderer {
 				max_viewport_dimensions: limits.max_viewport_dimensions,
 				viewport_bounds: limits.viewport_bounds_range,
 				targets: None,
+				atmosphere: None,
+				hdr: None,
 				editor: None,
 				sky: None,
 				sky_panorama_pass: None,
@@ -117,6 +135,7 @@ impl WindowRenderer {
 				pipelines: None,
 				camera,
 				material_layout,
+				pbr_material_layout: OnceCell::new(),
 				device,
 				surface,
 				instance,
@@ -125,6 +144,11 @@ impl WindowRenderer {
 			size: [width, height],
 			dirty: true,
 			lighting: LightingUniform::default(),
+			local_shadow: None,
+			local_shadow_source: None,
+			probe_grid_digest: None,
+			exposure: exposure::ExposureState::default(),
+			atmosphere: atmosphere::AtmosphereState::default(),
 			editor_visuals: crate::EditorVisuals::default(),
 			sky: None,
 			editor_topology,
@@ -211,7 +235,10 @@ impl WindowRenderer {
 		indices: &[u32],
 	) -> Result<(), String> {
 		if let Some(targets) = &self.resources.targets {
-			targets.frame.wait_complete().map_err(|e| e.to_string())?;
+			targets
+				.frame
+				.wait_complete_for(Phase::MeshFenceWait)
+				.map_err(|e| e.to_string())?;
 		}
 		mesh.write_dynamic(vertices, indices)
 			.map_err(|e| e.to_string())
@@ -245,14 +272,88 @@ impl WindowRenderer {
 	}
 
 	pub fn set_lights(&mut self, lights: &[Light]) -> Result<(), String> {
+		self.set_lights_with_local_shadow(lights, None)
+	}
+
+	/// Set scene lights and the optional rendered index of one local shadow caster.
+	/// A rejected selection or allocation leaves the preceding lighting intact.
+	pub fn set_lights_with_local_shadow(
+		&mut self,
+		lights: &[Light],
+		selected_index: Option<usize>,
+	) -> Result<(), String> {
 		let mut lighting = LightingUniform::from_lights(lights)?;
+		let selected = selected_index
+			.map(|index| {
+				lights
+					.get(index)
+					.copied()
+					.map(|light| (index, light))
+					.ok_or("Local shadow selection is outside the active lights")
+			})
+			.transpose()?;
 		lighting.retain_environment(&self.lighting);
+		if selected == self.local_shadow_source {
+			self.lighting = lighting;
+			return Ok(());
+		}
+		let local = LightingUniform::prepare_local_shadow(lights, selected_index)?.map(Box::new);
+		let layers = local.as_ref().map_or(0, |views| views.layer_count());
+		let previous_layers = self
+			.resources
+			.camera
+			.local_shadow_map()
+			.map_or(0, LocalShadowMap::active_layers);
+		if previous_layers != layers {
+			let candidate = LocalShadowMap::new(
+				self.resources.instance.raw(),
+				&self.resources.device,
+				layers,
+			)
+			.map_err(|error| format!("Prepare local light shadow: {error}"))?;
+			self.wait_for_scene_draw()?;
+			self.resources.camera.replace_local_shadow(candidate);
+		}
 		self.lighting = lighting;
+		self.local_shadow = local;
+		self.local_shadow_source = selected;
+		self.invalidate_exposure_measurement();
 		Ok(())
+	}
+
+	/// Local light view projections for conservative scene-frustum culling.
+	pub fn local_shadow_view_projections(&self) -> impl ExactSizeIterator<Item = glam::Mat4> + '_ {
+		let views = self.local_shadow.as_deref();
+		let count = views.map_or(0, LocalShadowViews::layer_count);
+		(0..count).map(move |layer| {
+			views
+				.expect("positive layer count")
+				.view_projection(layer as usize)
+		})
 	}
 
 	pub fn set_ambient(&mut self, ambient: [f32; 3]) -> Result<(), String> {
 		self.lighting.set_ambient(ambient)
+	}
+
+	/// Upload one static irradiance grid for this view, keyed by its asset content digest.
+	/// A failed validation or upload leaves the preceding grid active.
+	pub fn set_probe_grid(
+		&mut self,
+		input: Option<([u8; 32], ProbeGridInput<'_>)>,
+	) -> Result<(), String> {
+		let digest = input.as_ref().map(|&(digest, _)| digest);
+		if digest == self.probe_grid_digest {
+			return Ok(());
+		}
+		let candidate = input
+			.map(|(_, input)| input.upload(self.resources.instance.raw(), &self.resources.device))
+			.transpose()?;
+		self.wait_for_scene_draw()?;
+		self.resources.camera.replace_probe_grid(candidate);
+		self.probe_grid_digest = digest;
+		self.invalidate_exposure_measurement();
+		Ok(())
 	}
 
 	/// Estimate linear RGB light reaching a forward-facing aperture at the given eye position.
@@ -279,9 +380,10 @@ impl WindowRenderer {
 			return Err("Sky Panorama texture belongs to a different Vulkan device".into());
 		}
 		let current = self.resources.sky_panorama.as_ref();
-		if current
-			.zip(panorama.as_ref())
-			.is_some_and(|(old, new)| Arc::ptr_eq(old, new))
+		if (current.is_none() && panorama.is_none())
+			|| current
+				.zip(panorama.as_ref())
+				.is_some_and(|(old, new)| Arc::ptr_eq(old, new))
 		{
 			return Ok(());
 		}
@@ -289,6 +391,7 @@ impl WindowRenderer {
 			self.wait_idle()?;
 		}
 		self.resources.sky_panorama = panorama;
+		self.invalidate_exposure_measurement();
 		Ok(())
 	}
 
@@ -357,59 +460,104 @@ impl WindowRenderer {
 		shading: Option<EditorShadingMode>,
 		normal_maps: bool,
 	) -> Result<DrawStatus, String> {
+		let _capture = frame_profile::profile_frame(None);
+		let status = self.draw_region_inner(camera, objects, pixels, shading, normal_maps);
+		if !matches!(status, Ok(DrawStatus::Rendered)) {
+			self.exposure.reset();
+		}
+		status
+	}
+
+	fn draw_region_inner(
+		&mut self,
+		camera: &CameraUniform,
+		objects: &[RenderObject<'_>],
+		pixels: Option<[u32; 4]>,
+		shading: Option<EditorShadingMode>,
+		normal_maps: bool,
+	) -> Result<DrawStatus, String> {
+		let preparation = frame_profile::phase(Phase::RendererPrepare);
 		let Some(extent) = self.prepare()? else {
 			return Ok(DrawStatus::Suspended);
 		};
-		let resources = &mut **self.resources;
 		let wireframe = shading == Some(EditorShadingMode::Wireframe);
 		let markers = shading.is_some() && objects.iter().any(RenderObject::shows_vertex_markers);
 		if wireframe {
 			for object in objects {
 				object
 					.mesh()
-					.prepare_editor_edges(resources.instance.raw(), &resources.device);
+					.prepare_editor_edges(self.resources.instance.raw(), &self.resources.device);
 			}
 		}
-		let pipelines = resources.pipelines.as_mut().expect("prepared pipelines");
-		pipelines.prepare_editor_geometry(
-			resources.device.raw(),
-			resources.camera.descriptor_set_layout(),
-			resources.material_layout.raw(),
-			wireframe
-				&& objects
+		let edges = wireframe
+			&& objects
 				.iter()
-				.any(|object| object.mesh().editor_edges().is_some()),
-			markers,
-		)?;
+				.any(|object| object.mesh().editor_edges().is_some());
 		let region = validated_region(
 			pixels.unwrap_or([0, 0, extent[0], extent[1]]),
 			extent,
-			resources.max_viewport_dimensions,
-			resources.viewport_bounds,
+			self.resources.max_viewport_dimensions,
+			self.resources.viewport_bounds,
 		)?;
+		let hdr = self.prepare_exposure(edges, markers, shading)?;
+		let volumetrics = self.prepare_atmosphere(hdr, shading, camera)?;
+		let now = std::time::Instant::now();
+		self.exposure.set_region(region);
+		let resources = &mut **self.resources;
+		let pipelines = resources.pipelines.as_mut().expect("prepared pipelines");
+		let prepare_pipelines = exposure::PreparePipelines {
+			device: resources.device.raw(),
+			camera: resources.camera.descriptor_set_layout(),
+			texture: resources.material_layout.raw(),
+			pbr: (!hdr)
+				.then(|| resources.pbr_material_layout.get())
+				.flatten()
+				.map(|layout| layout.raw()),
+			edges: !hdr && edges,
+			markers: !hdr && markers,
+		};
+		prepare_pipelines.apply(pipelines)?;
+		if objects.iter().any(|object| object.transform().flags[0] & crate::vulkan::ModelPushConstants::PARTICLE_OPACITY != 0) {
+			let layout = resources.camera.descriptor_set_layout();
+			let texture = resources.material_layout.raw();
+			if let Some(world) = resources.hdr.as_deref_mut().filter(|_| hdr) {
+				world.prepare_particle_alpha(resources.device.raw(), layout, texture)?;
+			} else {
+				pipelines.prepare_particle_alpha(resources.device.raw(), layout, texture)?;
+			}
+		}
+		let overdraw = shading == Some(EditorShadingMode::Overdraw);
+		if overdraw {
+			pipelines.prepare_overdraw(
+				resources.device.raw(),
+				resources.camera.descriptor_set_layout(),
+				resources.material_layout.raw(),
+			)?;
+		}
 		let targets = resources.targets.as_mut().expect("prepared render targets");
-		let sky = if let Some(gradient) = self.sky {
+		let hdr_resources = resources.hdr.as_deref().filter(|_| hdr);
+		let sky = if let Some(gradient) = self.sky.filter(|_| !overdraw) {
 			let color = targets.swapchain.format();
 			let depth = targets.depth.format();
 			let texture = resources.sky_panorama.as_deref();
-			let pass_slot = if texture.is_some() {
-				&mut resources.sky_panorama_pass
+			let pass = if let Some(hdr) = hdr_resources {
+				hdr.sky_pass(texture.is_some())
 			} else {
-				&mut resources.sky
-			};
-			if pass_slot
-				.as_ref()
-				.is_none_or(|pass| !pass.supports_formats(color, depth))
-			{
-				*pass_slot = Some(crate::vulkan::sky::SkyPass::new(
+				let pass_slot = if texture.is_some() {
+					&mut resources.sky_panorama_pass
+				} else {
+					&mut resources.sky
+				};
+				exposure::prepare_sky(
+					pass_slot,
 					resources.device.raw(),
 					color,
 					depth,
 					texture.map(|_| resources.material_layout.raw()),
-				)?);
-			}
+				)?
+			};
 			Some(crate::vulkan::frame::FrameSky {
-				pass: pass_slot.as_ref().expect("sky pass initialized"),
+				pass,
 				gradient,
 				panorama: texture,
 			})
@@ -437,7 +585,25 @@ impl WindowRenderer {
 		let mut lighting = self.lighting;
 		lighting.set_fog_camera(camera);
 		lighting.set_surface_sky(self.sky);
+		if hdr {
+			self.exposure
+				.observe_world(camera.view_projection, lighting);
+		}
 		targets.frame.set_lighting(lighting);
+		let exposure = hdr_resources
+			.map(|resources| self.exposure.frame(resources, region, now))
+			.transpose()
+			.map_err(str::to_owned)?;
+		let atmosphere = volumetrics
+			.filter(|profile| profile.density > 0.0)
+			.map(|profile| crate::vulkan::atmosphere::AtmosphereFrame {
+				target: resources
+					.atmosphere
+					.as_deref()
+					.expect("prepared atmospheric pass"),
+				profile,
+			});
+		drop(preparation);
 		let result = targets.frame.draw_with_editor(
 			&resources.device,
 			FrameTargets {
@@ -455,9 +621,16 @@ impl WindowRenderer {
 				shading,
 				vertex_markers: markers,
 				normal_maps,
+				local_shadow: self.local_shadow.as_deref(),
+				exposure,
+				atmosphere,
+				atmosphere_transparent: volumetrics.is_some_and(|profile| profile.density == 0.0),
 			},
 		);
-		finish_draw(&mut self.dirty, result)
+		let status = finish_draw(&mut self.dirty, result);
+		self.exposure
+			.finish(now, hdr && matches!(status, Ok(DrawStatus::Rendered)));
+		status
 	}
 
 	pub fn upload_mesh(
@@ -532,6 +705,50 @@ impl WindowRenderer {
 		)
 	}
 
+	/// Upload a complete authored mip chain with linear minification and mip interpolation.
+	pub fn upload_rgba8_mips(
+		&self,
+		upload: crate::Rgba8MipUpload<'_>,
+	) -> Result<VulkanTexture, VulkanTextureError> {
+		VulkanTexture::from_rgba8_mips(
+			self.resources.instance.raw(),
+			&self.resources.device,
+			Arc::clone(&self.resources.material_layout),
+			upload,
+		)
+	}
+
+	/// Resolve a material with its base and normal textures already configured.
+	pub fn prepare_pbr_material(
+		&self,
+		material: VulkanMaterial,
+		input: PbrMaterialInput,
+	) -> Result<VulkanMaterial, String> {
+		if material.surface().wet_surface || material.water_sort_center().is_some() {
+			return Err("PBR requires a dry opaque or masked surface".into());
+		}
+		let resources = &**self.resources;
+		let layout = match resources.pbr_material_layout.get() {
+			Some(layout) => layout,
+			None => {
+				let layout = pbr_material::PbrMaterialLayout::new(resources.device.raw())
+					.map_err(|error| error.to_string())?;
+				resources
+					.pbr_material_layout
+					.get_or_init(|| Arc::new(layout))
+			}
+		};
+		let binding = VulkanPbrBinding::new(
+			resources.instance.raw(),
+			&resources.device,
+			Arc::clone(layout),
+			material.texture_arc(),
+			material.normal_texture_arc(),
+			input,
+		)?;
+		Ok(material.with_pbr_binding(binding))
+	}
+
 	/// Wait for the current target's submitted draw to release its mesh and
 	/// texture references. The presentation engine retains the swapchain image.
 	pub fn wait_for_scene_draw(&self) -> Result<(), String> {
@@ -565,6 +782,7 @@ impl WindowRenderer {
 		if let Some(targets) = &self.resources.targets {
 			targets.frame.wait_complete_raw()?;
 		}
+		let _timing = frame_profile::phase(Phase::DeviceIdleWait);
 		unsafe { self.resources.device.raw().device_wait_idle() }
 	}
 }

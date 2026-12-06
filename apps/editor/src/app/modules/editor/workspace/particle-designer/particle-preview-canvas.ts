@@ -11,7 +11,11 @@ import {
     viewChild
 } from '@angular/core';
 import type {ParticleEmitterSettings} from '../../../../core/editor/editor.models';
+import {particleAppearanceAt} from '../../../../core/editor/particle-emitter.models';
 import {ParticlePreview} from './particle-preview';
+
+const SPRITE_TINT_VARIANTS = 16;
+const CURVED_SPRITE_PREVIEW_SIZE = 96;
 
 @Component({
     selector: 'editor-particle-preview',
@@ -22,7 +26,7 @@ import {ParticlePreview} from './particle-preview';
             inline-size: 100%;
         }
         canvas {
-            block-size: min(28rem, 48dvh);
+            block-size: var(--particle-preview-height, min(28rem, 48dvh));
             min-block-size: 12rem;
             border: var(--border-width) solid var(--color-border);
             border-radius: .5rem;
@@ -40,6 +44,7 @@ export class ParticlePreviewCanvas {
     private readonly window = this.document.defaultView;
     private readonly spriteBitmap = signal<ImageBitmap | null>(null);
     private spritePreview: HTMLCanvasElement | null = null;
+    private spriteVariants = 1;
     private spriteTint = '';
     private preparedBitmap: ImageBitmap | null = null;
     private context: CanvasRenderingContext2D | null = null;
@@ -91,7 +96,7 @@ export class ParticlePreviewCanvas {
                 this.restartToken = restart;
                 this.preview = settings ? new ParticlePreview(settings) : null;
             }
-            this.prepareSprite(bitmap, settings?.color ?? [1, 1, 1]);
+            this.prepareSprite(bitmap, settings);
             this.resize();
             if (running && this.preview && this.preview.settings.rate_per_second > 0) {
                 this.frame = this.window.requestAnimationFrame(this.animate);
@@ -104,31 +109,41 @@ export class ParticlePreviewCanvas {
         });
     }
 
-    private prepareSprite(bitmap: ImageBitmap | null, color: ParticleEmitterSettings['color']): void {
-        const tint = color.join(',');
+    private prepareSprite(bitmap: ImageBitmap | null, settings: ParticleEmitterSettings | null): void {
+        const variants = settings?.lifetime_curve ? SPRITE_TINT_VARIANTS : 1;
+        const colors = Array.from({length: variants}, (_, index) => settings && variants > 1
+            ? particleAppearanceAt(settings, index / (variants - 1)).color : settings?.color ?? [1, 1, 1]);
+        const tint = colors.join(',');
         if (bitmap === this.preparedBitmap && tint === this.spriteTint) return;
         this.preparedBitmap = bitmap;
         this.spriteTint = tint;
+        this.spriteVariants = variants;
         if (!bitmap) {
             this.spritePreview = null;
             return;
         }
         const canvas = this.spritePreview ?? this.document.createElement('canvas');
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
+        const scale = variants > 1 ? Math.min(1, CURVED_SPRITE_PREVIEW_SIZE / Math.max(bitmap.width, bitmap.height)) : 1;
+        const width = Math.max(1, Math.round(bitmap.width * scale));
+        const height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.width = width * variants;
+        canvas.height = height;
         const context = canvas.getContext('2d', {willReadFrequently: true});
         if (!context) return;
-        context.drawImage(bitmap, 0, 0);
-        const image = context.getImageData(0, 0, canvas.width, canvas.height);
-        const [red, green, blue] = color.map(tintLookup);
-        const pixels = image.data;
-        for (let index = 0; index < pixels.length; index += 4) {
-            pixels[index] = red[pixels[index]];
-            pixels[index + 1] = green[pixels[index + 1]];
-            pixels[index + 2] = blue[pixels[index + 2]];
-            pixels[index + 3] = pixels[index + 3] < 128 ? 0 : 255;
+        context.drawImage(bitmap, 0, 0, width, height);
+        const source = context.getImageData(0, 0, width, height).data;
+        const image = context.createImageData(width, height);
+        for (const [variant, color] of colors.entries()) {
+            const [red, green, blue] = color.map(tintLookup);
+            const pixels = image.data;
+            for (let index = 0; index < pixels.length; index += 4) {
+                pixels[index] = red[source[index]];
+                pixels[index + 1] = green[source[index + 1]];
+                pixels[index + 2] = blue[source[index + 2]];
+                pixels[index + 3] = source[index + 3] < 128 ? 0 : 255;
+            }
+            context.putImageData(image, variant * width, 0);
         }
-        context.putImageData(image, 0, 0);
         this.spritePreview = canvas;
     }
 
@@ -169,17 +184,18 @@ export class ParticlePreviewCanvas {
         const preview = this.preview;
         if (!preview) return;
         const {
-            color, gravity, lifetime_seconds: life, size, speed, spread_degrees: spread,
+            gravity, lifetime_seconds: life, size, speed, spread_degrees: spread, lifetime_curve: curve,
             spawn_radius: spawnRadius = 0, emission_direction: direction = 'up'
         } = preview.settings;
         const launch = speed * Math.cos(spread * Math.PI / 180);
         const gravityAlongLaunch = direction === 'down' ? -gravity : gravity;
         const apex = gravityAlongLaunch < 0 ? Math.min(life, -speed / gravityAlongLaunch) : life;
-        const furthestAlong = Math.max(size * 2, speed * apex + gravityAlongLaunch * apex * apex / 2);
+        const largestSize = size * Math.max(1, ...(curve ?? []).map(key => key.size_scale));
+        const furthestAlong = Math.max(largestSize * 2, speed * apex + gravityAlongLaunch * apex * apex / 2);
         const furthestAgainst = Math.min(0, launch * life + gravityAlongLaunch * life * life / 2);
         const top = direction === 'down' ? -furthestAgainst : furthestAlong;
         const bottom = direction === 'down' ? -furthestAlong : furthestAgainst;
-        const radius = size + (spawnRadius + speed * life * Math.sin(spread * Math.PI / 180)) * 1.12;
+        const radius = largestSize + (spawnRadius + speed * life * Math.sin(spread * Math.PI / 180)) * 1.12;
         // Show the horizontal spawn plane from a slightly elevated view so a
         // wide disc is visible even before any preview particles have spawned.
         const disc = spawnRadius > 0;
@@ -206,15 +222,20 @@ export class ParticlePreviewCanvas {
         context.lineTo(center, origin + 5 * context.lineWidth);
         context.stroke();
 
-        context.fillStyle = `rgb(${color.map(channel => Math.round(channel * 255)).join(' ')})`;
         for (const particle of preview.positions()) {
+            if (!particle.opacity || !particle.size) continue;
             const y = origin - (particle.y - particle.z * depthTilt) * scale;
             const x = center + (particle.x + (disc ? 0 : particle.z * .48)) * scale;
             const side = Math.max(1, particle.size * scale);
             const radius = side / 2;
+            context.globalAlpha = particle.opacity;
             if (this.spritePreview) {
-                context.drawImage(this.spritePreview, x - radius, y - radius, side, side);
+                const tileWidth = this.spritePreview.width / this.spriteVariants;
+                const tile = Math.round(particle.time * (this.spriteVariants - 1));
+                context.drawImage(this.spritePreview, tile * tileWidth, 0, tileWidth, this.spritePreview.height,
+                    x - radius, y - radius, side, side);
             } else {
+                context.fillStyle = `rgb(${particle.color.map(channel => Math.round(channel * 255)).join(' ')})`;
                 context.beginPath();
                 context.moveTo(x, y - radius);
                 context.lineTo(x + radius, y);
@@ -223,6 +244,7 @@ export class ParticlePreviewCanvas {
                 context.fill();
             }
         }
+        context.globalAlpha = 1;
     }
 }
 

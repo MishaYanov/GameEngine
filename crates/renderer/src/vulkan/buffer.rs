@@ -290,15 +290,27 @@ impl VulkanBuffer {
 	}
 
 	pub fn write<T>(&self, data: &[T]) -> Result<(), VulkanBufferError> {
+		self.write_at(0, data)
+	}
+
+	pub(super) fn write_bytes_at(
+		&self,
+		offset: vk::DeviceSize,
+		bytes: &[u8],
+	) -> Result<(), VulkanBufferError> {
+		self.write_at(offset, bytes)
+	}
+
+	fn write_at<T>(&self, offset: vk::DeviceSize, data: &[T]) -> Result<(), VulkanBufferError> {
 		let data_size = size_of_val(data) as vk::DeviceSize;
 
-		if data_size > self.size {
-			return Err(VulkanBufferError::DataTooLarge {
+		let end = offset
+			.checked_add(data_size)
+			.filter(|size| *size <= self.size && *size <= isize::MAX as u64)
+			.ok_or(VulkanBufferError::DataTooLarge {
 				buffer_size: self.size,
-
-				data_size,
-			});
-		}
+				data_size: offset.saturating_add(data_size),
+			})?;
 
 		if data_size == 0 {
 			return Ok(());
@@ -312,15 +324,17 @@ impl VulkanBuffer {
 			Some(memory) => memory.0.as_ptr(),
 			None => unsafe {
 				self.device
-					.map_memory(self.memory, 0, data_size, vk::MemoryMapFlags::empty())?
+					.map_memory(self.memory, 0, end, vk::MemoryMapFlags::empty())?
 					.cast()
 			},
 		};
 
+		// SAFETY: The mapping remains owned under the lock, and the checked
+		// range fits both this host allocation and pointer-offset arithmetic.
 		unsafe {
 			ptr::copy_nonoverlapping(
 				data.as_ptr().cast::<u8>(),
-				mapped.cast::<u8>(),
+				mapped.cast::<u8>().add(offset as usize),
 				data_size as usize,
 			);
 

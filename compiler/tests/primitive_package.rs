@@ -49,6 +49,7 @@ fn scene(entities: Vec<EntityData>) -> SceneData {
 		default_game_camera: None,
 		environment: Default::default(),
 		organization: Default::default(),
+		navigation: None,
 		bindings: Default::default(),
 		entities,
 		lights: Vec::new(),

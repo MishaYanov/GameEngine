@@ -17,14 +17,16 @@ import {NgTemplateOutlet} from '@angular/common';
 import {EditorIcon, type EditorIconName} from '../../../../shared/icons/editor-icon';
 import {AUTHORING_DRAWER_CONFIG} from '../agent-drawer/authoring-drawer';
 import type {Collider, EntityKey, SceneEntity, Vec3} from '../../../../core/editor/editor.models';
+import {LIGHT_KIND_LABELS} from '../../../../core/editor/lighting.models';
 import {formatInspectorNumber} from '../../../../core/editor/authoring-number';
 import {EditorService, type WorkspaceAssetScope} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {type Vector3Change, Vector3Field} from '../../../../shared/components/vector3-field/vector3-field';
-import type {InspectorField, TransformFieldEdit} from '../scene-editing.service';
+import type {InspectorField, MeshSetupEdit, TransformFieldEdit} from '../scene-editing.service';
 import {ColliderInspector} from '../collider/collider-inspector';
 import type {ColliderInteractionChange, ColliderKind} from '../collider/collider';
 import {BatchTransformInspector} from './batch-transform-inspector';
+import {BatchMeshSetup} from './batch-mesh-setup';
 import {SceneComponentInspector} from '../components/scene-component-inspector';
 import {LinkedPrefabInspector} from '../prefabs/linked-prefab-inspector';
 import {
@@ -55,6 +57,7 @@ let nextInspectorId = 0;
         ColliderInspector,
         SceneComponentInspector,
         BatchTransformInspector,
+        BatchMeshSetup,
         LinkedPrefabInspector,
     ],
     templateUrl: './inspector-panel.html',
@@ -64,7 +67,9 @@ export class InspectorPanel {
     readonly entity = input<SceneEntity | null>(null);
     readonly batchSelection = input<readonly SceneEntity[]>([]);
     readonly batchTransformRequested = output<TransformFieldEdit>();
+    readonly batchMeshSetupRequested = output<MeshSetupEdit>();
     readonly activationRequested = output<boolean>();
+    readonly lockRequested = output<void>();
     readonly askAgentRequested = output<void>();
     protected readonly canAskAboutObject = computed(() => !!this.subject() && this.snapshot()?.mode === 'edit');
     protected readonly objectKind = computed<{label: string; icon: EditorIconName}>(() => {
@@ -73,7 +78,7 @@ export class InspectorPanel {
         if (this.linkedMemberRoot()) return {label: 'Linked Prop object', icon: 'link'};
         if (object?.camera) return {label: 'Camera', icon: 'camera'};
         if (object?.light) {
-            const label = object.light.settings.kind === 'directional' ? 'Directional Light' : 'Point Light';
+            const label = `${LIGHT_KIND_LABELS[object.light.settings.kind]} Light`;
             return {label, icon: 'light'};
         }
         if (object?.sky) return {label: 'Sky', icon: 'sky'};
@@ -132,6 +137,8 @@ export class InspectorPanel {
     private readonly parentDrawer = inject(Drawer, {optional: true});
     private readonly components = viewChild(SceneComponentInspector);
     private readonly editor = inject(EditorService, {optional: true});
+    protected readonly bulkMeshSetupAvailable = computed(() => this.editor?.capabilities?.()?.commands
+        .some(command => command.name === 'setup_selected_meshes') ?? false);
     private readonly viewport = inject(ViewportEditorService, {optional: true});
 
     protected readonly catalogCollider = computed(() => this.editor?.capabilities()?.component_types?.some(type =>

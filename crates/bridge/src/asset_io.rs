@@ -5,7 +5,38 @@ use std::{
 	path::{Path, PathBuf},
 };
 
-use engine_core::scene_data::validate_model_path;
+use engine_core::{
+	asset_catalog::{AssetKind, PersistentAsset},
+	scene_data::validate_model_path,
+};
+use sha2::{Digest, Sha256};
+
+pub(crate) fn verified_bytes(
+	root: &Path,
+	asset: &PersistentAsset,
+	limit: usize,
+	label: &str,
+) -> Result<Vec<u8>, String> {
+	let bytes = read_bounded(&contained_file(root, &asset.path)?, limit)?;
+	if bytes.len() as u64 != asset.bytes
+		|| format!("{:x}", Sha256::digest(&bytes)) != asset.fingerprint
+	{
+		return Err(format!(
+			"{label} {:?} changed outside its catalog revision",
+			asset.path
+		));
+	}
+	Ok(bytes)
+}
+
+pub(crate) fn is_bounded_png_texture(asset: &PersistentAsset, limit: usize) -> bool {
+	asset.kind == AssetKind::Texture
+		&& asset.dependencies.is_empty()
+		&& asset.bytes <= limit as u64
+		&& Path::new(&asset.path)
+			.extension()
+			.is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+}
 
 pub(crate) fn contained_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
 	optional_contained_file(root, relative)?

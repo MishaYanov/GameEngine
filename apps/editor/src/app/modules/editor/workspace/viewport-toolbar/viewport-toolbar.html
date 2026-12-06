@@ -120,6 +120,7 @@
 </div>
 <div id="scene-viewport-options" class="viewport-options" [hidden]="!optionsOpen()"
      role="group" aria-label="Scene view options">
+    <editor-view-bookmarks [disabled]="!authoringAvailable()"/>
     <div class="palette-settings" role="group" aria-label="Viewport tool positions">
         @for (group of groups; track group.id) {
             <label>{{ group.label }}
@@ -136,6 +137,11 @@
         <button (click)="dispatch({type: 'set_colliders', visible: !settings().colliders})"
                 [attr.aria-pressed]="settings().colliders" [disabled]="!available()" type="button">Colliders</button>
     </span>
+    @if (editor.snapshot()?.document?.navigation || settings().navigation_debug) {
+        <button (click)="dispatch({type: 'set_navigation_debug', visible: !settings().navigation_debug})"
+                [attr.aria-pressed]="!!settings().navigation_debug" [disabled]="!authoringAvailable()"
+                type="button">NPC navigation</button>
+    }
     <label>Plane <select #planeInput [value]="settings().plane" [disabled]="!available()" (change)="plane(planeInput.value)"><option value="xz">XZ</option><option value="xy">XY</option><option value="yz">YZ</option></select></label>
     <label>Grid step <input #spacing type="number" min="0.0001" step="any" [value]="settings().grid_spacing" [disabled]="!available()" (change)="gridSpacing(spacing)"/></label>
     <button (click)="dispatch(zoomIn)" [disabled]="!available()" aria-label="Zoom in" type="button"><editor-icon name="plus"/></button>
@@ -152,8 +158,37 @@
             <option value="lit">Lit</option>
             <option value="unlit">Unlit</option>
             <option value="wireframe">Wireframe</option>
+            <optgroup label="Inspect surfaces">
+                <option value="slope">Slope</option>
+                <option value="normals">World normals</option>
+                <option value="lighting">Diffuse lighting</option>
+                <option value="complexity">Triangle count</option>
+                <option value="overdraw">Mesh overdraw</option>
+            </optgroup>
         </select>
     </label>
+    @switch (settings().shading) {
+        @case ('slope') {
+            <label>Maximum slope (°)
+                <input #limit type="number" min="0" max="89" step="1" [disabled]="!displayAvailable()"
+                       [value]="settings().slope_limit_degrees ?? 45" (change)="setSlope(limit)"/>
+            </label>
+            <small>Green meets the limit, orange exceeds it, purple faces down. This previews mesh angles.
+                Enable Colliders and select a heightfield to inspect its actual collision triangles.</small>
+        }
+        @case ('normals') { <small>Red, green and blue show the X, Y and Z components of the world normal.</small> }
+        @case ('lighting') { <small>Diffuse illumination on neutral surfaces, including ambient light and shadows.</small> }
+        @case ('overdraw') { <small>Mesh layers before depth rejection. Dark means few layers, orange means several, white means many. Water, wet films and UI are excluded.</small> }
+        @case ('complexity') { <small>Triangles per mesh part, from blue (1) through green (256) to red (65,536 or more).</small> }
+    }
+    @if (settings().colliders) {
+        <small>Selected colliders appear cyan, sensors pink. Near the view pivot, heightfield edges are green
+            within their authored slope limit and orange above it.</small>
+    }
+    @if (settings().navigation_debug) {
+        <small>Blue outlines show walkable cells. Green portals pass the default agent, red gates are closed,
+            and orange edges have insufficient clearance. Coverage is capped in large scenes.</small>
+    }
     <span editorTooltip="Show mesh vertices for the current selection">
         <button (click)="toggleVertices()" [attr.aria-pressed]="settings().show_vertices" [disabled]="!displayAvailable()"
                 type="button">Show Vertices</button>

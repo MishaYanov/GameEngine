@@ -149,10 +149,10 @@ and export steps.
 .\apps\editor-host\build-windows-release.ps1
 ```
 
-The wrapper builds the Player from the locked checkout and bundles it with the editable Cinder Oath sample. The
-packaged Editor uses those resources for Export and Open Sample. The default build produces the x64 NSIS installer,
-which offers the optional Admin Dashboard on a fresh interactive install. Pass `-PortableOnly` to produce the Editor
-folder without building the Dashboard. Keep the `release` resource directory alongside the Editor executable.
+The wrapper builds and bundles the locked Player used by Export. Pass `-IncludeDemoProject` to bundle an editable
+Cinder Oath project and enable **File → Open Demo Project…**. The default build produces an x64 NSIS installer with
+an optional Admin Dashboard. Pass `-PortableOnly` to produce the Editor folder without building the Dashboard.
+Keep the `release` resource directory alongside the Editor executable.
 Pass `-Offline` to use the local Cargo cache. See the
 [Windows quickstart](../../windows-editor-quickstart.md) for the clean-machine checks.
 

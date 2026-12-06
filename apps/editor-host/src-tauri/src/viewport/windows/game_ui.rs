@@ -256,6 +256,9 @@ impl Worker {
 		let Some(workspace) = guard.as_mut().filter(|workspace| scope.current(workspace)) else {
 			return Ok(false);
 		};
+		if workspace.playtest_replaying() {
+			return Ok(false);
+		}
 		let session = workspace.backend.session();
 		let expected_revision = session.revision();
 		let command = match action {

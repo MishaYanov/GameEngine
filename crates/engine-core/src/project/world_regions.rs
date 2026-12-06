@@ -1,12 +1,84 @@
 //! Authored cells in one persistent simulating world.
 
 use super::ProjectData;
-use crate::{EntityKey, SceneData, scene_catalog::SceneId};
+use crate::{EntityKey, SceneData, animation::AnimationPlayback, scene_catalog::SceneId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 const MAX_REGIONS: usize = 256;
 const MAX_CELL_ENTITIES: usize = 4_096;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldResidency {
+	pub world: SceneId,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_resident_cells: Option<usize>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_retained_cpu_bytes: Option<usize>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_live_gpu_bytes: Option<usize>,
+}
+
+impl WorldResidency {
+	pub fn limits(&self) -> WorldResidencyLimits {
+		WorldResidencyLimits {
+			max_resident_cells: self.max_resident_cells,
+			max_retained_cpu_bytes: self.max_retained_cpu_bytes,
+			max_live_gpu_bytes: self.max_live_gpu_bytes,
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WorldResidencyLimits {
+	pub max_resident_cells: Option<usize>,
+	pub max_retained_cpu_bytes: Option<usize>,
+	pub max_live_gpu_bytes: Option<usize>,
+}
+
+impl WorldResidencyLimits {
+	pub const MAX_RESIDENT_CELLS: usize = 8;
+	pub const MAX_RETAINED_CPU_BYTES: usize = 544 * 1024 * 1024;
+	pub const MAX_LIVE_GPU_BYTES: usize = 512 * 1024 * 1024;
+
+	pub fn resident_cells(self) -> usize {
+		self.max_resident_cells.unwrap_or(Self::MAX_RESIDENT_CELLS)
+	}
+
+	pub fn is_configured(self) -> bool {
+		self.max_resident_cells.is_some()
+			|| self.max_retained_cpu_bytes.is_some()
+			|| self.max_live_gpu_bytes.is_some()
+	}
+
+	fn validate(self) -> Result<(), String> {
+		for (value, upper, label) in [
+			(
+				self.max_resident_cells,
+				Self::MAX_RESIDENT_CELLS,
+				"resident cells",
+			),
+			(
+				self.max_retained_cpu_bytes,
+				Self::MAX_RETAINED_CPU_BYTES,
+				"retained CPU bytes",
+			),
+			(
+				self.max_live_gpu_bytes,
+				Self::MAX_LIVE_GPU_BYTES,
+				"live GPU bytes",
+			),
+		] {
+			if value.is_some_and(|value| !(1..=upper).contains(&value)) {
+				return Err(format!(
+					"World residency {label} must be between 1 and {upper}"
+				));
+			}
+		}
+		Ok(())
+	}
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,9 +146,9 @@ impl WorldRegion {
 			|| scene.default_game_camera.is_some()
 			|| !scene.lights.is_empty()
 			|| scene
-			.entities
-			.iter()
-			.any(|entity| entity.camera.is_some() || entity.player_controller.is_some())
+				.entities
+				.iter()
+				.any(|entity| entity.camera.is_some() || entity.player_controller.is_some())
 		{
 			return Err(format!(
 				"Region {} must leave the active camera, player, global lights, and bindings in its world",
@@ -89,8 +161,40 @@ impl WorldRegion {
 	fn validate_lifecycle_content(&self, scene: &SceneData) -> Result<(), String> {
 		for entity in &scene.entities {
 			Self::validate_entity_key(&entity.key)?;
+			if entity.terrain_tile.is_some() {
+				return Err(format!(
+					"Region {} cannot contain Terrain Tile {:?}; author tiles in its persistent world",
+					self.scene.as_str(),
+					entity.key.as_str()
+				));
+			}
+			if entity.water_surface.is_some() {
+				return Err(format!(
+					"Region {} cannot contain Water Surface {:?}; author water in its persistent world",
+					self.scene.as_str(),
+					entity.key.as_str()
+				));
+			}
+			if let Some(animation) = &entity.animation {
+				animation.settings.validate()?;
+				if !animation.enabled
+					|| !entity.has_mesh_component()
+					|| !matches!(
+						animation.settings.playback,
+						AnimationPlayback::SingleClip { looping: true, .. }
+					) || entity
+					.asset_id
+					.as_ref()
+					.is_some_and(|id| *id != animation.settings.source.asset_id)
+				{
+					return Err(format!(
+						"Region {} object {:?} needs an enabled single-clip Animation loop on its source mesh",
+						self.scene.as_str(),
+						entity.key.as_str()
+					));
+				}
+			}
 			if entity.character_controller.is_some()
-				|| entity.animation.is_some()
 				|| entity.animator.is_some()
 				|| entity.sky.is_some()
 				|| entity.light.is_some()
@@ -100,7 +204,7 @@ impl WorldRegion {
 				|| !entity.scripts.is_empty()
 			{
 				return Err(format!(
-					"Region {} object {:?} must be a static prop or collider; keep active gameplay and presentation components in the persistent world",
+					"Region {} object {:?} must be a static prop, collider, or local animation loop; keep other active components in the persistent world",
 					self.scene.as_str(),
 					entity.key.as_str()
 				));
@@ -155,9 +259,9 @@ impl WorldCanopySource {
 		if self.generator_version == 0
 			|| self.source_sha256.len() != 64
 			|| !self
-			.source_sha256
-			.bytes()
-			.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+				.source_sha256
+				.bytes()
+				.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 		{
 			return Err(
 				"World canopy provenance must use a version and lowercase SHA-256 hash".into(),
@@ -247,7 +351,7 @@ impl ProjectData {
 		Ok(())
 	}
 
-	pub fn regions_for(&self, world: &SceneId) -> impl Iterator<Item=&WorldRegion> {
+	pub fn regions_for(&self, world: &SceneId) -> impl Iterator<Item = &WorldRegion> {
 		self.world_regions
 			.iter()
 			.filter(move |region| &region.world == world)
@@ -275,13 +379,37 @@ impl ProjectData {
 			.iter()
 			.any(|region| cells.contains(&region.world))
 			|| self
-			.scene_routes
-			.iter()
-			.any(|route| cells.contains(&route.from) || cells.contains(&route.to))
+				.scene_routes
+				.iter()
+				.any(|route| cells.contains(&route.from) || cells.contains(&route.to))
 		{
 			return Err("Streamed region scenes cannot be worlds or full scene routes".into());
 		}
+		if self.world_residency.len() > MAX_REGIONS {
+			return Err("Project exceeds 256 world residency entries".into());
+		}
+		let worlds: HashSet<_> = self
+			.world_regions
+			.iter()
+			.map(|region| &region.world)
+			.collect();
+		let mut configured = HashSet::new();
+		for residency in &self.world_residency {
+			if !worlds.contains(&residency.world) || !configured.insert(&residency.world) {
+				return Err(
+					"World residency needs one entry per persistent world with regions".into(),
+				);
+			}
+			residency.limits().validate()?;
+		}
 		Ok(())
+	}
+
+	pub fn residency_for(&self, world: &SceneId) -> WorldResidencyLimits {
+		self.world_residency
+			.iter()
+			.find(|record| &record.world == world)
+			.map_or_else(WorldResidencyLimits::default, WorldResidency::limits)
 	}
 
 	pub fn validate_region_document(&self, id: &SceneId, scene: &SceneData) -> Result<(), String> {
@@ -302,7 +430,7 @@ mod tests {
 			"world": "forest", "detail": "tree", "proxy": "silhouette",
 			"anchor": [0, 0, 0], "detail_distance": 128
 		}))
-			.unwrap();
+		.unwrap();
 		assert_eq!(legacy.detail.as_ref().unwrap().as_str(), "tree");
 		assert!(legacy.canopy.is_none());
 
@@ -337,8 +465,8 @@ mod tests {
 				min: [0.0; 3],
 				max: [0.0; 3]
 			}
-				.validate()
-				.is_err()
+			.validate()
+			.is_err()
 		);
 	}
 }

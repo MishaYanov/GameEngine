@@ -1,12 +1,19 @@
+#[path = "world_regions_api/animation.rs"]
+mod animation;
 mod support;
 
 use engine_core::{
 	EntityKey, Key, SceneData,
 	character_controller::{CharacterControllerComponent, CharacterControllerSettings},
+	command::{EditorCommandDto, EditorCommandRequest},
 	components::ComponentId,
+	editor::EditorSession,
 	game_session::GameSession,
 	input::{GameInputBinding, InputProfile},
-	project::{BehaviorSpace, BehaviorSpec, ProjectData, RegionBounds, WorldRegion},
+	project::{
+		BehaviorSpace, BehaviorSpec, ProjectData, RegionBounds, WorldRegion, WorldResidency,
+		WorldResidencyLimits,
+	},
 	scene_catalog::{SceneDescriptor, SceneId},
 	scene_data::{ColliderData, ColliderInteraction, EntityData},
 	simulation_session::{
@@ -105,7 +112,7 @@ impl Fixture {
 			Arc::clone(&self.world),
 			Arc::new(DoorModule),
 		)
-			.unwrap()
+		.unwrap()
 	}
 
 	fn play(&self) -> SimulationSession {
@@ -254,11 +261,13 @@ fn region_state_roundtrips_and_applies_before_the_region_becomes_live() {
 		Arc::clone(&fixture.world),
 		&DoorModule,
 	)
-		.unwrap();
+	.unwrap();
 	fixture.attach(&mut simulation, 2);
 	simulation.tick(0.1).unwrap();
 	let archived = simulation.capture_region_state().unwrap();
-	let archived = WorldRegionState::from_json(&archived.to_json().unwrap()).unwrap();
+	let serialized = archived.to_json().unwrap();
+	assert!(serialized.starts_with("{\"version\":1,"));
+	let archived = WorldRegionState::from_json(&serialized).unwrap();
 	assert!(simulation.restore_region_state(archived.clone()).is_err());
 	let detach = simulation.prepare_region_detach(&fixture.ids[2]).unwrap();
 	simulation.commit_region_change(detach).unwrap();
@@ -347,6 +356,13 @@ fn oversized_outgoing_region_state_leaves_scene_commit_atomic() {
 	game.tick(0.1).unwrap();
 	let source = game.active().document();
 	let revision = game.progress_revision();
+	let detach = game
+		.active()
+		.prepare_region_detach(&fixture.ids[2])
+		.err()
+		.unwrap();
+	assert!(detach.contains("byte limit"), "{detach}");
+	assert!(Arc::ptr_eq(&game.active().document(), &source));
 	let candidate = game.prepare_scene(interlude, interlude_document).unwrap();
 	let error = game.commit_scene(candidate).unwrap_err();
 
@@ -467,4 +483,138 @@ fn assert_door_open(simulation: &SimulationSession, key: &EntityKey) {
 	let door = &simulation.world().data().entities[index];
 	assert!(!door.renderable);
 	assert!(!door.collision_enabled);
+}
+
+#[test]
+fn world_residency_round_trips_and_blocks_admission_without_changing_the_world() {
+	let mut fixture = Fixture::new();
+	let world = fixture.project.startup_scene_id.clone();
+	let prior = fixture.project.to_json().unwrap();
+	assert!(!prior.contains("world_residency"));
+	assert_eq!(fixture.project.residency_for(&world).resident_cells(), 8);
+	let authored = WorldResidency {
+		world: world.clone(),
+		max_resident_cells: Some(1),
+		max_retained_cpu_bytes: Some(8192),
+		max_live_gpu_bytes: Some(16384),
+	};
+	fixture.project.world_residency.push(authored.clone());
+	let json = fixture.project.to_json().unwrap();
+	assert_eq!(
+		ProjectData::from_json(&json).unwrap().world_residency,
+		vec![authored.clone()]
+	);
+	assert!(
+		ProjectData::from_json(&json.replace(
+			"\"max_resident_cells\": 1,",
+			"\"max_resident_cells\": 1, \"typo\": 2,"
+		))
+		.is_err()
+	);
+	let mut simulation = fixture.play();
+	fixture.attach(&mut simulation, 2);
+	let current = simulation.document();
+	let result = simulation.prepare_region_attach(&fixture.ids[1], Arc::clone(&fixture.regions[1]));
+	assert!(result.err().unwrap().contains("Resident region budget"));
+	assert!(Arc::ptr_eq(&current, &simulation.document()));
+	assert_eq!(simulation.resident_regions(), fixture.ids[2..]);
+
+	fixture.project.world_residency.push(authored);
+	assert!(fixture.project.validate().is_err());
+	fixture.project.world_residency.pop();
+	fixture.project.world_residency[0].max_live_gpu_bytes =
+		Some(WorldResidencyLimits::MAX_LIVE_GPU_BYTES + 1);
+	assert!(fixture.project.validate().is_err());
+	fixture.project.world_residency[0].max_live_gpu_bytes = Some(1);
+	fixture.project.world_residency[0].world = fixture.ids[0].clone();
+	assert!(fixture.project.validate().is_err());
+}
+
+#[test]
+fn pressure_reclaim_keeps_collision_for_a_live_overlapping_actor() {
+	let mut fixture = Fixture::new();
+	fixture.project.world_residency.push(WorldResidency {
+		world: fixture.project.startup_scene_id.clone(),
+		max_resident_cells: Some(1),
+		max_retained_cpu_bytes: None,
+		max_live_gpu_bytes: None,
+	});
+	Arc::make_mut(&mut fixture.world).entities[0]
+		.transform
+		.position[0] = -1.5;
+	let mut clear = fixture.play();
+	fixture.attach(&mut clear, 1);
+	assert!(!clear.can_detach_region(&fixture.ids[1]));
+	assert!(clear.can_reclaim_region(&fixture.ids[1]));
+	let region = clear.prepare_region_reclaim(&fixture.ids[1]).unwrap();
+	clear.commit_region_change(region).unwrap();
+	assert!(clear.resident_regions().is_empty());
+
+	Arc::make_mut(&mut fixture.world).entities[0].collider = Some(ColliderData::Sphere {
+		radius: 2.0,
+		offset: [0.0; 3],
+		interaction: ColliderInteraction::default(),
+	});
+	let mut overlap = fixture.play();
+	fixture.attach(&mut overlap, 1);
+	assert!(!overlap.can_reclaim_region(&fixture.ids[1]));
+	assert!(
+		overlap
+			.prepare_region_reclaim(&fixture.ids[1])
+			.err()
+			.unwrap()
+			.contains("overlaps")
+	);
+	assert_eq!(overlap.resident_regions(), fixture.ids[1..2]);
+}
+
+#[test]
+fn scene_removal_invalidates_the_last_cell_budget_in_one_undoable_edit() {
+	let mut fixture = Fixture::new();
+	let world = fixture.project.startup_scene_id.clone();
+	fixture.project.world_regions.truncate(2);
+	fixture.project.world_residency.push(WorldResidency {
+		world: world.clone(),
+		max_resident_cells: Some(2),
+		max_retained_cpu_bytes: None,
+		max_live_gpu_bytes: None,
+	});
+	let mut editor =
+		EditorSession::for_project((*fixture.world).clone(), fixture.project.clone()).unwrap();
+	let execute = |editor: &mut EditorSession, command| {
+		editor
+			.execute_command(EditorCommandRequest {
+				expected_revision: editor.revision(),
+				command,
+			})
+			.unwrap();
+	};
+	execute(
+		&mut editor,
+		EditorCommandDto::RemoveScene {
+			scene_id: fixture.ids[0].clone(),
+		},
+	);
+	assert_eq!(editor.project().world_residency.len(), 1);
+	execute(
+		&mut editor,
+		EditorCommandDto::RemoveScene {
+			scene_id: fixture.ids[1].clone(),
+		},
+	);
+	assert!(editor.project().world_residency.is_empty());
+	execute(&mut editor, EditorCommandDto::Undo);
+	assert_eq!(editor.project().world_residency.len(), 1);
+	assert_eq!(editor.project().world_regions.len(), 1);
+
+	let (interlude, document) = fixture.interlude();
+	fixture.project.startup_scene_id = interlude.clone();
+	let mut editor =
+		EditorSession::for_project_scene((*document).clone(), fixture.project, interlude).unwrap();
+	execute(
+		&mut editor,
+		EditorCommandDto::RemoveScene { scene_id: world },
+	);
+	assert!(editor.project().world_regions.is_empty());
+	assert!(editor.project().world_residency.is_empty());
 }

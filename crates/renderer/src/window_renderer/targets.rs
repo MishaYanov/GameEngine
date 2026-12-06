@@ -14,7 +14,9 @@ impl WindowRenderer {
 			return Ok(None);
 		}
 		if self.dirty {
+			self.exposure.reset();
 			self.wait_idle()?;
+			self.resources.atmosphere = None;
 			// Retire the old targets before rebuilding. If creation fails, drawing
 			// cannot accidentally reuse a swapchain retired by Vulkan.
 			let old = self.resources.targets.take();
@@ -68,6 +70,7 @@ impl WindowRenderer {
 			self.resources.targets = Some(RenderTargets {
 				frame,
 				depth,
+				depth_sampled: false,
 				swapchain,
 			});
 			self.dirty = false;
@@ -86,6 +89,7 @@ impl WindowRenderer {
 		if self.size != [width, height] {
 			self.size = [width, height];
 			self.dirty = true;
+			self.exposure.reset();
 		}
 	}
 }

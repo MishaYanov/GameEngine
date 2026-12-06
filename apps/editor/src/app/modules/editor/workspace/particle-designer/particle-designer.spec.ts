@@ -201,6 +201,36 @@ describe('Particle Designer', () => {
         expect(button('Apply').disabled).toBe(true);
     });
 
+    it('applies a lifetime curve and rejects duplicate times before sending an edit', async () => {
+        const p = await setup();
+        const label = Array.from(p.root.querySelectorAll('label')).find(value => value.textContent.includes('Use lifetime curve'))!;
+        label.querySelector('input')!.click();
+        await p.fixture.whenStable();
+        await p.click('Add key');
+        expect(p.session.candidate()?.lifetime_curve?.map(key => key.time)).toEqual([0, 0.5, 1]);
+        const middle = [...p.root.querySelectorAll('fieldset.lifetime-key')][1];
+        const fields = middle.querySelectorAll<HTMLInputElement>('input');
+        const enter = async (index: number, text: string) => {
+            fields[index].value = text;
+            fields[index].dispatchEvent(new Event('input', {bubbles: true}));
+            await p.fixture.whenStable();
+        };
+        await enter(0, '0');
+        expect(p.session.candidate()).toBeNull();
+        expect(p.button('Apply').disabled).toBe(true);
+        await enter(0, '0.5');
+        await enter(2, '0.3');
+        const curve = p.session.candidate()!.lifetime_curve!;
+        const preview = new ParticlePreview({...DEFAULT_PARTICLE_EMITTER, lifetime_curve: curve,
+            rate_per_second: 60, lifetime_seconds: 1});
+        for (let count = 0; count < 8; count++) preview.advance(0.1);
+        const sample = [...preview.positions()].find(value => value.time === 0.5)!;
+        expect(sample.opacity).toBeCloseTo(0.3);
+        expect(sample.size).toBeCloseTo(DEFAULT_PARTICLE_EMITTER.size * curve[1].size_scale);
+        await p.click('Apply');
+        expect(p.snapshot().document.entities[0].particle_emitter?.settings.lifetime_curve).toEqual(curve);
+    });
+
     it('reviews a catalogued PNG and saves its identity with trail retirement', async () => {
         const p = await setup();
         const sprite = p.root.querySelector<HTMLSelectElement>('editor-particle-sprite-picker select')!;

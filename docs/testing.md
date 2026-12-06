@@ -105,7 +105,8 @@ and presentation, and repeat on the intended hardware.
 1. Build the Editor. Check the packaged Player, `release/agent/authoring-agent-worker.exe`,
    `release/agent/bundle.json` and the `release/agent/engine-help` folder.
 2. Open a copy of `apps/headless/tests/fixtures/agent-context-workshop/project.json`. In North select
-   the standalone Signal Cap. Open **Agent**, pin the object and choose its mesh attachment in **Ask about**.
+   the standalone Signal Cap. Open **Agent**, pin the object, and choose its mesh attachment under
+   **Question options → Ask about**.
 3. With model configuration unset, ask how to change its material. Verify **Sources**, **Show Object** and
    **Open Component Editor**. Select the Signal Cap under the Gate Prop in South and verify its address.
 4. Change projects during a request. Check the pinned target, citations and conversation belong to the

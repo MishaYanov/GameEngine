@@ -14,11 +14,15 @@ use gameplay_catalog as project_gameplay;
 #[cfg(feature = "native-examples")]
 use native_game_examples as project_gameplay;
 
+pub mod authoring_diff;
+mod animation_retarget;
 mod dependencies;
 mod export;
 mod preflight;
 mod scaffold;
 pub mod world_canopy;
+
+pub use animation_retarget::retarget_animation;
 
 pub use dependencies::verification::{
 	DependencyOpen, DependencyOwner, DependencyProblem, DependencySeverity, DependencyTarget,
@@ -29,7 +33,7 @@ pub use export::{
 	install_authored_project, install_prepared_project, install_project_from_manifest,
 	stage_prepared_project,
 };
-pub use preflight::prepare_project;
+pub use preflight::{prepare_project, validate_mesh_visibility};
 pub use scaffold::{
 	create_authoring_project, create_authoring_project_from_template, create_blank_project,
 	create_first_playable_project, install_project, project_path,
@@ -40,7 +44,7 @@ use export::{copy_prepared_project, validate_export_snapshot};
 use preflight::read_authored_scene;
 use preflight::validate_catalog_scenes;
 
-const DECLARED_ASSET_EXTENSIONS: [&str; 3] = ["wav", "rs", "wasm"];
+const DECLARED_ASSET_EXTENSIONS: [&str; 5] = ["wav", "rs", "wasm", "terrain-tile", "terrain-drainage"];
 
 #[derive(Clone, PartialEq, Eq)]
 struct PackageAsset {
@@ -61,6 +65,21 @@ pub struct PreparedProject {
 	catalog_source: Option<PackageAsset>,
 	catalog_output: Option<Vec<u8>>,
 }
+
+/// Bounded receipts for rechecking live native Play inputs without retaining
+/// generated package assets or a second project manifest.
+pub struct PlayableSourceReceipts {
+	asset_root: PathBuf,
+	files: Vec<PackageAsset>,
+	catalog: Option<PackageAsset>,
+}
+
+impl PlayableSourceReceipts {
+	pub fn verify(&self) -> Result<(), String> {
+		verify_source_receipts(&self.asset_root, &self.files, self.catalog.as_ref())
+	}
+}
+
 impl PreparedProject {
 	pub fn project(&self) -> &ProjectData {
 		&self.project
@@ -73,6 +92,49 @@ impl PreparedProject {
 	}
 	pub fn total_bytes(&self) -> u64 {
 		self.total_bytes
+	}
+	/// Fingerprint the playable package, including generated runtime scene bytes.
+	/// Workspace paths and catalog source locations are outside its identity.
+	pub fn playable_fingerprint(&self) -> Result<[u8; 32], String> {
+		fn field(hash: &mut Sha256, value: &[u8]) {
+			hash.update((value.len() as u64).to_le_bytes());
+			hash.update(value);
+		}
+		let mut hash = Sha256::new();
+		field(&mut hash, b"game-engine-playable-project-v1");
+		field(&mut hash, self.project.to_json()?.as_bytes());
+		let catalog_path = Path::new(engine_core::asset_catalog::CATALOG_FILE);
+		field(&mut hash, b"package-files");
+		hash.update((self.files.iter().filter(|asset| asset.relative != catalog_path).count() as u64).to_le_bytes());
+		for asset in self.files.iter().filter(|asset| asset.relative != catalog_path) {
+			let relative = asset.relative.to_str().ok_or("Playable package paths must use Unicode")?.replace('\\', "/");
+			field(&mut hash, relative.as_bytes());
+			hash.update(asset.bytes.to_le_bytes());
+			hash.update(asset.fingerprint);
+		}
+		field(&mut hash, b"catalog-identities");
+		if let Some(bytes) = &self.catalog_output {
+			let mut catalog = engine_core::asset_catalog::AssetCatalog::from_json(
+				std::str::from_utf8(bytes).map_err(|error| error.to_string())?,
+			)?;
+			catalog.assets.sort_unstable_by(|left, right| left.id.cmp(&right.id));
+			hash.update((catalog.assets.len() as u64).to_le_bytes());
+			for asset in &catalog.assets {
+				let bytes = serde_json::to_vec(asset).map_err(|error| error.to_string())?;
+				field(&mut hash, &bytes);
+			}
+		} else {
+			hash.update(0_u64.to_le_bytes());
+		}
+		Ok(hash.finalize().into())
+	}
+
+	pub fn into_playable_source_receipts(self) -> PlayableSourceReceipts {
+		PlayableSourceReceipts {
+			asset_root: self.asset_root,
+			files: self.source_files,
+			catalog: self.catalog_source,
+		}
 	}
 	/// Ensure the source files captured for this export match the Editor's saved bytes.
 	/// Scene value comparisons can differ after deserializing authored floating-point transforms.
@@ -104,23 +166,46 @@ impl PreparedProject {
 		Ok(())
 	}
 	fn validate_inputs(&self) -> Result<(), String> {
-		for asset in &self.source_files {
-			checked_asset_path(&self.asset_root, &asset.relative)
-				.and_then(|input| copy_verified_asset(&input, asset, &mut io::sink()))
-				.map_err(|cause| {
-					format!(
-						"Prepared asset {:?} is no longer valid: {cause}",
-						asset.relative
-					)
-				})?;
-		}
-		if let Some(asset) = &self.catalog_source {
-			let input = checked_asset_path(&self.asset_root, &asset.relative)
-				.map_err(|error| error.to_string())?;
-			copy_verified_asset(&input, asset, &mut io::sink())
-				.map_err(|error| format!("Asset catalog changed after preflight: {error}"))?;
-		}
-		Ok(())
+		verify_source_receipts(
+			&self.asset_root,
+			&self.source_files,
+			self.catalog_source.as_ref(),
+		)
+	}
+}
+
+fn verify_source_receipts(
+	root: &Path,
+	files: &[PackageAsset],
+	catalog: Option<&PackageAsset>,
+) -> Result<(), String> {
+	for asset in files {
+		checked_asset_path(root, &asset.relative)
+			.and_then(|input| copy_verified_asset(&input, asset, &mut io::sink()))
+			.map_err(|cause| {
+				format!(
+					"Prepared asset {:?} is no longer valid: {cause}",
+					asset.relative
+				)
+			})?;
+	}
+	if let Some(asset) = catalog {
+		let input = checked_asset_path(root, &asset.relative)
+			.map_err(|error| format!("Asset catalog changed after preflight: {error}"))?;
+		copy_verified_asset(&input, asset, &mut io::sink())
+			.map_err(|error| format!("Asset catalog changed after preflight: {error}"))?;
+	} else if catalog_file_present(root).map_err(|error| error.to_string())? {
+		return Err("Asset catalog appeared after preflight".into());
+	}
+	Ok(())
+}
+
+fn catalog_file_present(root: &Path) -> io::Result<bool> {
+	let path = root.join(engine_core::asset_catalog::CATALOG_FILE);
+	match fs::symlink_metadata(path) {
+		Ok(_) => Ok(true),
+		Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+		Err(error) => Err(error),
 	}
 }
 
@@ -358,6 +443,13 @@ fn copy_and_hash(
 	Ok(fingerprint.finalize().into())
 }
 
+fn declared_recipe_path(path: &Path) -> bool {
+	let path = path.to_string_lossy().to_ascii_lowercase();
+	path.ends_with(engine_core::water::WATER_RECIPE_SUFFIX)
+		|| path.ends_with(engine_core::biome::BIOME_RULE_SUFFIX)
+		|| path.ends_with(engine_core::probe_grid::PROBE_GRID_SUFFIX)
+}
+
 fn collect_assets(
 	root: &Path,
 	path: &Path,
@@ -404,10 +496,14 @@ fn collect_assets(
 		.unwrap_or("")
 		.to_ascii_lowercase();
 	let relative = path.strip_prefix(root).map_err(io::Error::other)?;
-	if !["png", "jpg", "jpeg", "obj", "gltf", "glb", "bin", "json"].contains(&extension.as_str())
-		&& !(DECLARED_ASSET_EXTENSIONS.contains(&extension.as_str())
-		&& declared_files.contains(relative))
-	{
+	let declared_only = DECLARED_ASSET_EXTENSIONS.contains(&extension.as_str())
+		|| declared_recipe_path(relative);
+	let supported = if declared_only {
+		declared_files.contains(relative)
+	} else {
+		["png", "jpg", "jpeg", "obj", "gltf", "glb", "bin", "json"].contains(&extension.as_str())
+	};
+	if !supported {
 		return Err(io::Error::other(format!(
 			"Unsupported packaged asset format: {}",
 			relative.display()

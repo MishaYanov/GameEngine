@@ -22,6 +22,7 @@ import {WorldObjectSearch} from './world-object-search';
 import {WorldStreamingMonitor} from './world-streaming-monitor';
 import {WorldCanopyTools} from './world-canopy';
 import {WorldTrailTools} from './world-trail';
+import {WorldResidencyBudget} from './world-residency-budget';
 
 export interface WorldPlayPoint {
     readonly worldId: SceneId;
@@ -44,7 +45,8 @@ const MAP_ZOOM_MAX = 16;
 
 @Component({
     selector: 'editor-world-map',
-    imports: [EditorIcon, FoliageTools, WorldGrid, WorldObjectSearch, WorldStreamingMonitor, WorldTrailTools, WorldCanopyTools],
+    imports: [EditorIcon, FoliageTools, WorldGrid, WorldObjectSearch, WorldStreamingMonitor, WorldTrailTools, WorldCanopyTools,
+        WorldResidencyBudget],
     templateUrl: './world-map.html',
     styleUrls: ['./world-map.scss', './world-map-canvas.scss'],
 })
@@ -66,6 +68,7 @@ export class WorldMap {
     readonly openWorldRequested = output<SceneId>();
     readonly openAvailable = input(false);
     readonly authoringAvailable = input(false);
+    readonly residencyAuthoring = input(false);
     readonly revealError = input<string | null>(null);
     readonly objectRequested = output<{ readonly hit: ProjectObjectHit; readonly ask: boolean }>();
     readonly playFromHereAvailable = input(false);

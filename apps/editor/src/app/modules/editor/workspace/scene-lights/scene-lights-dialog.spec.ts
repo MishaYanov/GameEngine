@@ -42,6 +42,7 @@ describe('Scene Lights', () => {
                 mode: 'edit', revision: 7, active_scene_id: 'main', document: {lights: [original, longLight]},
             });
             const mutationError = signal<string | null>(null);
+            const lightingSupported = signal(false);
             const execute = vi.fn(async (command: EditorCommand) => {
                 const lights = command.type === 'upsert_light' ? [command.light] : [];
                 snapshot.update(current => ({...current, revision: current.revision + 1, document: {lights}}));
@@ -51,7 +52,8 @@ describe('Scene Lights', () => {
                     {
                         provide: EditorService, useValue: {
                             snapshot, workspaceGeneration: () => 2, document: () => snapshot().document,
-                            capabilities: () => ({commands: [{name: 'remove_light'}]}), execute,
+                            capabilities: () => ({commands: [{name: 'remove_light'},
+                                ...(lightingSupported() ? [{name: 'set_scene_lighting'}] : [])]}), execute,
                         }
                     },
                     {
@@ -155,9 +157,23 @@ describe('Scene Lights', () => {
             expect(execute).toHaveBeenLastCalledWith({
                 type: 'upsert_light', light: {...applied, intensity: 3, kind: 'directional'}
             }, 2, 9);
+            expect(kind.querySelector('option[value="spot"]')).toBeNull();
+            lightingSupported.set(true);
+            await fixture.whenStable();
+            kind.value = 'spot';
+            kind.dispatchEvent(new Event('change', {bubbles: true}));
+            await fixture.whenStable();
+            expect([...root.querySelectorAll('.vector legend')].map(node => node.textContent)).toEqual([
+                'Position', 'Direction', 'Color (linear RGB)', 'Spotlight cone',
+            ]);
+            button(root, 'Apply').click();
+            await fixture.whenStable();
+            expect(execute).toHaveBeenLastCalledWith({
+                type: 'upsert_light', light: {...applied, intensity: 3, kind: 'spot', spot: {inner_degrees: 20, outer_degrees: 35}},
+            }, 2, 10);
             button(root, 'Remove Light').click();
             await fixture.whenStable();
-            expect(execute).toHaveBeenLastCalledWith({type: 'remove_light', key: 'lamp'}, 2, 10);
+            expect(execute).toHaveBeenLastCalledWith({type: 'remove_light', key: 'lamp'}, 2, 11);
             expect(root.textContent).toContain('Add a Point Light or a Sun (Directional Light)');
             expect(fixture.componentInstance.canLeaveProject()).toBe(true);
             await fixture.whenStable();

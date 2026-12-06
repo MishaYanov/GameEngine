@@ -160,7 +160,12 @@ impl ShadowMap {
 		lighting: &LightingUniform,
 		shading: Option<crate::EditorShadingMode>,
 	) -> Option<ShadowUniform> {
-		if shading.is_some_and(|mode| mode != crate::EditorShadingMode::Lit) {
+		if shading.is_some_and(|mode| {
+			!matches!(
+				mode,
+				crate::EditorShadingMode::Lit | crate::EditorShadingMode::Lighting
+			)
+		}) {
 			return None;
 		}
 		let (index, direction) = lighting.shadow_light()?;
@@ -174,11 +179,24 @@ impl ShadowMap {
 			.image_layout(vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL)
 	}
 
+	#[cfg(test)]
+	pub(crate) fn extent(&self) -> vk::Extent2D {
+		self.depth.extent()
+	}
+
 	pub(crate) fn record(&self, command: vk::CommandBuffer, draw: Option<impl FnOnce()>) {
+		self.record_for_stages(command, vk::PipelineStageFlags::FRAGMENT_SHADER, draw);
+	}
+
+	pub(crate) fn record_for_stages(
+		&self,
+		command: vk::CommandBuffer,
+		shader: vk::PipelineStageFlags,
+		draw: Option<impl FnOnce()>,
+	) {
 		let access = vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE;
 		let depth_stages = vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
 			| vk::PipelineStageFlags::LATE_FRAGMENT_TESTS;
-		let shader = vk::PipelineStageFlags::FRAGMENT_SHADER;
 		let read = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 		let attachment = vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 		let range = vk::ImageSubresourceRange::default()
@@ -304,7 +322,7 @@ mod tests {
 			Vec3::new(-0.5, -0.6, -0.5).normalize(),
 			MAP_SIZE,
 		)
-			.unwrap();
+		.unwrap();
 		assert!(uniform.enabled());
 		assert_eq!(uniform.light_info[0], 3.0);
 		let matrix = Mat4::from_cols_array(&uniform.light_view_projection);

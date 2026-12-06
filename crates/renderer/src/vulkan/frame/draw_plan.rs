@@ -1,6 +1,7 @@
 use ash::vk::Handle;
+use glam::{Mat4, Vec3, Vec4};
 
-use crate::vulkan::{RenderObject, instancing::InstanceData};
+use crate::vulkan::{CameraUniform, ModelPushConstants, RenderObject, instancing::InstanceData};
 
 #[derive(Clone, Copy)]
 pub(super) struct DrawBatch {
@@ -10,28 +11,58 @@ pub(super) struct DrawBatch {
 	pub(super) instanced: bool,
 }
 
+#[derive(PartialEq, Eq)]
+enum DrawLayer {
+	Opaque,
+	WetFilm,
+	Water,
+	ParticleAlpha,
+	Overlay,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct WaterOrder {
+	object: usize,
+	depth: f32,
+}
+
 pub(super) fn build(
 	objects: &[RenderObject<'_>],
+	camera: &CameraUniform,
 	order: &mut Vec<usize>,
+	water_order: &mut Vec<WaterOrder>,
 	data: &mut Vec<InstanceData>,
 	batches: &mut Vec<DrawBatch>,
 ) {
 	order.clear();
-	// Wet meshes resolve over the opaque scene and before depth-free editor/HUD overlays.
-	if objects
-		.iter()
-		.any(|object| object.material().surface().wet_surface)
-	{
-		for layer in 0..=2 {
-			order.extend(objects.iter().enumerate().filter_map(|(index, object)| {
-				let object_layer = if object.transform().flags[0] & (2 | 8) != 0 {
-					2
-				} else {
-					u8::from(object.material().surface().wet_surface)
-				};
-				(object_layer == layer).then_some(index)
-			}));
+	water_order.clear();
+	let mut wet_film = false;
+	let mut particle_alpha = false;
+	let mut clip_depth_plane = None;
+	for (index, object) in objects.iter().enumerate() {
+		let material = object.material();
+		wet_film |= material.surface().wet_surface;
+		particle_alpha |= object.transform().flags[0] & ModelPushConstants::PARTICLE_OPACITY != 0;
+		if let Some(center) = material
+			.water_sort_center()
+			.filter(|_| object.transform().flags[0] & (2 | 8) == 0)
+		{
+			let plane = *clip_depth_plane
+				.get_or_insert_with(|| Mat4::from_cols_array(&camera.view_projection).row(2));
+			water_order.push(WaterOrder {
+				object: index,
+				depth: water_depth(plane, object.transform().model, center),
+			});
 		}
+	}
+	if wet_film || particle_alpha || !water_order.is_empty() {
+		for layer in [DrawLayer::Opaque, DrawLayer::WetFilm] {
+			append_layer(objects, order, layer);
+		}
+		order_water(water_order);
+		order.extend(water_order.iter().map(|entry| entry.object));
+		append_layer(objects, order, DrawLayer::ParticleAlpha);
+		append_layer(objects, order, DrawLayer::Overlay);
 	} else {
 		order.extend(0..objects.len());
 	}
@@ -73,16 +104,62 @@ pub(super) fn build(
 	}
 }
 
+fn layer(object: &RenderObject<'_>) -> DrawLayer {
+	if object.transform().flags[0] & (2 | 8) != 0 {
+		DrawLayer::Overlay
+	} else if object.material().water_sort_center().is_some() {
+		DrawLayer::Water
+	} else if object.material().surface().wet_surface {
+		DrawLayer::WetFilm
+	} else if object.transform().flags[0] & ModelPushConstants::PARTICLE_OPACITY != 0 {
+		DrawLayer::ParticleAlpha
+	} else {
+		DrawLayer::Opaque
+	}
+}
+
+fn append_layer(objects: &[RenderObject<'_>], order: &mut Vec<usize>, target: DrawLayer) {
+	order.extend(
+		objects
+			.iter()
+			.enumerate()
+			.filter_map(|(index, object)| (layer(object) == target).then_some(index)),
+	);
+}
+
+fn water_depth(clip_depth_plane: Vec4, model: [f32; 16], center: [f32; 3]) -> f32 {
+	// Clip Z before perspective division is monotonic in camera-space depth
+	// for both supported projections, independent of the surface's lateral offset.
+	let world = Mat4::from_cols_array(&model) * Vec3::from_array(center).extend(1.0);
+	let depth = clip_depth_plane.dot(world);
+	if !depth.is_finite() {
+		f32::NEG_INFINITY
+	} else if depth == 0.0 {
+		0.0
+	} else {
+		depth
+	}
+}
+
+fn order_water(order: &mut [WaterOrder]) {
+	order.sort_unstable_by(|a, b| {
+		b.depth
+			.total_cmp(&a.depth)
+			.then_with(|| a.object.cmp(&b.object))
+	});
+}
+
 fn batchable(object: &RenderObject<'_>) -> bool {
 	object.uses_full_mesh()
 		&& !object.material().surface().wet_surface
+		&& object.material().water_sort_center().is_none()
 		&& object.skin_palette().is_none()
 		&& object.transform().flags[0] == 0
 		&& object.transform().base_color_factor[3] >= 1.0
 		&& object.material().base_color_factor()[3] >= 1.0
 }
 
-fn batch_key(object: &RenderObject<'_>) -> [u64; 15] {
+fn batch_key(object: &RenderObject<'_>) -> [u64; 16] {
 	let color = object.material().base_color_factor();
 	let surface = object.material().surface();
 	let normal_map = object.material().normal_map();
@@ -103,8 +180,46 @@ fn batch_key(object: &RenderObject<'_>) -> [u64; 15] {
 		surface.emissive_factor[2].to_bits() as u64,
 		u64::from(object.visible())
 			| u64::from(object.shadow_caster()) << 1
-			| u64::from(object.reflected()) << 2,
+			| u64::from(object.reflected()) << 2
+			| u64::from(object.local_shadow_faces()) << 3,
 		normal_map.map_or(0, |(set, _)| set.as_raw()),
 		normal_map.map_or(0, |(_, scale)| u64::from(scale.to_bits())),
+		object
+			.material()
+			.pbr_binding()
+			.map_or(0, |binding| binding.set().as_raw()),
 	]
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::vulkan::ModelPushConstants;
+
+	#[test]
+	fn water_draws_far_to_near_in_both_projections_with_source_order_ties() {
+		let eye = [0.0; 3];
+		let toward = [0.0, 0.0, -1.0];
+		let up = [0.0, 1.0, 0.0];
+		let perspective = CameraUniform::perspective(eye, toward, up, 0.9, 1.5, 0.1, 150.0);
+		let ortho = CameraUniform::orthographic(eye, toward, up, 7.0, 1.5, 0.1, 150.0);
+		for camera in [perspective, ortho] {
+			let clip_plane = Mat4::from_cols_array(&camera.view_projection).row(2);
+			let mut entries = [[5.0, 0.0, -2.0], [0.0, 0.0, -8.0], [-5.0, 0.0, -2.0]]
+				.map(|position| {
+					let model = ModelPushConstants::from_3d(position, [0.0; 3], [1.0; 3]);
+					let center = [0.0, 0.0, -0.5];
+					water_depth(clip_plane, model.model, center)
+				})
+				.into_iter()
+				.enumerate()
+				.map(|(object, depth)| WaterOrder { object, depth })
+				.collect::<Vec<_>>();
+			order_water(&mut entries);
+			assert_eq!(
+				entries.iter().map(|entry| entry.object).collect::<Vec<_>>(),
+				[1, 0, 2]
+			);
+		}
+	}
 }

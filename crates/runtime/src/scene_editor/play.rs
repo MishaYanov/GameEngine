@@ -54,6 +54,9 @@ impl SceneEditor {
 	pub fn play_status(&self) -> Option<engine_core::command::PlayStatusDto> {
 		self.session.as_ref()?.play_status()
 	}
+	pub fn play_environment(&self) -> Option<&engine_core::environment_profile::RuntimeEnvironment> {
+		self.session.as_ref()?.play_environment()
+	}
 	pub fn surface_weather(&self) -> engine_core::editor::SurfaceWeather {
 		self.session
 			.as_ref()
@@ -116,6 +119,14 @@ impl SceneEditor {
 
 	pub fn play_world(&self) -> Option<&engine_core::world::RuntimeWorld> {
 		self.session.as_ref()?.render_world()
+	}
+
+	pub fn audio_occlusion(&self, emitter: &EntityKey, listener: [f32; 3]) -> Option<bool> {
+		self.session.as_ref()?.audio_occlusion(emitter, listener)
+	}
+
+	pub fn scene_audio_scope(&self) -> Option<(&str, u64)> {
+		self.session.as_ref()?.scene_audio_scope()
 	}
 
 	pub fn play_document(&self) -> Option<Arc<SceneData>> {
@@ -236,6 +247,11 @@ impl SceneEditor {
 	pub fn needs_tick(&self) -> bool {
 		self.session.as_ref().is_some_and(EditorSession::needs_tick)
 	}
+	pub fn require_presentation_clock(&mut self, required: bool) {
+		if let Some(session) = &mut self.session {
+			session.require_presentation_clock(required);
+		}
+	}
 
 	pub fn start_play(&mut self, scene: &mut Scene) -> Result<(), String> {
 		self.initialize(scene)?;
@@ -245,6 +261,12 @@ impl SceneEditor {
 			let personal_inputs = self.personal_input_layouts.clone();
 			let controls_root = root.clone();
 			let animator_root = root.clone();
+			self.session
+				.as_mut()
+				.expect("initialized session")
+				.set_terrain_collider_resolver(crate::scene_io::terrain_collider_resolver(
+					root.clone(),
+				))?;
 			self.session
 				.as_mut()
 				.expect("initialized session")
@@ -365,11 +387,20 @@ impl SceneEditor {
 			physical = PhysicalGamepadSample::default();
 		}
 		self.sample_play_action_controls(input, gamepad, physical)?;
-		let session = self.session.as_mut().expect("initialized session");
+		self.tick_prepared_play(scene, elapsed as f64, renderer)
+	}
+
+	pub(super) fn tick_prepared_play(
+		&mut self,
+		scene: &mut Scene,
+		elapsed: f64,
+		renderer: Option<&renderer::WindowRenderer>,
+	) -> Result<TickOutcome, String> {
+		let session = self.session.as_mut().ok_or("Native session is unavailable")?;
 		if !session.has_play_visibility_capabilities() {
 			session.set_play_visibility_capabilities(scene.visibility_capabilities())?;
 		}
-		let outcome = session.tick(elapsed as f64)?;
+		let outcome = session.tick(elapsed)?;
 		Self::synchronize_play_tick(scene, session, &outcome, renderer)?;
 		Ok(outcome)
 	}

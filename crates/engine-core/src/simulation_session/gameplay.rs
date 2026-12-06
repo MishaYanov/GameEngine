@@ -60,6 +60,10 @@ pub enum SimulationAction {
 		movement_xz: [f32; 2],
 		jump_held: bool,
 	},
+	ApplyRigidBodyImpulse {
+		target: RuntimeEntityHandle,
+		impulse: [f32; 3],
+	},
 	Move {
 		entity: EntityKey,
 		world_delta: [f32; 3],
@@ -235,12 +239,27 @@ pub struct GameplayContext<'a> {
 	pub triggers: &'a [TriggerEvent],
 	pub trigger_overlaps: TriggerView<'a>,
 	pub(super) lifecycle: &'a crate::runtime_lifecycle::RuntimeLifecycle,
+	pub(super) rigid_bodies: Option<&'a crate::rigid_body_scene::BoundPhysics>,
 }
 
 impl GameplayContext<'_> {
 	/// Resolve an actor within the world this fixed step is planning against.
 	pub fn runtime_handle(&self, key: &EntityKey) -> Option<RuntimeEntityHandle> {
 		self.lifecycle.handle(key)
+	}
+
+	pub fn rigid_body_state(&self, key: &EntityKey) -> Option<crate::dynamic_physics::RigidBodyState> {
+		self.rigid_bodies?.state(key)
+	}
+
+	/// Query the active scene's bake with gate state from the same fixed step.
+	pub fn find_navigation_path(
+		&self,
+		start: [f32; 3],
+		destination: [f32; 3],
+		agent: crate::npc_navigation::NavigationAgent,
+	) -> Result<Option<crate::npc_navigation::NavigationPath>, String> {
+		super::navigation::find_path(self.world, start, destination, agent)
 	}
 }
 

@@ -83,6 +83,83 @@ fn snapshots_without_the_inventory_flag_remain_readable() {
 		.remove("inventory_available");
 	let snapshot: MetricsSnapshot = serde_json::from_value(legacy).unwrap();
 	assert!(snapshot.inventory_available);
+	assert!(snapshot.presentation.is_none());
+	metrics.close();
+}
+
+#[test]
+fn optional_presentation_window_keeps_long_gaps_and_reports_eviction() {
+	let metrics = ResourceMetrics::summary("test GPU").unwrap();
+	assert!(metrics.snapshot().presentation.is_none());
+	let first = Instant::now();
+	let call = Duration::from_micros(1800);
+	metrics.frame(1, 2, 3, Some(4.0));
+	metrics.presentation(first, first + call);
+	let start = metrics.snapshot().presentation.unwrap();
+	assert_eq!(start.samples[0].gap_us, None);
+	assert_eq!(start.samples[0].queue_present_us, 1800);
+	assert_eq!(start.samples[0].gpu_time_ms, Some(4.0));
+
+	let next = first + Duration::from_millis(380);
+	metrics.presentation(next, next + call);
+	for offset in 1..MAX_PRESENTATION_SAMPLES {
+		let time = next + Duration::from_millis(offset as u64 * 15);
+		metrics.presentation(time, time + call);
+	}
+	let filled = metrics.snapshot().presentation.unwrap();
+	assert_eq!(filled.samples.len(), MAX_PRESENTATION_SAMPLES);
+	assert_eq!(filled.discarded_samples, 1);
+	assert_eq!(filled.samples[0].gap_us, Some(380_000));
+	assert_eq!(metrics.snapshot().frame.frames, 1);
+	metrics.close();
+}
+
+#[test]
+fn frame_details_are_bounded_and_keep_the_gpu_submission_identity() {
+	let metrics = ResourceMetrics::summary("test GPU").unwrap();
+	let origin = Instant::now();
+	for offset in 0..=MAX_PRESENTATION_DETAILS {
+		let submission = metrics.frame(1, 2, 3, Some(4.0));
+		let started = origin + Duration::from_millis(offset as u64 * 17);
+		metrics.presentation_with_detail(
+			started,
+			started + Duration::from_micros(25),
+			Some(PresentationDetail {
+				submission,
+				cpu: HostFrameTiming {
+					frame_to_present_us: 1250,
+					acquire_image_us: Some(816),
+					..HostFrameTiming::default()
+				},
+				gpu: (submission > 1).then(|| GpuFrameTiming {
+					submission: submission - 1,
+					total_ms: 4.0,
+					shadow_and_setup_ms: Some(1.0),
+				}),
+				previous_frame_fences: Some(FrameFenceReadiness {
+					acquisition_signaled: Some(true),
+					submission_signaled: Some(false),
+				}),
+			}),
+		);
+	}
+	let snapshot = metrics.snapshot();
+	let serialized = serde_json::to_vec(&snapshot).unwrap();
+	assert!(serialized.len() < MAX_SNAPSHOT_BYTES);
+	let decoded: MetricsSnapshot = serde_json::from_slice(&serialized).unwrap();
+	let captured = decoded.presentation.unwrap();
+	assert_eq!(captured.discarded_samples, 0);
+	assert_eq!(captured.samples.len(), MAX_PRESENTATION_DETAILS + 1);
+	assert!(captured.samples[0].detail.is_none());
+	assert_eq!(captured.samples[1].gap_us, Some(17_000));
+	let detail = captured.samples[1].detail.as_deref().unwrap();
+	assert_eq!(detail.submission, 2);
+	assert_eq!(detail.gpu.unwrap().submission, 1);
+	assert_eq!(detail.cpu.acquire_image_us, Some(816));
+	assert_eq!(
+		detail.previous_frame_fences.unwrap().submission_signaled,
+		Some(false)
+	);
 	metrics.close();
 }
 

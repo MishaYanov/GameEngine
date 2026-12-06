@@ -44,7 +44,33 @@ pub(super) fn append(
 				append_segments(visuals, &segments, width);
 			}
 		}
+		LightKind::Spot => {
+			if let Some(cone) = light.spot {
+				if let Some(segments) = cone_segments(origin, light.direction, light.range, cone.outer_degrees) {
+					append_segments(visuals, &segments, width);
+				}
+			}
+		}
 	}
+}
+
+fn cone_segments(origin: Vec3, direction: [f32; 3], range: f32, degrees: f32) -> Option<[(Vec3, Vec3); RING_SEGMENTS + 4]> {
+	let forward = Vec3::from_array(direction).try_normalize()?;
+	let right = forward.any_orthonormal_vector();
+	let up = forward.cross(right);
+	let (radial, depth) = degrees.to_radians().sin_cos();
+	let center = origin + forward * (range * depth);
+	let ring = |index: usize| {
+		let (sine, cosine) = (TAU * (index % RING_SEGMENTS) as f32 / RING_SEGMENTS as f32).sin_cos();
+		center + (right * cosine + up * sine) * (range * radial)
+	};
+	Some(std::array::from_fn(|index| {
+		if index < RING_SEGMENTS {
+			(ring(index), ring(index + 1))
+		} else {
+			(origin, ring((index - RING_SEGMENTS) * (RING_SEGMENTS / 4)))
+		}
+	}))
 }
 
 fn range_segments(origin: Vec3, range: f32) -> [(Vec3, Vec3); RING_SEGMENTS * RING_PLANES.len()] {

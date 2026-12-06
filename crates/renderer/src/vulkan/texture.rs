@@ -10,7 +10,13 @@ use ash::{Device, Instance, vk};
 
 use super::{VulkanBuffer, VulkanBufferError, VulkanDevice};
 
+mod allocation;
+mod mip_gpu;
+mod mip_upload;
 mod upload;
+
+use allocation::TextureImageInfo;
+pub use mip_upload::{MAX_MIP_UPLOAD_BYTES, MipUploadError, Rgba8MipUpload};
 
 /// How sampled RGBA8 channels represent their stored values.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -35,24 +41,33 @@ impl TextureColorSpace {
 pub(super) enum Sampling {
 	Material,
 	Pixel,
+	Trilinear,
 }
 
 impl Sampling {
-	fn sampler(self) -> vk::SamplerCreateInfo<'static> {
+	fn sampler(self, level_count: u32) -> vk::SamplerCreateInfo<'static> {
 		let filter = match self {
-			Self::Material => vk::Filter::LINEAR,
+			Self::Material | Self::Trilinear => vk::Filter::LINEAR,
 			Self::Pixel => vk::Filter::NEAREST,
 		};
-		// Uploads contain only level zero. Filtering interpolates within that level.
+		let mipmapped = matches!(self, Self::Trilinear);
 		vk::SamplerCreateInfo::default()
 			.mag_filter(filter)
 			.min_filter(filter)
-			.mipmap_mode(vk::SamplerMipmapMode::NEAREST)
+			.mipmap_mode(if mipmapped {
+				vk::SamplerMipmapMode::LINEAR
+			} else {
+				vk::SamplerMipmapMode::NEAREST
+			})
 			.address_mode_u(vk::SamplerAddressMode::REPEAT)
 			.address_mode_v(vk::SamplerAddressMode::REPEAT)
 			.address_mode_w(vk::SamplerAddressMode::REPEAT)
 			.min_lod(0.0)
-			.max_lod(0.0)
+			.max_lod(if mipmapped {
+				level_count.saturating_sub(1) as f32
+			} else {
+				0.0
+			})
 	}
 }
 
@@ -61,6 +76,7 @@ pub enum VulkanTextureError {
 	Vulkan(vk::Result),
 
 	Buffer(VulkanBufferError),
+	MipUpload(MipUploadError),
 
 	NoSuitableMemoryType,
 
@@ -79,6 +95,7 @@ impl Display for VulkanTextureError {
 				write!(formatter, "Vulkan texture buffer error: {error}",)
 			}
 
+			Self::MipUpload(error) => Display::fmt(error, formatter),
 			Self::NoSuitableMemoryType => {
 				write!(
 					formatter,
@@ -105,6 +122,7 @@ impl Error for VulkanTextureError {
 		match self {
 			Self::Vulkan(error) => Some(error),
 			Self::Buffer(error) => Some(error),
+			Self::MipUpload(error) => Some(error),
 			_ => None,
 		}
 	}
@@ -122,6 +140,12 @@ impl From<VulkanBufferError> for VulkanTextureError {
 	}
 }
 
+impl From<MipUploadError> for VulkanTextureError {
+	fn from(error: MipUploadError) -> Self {
+		Self::MipUpload(error)
+	}
+}
+
 pub struct VulkanTexture {
 	_metrics: Vec<engine_logger::metrics::ResourceGuard>,
 	device: Device,
@@ -133,6 +157,9 @@ pub struct VulkanTexture {
 	descriptor_pool: vk::DescriptorPool,
 	descriptor_set: vk::DescriptorSet,
 	color_space: TextureColorSpace,
+	mip_levels: u32,
+	payload_bytes: u64,
+	allocation_bytes: u64,
 }
 
 impl VulkanTexture {
@@ -293,8 +320,6 @@ impl VulkanTexture {
 		} = upload;
 		Self::validate_upload(width, height, pixels)?;
 
-		let ash_device = device.raw().clone();
-
 		let image_size = pixels.len() as vk::DeviceSize;
 
 		/*
@@ -310,236 +335,19 @@ impl VulkanTexture {
 
 		staging.write(pixels)?;
 
-		/*
-		 * GPU-local texture image.
-		 */
-		let image_info = vk::ImageCreateInfo::default()
-			.image_type(vk::ImageType::TYPE_2D)
-			.extent(vk::Extent3D {
+		let texture = Self::allocate(
+			device,
+			material_layout,
+			TextureImageInfo {
 				width,
 				height,
-				depth: 1,
-			})
-			.mip_levels(1)
-			.array_layers(1)
-			.format(color_space.format())
-			.tiling(vk::ImageTiling::OPTIMAL)
-			.initial_layout(vk::ImageLayout::UNDEFINED)
-			.usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED)
-			.samples(vk::SampleCountFlags::TYPE_1)
-			.sharing_mode(vk::SharingMode::EXCLUSIVE);
-
-		let image = unsafe { ash_device.create_image(&image_info, None)? };
-
-		let requirements = unsafe { ash_device.get_image_memory_requirements(image) };
-
-		let physical_memory_properties =
-			unsafe { instance.get_physical_device_memory_properties(device.physical_device()) };
-
-		let memory_type_index = match find_memory_type(
-			requirements.memory_type_bits,
-			vk::MemoryPropertyFlags::DEVICE_LOCAL,
-			&physical_memory_properties,
-		) {
-			Some(index) => index,
-
-			None => {
-				unsafe {
-					ash_device.destroy_image(image, None);
-				}
-
-				return Err(VulkanTextureError::NoSuitableMemoryType);
-			}
-		};
-
-		let allocation_info = vk::MemoryAllocateInfo::default()
-			.allocation_size(requirements.size)
-			.memory_type_index(memory_type_index);
-
-		let memory = match unsafe { ash_device.allocate_memory(&allocation_info, None) } {
-			Ok(memory) => memory,
-
-			Err(error) => {
-				unsafe {
-					ash_device.destroy_image(image, None);
-				}
-
-				return Err(error.into());
-			}
-		};
-		let allocation_metrics = crate::metrics::allocation(
-			device,
-			"texture_image",
-			image,
-			image_size,
-			requirements.size,
-			memory_type_index,
-			&format!("{width}x{height} {:?}", color_space.format()),
-		);
-
-		if let Err(error) = unsafe { ash_device.bind_image_memory(image, memory, 0) } {
-			unsafe {
-				ash_device.free_memory(memory, None);
-
-				ash_device.destroy_image(image, None);
-			}
-
-			return Err(error.into());
-		}
-
-		let range = vk::ImageSubresourceRange::default()
-			.aspect_mask(vk::ImageAspectFlags::COLOR)
-			.base_mip_level(0)
-			.level_count(1)
-			.base_array_layer(0)
-			.layer_count(1);
-
-		let view_info = vk::ImageViewCreateInfo::default()
-			.image(image)
-			.view_type(vk::ImageViewType::TYPE_2D)
-			.format(color_space.format())
-			.subresource_range(range);
-
-		let view = match unsafe { ash_device.create_image_view(&view_info, None) } {
-			Ok(view) => view,
-
-			Err(error) => {
-				unsafe {
-					ash_device.free_memory(memory, None);
-
-					ash_device.destroy_image(image, None);
-				}
-
-				return Err(error.into());
-			}
-		};
-
-		let sampler_info = sampling.sampler();
-
-		let sampler = match unsafe { ash_device.create_sampler(&sampler_info, None) } {
-			Ok(sampler) => sampler,
-
-			Err(error) => {
-				unsafe {
-					ash_device.destroy_image_view(view, None);
-					ash_device.free_memory(memory, None);
-					ash_device.destroy_image(image, None);
-				}
-
-				return Err(error.into());
-			}
-		};
-
-		let pool_sizes = [vk::DescriptorPoolSize {
-			ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-
-			descriptor_count: 1,
-		}];
-
-		let pool_info = vk::DescriptorPoolCreateInfo::default()
-			.pool_sizes(&pool_sizes)
-			.max_sets(1);
-
-		let descriptor_pool = match unsafe { ash_device.create_descriptor_pool(&pool_info, None) } {
-			Ok(pool) => pool,
-
-			Err(error) => {
-				unsafe {
-					ash_device.destroy_sampler(sampler, None);
-
-					ash_device.destroy_image_view(view, None);
-
-					ash_device.free_memory(memory, None);
-
-					ash_device.destroy_image(image, None);
-				}
-
-				return Err(error.into());
-			}
-		};
-
-		let layouts = [material_layout.raw()];
-
-		let allocate_info = vk::DescriptorSetAllocateInfo::default()
-			.descriptor_pool(descriptor_pool)
-			.set_layouts(&layouts);
-
-		let descriptor_set = match unsafe { ash_device.allocate_descriptor_sets(&allocate_info) } {
-			Ok(sets) => sets[0],
-
-			Err(error) => {
-				unsafe {
-					ash_device.destroy_descriptor_pool(descriptor_pool, None);
-
-					ash_device.destroy_sampler(sampler, None);
-
-					ash_device.destroy_image_view(view, None);
-
-					ash_device.free_memory(memory, None);
-
-					ash_device.destroy_image(image, None);
-				}
-
-				return Err(error.into());
-			}
-		};
-
-		let image_infos = [vk::DescriptorImageInfo::default()
-			.sampler(sampler)
-			.image_view(view)
-			.image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
-
-		let writes = [vk::WriteDescriptorSet::default()
-			.dst_set(descriptor_set)
-			.dst_binding(0)
-			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-			.image_info(&image_infos)];
-
-		unsafe {
-			ash_device.update_descriptor_sets(&writes, &[]);
-		}
-
-		Ok((
-			Self {
-				_metrics: vec![
-					allocation_metrics,
-					crate::metrics::object(
-						&ash_device,
-						"image_view",
-						view,
-						"Texture image view",
-						"",
-					),
-					crate::metrics::object(&ash_device, "sampler", sampler, "Texture sampler", ""),
-					crate::metrics::object(
-						&ash_device,
-						"descriptor_pool",
-						descriptor_pool,
-						"Texture descriptors",
-						"max_sets=1",
-					),
-					crate::metrics::object(
-						&ash_device,
-						"descriptor_set",
-						descriptor_set,
-						"Texture descriptor",
-						"",
-					),
-				],
-				device: ash_device,
-
-				image,
-				memory,
-				view,
-				sampler,
-
-				material_layout,
-				descriptor_pool,
-				descriptor_set,
+				level_count: 1,
+				payload_bytes: image_size,
 				color_space,
+				sampling,
 			},
-			staging,
-		))
+		)?;
+		Ok((texture, staging))
 	}
 
 	pub(super) fn record_upload(

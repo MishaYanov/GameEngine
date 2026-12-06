@@ -10,6 +10,7 @@ use std::{
 };
 
 use engine_core::{
+	animation::PreparedAnimationBindings,
 	scene_catalog::SceneId,
 	scene_data::{ParsedScene, parse_json},
 };
@@ -91,11 +92,15 @@ pub struct ConfirmedScene {
 	pub document: ParsedScene,
 	pub outcome: PrefetchOutcome,
 	pub retained_estimate_bytes: usize,
+	pub(crate) region_animations: PreparedAnimationBindings,
 }
 
 enum Work {
 	Speculate,
-	Confirm(Option<PrefetchedScene>),
+	Confirm {
+		warmed: Option<PrefetchedScene>,
+		prepare_region_animations: bool,
+	},
 }
 
 struct Job {
@@ -160,16 +165,26 @@ impl ScenePrefetch {
 
 	/// Queue just the latest authored successor. The render caller never waits for the worker.
 	pub fn queue(&self, key: PrefetchKey, path: PathBuf) -> bool {
-		self.queue_work(key, path, false)
+		self.queue_work(key, path, false, false)
 	}
 
 	/// Promote a ready speculative document or read the destination under the
 	/// normal scene size limit. The source check runs on the worker in both cases.
 	pub fn confirm(&self, key: PrefetchKey, path: PathBuf) -> bool {
-		self.queue_work(key, path, true)
+		self.queue_work(key, path, true, false)
 	}
 
-	fn queue_work(&self, key: PrefetchKey, path: PathBuf, confirmed: bool) -> bool {
+	pub(crate) fn confirm_region(&self, key: PrefetchKey, path: PathBuf) -> bool {
+		self.queue_work(key, path, true, true)
+	}
+
+	fn queue_work(
+		&self,
+		key: PrefetchKey,
+		path: PathBuf,
+		confirmed: bool,
+		prepare_region_animations: bool,
+	) -> bool {
 		let Ok(mut state) = self.mailbox.state.try_lock() else {
 			return false;
 		};
@@ -192,7 +207,10 @@ impl ScenePrefetch {
 				Some((candidate, Ready::Speculative(scene))) if candidate == key => Some(scene),
 				_ => None,
 			};
-			Work::Confirm(warmed)
+			Work::Confirm {
+				warmed,
+				prepare_region_animations,
+			}
 		} else {
 			Work::Speculate
 		};
@@ -279,7 +297,14 @@ fn run_worker(mailbox: &Mailbox, loader: impl Fn(&Job) -> Option<PrefetchedScene
 		let work = std::mem::replace(&mut job.work, Work::Speculate);
 		let prepared = match work {
 			Work::Speculate => loader(&job).map(Ready::Speculative),
-			Work::Confirm(warmed) => Some(Ready::Confirmed(prepare_confirmed(&job, warmed))),
+			Work::Confirm {
+				warmed,
+				prepare_region_animations,
+			} => Some(Ready::Confirmed(prepare_confirmed(
+				&job,
+				warmed,
+				prepare_region_animations,
+			))),
 		};
 
 		let Ok(mut state) = mailbox.state.lock() else {
@@ -297,17 +322,27 @@ fn run_worker(mailbox: &Mailbox, loader: impl Fn(&Job) -> Option<PrefetchedScene
 	}
 }
 
-fn prepare_confirmed(job: &Job, warmed: Option<PrefetchedScene>) -> Result<ConfirmedScene, String> {
+fn prepare_confirmed(
+	job: &Job,
+	warmed: Option<PrefetchedScene>,
+	prepare_region_animations: bool,
+) -> Result<ConfirmedScene, String> {
 	let (path, file) = open_confined_scene(&job.key.asset_root, &job.path)?;
 	let (document, outcome, retained_estimate_bytes) = match warmed {
 		Some(warmed) => warmed.refresh_from_file(&path, file)?,
 		None => (load_opened_data(&path, file)?, PrefetchOutcome::Miss, 0),
+	};
+	let region_animations = if prepare_region_animations && !job.cancelled.load(Ordering::Relaxed) {
+		bridge::animation_asset::prepare_scene(&job.key.asset_root, &document.data)?
+	} else {
+		PreparedAnimationBindings::new()
 	};
 	Ok(ConfirmedScene {
 		path,
 		document,
 		outcome,
 		retained_estimate_bytes,
+		region_animations,
 	})
 }
 

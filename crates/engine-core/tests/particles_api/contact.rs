@@ -1,6 +1,6 @@
 use super::*;
 use engine_core::{
-	collider::{ColliderData, ColliderInteraction, HeightfieldData},
+	collider::{ColliderData, ColliderInteraction, HeightfieldData, StaticTriMeshData},
 	components::ParticleCollisionSettings,
 };
 
@@ -84,6 +84,31 @@ fn rain_does_not_spawn_under_a_roof_even_when_it_could_never_reach_it() {
 		ignored.tick(STEP).unwrap();
 	}
 	assert_eq!(ignored.particles().count(), 12);
+}
+
+#[test]
+fn static_triangle_roof_suppresses_rain_inside_its_actual_footprint_and_keeps_a_gap() {
+	// A triangle leaves its lower-right AABB corner open after a quarter turn.
+	let mut mesh = StaticTriMeshData::new(
+		vec![[0.0, 0.0, 0.0], [0.0, 0.0, 3.0], [3.0, 0.0, 0.0]], vec![0, 1, 2]
+	).unwrap();
+	mesh.interaction = surface(2);
+	let mut roof = support::entity("roof", [0.0, 3.0, 0.0])
+		.with_collider(Some(ColliderData::StaticTriMesh(Box::new(mesh))));
+	roof.transform.rotation[1] = std::f32::consts::FRAC_PI_2;
+	for (x, z, blocked) in [(0.7, -0.7, true), (2.5, -2.5, false)] {
+		let mut below = rain(2., 2, true);
+		below.transform.position = [x, 2.0, z];
+		let mut sim = simulator(vec![below, roof.clone()]);
+		for _ in 0..20 { sim.tick(STEP).unwrap(); }
+		assert_eq!(sim.particles().count(), if blocked { 0 } else { 12 });
+
+		let mut above = rain(4.25, 2, false);
+		above.transform.position = [x, 4.25, z];
+		let mut sim = simulator(vec![above, roof.clone()]);
+		for _ in 0..20 { sim.tick(STEP).unwrap(); }
+		assert_eq!(sim.particles().any(|drop| drop.position[1] < 3.0), !blocked);
+	}
 }
 
 struct MovingCover;

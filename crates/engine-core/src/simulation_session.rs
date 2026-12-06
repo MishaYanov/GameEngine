@@ -5,13 +5,15 @@ use crate::scene_catalog::SceneId;
 use crate::{
 	EntityKey,
 	collision::{CameraExclusions, CollisionStats, CollisionWorld, InteractionMatrix},
+	environment_profile::{EnvironmentCueDelivery, RuntimeEnvironment},
 	game_camera::{GameCameraController, OrbitRuntimeState, obstruction_query},
 	particles::{ParticleBank, ParticleSample},
 	project::{BehaviorSettings, ProjectData},
+	rigid_body_scene::{self, BoundPhysics},
 	scene_data::{EntityData, SceneData},
 	simulation::FixedStepper,
 	triggers::{TriggerEvent, TriggerTracker},
-	world::{ChangeAccumulator, RuntimeWorld, WorldChange},
+	world::{ChangeAccumulator, PreparedTerrainColliders, RuntimeWorld, WorldChange},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -21,9 +23,12 @@ mod animator_graphs;
 mod camera_objects;
 mod conditional_input;
 mod control_graph;
+mod environment;
 mod gameplay;
 mod input;
+mod navigation;
 mod object_scripts;
+mod playtest;
 mod player_control;
 mod possession;
 mod scene_flow;
@@ -65,6 +70,16 @@ pub struct TickOutcome {
 	/// A committed particle frame needs presentation without a scene document change.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub particles_changed: bool,
+	/// Presentation values changed on a committed fixed step.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub environment_changed: bool,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub environment_cues: Vec<EnvironmentCueDelivery>,
+	/// Subtitle presentation also changes when a subtitle expires mid-sequence.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub sequence_subtitle_changed: bool,
+	#[serde(skip)]
+	pub playtest_observations: Vec<crate::playtest_trace::PlaytestObservation>,
 	pub dropped_seconds: f64,
 	pub changes: WorldChange,
 	#[serde(default)]
@@ -96,19 +111,25 @@ pub struct SimulationSession {
 	animation_resolver: Option<crate::animation::AnimationResolver>,
 	animator_resolver: Option<crate::animation::AnimatorResolver>,
 	characters: crate::character_controller::CharacterRuntime,
+	navigation_followers: Option<navigation::NavigationFollowers>,
 	lifecycle: crate::runtime_lifecycle::RuntimeLifecycle,
 	object_scripts: object_scripts::ObjectScripts,
 	particles: ParticleBank,
+	environment: Option<RuntimeEnvironment>,
+	environment_cues: environment::EnvironmentCueHistory,
+	playtest_sampler: Option<playtest::PlaytestSampler>,
 	project: Arc<ProjectData>,
 	world: RuntimeWorld,
 	regions: world_regions::WorldRegions,
 	collisions: CollisionWorld,
+	rigid_bodies: Option<BoundPhysics>,
 	clock: FixedStepper,
 	module: Box<dyn GameModule>,
 	inputs: InputFrame,
 	possession: possession::LocalPossession,
 	pending_possession: Option<possession::PossessionChange>,
 	paused: bool,
+	presentation_clock_required: bool,
 	tick: u64,
 	actions: Vec<SimulationAction>,
 	scene_id: SceneId,
@@ -168,8 +189,43 @@ impl SimulationSession {
 		document: Arc<SceneData>,
 		factory: &dyn GameModuleFactory,
 	) -> Result<Self, String> {
+		Self::with_shared_project_for_scene_and_terrain(
+			project,
+			scene_id,
+			document,
+			factory,
+			PreparedTerrainColliders::default(),
+		)
+	}
+
+	pub fn with_factory_for_scene_and_terrain(
+		project: ProjectData,
+		scene_id: SceneId,
+		document: Arc<SceneData>,
+		factory: &dyn GameModuleFactory,
+		terrain: PreparedTerrainColliders,
+	) -> Result<Self, String> {
+		Self::with_shared_project_for_scene_and_terrain(
+			Arc::new(project),
+			scene_id,
+			document,
+			factory,
+			terrain,
+		)
+	}
+
+	pub(crate) fn with_shared_project_for_scene_and_terrain(
+		project: Arc<ProjectData>,
+		scene_id: SceneId,
+		document: Arc<SceneData>,
+		factory: &dyn GameModuleFactory,
+		terrain: PreparedTerrainColliders,
+	) -> Result<Self, String> {
 		let mut behaviors = project.resolved_behaviors_for(&scene_id)?;
 		document.validate()?;
+		if let Some(navigation) = &document.navigation {
+			navigation.validate_follower_objects(&document)?;
+		}
 		let mut runtime_document = if crate::linked_prefab::needs_runtime_projection(&document) {
 			Arc::new(crate::linked_prefab::resolve_scene(&document))
 		} else {
@@ -189,7 +245,20 @@ impl SimulationSession {
 		project
 			.sequences
 			.validate_scene(&scene_id, &runtime_document)?;
-		let mut world = RuntimeWorld::new(runtime_document)?;
+		project
+			.environment
+			.validate_scene(&scene_id, &runtime_document)?;
+		let environment = project
+			.environment_profile_for(&scene_id)
+			.map(|profile| {
+				RuntimeEnvironment::evaluate(&project, &scene_id, profile.start_phase_ticks)
+					.ok_or("Invalid active environment profile")
+			})
+			.transpose()?;
+		let mut world = RuntimeWorld::with_prepared_terrain(runtime_document, terrain)?;
+		let rigid_bodies = rigid_body_scene::find_scene(&project, &scene_id)
+			.map(|settings| rigid_body_scene::prepare(settings, world.data(), matrix))
+			.transpose()?;
 		behaviors.retain(|behavior| {
 			world
 				.entity_index(&behavior.entity)
@@ -263,6 +332,7 @@ impl SimulationSession {
 		camera_objects.place_first_person_children(&camera, &mut world, &mut collisions, None)?;
 		let control_graph_ready = control_graph::first_configured_actor(world.data()).is_none();
 		let particles = ParticleBank::new(&world);
+		let navigation_followers = navigation::NavigationFollowers::new(world.data().navigation.as_ref());
 
 		Ok(Self {
 			animations: Default::default(),
@@ -270,13 +340,18 @@ impl SimulationSession {
 			animation_resolver: None,
 			animator_resolver: None,
 			characters,
+			navigation_followers,
 			lifecycle,
 			object_scripts,
 			particles,
+			environment,
+			environment_cues: Default::default(),
+			playtest_sampler: None,
 			project,
 			world,
 			regions: Default::default(),
 			collisions,
+			rigid_bodies,
 			clock,
 			module,
 			inputs: InputFrame {
@@ -287,6 +362,7 @@ impl SimulationSession {
 			possession,
 			pending_possession: None,
 			paused: false,
+			presentation_clock_required: false,
 			tick: 0,
 			actions: Vec::new(),
 			scene_id,
@@ -317,6 +393,41 @@ impl SimulationSession {
 	}
 	pub fn world(&self) -> &RuntimeWorld {
 		&self.world
+	}
+	pub fn rigid_body_state(&self, entity: &EntityKey) -> Option<crate::dynamic_physics::RigidBodyState> {
+		self.rigid_bodies.as_ref()?.state(entity)
+	}
+
+	pub fn find_navigation_path(
+		&self,
+		start: [f32; 3],
+		destination: [f32; 3],
+		agent: crate::npc_navigation::NavigationAgent,
+	) -> Result<Option<crate::npc_navigation::NavigationPath>, String> {
+		navigation::find_path(&self.world, start, destination, agent)
+	}
+
+	pub fn navigation_debug(
+		&self,
+		agent: crate::npc_navigation::NavigationAgent,
+	) -> Result<crate::npc_navigation::NavigationDebug, String> {
+		navigation::debug(&self.world, agent)
+	}
+
+	pub fn navigation_follower_status(&self, actor: &EntityKey) -> Option<crate::npc_navigation::NavigationFollowerStatus> {
+		self.navigation_followers.as_ref()?.status(self.world.data().navigation.as_ref()?, actor)
+	}
+
+	pub(crate) fn audio_occlusion(&self, emitter: &EntityKey, listener: [f32; 3]) -> Option<bool> {
+		self.collisions.audio_occluded(
+			&self.world,
+			emitter,
+			[
+				self.local_player().map(|handle| &handle.key),
+				self.active_camera_object().map(|handle| &handle.key),
+			],
+			listener,
+		)
 	}
 	/// Samples only particles from the committed runtime step.
 	pub fn particles(&self) -> impl Iterator<Item = ParticleSample> + '_ {
@@ -369,6 +480,10 @@ impl SimulationSession {
 	pub fn paused(&self) -> bool {
 		self.paused
 	}
+	/// Keep advancing fixed time while a native presentation needs it.
+	pub fn require_presentation_clock(&mut self, required: bool) {
+		self.presentation_clock_required = required;
+	}
 	pub fn tick_index(&self) -> u64 {
 		self.tick
 	}
@@ -388,13 +503,23 @@ impl SimulationSession {
 		if !self.project.sequences.is_empty() {
 			state["sequences"] = self.sequences.replay_state();
 		}
+		if !self.project.environment.is_empty() {
+			state["environment"] = self.environment_cues.replay_state(self.environment());
+		}
+		if let Some(followers) = &self.navigation_followers {
+			state["navigation_followers"] = followers.replay_state();
+		}
 		state
 	}
 	pub fn needs_tick(&self) -> bool {
 		!self.paused
-			&& (self.particles.needs_tick()
+			&& (self.presentation_clock_required
+				|| self.playtest_sampler.is_some()
+				|| self.environment.is_some()
+				|| self.particles.needs_tick()
 				|| self.animations.needs_tick()
 				|| self.characters.needs_tick()
+				|| self.rigid_bodies.as_ref().is_some_and(BoundPhysics::needs_tick)
 				|| self.lifecycle.needs_tick()
 				|| self.object_scripts.needs_tick(&self.inputs)
 				|| crate::native_behavior_runtime::needs_tick(&self.world)
@@ -422,9 +547,13 @@ impl SimulationSession {
 
 	pub(crate) fn needs_tick_with_progress(&self, progress: ProgressView<'_>) -> bool {
 		!self.paused
-			&& (self.particles.needs_tick()
+			&& (self.presentation_clock_required
+				|| self.playtest_sampler.is_some()
+				|| self.environment.is_some()
+				|| self.particles.needs_tick()
 				|| self.animations.needs_tick()
 				|| self.characters.needs_tick()
+				|| self.rigid_bodies.as_ref().is_some_and(BoundPhysics::needs_tick)
 				|| self.lifecycle.needs_tick()
 				|| self.object_scripts.needs_tick(&self.inputs)
 				|| crate::native_behavior_runtime::needs_tick(&self.world)
@@ -456,6 +585,11 @@ impl SimulationSession {
 		&mut self,
 		bindings: crate::animation::PreparedAnimationBindings,
 	) -> Result<(), String> {
+		if self.animations.has_region_loops() {
+			return Err(
+				"Retire streamed animation loops before replacing the world animation bindings".into(),
+			);
+		}
 		let handles = self
 			.world
 			.data()
@@ -600,7 +734,10 @@ impl SimulationSession {
 			}) {
 			return Err("Prepare native render resources before admitting runtime entities".into());
 		}
-		let world = RuntimeWorld::new(Arc::new(data))?;
+		let world = RuntimeWorld::with_prepared_terrain(
+			Arc::new(data),
+			self.world.prepared_terrain_colliders().clone(),
+		)?;
 		let collisions = CollisionWorld::with_matrix(&world, self.collisions.matrix())?;
 		let mut characters = self.characters.clone();
 		characters.reconcile(&world, &self.project)?;
@@ -770,6 +907,8 @@ impl SimulationSession {
 		let mut possession = self.possession.clone();
 		let mut host_possession = self.pending_possession.take();
 		let mut characters = self.characters.clone();
+		let mut navigation_followers = self.navigation_followers.clone();
+		let mut rigid_bodies = self.rigid_bodies.clone();
 		let mut animations = self.animations.clone();
 		let mut triggers = self.triggers.clone();
 		let mut sequences = self.sequences.clone();
@@ -790,6 +929,19 @@ impl SimulationSession {
 		let mut trigger_events = Vec::new();
 		let mut audio_onsets = Vec::new();
 		let mut sequence_events = Vec::new();
+		let mut playtest_observations = Vec::new();
+		let mut environment_cues = Vec::new();
+		let mut environment_values = self
+			.environment
+			.as_ref()
+			.map(|environment| (environment.phase_ticks, environment.values));
+		let environment_source = self.environment.as_ref().map(|_| Arc::clone(&self.project));
+		let environment_profile = environment_source
+			.as_ref()
+			.and_then(|project| project.environment_profile_for(&self.scene_id));
+		let precipitation = environment_profile
+			.and_then(|profile| profile.member(&self.scene_id))
+			.and_then(|member| member.precipitation.as_ref());
 		let mut accepted_action_presses = Vec::new();
 		let mut control_graph_step = None;
 		let mut trigger_event_bytes = 0usize;
@@ -825,8 +977,28 @@ impl SimulationSession {
 					)?;
 				}
 				let tick = self.tick + u64::from(steps) + 1;
+				if let Some(sampler) = &self.playtest_sampler
+					&& let Some(actor) = self.playtest_actor(&possession)
+				{
+					sampler.checkpoints(&trigger_events[event_start..], actor, &mut playtest_observations);
+				}
 				let sequence_was_active = sequences.needs_tick();
 				let sequence_event_start = sequence_events.len();
+				let pending_environment_cue = if let Some(((phase, values), profile)) =
+					environment_values.as_mut().zip(environment_profile)
+				{
+					*phase = profile.advance_from(*phase)?;
+					*values = profile
+						.evaluate(*phase)
+						.ok_or("Invalid active environment profile")?;
+					profile.cue_at(&self.scene_id, *phase).map(|cue| {
+						environment::PendingCue::queue(
+							cue, &mut sequences, &self.project.sequences, &self.scene_id,
+						)
+					})
+				} else {
+					None
+				};
 				sequences.step(
 					sequence::SequenceStep {
 						library: &self.project.sequences,
@@ -842,6 +1014,9 @@ impl SimulationSession {
 					&mut sequence_events,
 					&mut audio_onsets,
 				);
+				if let Some(cue) = pending_environment_cue {
+					environment_cues.push(cue.finish(tick, &sequence_events[sequence_event_start..]));
+				}
 				let sequence_gates_input = sequence_was_active
 					|| sequences.needs_tick()
 					|| sequence_events.len() != sequence_event_start;
@@ -956,6 +1131,7 @@ impl SimulationSession {
 						resident_regions: &resident_regions,
 						trigger_overlaps: triggers.view(),
 						lifecycle: &lifecycle,
+						rigid_bodies: rigid_bodies.as_ref(),
 					},
 					&mut ActionWriter {
 						actions: &mut self.actions,
@@ -1032,6 +1208,15 @@ impl SimulationSession {
 				} else {
 					std::collections::BTreeMap::new()
 				};
+				if let Some(followers) = &mut navigation_followers {
+					followers.step(navigation::NavigationFollowerStep {
+						world: &self.world,
+						tick,
+						fixed_hz: self.project.fixed_hz,
+						local_owner: possession.owner.as_ref().map(|handle| &handle.key),
+						sequence_owns_actor: &|key| sequences.owns_actor(key),
+					}, &mut characters)?;
+				}
 				let character_change = characters.step(
 					&mut self.world,
 					&mut self.collisions,
@@ -1210,6 +1395,12 @@ impl SimulationSession {
 							particles.exclude_in_box(&target.key, center, half_extents)?;
 							continue;
 						}
+						SimulationAction::ApplyRigidBodyImpulse { target, impulse } => {
+							lifecycle.validate_handle(&target)?;
+							rigid_bodies.as_mut().ok_or("The active scene has no rigid bodies")?
+								.apply_impulse(&target.key, impulse)?;
+							continue;
+						}
 						SimulationAction::SetParticleEmitterEnabled {
 							target,
 							component_id,
@@ -1341,6 +1532,7 @@ impl SimulationSession {
 						| SimulationAction::SelectCamera { .. }
 						| SimulationAction::SetLocalPossession { .. }
 						| SimulationAction::DriveCharacter { .. }
+						| SimulationAction::ApplyRigidBodyImpulse { .. }
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
 						| SimulationAction::ExcludeParticlesInBox { .. }
@@ -1378,6 +1570,7 @@ impl SimulationSession {
 						| SimulationAction::SelectCamera { .. }
 						| SimulationAction::SetLocalPossession { .. }
 						| SimulationAction::DriveCharacter { .. }
+						| SimulationAction::ApplyRigidBodyImpulse { .. }
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
 						| SimulationAction::ExcludeParticlesInBox { .. }
@@ -1481,6 +1674,15 @@ impl SimulationSession {
 					}
 					changes.merge(change);
 				}
+				if let Some(physics) = &mut rigid_bodies {
+					let change = physics.step(
+						report.step_seconds, &mut self.world, &mut self.collisions, &mut before, initial_matrix_updates,
+					)?;
+					if !change.is_empty() {
+						triggers.invalidate();
+						changes.merge(change);
+					}
+				}
 				// Removal or disabling of a support must be visible to later staged systems.
 				characters.prune(&self.world);
 				crate::state_machine_runtime::route_motion(
@@ -1573,6 +1775,8 @@ impl SimulationSession {
 					let visual = &self.world.data().entities[index];
 					if !self.world.is_root_leaf(index)
 						|| visual.collider.is_some()
+						|| visual.terrain_tile.is_some()
+						|| visual.water_surface.is_some()
 						|| visual.camera.is_some()
 						|| camera.tracks_entity(&entity)
 					{
@@ -1708,11 +1912,19 @@ impl SimulationSession {
 					staged_particles = Some(self.particles.clone());
 				}
 				if let Some(particles) = &mut staged_particles {
-					let mut queries=crate::collision::ParticleQueries::new(&self.collisions);
-					particles_changed |= particles.step(&self.world, self.project.fixed_hz,&mut queries);
+					let mut queries = crate::collision::ParticleQueries::new(&self.collisions);
+					let scale = precipitation
+						.zip(environment_values.as_ref())
+						.map(|(key, (_, values))| (key, values.precipitation_scale));
+					particles_changed |= particles.step_with_precipitation(
+						&self.world, self.project.fixed_hz, &mut queries, scale,
+					);
 					for (position, settings) in particle_bursts {
-						particles_changed |= particles.burst(position, &settings,&mut queries)?;
+						particles_changed |= particles.burst(position, &settings, &mut queries)?;
 					}
+				}
+				if self.playtest_sampler.is_some() && let Some(actor) = self.playtest_actor(&possession) {
+					playtest::PlaytestSampler::sample_position(&self.world, actor, tick, &mut playtest_observations);
 				}
 				steps += 1;
 				if !scene_request_pending
@@ -1772,11 +1984,30 @@ impl SimulationSession {
 		outcome.tick = self.tick;
 		outcome.steps = steps;
 		outcome.pending_steps = pending_steps;
+		if let Some((effective, (phase, values))) = self.environment.as_mut().zip(environment_values) {
+			outcome.environment_changed = effective.values != values;
+			effective.phase_ticks = phase;
+			effective.values = values;
+		}
+		self.environment_cues.record(&self.scene_id, &environment_cues);
+		outcome.environment_cues = environment_cues;
+		outcome.playtest_observations = playtest_observations;
 		outcome.particles_changed = if let Some(particles) = staged_particles {
 			self.particles = particles;
 			particles_changed
 		} else {
-			steps > 0 && self.particles.step(&self.world, self.project.fixed_hz,&mut crate::collision::ParticleQueries::new(&self.collisions))
+			let scale = self.environment.as_ref().and_then(|environment| {
+				environment
+					.precipitation
+					.as_ref()
+					.map(|key| (key, environment.values.precipitation_scale))
+			});
+			steps > 0 && self.particles.step_with_precipitation(
+				&self.world,
+				self.project.fixed_hz,
+				&mut crate::collision::ParticleQueries::new(&self.collisions),
+				scale,
+			)
 		};
 		outcome.dropped_seconds = report.dropped_seconds
 			+ f64::from(report.steps - steps - pending_steps) / f64::from(self.project.fixed_hz);
@@ -1787,6 +2018,7 @@ impl SimulationSession {
 		outcome.requested_scene = requested_scene;
 		outcome.requested_route = requested_route;
 		outcome.sequence_events = sequence_events;
+		outcome.sequence_subtitle_changed = self.sequences.visible_subtitle() != sequences.visible_subtitle();
 		self.sequences = sequences;
 		self.triggers = triggers;
 		self.inputs
@@ -1801,6 +2033,8 @@ impl SimulationSession {
 		self.object_scripts = object_scripts;
 		retired_scripts.stop();
 		self.characters = characters;
+		self.rigid_bodies = rigid_bodies;
+		self.navigation_followers = navigation_followers;
 		self.animations = animations;
 		self.animation_bindings
 			.retain(|key, _| self.world.entity_index(key).is_some());
@@ -1862,6 +2096,7 @@ fn camera_pose_changed(before: &crate::Camera, after: &crate::Camera) -> bool {
 		|| before.yaw != after.yaw
 		|| before.pitch != after.pitch
 		|| before.vertical_fov != after.vertical_fov
+		|| before.projection != after.projection
 		|| before.near != after.near
 		|| before.far != after.far
 }

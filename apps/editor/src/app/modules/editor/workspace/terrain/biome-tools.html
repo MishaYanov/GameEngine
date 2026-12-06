@@ -1,0 +1,161 @@
+@if (supported()) {
+    <div class="terrain-header">
+        <button type="button" aria-label="Biomes" title="Biomes" (click)="toggle()" [disabled]="blocked() || pending() !== null"
+                [attr.aria-expanded]="open()" [attr.aria-controls]="open() ? 'scene-biome-tools' : null"><editor-icon name="leaf"/><span>Biomes</span></button>
+    </div>
+    @if (open()) {
+        <section id="scene-biome-tools" aria-label="Biome tools">
+            <fieldset [disabled]="!configurable()">
+                <legend>Biome Rule</legend>
+                <label>Rule revision
+                    <select #revision (change)="chooseRevision(revision)">
+                        <option value="" disabled [selected]="!revisionId()">Choose a saved revision</option>
+                        @for (asset of references(); track asset.path) {
+                            <option [value]="asset.asset_id ?? ''" [selected]="asset.asset_id === revisionId()">{{ asset.path }}</option>
+                        }
+                    </select>
+                </label>
+                <button type="button" (click)="startNewRule()">New Biome Rule</button>
+                <div class="terrain-grid">
+                    <label>Seed <input [formField]="ruleFields.seed" inputmode="numeric"/></label>
+                    <label>Density per m² <input [formField]="ruleFields.density" inputmode="decimal"/></label>
+                    <label>Minimum spacing (m) <input [formField]="ruleFields.spacing" inputmode="decimal"/></label>
+                    <details class="surface-layers">
+                        <summary>Surface layers · {{ layerSummary() }}</summary>
+                        <div class="biome-actions">
+                            <button type="button" (click)="setLayerMask(-1)">All layers</button>
+                            <button type="button" (click)="setLayerMask(0)">Clear</button>
+                        </div>
+                        <div class="terrain-grid">
+                            @for (layer of surfaceLayers(); track layer.bit) {
+                                <label class="biome-check"><input type="checkbox" [checked]="layer.checked"
+                                    (change)="toggleLayer(layer.bit)"/>{{ layer.label }}</label>
+                            }
+                        </div>
+                    </details>
+                    <label>Minimum scale <input [formField]="ruleFields.scaleMin" inputmode="decimal"/></label>
+                    <label>Maximum scale <input [formField]="ruleFields.scaleMax" inputmode="decimal"/></label>
+                    <label>Minimum yaw <input [formField]="ruleFields.yawMin" inputmode="decimal"/></label>
+                    <label>Maximum yaw <input [formField]="ruleFields.yawMax" inputmode="decimal"/></label>
+                    <label>Minimum elevation <input #low [value]="ruleSettings().elevationMin === '-1000000' ? '' : ruleSettings().elevationMin" placeholder="Default (−1,000 km)" inputmode="decimal" (input)="ruleFields.elevationMin().value.set(low.value || '-1000000')"/></label>
+                    <label>Maximum elevation <input #high [value]="ruleSettings().elevationMax === '1000000' ? '' : ruleSettings().elevationMax" placeholder="Default (+1,000 km)" inputmode="decimal" (input)="ruleFields.elevationMax().value.set(high.value || '1000000')"/></label>
+                    <label>Minimum slope <input [formField]="ruleFields.slopeMin" inputmode="decimal"/></label>
+                    <label>Maximum slope <input [formField]="ruleFields.slopeMax" inputmode="decimal"/></label>
+                </div>
+                <label class="biome-check"><input type="checkbox" [formField]="ruleFields.filterMoisture"/> Filter by moisture</label>
+                @if (ruleSettings().filterMoisture) {
+                    <div class="terrain-grid">
+                        <label>Minimum moisture <input [formField]="ruleFields.moistureMin" inputmode="decimal"/></label>
+                        <label>Maximum moisture <input [formField]="ruleFields.moistureMax" inputmode="decimal"/></label>
+                    </div>
+                }
+                @if (!meshes().length) { <p>Import a model with a cataloged mesh to build the palette.</p> }
+                <ol class="biome-palette" aria-label="Biome mesh palette">
+                    @for (entry of palette(); track entry.id; let index = $index) {
+                        <li>
+                            <label>Mesh
+                                <select #mesh [value]="entry.choice" [attr.aria-label]="'Palette mesh ' + (index + 1)"
+                                        (change)="changeMesh(entry.id, 'choice', mesh.value)">
+                                    @for (item of meshes(); track item.choice) { <option [value]="item.choice">{{ item.label }}</option> }
+                                </select>
+                            </label>
+                            <label>Weight <input #weight [value]="entry.weight" inputmode="decimal"
+                                                 [attr.aria-label]="'Palette weight ' + (index + 1)"
+                                                 (input)="changeMesh(entry.id, 'weight', weight.value)"/></label>
+                            <button type="button" (click)="removeMesh(entry.id)"
+                                    [attr.aria-label]="'Remove palette mesh ' + (index + 1)">Remove</button>
+                        </li>
+                    }
+                </ol>
+                <div class="biome-actions">
+                    <button type="button" (click)="addMesh()" [disabled]="palette().length >= paletteLimit || palette().length >= meshes().length">Add Palette Mesh</button>
+                    <button type="button" (click)="publish()" [disabled]="!canSave()">Save Rule Revision</button>
+                </div>
+            </fieldset>
+            @if (activeCell()) {
+                <p>Open the persistent world to regenerate its biome.</p>
+            } @else {
+                <fieldset [disabled]="!configurable()">
+                    <legend>Generation Area</legend>
+                    <label>Target
+                        <select #target [value]="targetMode()" (change)="changeTarget(target.value)">
+                            <option value="area">Scene bounds</option>
+                            <option value="cells" [disabled]="!worldCells().length">World cells</option>
+                        </select>
+                    </label>
+                    @if (targetMode() === 'area') {
+                        <div class="terrain-grid">
+                            <label>Minimum X <input [formField]="boundsFields.minX" inputmode="decimal"/></label>
+                            <label>Minimum Y <input [formField]="boundsFields.minY" inputmode="decimal"/></label>
+                            <label>Minimum Z <input [formField]="boundsFields.minZ" inputmode="decimal"/></label>
+                            <label>Maximum X <input [formField]="boundsFields.maxX" inputmode="decimal"/></label>
+                            <label>Maximum Y <input [formField]="boundsFields.maxY" inputmode="decimal"/></label>
+                            <label>Maximum Z <input [formField]="boundsFields.maxZ" inputmode="decimal"/></label>
+                        </div>
+                    } @else {
+                        <fieldset class="biome-cells">
+                            <legend>Choose up to {{ cellLimit }} cells</legend>
+                            @for (cell of worldCells(); track cell.scene) {
+                                <label class="biome-check">
+                                    <input #checkbox type="checkbox" [checked]="cellsSelected().includes(cell.scene)"
+                                           [disabled]="cellsSelected().length >= cellLimit && !cellsSelected().includes(cell.scene)"
+                                           (change)="chooseCell(cell.scene, checkbox.checked)"/> {{ cell.scene }}
+                                </label>
+                            }
+                        </fieldset>
+                    }
+                    @if (requiresDrainage()) {
+                        <label>Drainage field
+                            <select #drainage [value]="drainageId()" (change)="chooseDrainage(drainage.value)">
+                                <option value="">Choose current terrain drainage</option>
+                                @for (asset of drainages(); track asset.path) { <option [value]="asset.asset_id ?? ''">{{ asset.path }}</option> }
+                            </select>
+                        </label>
+                    }
+                    <label class="biome-check">
+                        <input #replace type="checkbox" [checked]="replaceExclusions()" (change)="setExclusionReplacement(replace.checked)"/>
+                        Replace saved exclusion areas
+                    </label>
+                    @if (replaceExclusions()) {
+                        <p>Leave the list empty to clear exclusions. Add rectangles to keep vegetation out of parts of the target area.</p>
+                        <ol class="biome-palette" aria-label="Biome exclusion areas">
+                            @for (area of exclusions(); track area.id; let index = $index) {
+                                <li>
+                                    <div class="terrain-grid">
+                                        @for (field of exclusionInputs; track field.key) {
+                                            <label>{{ field.label }}
+                                                <input #coordinate [value]="area[field.key]" inputmode="decimal"
+                                                       [attr.aria-label]="'Exclusion ' + (index + 1) + ' ' + field.label"
+                                                       (input)="changeExclusion(area.id, field.key, coordinate.value)"/>
+                                            </label>
+                                        }
+                                    </div>
+                                    <button type="button" (click)="removeExclusion(area.id)"
+                                            [attr.aria-label]="'Remove exclusion ' + (index + 1)">Remove</button>
+                                </li>
+                            }
+                        </ol>
+                        <button type="button" (click)="addExclusion()" [disabled]="exclusions().length >= exclusionLimit">Add Exclusion Area</button>
+                    }
+                </fieldset>
+            }
+            <div class="biome-actions">
+                <button type="button" (click)="prepare()" [disabled]="!canPreview()">Preview Regeneration</button>
+                @if (preview()) {
+                    <button type="button" (click)="commit()" [disabled]="!canCommit()">Commit Regeneration</button>
+                    <button type="button" (click)="cancel()" [disabled]="pending() !== null">Cancel Preview</button>
+                }
+                @if (selectedGenerated()) {
+                    <button type="button" (click)="keepManual()" [disabled]="!canKeep()">Keep as Manual</button>
+                }
+            </div>
+            @if (preview(); as result) {
+                <p role="status">{{ result.report.placements }} placements, {{ result.report.removals }} removals,
+                    {{ result.report.rejected }} rejected samples across {{ result.report.cells.length }} areas.</p>
+                <p>{{ result.report.cells.join(', ') }}</p>
+            } @else if (pending() === 'preview') { <p role="status">Preparing regeneration preview…</p> }
+            @if (status(); as message) { <p role="status">{{ message }}</p> }
+            @if (error(); as message) { <p class="terrain-error" role="alert">{{ message }}</p> }
+        </section>
+    }
+}

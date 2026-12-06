@@ -232,7 +232,7 @@ fn world_rays(camera: &CameraUniform) -> Option<(Vec3, Vec3, Vec3)> {
 		return Some((
 			Vec3::ZERO,
 			Vec3::ZERO,
-			(-transposed.z_axis.truncate()).try_normalize()?,
+			transposed.z_axis.truncate().try_normalize()?,
 		));
 	}
 	let right = transposed.x_axis.truncate();
@@ -265,5 +265,21 @@ mod tests {
 		assert!(origin.2.abs_diff_eq(-Vec3::Z, f32::EPSILON));
 		assert!(rotated.2.abs_diff_eq(Vec3::X, f32::EPSILON));
 		assert_eq!(size_of::<SkyPush>(), 80);
+	}
+
+	#[test]
+	fn orthographic_sky_uses_parallel_forward_rays() {
+		let camera = CameraUniform::orthographic(
+			[0.0, 0.0, 3.0],
+			[0.0, 0.0, 0.0],
+			[0.0, 1.0, 0.0],
+			10.0,
+			1.5,
+			0.1,
+			100.0,
+		);
+		let (ray_x, ray_y, forward) = world_rays(&camera).unwrap();
+		assert_eq!((ray_x, ray_y), (Vec3::ZERO, Vec3::ZERO));
+		assert!(forward.abs_diff_eq(-Vec3::Z, f32::EPSILON));
 	}
 }

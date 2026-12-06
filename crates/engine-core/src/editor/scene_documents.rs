@@ -403,6 +403,12 @@ impl EditorSession {
 		let mut project = (*self.project).clone();
 		project.scenes.remove(&id).map_err(|e| e.to_string())?;
 		project.behaviors.retain(|b| b.scene_id != id);
+		project.world_regions.retain(|region| region.scene != id && region.world != id);
+		project.world_lods.retain(|lod| lod.world != id && lod.canopy.as_ref().is_none_or(|canopy| canopy.scene != id));
+		project.world_residency.retain(|residency| project.world_regions.iter().any(|region| region.world == residency.world));
+		project
+			.biome_assignments
+			.retain(|assignment| assignment.scene_id != id);
 		self.commit_project(
 			(*self.data).clone(),
 			project,
@@ -448,11 +454,24 @@ impl EditorSession {
 		data: &SceneData,
 	) -> Result<(), String> {
 		project.validate_scene_for(id, data)?;
-		for entry in project.scenes.iter() {
-			if entry.id() != id
-				&& let Ok(data) = self.draft_data(entry.id())
+		for entry in project.scenes.iter().filter(|entry| entry.id() != id) {
+			let scene = entry.id();
+			if let Ok(data) = self.draft_data(scene) {
+				project.validate_scene_for(scene, data)?;
+				continue;
+			}
+			let binding = |project: &ProjectData| {
+				project.environment.profile_for(scene)
+					.and_then(|profile| profile.member(scene))
+					.map(|member| (member.sun.clone(), member.precipitation.clone()))
+					.unwrap_or_default()
+			};
+			let previous = binding(&self.project);
+			let next = binding(project);
+			if (next.0.is_some() && next.0 != previous.0)
+				|| (next.1.is_some() && next.1 != previous.1)
 			{
-				project.validate_scene_for(entry.id(), data)?;
+				return Err(format!("Load scene {} to verify its new environment bindings", scene.as_str()));
 			}
 		}
 		Ok(())
@@ -470,6 +489,15 @@ impl EditorSession {
 		replacements: Vec<(SceneId, SceneData, Vec<EntityKey>)>,
 		label: &str,
 	) -> Result<(), String> {
+		self.commit_project_scene_batch(replacements, Arc::clone(&self.project), label)
+	}
+
+	pub(super) fn commit_project_scene_batch(
+		&mut self,
+		replacements: Vec<(SceneId, SceneData, Vec<EntityKey>)>,
+		project: Arc<ProjectData>,
+		label: &str,
+	) -> Result<(), String> {
 		self.require_edit()?;
 		self.require_no_transaction()?;
 		self.ensure_revision_capacity()?;
@@ -478,6 +506,7 @@ impl EditorSession {
 		let mut inactive = self.drafts.clone();
 		let mut primary_patch = None;
 		let mut related = Vec::with_capacity(replacements.len());
+		let project_changed = !Arc::ptr_eq(&project, &self.project) && project != self.project;
 		let mut unique = HashSet::new();
 		for (scene, mut next, selection) in replacements {
 			if !unique.insert(scene.clone()) {
@@ -486,7 +515,7 @@ impl EditorSession {
 			let mut draft = self.draft(&scene)?;
 			crate::linked_prefab::capture_overrides(&draft.data, &mut next)?;
 			next.refresh_game_camera_projection()?;
-			self.project.validate_scene_for(&scene, &next)?;
+			project.validate_scene_for(&scene, &next)?;
 			validate_selection(&next, &selection)?;
 			if next == *draft.data {
 				continue;
@@ -495,7 +524,7 @@ impl EditorSession {
 				&draft.data,
 				&next,
 				&self.project,
-				&self.project,
+				if scene == id { &project } else { &self.project },
 				&draft.selection,
 				&selection,
 				label.to_owned(),
@@ -511,8 +540,18 @@ impl EditorSession {
 				related.push(patch);
 			}
 		}
-		if primary_patch.is_none() && related.is_empty() {
+		if primary_patch.is_none() && related.is_empty() && !project_changed {
 			return Ok(());
+		}
+		if project_changed {
+			if !unique.contains(&id) {
+				project.validate_scene_for(&id, &primary.data)?;
+			}
+			for entry in project.scenes.iter() {
+				if !unique.contains(entry.id()) && let Some(draft) = inactive.get(entry.id()) {
+					project.validate_scene_for(entry.id(), &draft.data)?;
+				}
+			}
 		}
 		Self::document_budget(
 			&id,
@@ -528,7 +567,7 @@ impl EditorSession {
 				&primary.data,
 				&primary.data,
 				&self.project,
-				&self.project,
+				&project,
 				&primary.selection,
 				&primary.selection,
 				label.to_owned(),
@@ -538,6 +577,9 @@ impl EditorSession {
 		self.history.record(primary_patch.with_related(related))?;
 		self.drafts = inactive;
 		self.activate(id, primary);
+		if project_changed {
+			self.project = project;
+		}
 		self.bump();
 		Ok(())
 	}
@@ -556,11 +598,22 @@ impl EditorSession {
 		else {
 			return Ok(());
 		};
-		self.validate_project_documents(&project, &id, &data)?;
 		validate_selection(&data, &selection)?;
 		let related = self.history.preview_related(&project, redo, |scene| {
 			self.draft_data(scene).map(Arc::clone)
 		})?;
+		if related.is_empty() {
+			self.validate_project_documents(&project, &id, &data)?;
+		} else {
+			project.validate_scene_for(&id, &data)?;
+			let replacements: HashSet<_> = related.iter().map(|(scene, _, _)| scene).collect();
+			for entry in project.scenes.iter().filter(|entry| entry.id() != &id) {
+				// History validated each replacement against the restored project.
+				if !replacements.contains(entry.id()) && let Ok(data) = self.draft_data(entry.id()) {
+					project.validate_scene_for(entry.id(), data)?;
+				}
+			}
+		}
 		draft.data = Arc::new(data);
 		draft.selection = selection;
 		if related.is_empty() {

@@ -1,6 +1,5 @@
-use crate::{Camera, Transform, scene::EntityId};
+use crate::{Camera, CameraProjection, Transform, scene::EntityId};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
-use renderer::vulkan::CameraUniform;
 
 mod drag;
 pub use drag::GizmoDrag;
@@ -63,26 +62,15 @@ impl From<Transform> for GizmoPose {
 	}
 }
 
-fn matrix(camera: &Camera, extent: [u32; 2]) -> Mat4 {
-	Mat4::from_cols_array(
-		&CameraUniform::perspective(
-			camera.position,
-			camera.target(),
-			[0.0, 1.0, 0.0],
-			camera.vertical_fov,
-			extent[0] as f32 / extent[1] as f32,
-			camera.near,
-			camera.far,
-		)
-		.view_projection,
-	)
+fn matrix(camera: &Camera, extent: [u32; 2]) -> Option<Mat4> {
+	camera.view_projection(extent[0] as f32 / extent[1] as f32).ok()
 }
 
 pub fn project(camera: &Camera, extent: [u32; 2], point: Vec3) -> Option<Vec2> {
 	if extent.contains(&0) {
 		return None;
 	}
-	project_with_matrix(matrix(camera, extent), extent, point)
+	project_with_matrix(matrix(camera, extent)?, extent, point)
 }
 
 fn project_with_matrix(view_projection: Mat4, extent: [u32; 2], point: Vec3) -> Option<Vec2> {
@@ -98,9 +86,15 @@ fn project_with_matrix(view_projection: Mat4, extent: [u32; 2], point: Vec3) -> 
 }
 
 pub fn length(camera: &Camera, extent: [u32; 2], position: [f32; 3]) -> f32 {
-	let distance = (Vec3::from_array(position) - Vec3::from_array(camera.position))
-		.dot(Vec3::from_array(camera.forward()));
-	(distance * (camera.vertical_fov * 0.5).tan() * 180.0 / extent[1].max(1) as f32).max(0.05)
+	let half_height = match camera.projection {
+		CameraProjection::Perspective => {
+			let distance = (Vec3::from_array(position) - Vec3::from_array(camera.position))
+				.dot(Vec3::from_array(camera.forward()));
+			distance * (camera.vertical_fov * 0.5).tan()
+		}
+		CameraProjection::Orthographic { vertical_height } => vertical_height * 0.5,
+	};
+	(half_height * 180.0 / extent[1].max(1) as f32).max(0.05)
 }
 
 fn axis_vector(transform: Transform, mode: GizmoMode, axis: usize) -> Vec3 {
@@ -135,7 +129,10 @@ pub fn segments_parented(
 	if extent.contains(&0) {
 		return Vec::new();
 	}
-	segments_with_matrix(camera, extent, pose, mode, matrix(camera, extent))
+	let Some(view_projection) = matrix(camera, extent) else {
+		return Vec::new();
+	};
+	segments_with_matrix(camera, extent, pose, mode, view_projection)
 }
 
 fn segments_with_matrix(
@@ -196,7 +193,7 @@ pub fn hit_test_parented(
 	if extent.contains(&0) {
 		return None;
 	}
-	let view_projection = matrix(camera, extent);
+	let view_projection = matrix(camera, extent)?;
 	let pixel = Vec2::new(pixel[0] as f32, pixel[1] as f32);
 	let mut nearest = 9.0_f32;
 	let mut hit = None;

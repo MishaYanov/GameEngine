@@ -3,6 +3,7 @@ use crate::{
 	EntityKey,
 	components::{ComponentRecord, NO_MESH_PATH},
 	linked_prefab::LinkedPrefabProperty,
+	npc_navigation::SceneNavigation,
 	scene_data::{
 		CURRENT_SCHEMA_VERSION, CameraData, EntityData, LightData, LightKind, MAX_SCENE_BYTES,
 		ParsedScene, SceneData, SceneEnvironment, SceneOrganization, TransformData,
@@ -29,6 +30,8 @@ struct ProjectionScene {
 	organization: SceneOrganization,
 	#[serde(default)]
 	environment: SceneEnvironment,
+	#[serde(default)]
+	navigation: Option<SceneNavigation>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,6 +50,8 @@ struct StoredScene {
 	organization: SceneOrganization,
 	#[serde(default)]
 	environment: SceneEnvironment,
+	#[serde(default)]
+	navigation: Option<SceneNavigation>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +68,8 @@ struct StoredEntity {
 	linked_prefab: Option<crate::linked_prefab::LinkedPrefabInstance>,
 	#[serde(default)]
 	foliage_instance: Option<crate::scene_data::FoliageInstance>,
+	#[serde(default)]
+	biome_provenance: Option<Box<crate::biome::BiomeProvenance>>,
 }
 impl StoredEntity {
 	fn into_entity(self) -> Result<EntityData, String> {
@@ -81,6 +88,7 @@ impl StoredEntity {
 		entity.component_ids = ids;
 		entity.linked_prefab = self.linked_prefab;
 		entity.foliage_instance = self.foliage_instance;
+		entity.biome_provenance = self.biome_provenance;
 		Ok(entity)
 	}
 }
@@ -119,6 +127,9 @@ impl Serialize for SceneData {
 		}
 		if !self.environment.is_empty() {
 			map.serialize_entry("environment", &self.environment)?;
+		}
+		if let Some(navigation) = &self.navigation {
+			map.serialize_entry("navigation", navigation)?;
 		}
 		map.end()
 	}
@@ -163,6 +174,7 @@ pub(crate) fn decode_scene(value: serde_json::Value, version: u64) -> Result<Sce
 			lights: stored.lights,
 			organization: stored.organization,
 			environment: stored.environment,
+			navigation: stored.navigation,
 		}
 	} else {
 		let mut projection: ProjectionScene =
@@ -201,6 +213,7 @@ pub(crate) fn decode_scene(value: serde_json::Value, version: u64) -> Result<Sce
 			lights: projection.lights,
 			organization: projection.organization,
 			environment: projection.environment,
+			navigation: projection.navigation,
 		}
 	};
 	if version < 7 && scene.entities.iter().any(|entity| entity.camera.is_some()) {
@@ -253,6 +266,15 @@ fn requires_schema_eight(entities: &[EntityData]) -> Option<&'static str> {
 			if entity.particle_emitter.is_some() {
 				return Some("Particle Emitter");
 			}
+			if entity.terrain_tile.is_some() {
+				return Some("Terrain Tile");
+			}
+			if entity.water_surface.is_some() {
+				return Some("Water Surface");
+			}
+			if entity.biome_provenance.is_some() {
+				return Some("Generated biome foliage");
+			}
 			if let Some(link) = &entity.linked_prefab {
 				if link
 					.overrides
@@ -296,6 +318,9 @@ impl Serialize for StoredEntityRef<'_> {
 		if let Some(marker) = &entity.foliage_instance {
 			map.serialize_entry("foliage_instance", marker)?;
 		}
+		if let Some(provenance) = &entity.biome_provenance {
+			map.serialize_entry("biome_provenance", provenance)?;
+		}
 		map.serialize_entry("components", &entity.component_records())?;
 		map.end()
 	}
@@ -316,7 +341,8 @@ impl Serialize for StoredSceneRef<'_> {
 		let scene = self.0;
 		let mut map = serializer.serialize_map(Some(
 			5 + usize::from(!scene.organization.is_empty())
-				+ usize::from(!scene.environment.is_empty()),
+				+ usize::from(!scene.environment.is_empty())
+				+ usize::from(scene.navigation.is_some()),
 		))?;
 		map.serialize_entry("schema_version", &CURRENT_SCHEMA_VERSION)?;
 		map.serialize_entry("bindings", &scene.bindings)?;
@@ -333,6 +359,9 @@ impl Serialize for StoredSceneRef<'_> {
 		if !scene.environment.is_empty() {
 			map.serialize_entry("environment", &scene.environment)?;
 		}
+	if let Some(navigation) = &scene.navigation {
+		map.serialize_entry("navigation", navigation)?;
+	}
 		map.end()
 	}
 }
@@ -464,6 +493,7 @@ pub fn parse_json(source: &str) -> Result<ParsedScene, String> {
 					environment: Default::default(),
 					lights,
 					organization: SceneOrganization::default(),
+					navigation: None,
 				},
 			}
 		}
@@ -494,6 +524,7 @@ pub fn parse_json(source: &str) -> Result<ParsedScene, String> {
 					environment: Default::default(),
 					lights,
 					organization: SceneOrganization::default(),
+					navigation: None,
 				},
 			}
 		}

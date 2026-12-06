@@ -50,7 +50,7 @@
                     </div>
                     <div class="view-tools" role="group" aria-label="Asset display">
                         @if (library.state().tiles) {
-                            <input #size aria-label="Thumbnail size" title="Thumbnail size" type="range" min="72" max="160" step="8"
+                            <input #size aria-label="Thumbnail size" title="Thumbnail size" type="range" min="72" max="192" step="8"
                                    [value]="library.state().size" (input)="library.update({size: size.valueAsNumber})"/>
                         }
                         <button type="button" class="asset-icon-button" aria-label="Thumbnail grid" title="Thumbnail grid"
@@ -151,7 +151,7 @@
                             class="asset-grid" [class.tiles]="library.state().tiles" [style.--tile.px]="library.state().size" role="list">
                             @for (folder of pagedContents().folders; track folder[1]) {
                                 <li>
-                                    <button class="folder-tile" (click)="openFolder(folder[1])" type="button">
+                                    <button [title]="folder[0]" class="folder-tile" (click)="openFolder(folder[1])" type="button">
                                         <span class="preview"><editor-icon name="folder"/></span>
                                         <span class="asset-name">{{ folder[0] }}</span>
                                     </button>
@@ -268,6 +268,9 @@
                                     }
                                 </div>
                             </div>
+                            @if (materialPreview()) {
+                                <editor-asset-preview [path]="file.path"/>
+                            }
                             <details class="manage-collections">
                                 <summary>Collections</summary>
                                 @for (item of library.state().collections; track item.name) {
@@ -287,12 +290,6 @@
                                 </div>
                                 @if (collectionError(); as error) { <p role="alert">{{ error }}</p> }
                             </details>
-                            @if (materialPreview()) {
-                                <details>
-                                    <summary>First mesh · Base material</summary>
-                                    <editor-asset-thumbnail class="swatch" [path]="file.path" [material]="true" icon="image"/>
-                                </details>
-                            }
                             @if (selectedUses().length) {
                                 <details class="asset-usages">
                                     <summary>{{ selectedUses().length }} authored references in this scene and project screens</summary>

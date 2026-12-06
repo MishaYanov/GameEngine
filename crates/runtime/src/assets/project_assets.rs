@@ -20,6 +20,8 @@ use std::{
 mod animation_clip;
 mod animator;
 mod audio_clip;
+mod biome;
+mod catalog_lock;
 mod controls_graph;
 mod input_actions;
 mod mesh_source;
@@ -27,26 +29,41 @@ mod migration;
 mod particle_sprite;
 mod prefab;
 mod primitive;
+mod revisions;
 mod script;
 mod sky_panorama;
+mod terrain;
 mod ui_document;
+mod water;
 
 pub use animation_clip::{prepare_animation_clip, read_animation_clip};
 pub use animator::prepare_animator;
 use audio_clip::prepare_binary_import;
 pub use audio_clip::{load_audio_clip, prepare_audio_clip_import};
+pub use biome::prepare_biome_revision;
 pub use controls_graph::prepare_control_graph;
 pub use input_actions::{active_input_actions, load_input_actions, prepare_input_actions};
 use mesh_source::{hydrate_legacy_meshes, signatures};
 pub use migration::{migrate_catalog, migrate_project_catalog};
 pub use particle_sprite::prepare_particle_sprite_import;
+pub use revisions::PreparedAssetRevisions;
 use prefab::prefab_dependencies;
 pub use primitive::{
 	PreparedPrimitive, prepare_canopy_model, prepare_primitive, prepare_trail_model,
 };
 pub use script::prepare_rust_script;
 pub use sky_panorama::{prepare_sky_panorama_import, read_sky_panorama};
+pub use terrain::{PreparedTerrainRevisions, prepare_drainage_revision, prepare_terrain_revisions};
 pub use ui_document::prepare_ui_document;
+pub use water::prepare_water_revision;
+
+pub fn prepare_probe_grid_revision(asset_root: &Path, grid: &engine_core::probe_grid::ProbeGrid) -> Result<PreparedAssetRevisions, String> {
+	let bytes = grid.to_bytes();
+	let mut prepared = PreparedAssetRevisions::new(asset_root)?;
+	let entry = prepared.record(AssetKind::ProbeGrid, Vec::new(), &bytes)?;
+	prepared.push_validated(entry, bytes)?;
+	Ok(prepared)
+}
 
 const MAX_SOURCE: usize = 64 * 1024 * 1024;
 fn asset_byte_limit(kind: AssetKind) -> usize {
@@ -342,6 +359,7 @@ impl PreparedAssetChange {
 		mut install: impl FnMut(&Path, &Path) -> Result<(), String>,
 		apply: impl FnOnce(&PersistentAsset) -> Result<T, String>,
 	) -> Result<T, String> {
+		let _publication = catalog_lock::lock_catalog(&self.root)?;
 		self.validate_current()?;
 		let byte_limit = asset_byte_limit(self.asset.kind);
 		let target = asset_path(&self.root, &self.destination, false)?;

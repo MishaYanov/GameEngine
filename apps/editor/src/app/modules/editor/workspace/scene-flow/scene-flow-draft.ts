@@ -140,7 +140,7 @@ export function readFlow(fields: FlowFields): FlowDraft {
     };
 }
 
-export function flowFields(draft: FlowDraft): FlowFields {
+export function flowFields(draft: FlowDraft): Required<FlowFields> {
     return {
         scene_routes: draft.routes.map(routeData),
         sequences: {

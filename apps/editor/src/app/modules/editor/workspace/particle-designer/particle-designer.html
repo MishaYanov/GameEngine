@@ -90,7 +90,35 @@
                         }
                     </label>
                 }
-                <label>Color <input [formField]="fields.color" type="color"></label>
+                <label class="trail-option"><input [formField]="fields.use_curve" type="checkbox"> Use lifetime curve</label>
+                @if (session.draft().use_curve) {
+                    <fieldset class="lifetime-curve" aria-describedby="particle-lifetime-hint">
+                        <legend>Lifetime curve</legend>
+                        <p id="particle-lifetime-hint" class="spawn-hint">Time runs from 0 at birth to 1 at expiry. Size scales the emitter size. Color and opacity use values from 0 to 1.</p>
+                        @for (key of session.draft().lifetime_keys; track $index; let index = $index; let first = $first; let last = $last) {
+                            <fieldset class="lifetime-key">
+                                <legend>{{ first ? 'Birth' : last ? 'End of life' : 'Key ' + (index + 1) }}</legend>
+                                @for (field of lifetimeFields; track field.key) {
+                                    <label>{{ field.label }}
+                                        <input #value type="text" inputmode="decimal" [value]="key[field.key]"
+                                               [readOnly]="field.key === 'time' && (first || last)"
+                                               (input)="changeLifetimeKey(index, field.key, value.value)">
+                                    </label>
+                                }
+                                @if (!first && !last) {
+                                    <button type="button" (click)="removeLifetimeKey(index)">Remove key</button>
+                                }
+                            </fieldset>
+                        }
+                        @if (lifetimeCurveInvalid()) {
+                            <small role="status">Use increasing key times. Size scale must be 0 to 4. Color and opacity must be 0 to 1.</small>
+                        }
+                        <button type="button" (click)="addLifetimeKey()"
+                                [disabled]="!session.candidate() || session.draft().lifetime_keys.length >= maximumLifetimeKeys">Add key</button>
+                    </fieldset>
+                } @else {
+                    <label>Color <input [formField]="fields.color" type="color"></label>
+                }
             </fieldset>
         </div>
         @if (session.targetError() ?? session.error(); as message) {

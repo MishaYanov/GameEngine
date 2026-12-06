@@ -18,8 +18,35 @@ fn empty_authored_lights_remain_ambient_only_and_default_preserves_legacy_direct
 	assert!(LightingUniform::from_lights(&[light; 17]).is_err());
 	assert_eq!(
 		std::mem::size_of::<LightingUniform>(),
-		16 + 16 * 48 + 4 * 16 + 2 * 16
+		16 + 16 * 64 + 4 * 16 + 2 * 16 + 16 + 3 * 16
 	);
+}
+
+#[test]
+fn a_spot_validates_cone_angles_and_takes_one_light_slot() {
+	let spot = |inner, outer| Light::Spot {
+		position: [0.0; 3],
+		direction: [0.0, -1.0, 0.0],
+		color: [1.0; 3],
+		intensity: 8.0,
+		range: 10.0,
+		inner_half_angle: inner,
+		outer_half_angle: outer,
+	};
+	assert_eq!(
+		LightingUniform::from_lights(&[spot(0.3, 0.3); 16])
+			.unwrap()
+			.light_count(),
+		16
+	);
+	for light in [
+		spot(0.4, 0.3),
+		spot(0.0, 0.0),
+		spot(f32::NAN, 0.3),
+		spot(0.0, std::f32::consts::FRAC_PI_2),
+	] {
+		assert!(LightingUniform::from_lights(&[light]).is_err());
+	}
 }
 
 #[test]

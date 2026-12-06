@@ -74,6 +74,11 @@ pub enum ViewportShading {
 	Lit,
 	Unlit,
 	Wireframe,
+	Normals,
+	Slope,
+	Lighting,
+	Complexity,
+	Overdraw,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -100,6 +105,8 @@ pub struct ViewportSettingsDto {
 	pub grid: bool,
 	#[serde(default)]
 	pub colliders: bool,
+	#[serde(default)]
+	pub navigation_debug: bool,
 	pub grid_spacing: f32,
 	pub snap: bool,
 	#[serde(default)]
@@ -112,9 +119,17 @@ pub struct ViewportSettingsDto {
 	pub view: ViewportView,
 	#[serde(default)]
 	pub shading: ViewportShading,
+	#[serde(default = "default_slope_limit")]
+	pub slope_limit_degrees: u8,
 	#[serde(default)]
 	pub show_vertices: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub acoustics_bypass: bool,
 }
+fn default_slope_limit() -> u8 {
+	45
+}
+
 fn default_fly_speed() -> f32 {
 	1.0
 }
@@ -129,6 +144,7 @@ impl Default for ViewportSettingsDto {
 			pivot: ViewportPivot::Pivot,
 			grid: true,
 			colliders: false,
+			navigation_debug: false,
 			grid_spacing: 1.0,
 			snap: false,
 			surface_snap: false,
@@ -139,7 +155,9 @@ impl Default for ViewportSettingsDto {
 			plane: ViewportPlane::Xz,
 			view: ViewportView::Scene,
 			shading: ViewportShading::Lit,
+			slope_limit_degrees: default_slope_limit(),
 			show_vertices: false,
+			acoustics_bypass: false,
 		}
 	}
 }
@@ -229,6 +247,23 @@ pub struct WarmingSessionReportDto {
 	pub rows: Vec<WarmingSessionRowDto>,
 }
 
+/// Editor-only camera state. Saving a bookmark never authors a game Camera.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewBookmarkDto {
+	pub scene_id: String,
+	pub projection: ViewportProjection,
+	pub plane: ViewportPlane,
+	pub pivot: [f32; 3],
+	pub yaw: f32,
+	pub pitch: f32,
+	pub distance: f32,
+	pub ortho_height: f32,
+	pub vertical_fov: f32,
+	pub near: f32,
+	pub far: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ViewportEditorStateDto {
 	pub settings: ViewportSettingsDto,
@@ -241,6 +276,8 @@ pub struct ViewportEditorStateDto {
 	pub camera_position: [f32; 3],
 	pub camera_target: [f32; 3],
 	pub camera_distance: f32,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub bookmark: Option<ViewBookmarkDto>,
 	pub revision: u64,
 	pub workspace_generation: Option<u64>,
 	pub gesture: Option<String>,
@@ -266,6 +303,26 @@ pub struct ViewportEditorStateDto {
 	pub scene_warming_result: Option<SceneWarmingResultDto>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub neighbor_preview: Option<NeighborPreviewStateDto>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub terrain_brush: Option<TerrainBrushStateDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerrainBrushStateDto {
+	pub draft_id: String,
+	pub scene_id: engine_core::scene_catalog::SceneId,
+	pub revision: u64,
+	pub phase: TerrainBrushPhase,
+	pub affected_tiles: usize,
+	pub affected_samples: usize,
+	pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerrainBrushPhase {
+	Aiming,
+	Ready,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -276,6 +333,40 @@ pub struct RegionStreamingStateDto {
 	pub events: Vec<RegionStreamingEventDto>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub route_focus: Option<engine_core::play_route_replay::RouteFocus>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub residency_usage: Option<RegionResidencyUsageDto>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub budget_block: Option<RegionBudgetBlockDto>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub baseline_budget: Option<RegionResidencyBudgetDto>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionResidencyUsageDto {
+	pub resident_cells: usize,
+	pub retained_cpu_bytes: usize,
+	pub live_gpu_bytes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionBudgetBlockDto {
+	pub scene_id: engine_core::scene_catalog::SceneId,
+	pub budget: RegionResidencyBudgetDto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionResidencyBudgetDto {
+	pub kind: RegionResidencyBudgetKindDto,
+	pub required: usize,
+	pub limit: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionResidencyBudgetKindDto {
+	Cells,
+	CpuBytes,
+	GpuBytes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,6 +412,7 @@ impl Default for ViewportEditorStateDto {
 			camera_position: [8.0, 6.0, 8.0],
 			camera_target: [0.0; 3],
 			camera_distance: 12.0,
+			bookmark: None,
 			revision: 0,
 			workspace_generation: None,
 			gesture: None,
@@ -336,6 +428,7 @@ impl Default for ViewportEditorStateDto {
 			orbit_status: None,
 			scene_warming_result: None,
 			neighbor_preview: None,
+			terrain_brush: None,
 		}
 	}
 }
@@ -394,6 +487,9 @@ pub enum ViewportActionDto {
 	SetColliders {
 		visible: bool,
 	},
+	SetNavigationDebug {
+		visible: bool,
+	},
 	SetGridSpacing {
 		spacing: f32,
 	},
@@ -420,11 +516,22 @@ pub enum ViewportActionDto {
 	SetView {
 		view: ViewportView,
 	},
+	SetSlopeLimit {
+		degrees: u8,
+	},
 	SetShading {
 		shading: ViewportShading,
 	},
 	SetShowVertices {
 		visible: bool,
+	},
+	SetAcousticsBypass {
+		enabled: bool,
+		run_id: String,
+	},
+	RestoreBookmark {
+		expected_generation: u64,
+		bookmark: ViewBookmarkDto,
 	},
 	SetViewAngles {
 		yaw: f32,
@@ -448,6 +555,17 @@ pub enum ViewportActionDto {
 	},
 	CommitPlacement,
 	CancelPlacement,
+	BeginTerrainStroke {
+		scene_id: engine_core::scene_catalog::SceneId,
+		expected_generation: u64,
+		expected_revision: u64,
+		terrain_key: engine_core::EntityKey,
+		brush: engine_core::terrain::TerrainBrush,
+	},
+	CancelTerrainStroke {
+		expected_generation: u64,
+		draft_id: Option<engine_core::asset_catalog::AssetId>,
+	},
 }
 impl ViewportActionDto {
 	pub fn validate(&self) -> Result<(), String> {
@@ -482,12 +600,23 @@ impl ViewportActionDto {
 				}
 				engine_core::scene_catalog::SceneId::new(scene_id.as_str()).map(|_| ())
 			}
+			Self::SetAcousticsBypass { run_id, .. }
+				if run_id.is_empty()
+					|| run_id.len() > 64
+					|| !run_id.is_ascii()
+					|| run_id.chars().any(char::is_control) =>
+			{
+				Err("Acoustics comparison requires a valid Play run identity".into())
+			}
 			Self::SetSelectionIsolation { scene_id, .. } => {
 				engine_core::scene_catalog::SceneId::new(scene_id.as_str()).map(|_| ())
 			}
 			Self::SetMeshRestriction { key, scene_id, .. } => {
 				key.validate()?;
 				engine_core::scene_catalog::SceneId::new(scene_id.as_str()).map(|_| ())
+			}
+			Self::SetSlopeLimit { degrees } if *degrees > 89 => {
+				Err("Slope preview needs a limit from 0 to 89 degrees".into())
 			}
 			Self::SetFlySpeed { multiplier } if !(0.1..=16.0).contains(multiplier) => {
 				Err("Fly speed must be between 0.1 and 16".into())
@@ -505,6 +634,16 @@ impl ViewportActionDto {
 			} if !positive(*translation) || !positive(*rotation_degrees) || !positive(*scale) => {
 				Err("Snap increments must be finite and positive".into())
 			}
+			Self::RestoreBookmark { bookmark, .. } => {
+				engine_core::scene_catalog::SceneId::new(bookmark.scene_id.as_str())?;
+				if !(-std::f32::consts::FRAC_PI_2..=std::f32::consts::FRAC_PI_2)
+					.contains(&bookmark.pitch)
+				{
+					return Err("Invalid Scene bookmark pitch".into());
+				}
+				// The native camera validates the remaining lens and transform using the viewport extent.
+				Ok(())
+			}
 			Self::SetViewAngles { yaw, pitch, .. }
 				if !yaw.is_finite()
 					|| !(-std::f32::consts::FRAC_PI_2..=std::f32::consts::FRAC_PI_2)
@@ -516,6 +655,10 @@ impl ViewportActionDto {
 				Err("Zoom factor must be between 0.01 and 100".into())
 			}
 			Self::BeginPlacement { path } => engine_core::scene_data::validate_model_path(path),
+			Self::BeginTerrainStroke { terrain_key, brush, .. } => {
+				terrain_key.validate()?;
+				brush.validate()
+			}
 			Self::UpdatePlacement {
 				normalized: Some(point),
 			} if !point

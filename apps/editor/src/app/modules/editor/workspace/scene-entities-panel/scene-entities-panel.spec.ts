@@ -26,7 +26,7 @@ const floorFolders: SceneOrganization = {
 describe('Hierarchy Scene view tools', () => {
     const execute = vi.fn();
     const action = vi.fn();
-    const state = signal({settings: {view: 'scene'}, isolated_roots: [] as string[], hidden_meshes: [] as string[], pick_locked_meshes: [] as string[]});
+    const state = signal({workspace_generation: 7, settings: {view: 'scene'}, isolated_roots: [] as string[], hidden_meshes: [] as string[], pick_locked_meshes: [] as string[]});
     let fixture: ComponentFixture<SceneEntitiesPanel>;
     let root: HTMLElement;
 
@@ -36,7 +36,7 @@ describe('Hierarchy Scene view tools', () => {
         state.set({...state(), isolated_roots: [], hidden_meshes: [], pick_locked_meshes: []});
         const entities = [{...entity('parent'), renderable: false}, entity('child', 'parent'), entity('other')];
         const editor = {
-            execute, workspaceGeneration: () => 7, capabilities: () => null,
+            execute, workspaceGeneration: () => 2, capabilities: () => null,
             snapshot: () => ({mode: 'edit', revision: 11, active_scene_id: 'scene-a', selection: ['child'], document: {entities}}),
         };
         await TestBed.configureTestingModule({
@@ -62,7 +62,7 @@ describe('Hierarchy Scene view tools', () => {
             expect(root.querySelector('.inline-name')).toBeNull();
             if (key === 'Escape') expect(execute).not.toHaveBeenCalled();
         }
-        expect(execute).toHaveBeenCalledExactlyOnceWith({type: 'rename', key: 'child', name: 'Renamed'}, 7, 11);
+        expect(execute).toHaveBeenCalledExactlyOnceWith({type: 'rename', key: 'child', name: 'Renamed'}, 2, 11);
     });
 
     it('isolates through the native view, keeps descendants visible and restores without a document edit', async () => {
@@ -267,6 +267,41 @@ describe('SceneEntitiesPanel hierarchy', () => {
         fixture.componentRef.setInput('contextKey', 'another scene');
         await fixture.whenStable();
         expect(action('Previous selection').disabled).toBe(true);
+    });
+
+    it('combines asset, component, material and missing collider constraints without selecting ancestor rows', async () => {
+        await open([entity('parent'), {...entity('child', 'parent'), material: {base_color_factor: [1, 1, 1, 1]}}, entity('other')]);
+        const search = root.querySelector<HTMLInputElement>('.hierarchy-search')!;
+        search.value = 'asset:robot component:mesh material:override missing:collider';
+        search.dispatchEvent(new Event('input'));
+        action('Saved filters').click();
+        await fixture.whenStable();
+        expect(row('parent')).toBeTruthy();
+        expect(row('child')).toBeTruthy();
+        expect(root.querySelector('[data-key="other"]')).toBeNull();
+        [...root.querySelectorAll('button')].find(item => item.textContent.includes('Select matching objects (1)'))!.click();
+        expect(selectedSet).toHaveBeenCalledWith(['child']);
+    });
+
+    it('persists an ordered group and skips objects since removed from the scene', async () => {
+        await open(nested, ['other', 'child', 'grandchild']);
+        action('Saved filters').click();
+        await fixture.whenStable();
+        const name = root.querySelector<HTMLInputElement>('[aria-label="Group name"]')!;
+        name.value = 'Upper rooms';
+        name.dispatchEvent(new Event('input'));
+        name.closest('form')!.dispatchEvent(new Event('submit', {cancelable: true}));
+        await fixture.whenStable();
+        fixture.destroy();
+        fixture = TestBed.createComponent(SceneEntitiesPanel);
+        root = fixture.nativeElement;
+        fixture.componentInstance.selectionSetRequested.subscribe(selectedSet);
+        await open(nested.filter(item => item.key !== 'grandchild'));
+        action('Saved filters').click();
+        await fixture.whenStable();
+        await vi.waitFor(() => expect(root.textContent).toContain('1 missing'));
+        root.querySelector<HTMLButtonElement>('editor-hierarchy-filters .name')!.click();
+        expect(selectedSet).toHaveBeenCalledWith(['other', 'child']);
     });
 
     it('restores personal folder colors and named search/type filters when reopening the panel', async () => {
@@ -572,10 +607,13 @@ describe('SceneEntitiesPanel hierarchy', () => {
         expect(root.querySelectorAll('[role="treeitem"]').length).toBeLessThan(40);
         const space = root.querySelector<HTMLElement>('.virtual-space')!;
         expect(space.style.height).toBe('288000px');
-        TestBed.inject(EditorThemeService).setDensity('comfortable');
+        TestBed.inject(EditorThemeService).setDensity('standard');
         await fixture.whenStable();
         expect(space.style.height).toBe('336000px');
-        tree().scrollTop = 6000 * 28; tree().dispatchEvent(new Event('scroll')); await fixture.whenStable();
+        TestBed.inject(EditorThemeService).setDensity('comfortable');
+        await fixture.whenStable();
+        expect(space.style.height).toBe('384000px');
+        tree().scrollTop = 6000 * 32; tree().dispatchEvent(new Event('scroll')); await fixture.whenStable();
         expect(row('item-6000')).toBeTruthy();
         expect(tree().getAttribute('aria-activedescendant')).toBe(row('item-0').id);
         expect(root.querySelectorAll('[role="treeitem"]').length).toBeLessThan(40);

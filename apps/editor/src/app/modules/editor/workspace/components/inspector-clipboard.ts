@@ -27,7 +27,8 @@ export class InspectorClipboard {
         const data = component.data;
         if (data.kind === 'mesh_renderer' && data.material?.source_graph)
             return 'Edit linked colors in the Material Graph. Individual editable values can still be copied.';
-        if (data.kind === 'collider' && data.collider.kind !== 'box' && data.collider.kind !== 'sphere')
+        if (data.kind === 'collider' && (data.collider.kind === 'heightfield' || data.collider.kind === 'particle_surface' ||
+            data.collider.kind === 'convex_hull' || data.collider.kind === 'static_tri_mesh'))
             return 'Baked collider geometry belongs to its source object.';
         return null;
     }

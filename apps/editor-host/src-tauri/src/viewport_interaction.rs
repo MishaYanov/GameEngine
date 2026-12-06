@@ -7,7 +7,9 @@ mod isolation;
 mod light_visuals;
 mod navigation;
 mod overlays;
+mod navigation_overlay;
 mod surface_snap;
+mod terrain;
 
 pub(crate) use game_input::GameCameraCapture;
 
@@ -67,6 +69,7 @@ pub(crate) struct SceneContextClick {
 	pub normalized: [f64; 2],
 	pub position: Option<[f32; 3]>,
 	pub play_position: Option<[f32; 3]>,
+	pub measurement_position: Option<[f32; 3]>,
 }
 
 struct Click {
@@ -134,7 +137,7 @@ pub(crate) struct ViewportInteraction {
 	generation: Option<u64>,
 	scene_id: String,
 	bookmarks: HashMap<String, EditorCamera>,
-	targets: Vec<PickTarget>,
+	targets: Arc<[PickTarget]>,
 	target_indices: HashMap<String, usize>,
 	target_revision: Option<(u64, u64)>,
 	hidden_meshes: Arc<BTreeSet<runtime::EntityKey>>,
@@ -152,8 +155,12 @@ pub(crate) struct ViewportInteraction {
 	surface_drag: Option<surface_snap::SurfaceSnapDrag>,
 	transform_cache: RefCell<Option<TransformCache>>,
 	collider_visuals: collider_visuals::ColliderVisuals,
+	navigation_overlay: navigation_overlay::NavigationOverlay,
 	click: Option<Click>,
 	placement: Option<Placement>,
+	terrain_state: Option<TerrainBrushStateDto>,
+	terrain_aim: Option<(Vec3, Vec3)>,
+	terrain_preview: Vec<EditorLine>,
 	import: Option<AssetTicket>,
 	keys: HashSet<String>,
 	captured_primary_held: bool,
@@ -188,7 +195,7 @@ impl Default for ViewportInteraction {
 			generation: None,
 			scene_id: String::new(),
 			bookmarks: HashMap::new(),
-			targets: Vec::new(),
+			targets: Arc::from([]),
 			target_indices: HashMap::new(),
 			target_revision: None,
 			hidden_meshes: Arc::default(),
@@ -206,8 +213,12 @@ impl Default for ViewportInteraction {
 			surface_drag: None,
 			transform_cache: RefCell::new(None),
 			collider_visuals: Default::default(),
+			navigation_overlay: Default::default(),
 			click: None,
 			placement: None,
+			terrain_state: None,
+			terrain_aim: None,
+			terrain_preview: Vec::new(),
 			import: None,
 			keys: HashSet::new(),
 			captured_primary_held: false,
@@ -254,6 +265,19 @@ impl ViewportInteraction {
 			camera_position: self.camera.position().to_array(),
 			camera_target: self.camera.pivot.to_array(),
 			camera_distance: self.camera.distance,
+			bookmark: (!self.scene_id.is_empty()).then(|| ViewBookmarkDto {
+				scene_id: self.scene_id.clone(),
+				projection: self.settings.projection,
+				plane: self.settings.plane,
+				pivot: self.camera.pivot.to_array(),
+				yaw: self.camera.yaw,
+				pitch: self.camera.pitch,
+				distance: self.camera.distance,
+				ortho_height: self.camera.ortho_height,
+				vertical_fov: self.camera.vertical_fov,
+				near: self.camera.near,
+				far: self.camera.far,
+			}),
 			revision: self.revision,
 			workspace_generation: self.generation,
 			gesture: if self.drag.is_some() {
@@ -262,6 +286,8 @@ impl ViewportInteraction {
 				Some("asset_loading".into())
 			} else if self.placement.is_some() {
 				Some("placement".into())
+			} else if self.terrain_state.is_some() {
+				Some("terrain_brush".into())
 			} else if self.is_flying() {
 				Some("fly".into())
 			} else if self.navigation.is_some() {
@@ -287,11 +313,20 @@ impl ViewportInteraction {
 			orbit_status: self.orbit_status.clone(),
 			scene_warming_result: self.scene_warming_result.clone(),
 			neighbor_preview: self.neighbor_preview.clone(),
+			terrain_brush: self.terrain_state.clone(),
 		}
 	}
 
 	pub(crate) fn neighbor_preview_enabled(&self) -> bool {
 		self.neighbor_preview_enabled
+	}
+
+	pub(crate) fn acoustics_bypass(&self, run_id: &str) -> bool {
+		self.settings.acoustics_bypass
+			&& self
+				.game_status
+				.as_ref()
+				.is_some_and(|status| status.run_id == run_id)
 	}
 
 	pub(crate) fn update_neighbor_preview(
@@ -396,7 +431,7 @@ impl ViewportInteraction {
 			self.pick_locked_meshes.clear();
 			self.restriction_revision = None;
 			self.target_revision = None;
-			self.targets.clear();
+			self.targets = Arc::from([]);
 			self.target_indices.clear();
 			self.move_targets.clear();
 			self.surface_drag = None;
@@ -458,6 +493,13 @@ impl ViewportInteraction {
 			self.hover_handle = None;
 			self.changed();
 		}
+		self.sync_terrain(workspace);
+		if workspace.discard_stale_water_preview() || workspace.discard_stale_watershed() {
+			self.changed();
+		}
+		if workspace.discard_stale_biome_preview() {
+			self.changed();
+		}
 		if self.game_status_revision != Some((generation, workspace.backend.session().revision())) {
 			self.sync_game_status(workspace);
 		}
@@ -474,6 +516,13 @@ impl ViewportInteraction {
 		(!hidden.is_empty()).then(|| Arc::clone(hidden))
 	}
 
+	pub(crate) fn publish_diagnostic_geometry(&self, workspace: &mut EditorWorkspace) {
+		workspace.diagnostic_geometry = self.target_revision.and_then(|(generation, revision)| {
+			(workspace.generation == generation && !self.playing)
+				.then(|| (revision, Arc::downgrade(&self.targets)))
+		});
+	}
+
 	/// Called after the rendered scene has synchronized, never on every camera move.
 	pub fn synchronize_targets(
 		&mut self,
@@ -488,7 +537,7 @@ impl ViewportInteraction {
 		}
 		let newly_visible =
 			selected_mesh.filter(|key| !self.target_indices.contains_key(key.as_str()));
-		self.targets.clear();
+		let mut targets = Vec::new();
 		self.target_indices.clear();
 		// Repeated instances share the same local mesh data without keeping GPU meshes alive.
 		let mut model_surfaces = HashMap::<_, Option<Arc<[Arc<EditorPickGeometry>]>>>::new();
@@ -531,9 +580,10 @@ impl ViewportInteraction {
 				}
 			}
 			self.target_indices
-				.insert(target.key.clone(), self.targets.len());
-			self.targets.push(target);
+				.insert(target.key.clone(), targets.len());
+			targets.push(target);
 		}
+		self.targets = targets.into();
 		self.target_revision = Some((generation, scene_revision));
 		if self.initial_frame {
 			if let Some(bounds) = self
@@ -658,6 +708,7 @@ impl ViewportInteraction {
 			&& !matches!(
 				action,
 				ViewportActionDto::Cancel | ViewportActionDto::CancelPlacement
+					| ViewportActionDto::CancelTerrainStroke { .. }
 			) {
 			return Err("Close the camera preview to use Scene tools".into());
 		}
@@ -666,8 +717,11 @@ impl ViewportInteraction {
 		if !matches!(
 			&action,
 			ViewportActionDto::AlignCameraToSceneView { .. }
+				| ViewportActionDto::RestoreBookmark { .. }
+				| ViewportActionDto::SetSlopeLimit { .. }
 				| ViewportActionDto::SetShading { .. }
 				| ViewportActionDto::SetShowVertices { .. }
+				| ViewportActionDto::SetAcousticsBypass { .. }
 				| ViewportActionDto::UpdatePlacement { .. }
 				| ViewportActionDto::CommitPlacement
 				| ViewportActionDto::CancelPlacement
@@ -713,7 +767,10 @@ impl ViewportInteraction {
 			ViewportActionDto::RestartRun { .. } | ViewportActionDto::RetryWorldRegion { .. } => {
 				return Err("Restart Run must be prepared by the native viewport worker".into());
 			}
-			ViewportActionDto::SetTool { tool } => self.settings.tool = tool,
+			ViewportActionDto::SetTool { tool } => {
+				self.cancel_terrain(workspace);
+				self.settings.tool = tool;
+			}
 			ViewportActionDto::SetSpace { space } => self.settings.space = space,
 			ViewportActionDto::SetPivot { pivot } => self.settings.pivot = pivot,
 			ViewportActionDto::SetGrid { visible } => self.settings.grid = visible,
@@ -783,6 +840,7 @@ impl ViewportInteraction {
 				self.neighbor_preview_enabled = enabled;
 			}
 			ViewportActionDto::SetColliders { visible } => self.settings.colliders = visible,
+			ViewportActionDto::SetNavigationDebug { visible } => self.settings.navigation_debug = visible,
 			ViewportActionDto::SetGridSpacing { spacing } => self.settings.grid_spacing = spacing,
 			ViewportActionDto::SetSnap { enabled } => self.settings.snap = enabled,
 			ViewportActionDto::SetSurfaceSnap { enabled } => self.settings.surface_snap = enabled,
@@ -804,12 +862,59 @@ impl ViewportInteraction {
 			ViewportActionDto::SetView { view } => {
 				if self.settings.view != view {
 					self.cancel(workspace)?;
-					workspace.backend.clear_play_input();
+					self.clear_play_input(workspace);
 					self.settings.view = view;
 				}
 			}
+			ViewportActionDto::SetSlopeLimit { degrees } => {
+				self.settings.slope_limit_degrees = degrees
+			}
 			ViewportActionDto::SetShading { shading } => self.settings.shading = shading,
 			ViewportActionDto::SetShowVertices { visible } => self.settings.show_vertices = visible,
+			ViewportActionDto::SetAcousticsBypass { enabled, run_id } => {
+				if self.settings.view != ViewportView::Game
+					|| workspace
+						.backend
+						.session()
+						.scene_audio_scope()
+						.is_none_or(|(active, _)| active != run_id)
+				{
+					return Err("Acoustics comparison belongs to an inactive Game view or Play run".into());
+				}
+				self.settings.acoustics_bypass = enabled;
+			}
+			ViewportActionDto::RestoreBookmark {
+				expected_generation,
+				bookmark,
+			} => {
+				if workspace.generation != expected_generation || bookmark.scene_id != self.scene_id {
+					return Err("Bookmark belongs to another workspace or scene".into());
+				}
+				if !self.can_author(workspace)
+					|| workspace.prop_preview_active()
+					|| workspace.backend.session().has_transaction()
+					|| self.drag.is_some()
+					|| self.placement.is_some()
+				{
+					return Err("Finish the current edit and open Scene view before visiting a bookmark".into());
+				}
+				let camera = EditorCamera {
+					pivot: Vec3::from_array(bookmark.pivot),
+					yaw: bookmark.yaw,
+					pitch: bookmark.pitch,
+					distance: bookmark.distance,
+					ortho_height: bookmark.ortho_height,
+					vertical_fov: bookmark.vertical_fov,
+					near: bookmark.near,
+					far: bookmark.far,
+				};
+				camera.view_projection(extent, bookmark.projection)?;
+				self.end_navigation();
+				self.camera = camera;
+				self.settings.projection = bookmark.projection;
+				self.settings.plane = bookmark.plane;
+				self.initial_frame = false;
+			}
 			ViewportActionDto::SetViewAngles { yaw, pitch, snap } => {
 				if self.settings.view != ViewportView::Scene {
 					return Err("Open Scene view before turning the editor camera".into());
@@ -848,6 +953,7 @@ impl ViewportInteraction {
 						"Stop Play and finish the current edit before placing a model".into(),
 					);
 				}
+				self.cancel_terrain(workspace);
 				let extension = std::path::Path::new(&path)
 					.extension()
 					.and_then(|extension| extension.to_str())
@@ -896,6 +1002,26 @@ impl ViewportInteraction {
 				)?);
 			}
 			ViewportActionDto::CancelPlacement => self.cancel_placement(workspace)?,
+			ViewportActionDto::BeginTerrainStroke {
+				scene_id, expected_generation, expected_revision, terrain_key, brush,
+			} => {
+				if !self.can_author(workspace) || self.placement.is_some() {
+					return Err("Open Scene view and finish the current edit before using a terrain brush".into());
+				}
+				self.end_navigation();
+				self.click = None;
+				workspace.begin_terrain_stroke(expected_generation, scene_id, expected_revision, terrain_key, brush)?;
+				self.terrain_aim = None;
+				self.terrain_preview.clear();
+				self.sync_terrain(workspace);
+			}
+			ViewportActionDto::CancelTerrainStroke { expected_generation, draft_id } => {
+				if expected_generation == workspace.generation && workspace.terrain_brush.as_ref()
+					.is_some_and(|draft| draft_id.as_ref().is_none_or(|id| id == &draft.id))
+				{
+					self.cancel_terrain(workspace);
+				}
+			}
 		}
 		self.sync_colliders(workspace);
 		self.changed();
@@ -903,6 +1029,10 @@ impl ViewportInteraction {
 	}
 
 	pub fn cancel(&mut self, workspace: &mut EditorWorkspace) -> Result<(), String> {
+		self.cancel_terrain(workspace);
+		workspace.water_preview = None;
+		workspace.cancel_active_watershed();
+		workspace.biome_preview = None;
 		self.cancel_transform(workspace)?;
 		self.cancel_placement(workspace)?;
 		self.navigation = None;
@@ -922,9 +1052,15 @@ impl ViewportInteraction {
 		self.context_click = None;
 		self.sync(workspace)?;
 		if matches!(input.kind.as_str(), "focused" | "blurred") {
+			if input.kind == "blurred" && self.terrain_aim.take().is_some() {
+				self.changed();
+			}
 			return self.set_keyboard_focus(input.kind == "focused", workspace);
 		}
 		if self.camera_preview_active || extent.contains(&0) {
+			return Ok(());
+		}
+		if self.terrain_input(input, workspace, extent) {
 			return Ok(());
 		}
 		let point = input.position.unwrap_or([0.0; 2]);

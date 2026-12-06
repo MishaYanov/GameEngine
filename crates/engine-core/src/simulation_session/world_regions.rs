@@ -1,27 +1,28 @@
 //! Additive transactions preserve the live world and its existing owners.
+mod loop_phase;
 mod movement;
+mod state;
 pub(crate) use movement::RegionMovementGuard;
+pub use state::WorldRegionState;
+use state::{RegionDelta, RegionObjectState, RegionStateView, region_save_version};
 
 use super::SimulationSession;
 use crate::{
 	EntityKey, SceneData,
+	animation::{AnimationBank, PreparedAnimationBindings},
 	collision::CollisionWorld,
 	project::WorldRegion,
+	runtime_lifecycle::RuntimeLifecycle,
 	scene_catalog::SceneId,
-	scene_data::{EntityData, TransformData},
+	scene_data::EntityData,
 	world::{RuntimeWorld, WorldChange},
 };
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
+use loop_phase::LoopPhase;
 use std::{
 	collections::{BTreeMap, HashSet},
 	sync::Arc,
 };
-
-const MAX_RESIDENT_REGIONS: usize = 8;
-const MAX_CHANGED_OBJECTS: usize = 4_096;
-const MAX_REGION_SAVE_BYTES: usize = 1024 * 1024;
-const REGION_SAVE_VERSION: u32 = 1;
 
 pub struct PreparedRegionChange {
 	source: Arc<SceneData>,
@@ -33,6 +34,9 @@ pub struct PreparedRegionChange {
 	document: Arc<SceneData>,
 	world: RuntimeWorld,
 	collisions: CollisionWorld,
+	lifecycle: RuntimeLifecycle,
+	animation: Option<PreparedRegionAnimation>,
+	animation_phase_restarts: Vec<EntityKey>,
 	change: RegionChange,
 	added_start: usize,
 	removed: Vec<EntityKey>,
@@ -56,6 +60,32 @@ impl PreparedRegionChange {
 		&self.removed
 	}
 
+	/// The staged bank keeps surviving poses and supplies each incoming loop's first pose.
+	/// Static changes that leave the bank intact return `None`.
+	pub fn animations(&self) -> Option<&AnimationBank> {
+		self.animation.as_ref().map(|animation| &animation.bank)
+	}
+
+	pub fn animation_bindings(&self) -> Option<&PreparedAnimationBindings> {
+		self.animation.as_ref().map(|animation| &animation.bindings)
+	}
+
+	/// Saved phases discarded after a loop changes or becomes inactive. A replacement starts at zero.
+	pub fn animation_phase_restarts(&self) -> &[EntityKey] {
+		&self.animation_phase_restarts
+	}
+
+	pub fn retiring_loop_ticks(&self) -> impl Iterator<Item = (&EntityKey, u64)> {
+		let phases = match &self.change {
+			RegionChange::Attach(_) => None,
+			RegionChange::Detach(delta) => Some(&delta.loop_phases),
+		};
+		phases
+			.into_iter()
+			.flatten()
+			.map(|(key, phase)| (key, phase.elapsed_ticks()))
+	}
+
 	pub fn set_visibility_capabilities(
 		&mut self,
 		mut available: HashSet<EntityKey>,
@@ -77,94 +107,9 @@ impl PreparedRegionChange {
 	}
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WorldRegionState {
-	version: u32,
-	world: SceneId,
-	regions: Vec<RegionDelta>,
-}
-
-impl WorldRegionState {
-	pub(crate) fn is_empty(&self) -> bool {
-		self.regions.is_empty()
-	}
-
-	pub fn from_json(source: &str) -> Result<Self, String> {
-		if source.len() > MAX_REGION_SAVE_BYTES {
-			return Err("Region state exceeds its byte limit".into());
-		}
-		let state: Self = serde_json::from_str(source).map_err(|error| error.to_string())?;
-		state.check_budget()?;
-		Ok(state)
-	}
-
-	pub fn to_json(&self) -> Result<String, String> {
-		self.check_budget()?;
-		let json = serde_json::to_string(self).map_err(|error| error.to_string())?;
-		if json.len() > MAX_REGION_SAVE_BYTES {
-			return Err("Region state exceeds its byte limit".into());
-		}
-		Ok(json)
-	}
-
-	fn check_budget(&self) -> Result<(), String> {
-		if self.version != REGION_SAVE_VERSION {
-			return Err("Unsupported region state version".into());
-		}
-		if self.regions.len() > 256 {
-			return Err("Region state exceeds its region limit".into());
-		}
-		let mut count = 0;
-		let mut ids = HashSet::new();
-		for delta in &self.regions {
-			if !ids.insert(&delta.scene) {
-				return Err("Region state contains a duplicate region".into());
-			}
-			count += delta.objects.len();
-			if count > MAX_CHANGED_OBJECTS {
-				return Err("Region state exceeds its changed object limit".into());
-			}
-			for (key, value) in &delta.objects {
-				WorldRegion::validate_entity_key(key)?;
-				if !value.transform.matrix().is_finite() {
-					return Err("Region state transform must be finite".into());
-				}
-			}
-		}
-		Ok(())
-	}
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RegionDelta {
-	scene: SceneId,
-	objects: BTreeMap<EntityKey, RegionObjectState>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RegionObjectState {
-	transform: TransformData,
-	renderable: bool,
-	collision_enabled: bool,
-}
-
-impl RegionObjectState {
-	fn from_entity(entity: &EntityData) -> Self {
-		Self {
-			transform: entity.transform.clone(),
-			renderable: entity.renderable,
-			collision_enabled: entity.collision_enabled,
-		}
-	}
-
-	fn apply(&self, entity: &mut EntityData) {
-		entity.transform = self.transform.clone();
-		entity.renderable = self.renderable;
-		entity.collision_enabled = self.collision_enabled;
-	}
+struct PreparedRegionAnimation {
+	bank: AnimationBank,
+	bindings: PreparedAnimationBindings,
 }
 
 #[derive(Default)]
@@ -180,20 +125,38 @@ struct ResidentRegion {
 }
 
 impl ResidentRegion {
-	fn current_delta(&self, world: &RuntimeWorld) -> Result<RegionDelta, String> {
+	fn current_delta(
+		&self,
+		world: &RuntimeWorld,
+		animations: &AnimationBank,
+	) -> Result<RegionDelta, String> {
 		let mut objects = BTreeMap::new();
+		let mut loop_phases = BTreeMap::new();
 		for (key, original) in &self.originals {
 			let index = world
 				.entity_index(key)
 				.ok_or("Resident region entity is missing")?;
-			let current = RegionObjectState::from_entity(&world.data().entities[index]);
+			let entity = &world.data().entities[index];
+			let current = RegionObjectState::from_entity(entity);
 			if &current != original {
 				objects.insert(key.clone(), current);
+			}
+			if let Some(component) = &entity.animation {
+				let pose = animations
+					.region_loop_pose(key)
+					.ok_or("Resident region animation is missing")?;
+				if pose.elapsed_ticks != 0 {
+					loop_phases.insert(
+						key.clone(),
+						LoopPhase::capture(component, &pose.asset, pose.elapsed_ticks)?,
+					);
+				}
 			}
 		}
 		Ok(RegionDelta {
 			scene: self.scene.clone(),
 			objects,
+			loop_phases,
 		})
 	}
 }
@@ -226,13 +189,57 @@ impl SimulationSession {
 	pub fn prepare_region_attach(
 		&self,
 		scene_id: &SceneId,
+		region: Arc<SceneData>,
+	) -> Result<PreparedRegionChange, String> {
+		self.prepare_region_attach_using(scene_id, region, |document| {
+			if document
+				.entities
+				.iter()
+				.any(|entity| entity.animation.is_some())
+			{
+				let resolver = self
+					.animation_resolver
+					.as_ref()
+					.ok_or("Streamed animation assets have no resolver")?;
+				resolver(document)
+			} else {
+				Ok(PreparedAnimationBindings::new())
+			}
+		})
+	}
+
+	/// Use incoming animation assets prepared by the region loader. Live region/revision
+	/// ownership and settings are checked again before any pose or residency publication.
+	pub fn prepare_region_attach_with_animation_bindings(
+		&self,
+		scene_id: &SceneId,
+		region: Arc<SceneData>,
+		mut bindings: PreparedAnimationBindings,
+	) -> Result<PreparedRegionChange, String> {
+		self.prepare_region_attach_using(scene_id, region, |document| {
+			// Projected activation can also deactivate descendants of a disabled parent.
+			for entity in &document.entities {
+				if !entity.active {
+					bindings.remove(&entity.key);
+				}
+			}
+			Ok(bindings)
+		})
+	}
+
+	fn prepare_region_attach_using(
+		&self,
+		scene_id: &SceneId,
 		mut region: Arc<SceneData>,
+		resolve: impl FnOnce(&SceneData) -> Result<PreparedAnimationBindings, String>,
 	) -> Result<PreparedRegionChange, String> {
 		self.region_spec(scene_id)?.validate_content(&region)?;
 		if self.regions.resident.contains_key(scene_id.as_str()) {
 			return Err("Region is already resident".into());
 		}
-		if self.regions.resident.len() >= MAX_RESIDENT_REGIONS {
+		if self.regions.resident.len()
+			>= self.project.residency_for(&self.scene_id).resident_cells()
+		{
 			return Err("Resident region budget exceeded".into());
 		}
 		region.validate()?;
@@ -252,7 +259,12 @@ impl SimulationSession {
 			originals.insert(entity.key.clone(), RegionObjectState::from_entity(entity));
 		}
 		if let Some(delta) = self.regions.saved.get(scene_id.as_str()) {
-			if delta.objects.keys().any(|key| !originals.contains_key(key)) {
+			if delta
+				.objects
+				.keys()
+				.chain(delta.loop_phases.keys())
+				.any(|key| !originals.contains_key(key))
+			{
 				return Err(
 					"Saved region state refers to an entity missing from its authored region"
 						.into(),
@@ -265,6 +277,7 @@ impl SimulationSession {
 			}
 		}
 
+		let bindings = resolve(&region)?;
 		let mut document = self.world.data().clone();
 		let added_start = document.entities.len();
 		document.entities.extend(incoming);
@@ -277,23 +290,64 @@ impl SimulationSession {
 				scene: scene_id.clone(),
 				originals,
 			}),
+			bindings,
 		)
 	}
 
 	/// Check whether any live actor or foreign child is keeping a resident region loaded.
 	/// Preparation checks the same conditions before building the detach transaction.
 	pub fn can_detach_region(&self, scene_id: &SceneId) -> bool {
-		self.region_spec(scene_id)
-			.is_ok_and(|spec| self.region_for_retirement(spec).is_ok())
+		self.region_spec(scene_id).is_ok_and(|spec| {
+			self.region_for_retirement(spec, spec.release_distance)
+				.is_ok()
+		})
+	}
+
+	pub fn can_reclaim_region(&self, scene_id: &SceneId) -> bool {
+		self.project.residency_for(&self.scene_id).is_configured()
+			&& self
+				.region_spec(scene_id)
+				.is_ok_and(|spec| self.region_for_reclaim(spec).is_ok())
 	}
 
 	pub fn prepare_region_detach(
 		&self,
 		scene_id: &SceneId,
 	) -> Result<PreparedRegionChange, String> {
-		let region = self.region_for_retirement(self.region_spec(scene_id)?)?;
+		let spec = self.region_spec(scene_id)?;
+		let region = self.region_for_retirement(spec, spec.release_distance)?;
+		self.prepare_region_retirement(spec, region)
+	}
+
+	/// Retire only a safely optional cell, outside the current preload distance,
+	/// in a world with an explicit authored residency policy.
+	pub fn prepare_region_reclaim(
+		&self,
+		scene_id: &SceneId,
+	) -> Result<PreparedRegionChange, String> {
+		if !self.project.residency_for(&self.scene_id).is_configured() {
+			return Err("Early region retirement requires configured residency limits".into());
+		}
+		let spec = self.region_spec(scene_id)?;
+		let region = self.region_for_reclaim(spec)?;
+		self.prepare_region_retirement(spec, region)
+	}
+
+	fn prepare_region_retirement(
+		&self,
+		spec: &WorldRegion,
+		region: &ResidentRegion,
+	) -> Result<PreparedRegionChange, String> {
+		let scene_id = &spec.scene;
 		let keys: HashSet<_> = region.originals.keys().collect();
-		let delta = region.current_delta(&self.world)?;
+		let delta = region.current_delta(&self.world, &self.animations)?;
+		let changes = self
+			.regions
+			.saved
+			.values()
+			.filter(|saved| &saved.scene != scene_id);
+		RegionStateView::new(&self.scene_id, changes.chain(std::iter::once(&delta)))
+			.check_serialized_budget()?;
 		let mut document = self.world.data().clone();
 		document
 			.entities
@@ -304,22 +358,13 @@ impl SimulationSession {
 			.retain(|key, _| !keys.contains(key));
 		let added_start = document.entities.len();
 		let removed = region.originals.keys().cloned().collect();
-		let remaining_changes = self
-			.regions
-			.saved
-			.values()
-			.filter(|saved| &saved.scene != scene_id)
-			.map(|saved| saved.objects.len())
-			.sum::<usize>();
-		if remaining_changes + delta.objects.len() > MAX_CHANGED_OBJECTS {
-			return Err("Region state exceeds its changed object limit".into());
-		}
 		self.prepare_region_change(
 			scene_id,
 			document,
 			added_start,
 			removed,
 			RegionChange::Detach(delta),
+			PreparedAnimationBindings::new(),
 		)
 	}
 
@@ -338,24 +383,18 @@ impl SimulationSession {
 		let added = prepared.added_entities();
 		if self.visibility_capabilities.is_some()
 			&& added.iter().any(|entity| {
-			entity.active
-				&& entity.renderable
-				&& entity.has_mesh_component()
-				&& prepared
-				.visible
-				.as_ref()
-				.is_none_or(|available| !available.contains(&entity.key))
-		}) {
+				entity.active
+					&& entity.renderable
+					&& entity.has_mesh_component()
+					&& prepared
+						.visible
+						.as_ref()
+						.is_none_or(|available| !available.contains(&entity.key))
+			}) {
 			return Err("Prepare native render resources before admitting a region".into());
 		}
 		let changed_entities = added.iter().map(|entity| entity.key.clone()).collect();
 		let removed_keys: HashSet<_> = prepared.removed.iter().cloned().collect();
-		let mut lifecycle = self.lifecycle.clone();
-		match &prepared.change {
-			RegionChange::Attach(_) => lifecycle.admit_region_entities(added)?,
-			RegionChange::Detach(_) => lifecycle.removed(&removed_keys)?,
-		}
-
 		let id = prepared.scene_id.as_str().to_owned();
 		match prepared.change {
 			RegionChange::Attach(region) => {
@@ -363,7 +402,7 @@ impl SimulationSession {
 			}
 			RegionChange::Detach(delta) => {
 				self.regions.resident.remove(&id);
-				if delta.objects.is_empty() {
+				if delta.is_empty() {
 					self.regions.saved.remove(&id);
 				} else {
 					self.regions.saved.insert(id, delta);
@@ -377,7 +416,11 @@ impl SimulationSession {
 		self.triggers.remove_pairs_for(&removed_keys);
 		self.world = prepared.world;
 		self.collisions = prepared.collisions;
-		self.lifecycle = lifecycle;
+		self.lifecycle = prepared.lifecycle;
+		if let Some(animation) = prepared.animation {
+			self.animations = animation.bank;
+			self.animation_bindings = animation.bindings;
+		}
 		self.camera_exclusions = None;
 		self.triggers.structural_change(&self.world);
 		Ok(WorldChange {
@@ -392,14 +435,18 @@ impl SimulationSession {
 	pub fn capture_region_state(&self) -> Result<WorldRegionState, String> {
 		let mut deltas = self.regions.saved.clone();
 		for (id, resident) in &self.regions.resident {
-			deltas.insert(id.clone(), resident.current_delta(&self.world)?);
+			deltas.insert(
+				id.clone(),
+				resident.current_delta(&self.world, &self.animations)?,
+			);
 		}
+		let version = region_save_version(deltas.values());
 		let state = WorldRegionState {
-			version: REGION_SAVE_VERSION,
+			version,
 			world: self.scene_id.clone(),
 			regions: deltas
 				.into_values()
-				.filter(|delta| !delta.objects.is_empty())
+				.filter(|delta| !delta.is_empty())
 				.collect(),
 		};
 		state.check_budget()?;
@@ -414,6 +461,7 @@ impl SimulationSession {
 			);
 		}
 		state.check_budget()?;
+		RegionStateView::new(&state.world, state.regions.iter()).check_serialized_budget()?;
 		for delta in &state.regions {
 			self.region_spec(&delta.scene)?;
 		}
@@ -443,7 +491,11 @@ impl SimulationSession {
 			})
 	}
 
-	fn region_for_retirement(&self, spec: &WorldRegion) -> Result<&ResidentRegion, &'static str> {
+	fn region_for_retirement(
+		&self,
+		spec: &WorldRegion,
+		distance: f32,
+	) -> Result<&ResidentRegion, &'static str> {
 		let region = self
 			.regions
 			.resident
@@ -451,12 +503,12 @@ impl SimulationSession {
 			.ok_or("Region is not resident")?;
 		if self
 			.streaming_focus()
-			.is_some_and(|position| spec.bounds.distance_to(position) <= spec.release_distance)
+			.is_some_and(|position| spec.bounds.distance_to(position) <= distance)
 			|| self
-			.characters
-			.keys()
-			.filter_map(|key| self.region_entity_position(key))
-			.any(|position| spec.bounds.distance_to(position) == 0.0)
+				.characters
+				.keys()
+				.filter_map(|key| self.region_entity_position(key))
+				.any(|position| spec.bounds.distance_to(position) == 0.0)
 		{
 			return Err("Cannot retire a region while a gameplay actor needs it");
 		}
@@ -466,6 +518,22 @@ impl SimulationSession {
 			})
 		}) {
 			return Err("Cannot retire a region that owns a foreign runtime child");
+		}
+		Ok(region)
+	}
+
+	fn region_for_reclaim(&self, spec: &WorldRegion) -> Result<&ResidentRegion, &'static str> {
+		let region = self.region_for_retirement(spec, spec.preload_distance)?;
+		let overlaps = |key: &EntityKey| {
+			self.collisions.body_bounds(key).is_ok_and(|body| {
+				(0..3).all(|axis| {
+					body.min()[axis] <= spec.bounds.max[axis]
+						&& body.max()[axis] >= spec.bounds.min[axis]
+				})
+			})
+		};
+		if self.characters.keys().any(overlaps) || self.controlled_targets.iter().any(overlaps) {
+			return Err("Cannot reclaim a region while a gameplay collider overlaps it");
 		}
 		Ok(region)
 	}
@@ -484,6 +552,7 @@ impl SimulationSession {
 		added_start: usize,
 		removed: Vec<EntityKey>,
 		change: RegionChange,
+		incoming_bindings: PreparedAnimationBindings,
 	) -> Result<PreparedRegionChange, String> {
 		if self.project.physics_layers.is_some() {
 			crate::project::validate_required_physics_contacts(
@@ -493,6 +562,20 @@ impl SimulationSession {
 		}
 		let world = self.world.rebuild_runtime_document(Arc::new(document))?;
 		let collisions = CollisionWorld::with_matrix(&world, self.collisions.matrix())?;
+		let mut lifecycle = self.lifecycle.clone();
+		let added = &world.data().entities[added_start..];
+		match &change {
+			RegionChange::Attach(_) => lifecycle.admit_region_entities(added)?,
+			RegionChange::Detach(_) => lifecycle.removed(&removed.iter().cloned().collect())?,
+		}
+		let (animation, restarted) = self.prepare_region_animation(
+			scene_id,
+			&world,
+			&lifecycle,
+			added_start,
+			&removed,
+			incoming_bindings,
+		)?;
 		Ok(PreparedRegionChange {
 			source: self.world.document(),
 			world_id: self.lifecycle.world_id().to_owned(),
@@ -503,6 +586,9 @@ impl SimulationSession {
 			document: world.document(),
 			world,
 			collisions,
+			lifecycle,
+			animation,
+			animation_phase_restarts: restarted,
 			change,
 			added_start,
 			removed,

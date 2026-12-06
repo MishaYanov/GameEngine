@@ -1,0 +1,34 @@
+@if (supported()) {
+    <fieldset class="navigation" [disabled]="!canEdit()">
+        <legend>NPC navigation</legend>
+        @if (navigation(); as baked) {
+            <p>Cells {{ baked.cells.length }} · Gates {{ baked.gates?.length ?? 0 }} · Followers {{ baked.followers?.length ?? 0 }}</p>
+        }
+        <p id="navigation-help">
+            Draw walkable bounds as rectangular cells in world XZ coordinates. Set floor and ceiling heights in Y,
+            and split rooms along obstacles or stair treads. A gate uses an object key with a collider and two cells
+            that share a walkable edge.
+        </p>
+        <p>Add a follower with an <code>actor</code> object key for a Character Controller and a <code>destination</code>
+            object key near the floor. The actor follows the baked route in Play.</p>
+        <label for="navigation-source">Navigation JSON</label>
+        <textarea id="navigation-source" [formField]="fields.text" aria-describedby="navigation-help"
+                  spellcheck="false" rows="8"></textarea>
+        <label for="navigation-file">Import navigation JSON</label>
+        <input id="navigation-file" #file type="file" accept=".json,application/json" (change)="importFile(file)"/>
+        <div class="navigation-actions">
+            <button type="button" (click)="bake()">Bake navigation</button>
+            <button type="button" (click)="clear()" [disabled]="!navigation()">Clear navigation</button>
+        </div>
+        <p>Select unobstructed floor objects with flat, axis-aligned box colliders to derive their walkable bounds.</p>
+        <label for="navigation-clearance">Clearance above selected floors (m)</label>
+        <input id="navigation-clearance" #clearanceInput type="number" min="0.05" max="32" step="0.05"
+               [value]="clearance()" (input)="clearance.set(clearanceInput.value)">
+        <div class="navigation-actions">
+            <button type="button" (click)="deriveFloorCells()" [disabled]="!floorSelection() || floorSelection() > 256">Add Selected Floors</button>
+        </div>
+        @if (status(); as result) {
+            <p role="status" [class.error]="result.failed">{{ result.text }}</p>
+        }
+    </fieldset>
+}

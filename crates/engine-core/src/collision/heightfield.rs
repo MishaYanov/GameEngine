@@ -142,6 +142,16 @@ impl TerrainSurface {
 		Some(self.plane(ix, iz, p).0 as f32)
 	}
 
+	pub(crate) fn height_and_slope(&self, x: f32, z: f32) -> Option<(f32, f32)> {
+		let p = self.grid_point(DVec3::new(f64::from(x), 0.0, f64::from(z)));
+		if p.min_element() < 0.0 || p.cmpgt(self.dimensions()).any() {
+			return None;
+		}
+		let (ix, iz) = self.cell(p);
+		let (height, gradient) = self.plane(ix, iz, p);
+		Some((height as f32, gradient.length().atan().to_degrees() as f32))
+	}
+
 	pub(super) fn foot(bounds: Bounds3) -> Vec3 {
 		let a = Vec3::from_array(bounds.min());
 		let b = Vec3::from_array(bounds.max());
@@ -163,7 +173,7 @@ impl TerrainSurface {
 
 	/// Sweeps a vertical sole, or a camera with spherical padding, from the
 	/// exposed side. Underground passages remain accessible from below.
-	pub(super) fn sweep(&self, origin: DVec3, delta: DVec3, radius: f64) -> Option<(f64, Vec3)> {
+	pub(crate) fn sweep(&self, origin: DVec3, delta: DVec3, radius: f64) -> Option<(f64, Vec3)> {
 		let p = self.grid_point(origin);
 		let d = DVec2::new(delta.x, delta.z) / self.spacing;
 		let size = self.dimensions();

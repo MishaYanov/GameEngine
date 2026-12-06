@@ -136,7 +136,7 @@ impl GameApp {
 					}
 					UiAction::Pause => self.editor.set_play_paused(true),
 					UiAction::Resume => self.editor.set_play_paused(false),
-					UiAction::Restart if self.play_trace.is_some() => {
+					UiAction::Restart if self.recording_gameplay() => {
 						Err("Stop recording before restarting the game".to_string())
 					}
 					UiAction::Restart => self.restart_player_game(),

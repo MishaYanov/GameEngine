@@ -26,7 +26,8 @@ retained on failure. This snapshot can be opened or tested with the CPU runner; 
 the existing finish/install API or editor export flow. [Headless replay](../testing.md#headless-replay).
 
 The name-and-destination form installs Cinder Oath without launching it. The Editor's New Project dialog
-offers **Blank project** and **Cinder Oath sample**. To build an existing project with the CLI, use
+offers **Blank project** and **First Playable · Key and Door**. The demo build also offers **Cinder Oath demo**.
+To build an existing project with the CLI, use
 `--export` with its manifest and destination parent. The CLI exits with 0 on success, 1 on a build
 or install error, and 2 for an unsupported argument form.
 
@@ -42,6 +43,32 @@ Names are trimmed, limited to 80 UTF-8 bytes and allow Unicode alphanumeric char
 Reserved Windows device names and existing child paths are rejected. Destination parents must already exist and be
 absolute.
 
+## Compare and merge authored files
+
+Use a semantic diff to review changes by stable object ID. A three-way conflict check takes the common base
+and the two edited files. A merge prints the validated merged JSON on success and rejects ambiguous overlaps.
+All three commands read the source files and print their output to the terminal.
+
+```powershell
+cargo run -p compiler --offline --locked -- --diff-scene before.json after.json
+cargo run -p compiler --offline --locked -- --check-scene-conflicts base.json left.json right.json
+cargo run -p compiler --offline --locked -- --merge-scene base.json left.json right.json
+```
+
+For Prop sources, use `--diff-prefab`, `--check-prefab-conflicts`, or `--merge-prefab` with the same arguments.
+Read the conflict report even when the check exits successfully. That exit status means the report was generated.
+
+## Retarget a GLB animation
+
+Pass the source rig, the target rig, a revision-pinned JSON mapping, and a new output file.
+
+```powershell
+cargo run -p compiler --offline --locked -- --retarget-animation source.glb target.glb mapping.json target-with-clip.glb
+```
+
+The mapping records both GLB SHA-256 hashes, the zero-based source clip index, a name for the new clip, and
+explicit source and target node pairs. The command inserts the retargeted clip into a copy of the target GLB.
+
 ## Multi-scene preparation and installation
 
 Project schema 3 identifies catalog entries by stable SceneId, startup_scene_id and scene-scoped behaviors, including
@@ -56,11 +83,11 @@ Preparation indexes behavior targets and validates every scene, including nonsta
 Player's gameplay resolver to check required roles, movement and scene destinations. Preflight also checks route
 references, Timeline bindings, world regions and distance-based proxy objects.
 
-A streamed region is validated as static additive content in its persistent world. The region document holds static
-props and colliders. Its persistent world supplies the camera, player, lighting, audio and active gameplay. Each
-entity key must be unique across the world and its regions. Preflight validates these rules for a region without
-starting a separate GameSession for it. The export packages full scenes and region scenes with their assets and
-preserves the selected gameplay module.
+A streamed region is validated as additive content in its persistent world. The region document holds static
+props and colliders and can include a cataloged single-clip animation in looping mode. Its persistent world
+supplies the camera, player, lighting, audio and active gameplay. Each entity key must be unique across the world
+and its regions. Preflight validates these rules and the animation references without starting a separate
+GameSession. Export packages full scenes and region scenes with their assets and selected gameplay module.
 
 Captured membership identifies paths. Prepared inputs also retain their byte lengths and fingerprints for the
 pre-build recheck and verified copying below. Detailed glTF geometry validation remains with the runtime importer.

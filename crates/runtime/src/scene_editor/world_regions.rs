@@ -2,7 +2,10 @@
 
 use super::SceneEditor;
 use crate::{
-	assets::AssetManager, scene::Scene, scene_catalog::SceneId, world_streaming::RegionOperation,
+	assets::AssetManager,
+	scene::Scene,
+	scene_catalog::SceneId,
+	world_streaming::{RegionAnimationEvidence, RegionApplyError, RegionOperation, ResidencyUsage},
 };
 use renderer::WindowRenderer;
 
@@ -27,27 +30,80 @@ impl SceneEditor {
 			.is_some_and(|session| session.can_detach_region(scene_id))
 	}
 
+	pub fn can_reclaim_region(&self, scene_id: &SceneId) -> bool {
+		self.session
+			.as_ref()
+			.is_some_and(|session| session.can_reclaim_region(scene_id))
+	}
+
+	pub fn streaming_usage(&self, assets: &AssetManager) -> ResidencyUsage {
+		ResidencyUsage::measure(
+			assets,
+			self.resident_regions().len(),
+			self.session
+				.as_ref()
+				.and_then(|session| session.animations()),
+		)
+	}
+
 	pub fn apply_world_region(
 		&mut self,
 		operation: RegionOperation,
 		scene: &mut Scene,
 		assets: &mut AssetManager,
 		renderer: &WindowRenderer,
-	) -> Result<(), String> {
+	) -> Result<(), RegionApplyError> {
 		let session = self.session.as_mut().ok_or("Play has stopped")?;
+		let status = session.play_status().ok_or("Play has stopped")?;
+		let limits = session.project().residency_for(&status.scene_id);
 		let mut prepared = match operation {
-			RegionOperation::Attach { region, document } => {
-				session.prepare_region_attach(&region, document)?
-			}
+			RegionOperation::Attach {
+				region,
+				document,
+				animations,
+				..
+			} => session
+				.prepare_region_attach_with_animation_bindings(&region, document, animations)?,
 			RegionOperation::Detach { region } => session.prepare_region_detach(&region)?,
+			RegionOperation::Reclaim { region } => session.prepare_region_reclaim(&region)?,
 		};
 		let install = (|| {
-			let mut candidate = scene.prepare_region_geometry(&mut prepared, assets, renderer)?;
-			if let Some(bank) = session.animations() {
+			let live_animations: Vec<_> = if limits.max_retained_cpu_bytes.is_some() {
+				session
+					.animations()
+					.into_iter()
+					.flat_map(|bank| bank.source_assets())
+					.cloned()
+					.collect()
+			} else {
+				Vec::new()
+			};
+			let mut candidate = scene.prepare_budgeted_region(
+				&mut prepared,
+				assets,
+				renderer,
+				limits,
+				&live_animations,
+				&session.project().visibility,
+			)?;
+			if prepared.animations().is_none()
+				&& let Some(bank) = session.animations()
+			{
 				candidate.synchronize_animation(bank)?;
 			}
+			let restarted = prepared.animation_phase_restarts().to_vec();
+			let evidence = RegionAnimationEvidence::inspect(
+				&prepared,
+				scene,
+				&candidate,
+				session.animations(),
+			);
 			session.commit_region_change(prepared)?;
 			*scene = candidate;
+			evidence.log();
+			for entity in restarted {
+				engine_logger::warn!(target: "world_streaming", "Region animation restarted after a saved source change: {}", entity.as_str());
+			}
 			Ok(())
 		})();
 		assets.prune_unused();

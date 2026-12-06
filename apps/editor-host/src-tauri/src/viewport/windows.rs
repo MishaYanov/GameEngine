@@ -90,6 +90,7 @@ impl ActionRequest {
 
 /// Both checks run under the workspace lock, including after GPU preparation.
 /// Obsolete automatic transitions are discarded; an explicit restart must fail visibly.
+#[derive(Clone, Copy)]
 enum PlayInstall<'a> {
 	Transition {
 		generation: u64,
@@ -221,6 +222,8 @@ pub(super) fn spawn(
 // Order matters: uploaded models/assets retire before the renderer/device.
 struct GpuState {
 	scene: Scene,
+	world_detail: runtime::scene::WorldViewDetailState,
+	project_visibility: runtime::visibility::VisibilitySettings,
 	prop_preview: Option<prop_preview::PropGpuPreview>,
 	edit_regions: Option<edit_region_preview::EditRegionPreview>,
 	particle_draw: Option<runtime::particle_draw::ParticleDraw>,
@@ -234,10 +237,14 @@ struct GpuState {
 	generation: u64,
 	change_cursor: u64,
 	assets_invalidated: bool,
+	environment_profile_active: bool,
 }
 
 struct RenderPacket {
 	surface_weather: runtime::editor::SurfaceWeather,
+	exposure_key: u64,
+	exposure_world_changed: bool,
+	environment_profile: Option<runtime::environment_profile::RuntimeEnvironment>,
 	warmed: crate::editor::scene_warming::WarmClaim,
 	warm_requested: bool,
 	warming: crate::editor::scene_warming::WarmingContext,
@@ -251,6 +258,7 @@ struct RenderPacket {
 	editor_shading: Option<EditorShadingMode>,
 	selected_mesh: Option<runtime::EntityKey>,
 	marked_entities: Vec<runtime::EntityKey>,
+	protected_entities: Vec<runtime::EntityKey>,
 	revision: u64,
 	generation: u64,
 	scene_id: Option<runtime::scene_catalog::SceneId>,
@@ -260,11 +268,16 @@ struct RenderPacket {
 	lights_changed: bool,
 }
 
-fn editor_shading_mode(shading: ViewportShading) -> EditorShadingMode {
+fn editor_shading_mode(shading: ViewportShading, slope_limit: u8) -> EditorShadingMode {
 	match shading {
 		ViewportShading::Lit => EditorShadingMode::Lit,
 		ViewportShading::Unlit => EditorShadingMode::Unlit,
 		ViewportShading::Wireframe => EditorShadingMode::Wireframe,
+		ViewportShading::Normals => EditorShadingMode::Normals,
+		ViewportShading::Slope => EditorShadingMode::Slope(slope_limit),
+		ViewportShading::Lighting => EditorShadingMode::Lighting,
+		ViewportShading::Complexity => EditorShadingMode::Complexity,
+		ViewportShading::Overdraw => EditorShadingMode::Overdraw,
 	}
 }
 
@@ -396,8 +409,10 @@ struct Worker {
 	occluded: bool,
 	failed: bool,
 	last_tick: Option<Instant>,
+	profile_pending_update_us: Option<u64>,
 	last_camera_tick: Option<Instant>,
 	next_frame: Instant,
+	next_exposure_frame: Option<Instant>,
 	redraw_retry: Option<Instant>,
 	prepared_extent: Option<[u32; 2]>,
 	cursor: [f64; 2],
@@ -454,8 +469,10 @@ impl Worker {
 			occluded: false,
 			failed: false,
 			last_tick: None,
+			profile_pending_update_us: None,
 			last_camera_tick: None,
 			next_frame: now,
+			next_exposure_frame: None,
 			redraw_retry: None,
 			prepared_extent: None,
 			cursor: [0.0; 2],
@@ -655,7 +672,7 @@ impl Worker {
 			|| !capture.clip.is_current()
 			|| !self.shared.lock().is_ok_and(|slot| {
 				slot.as_ref()
-					.is_some_and(|workspace| capture.camera.accepts_input(workspace))
+					.is_some_and(|workspace| !workspace.playtest_replaying() && capture.camera.accepts_input(workspace))
 			}) {
 			self.release_game_camera();
 		}
@@ -676,7 +693,7 @@ impl Worker {
 			self.camera_surface_focused()
 				&& slot
 					.as_mut()
-					.is_some_and(|workspace| capture.camera.submit(workspace, intent).is_ok())
+					.is_some_and(|workspace| !workspace.playtest_replaying() && capture.camera.submit(workspace, intent).is_ok())
 		});
 		if !accepted {
 			self.release_game_camera();
@@ -804,7 +821,7 @@ impl Worker {
 		let prepared = if let Some(gpu) = self.gpu.as_mut() {
 			let candidate = gpu
 				.assets
-				.prepare_gpu_asset(&gpu.renderer, &request.change)
+				.prepare_gpu_asset_with_pbr(&gpu.renderer, &request.change, &request.pbr_variants)
 				.map_err(|error| error.to_string())?;
 			// Dropping cache owners must not race a submitted frame. This wait
 			// and all uploads run outside the authored workspace lock.
@@ -957,6 +974,7 @@ impl Worker {
 				client_y: self.bounds.y + self.bounds.height * y,
 				position: click.position,
 				play_position: click.play_position,
+				measurement_position: click.measurement_position,
 			};
 			let _ = self.parent.emit("editor://viewport-context-menu", event);
 		}
@@ -1463,7 +1481,10 @@ impl ApplicationHandler<Wake> for Worker {
 			.and_then(|workspace| {
 				workspace.as_ref().map(|workspace| {
 					self.gpu_matches(workspace)
-						&& (workspace.backend.session().needs_tick()
+						&& (workspace.playtest_replaying() || workspace.backend.session().needs_tick()
+							|| (workspace.backend.session().is_playing()
+								&& !workspace.backend.session().is_paused()
+								&& self.gpu.as_ref().is_some_and(|gpu| gpu.scene.has_flowing_water()))
 							|| workspace
 								.backend
 								.pending_scene_transition()
@@ -1493,8 +1514,17 @@ impl ApplicationHandler<Wake> for Worker {
 				.last_tick
 				.replace(now)
 				.map_or(0.0, |last| now.duration_since(last).as_secs_f64());
+			let profile_tick = renderer::frame_profile_enabled().then(Instant::now);
 			if let Err(error) = self.tick_play(elapsed) {
 				self.fail("simulation_tick", error);
+			}
+			if let Some(started) = profile_tick {
+				let elapsed = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+				let sum = self
+					.profile_pending_update_us
+					.unwrap_or(0)
+					.saturating_add(elapsed);
+				self.profile_pending_update_us = Some(sum);
 			}
 			self.next_frame = now + FRAME;
 		} else if !ticking {
@@ -1512,6 +1542,13 @@ impl ApplicationHandler<Wake> for Worker {
 			.as_ref()
 			.and_then(|gpu| gpu.assets.sky_update_deadline())
 			.filter(|_| self.active() && !self.failed);
+		let adapting = self.active() && !self.failed && self.gpu.as_ref().is_some_and(|gpu| gpu.renderer.exposure_needs_frames());
+		if adapting && self.next_exposure_frame.is_none_or(|deadline| now >= deadline) {
+			self.dirty = true;
+			self.next_exposure_frame = Some(now + FRAME);
+		} else if !adapting {
+			self.next_exposure_frame = None;
+		}
 		if sky_deadline.is_some_and(|deadline| now >= deadline) {
 			self.dirty = true;
 		}
@@ -1541,6 +1578,12 @@ impl ApplicationHandler<Wake> for Worker {
 		} else {
 			None
 		};
+		if let Some(audio) = self.scene_audio.refill_deadline() {
+			deadline = Some(deadline.map_or(audio, |deadline| deadline.min(audio)));
+		}
+		if let Some(exposure) = self.next_exposure_frame {
+			deadline = Some(deadline.map_or(exposure, |deadline| deadline.min(exposure)));
+		}
 		if let Some(sky) = sky_deadline.filter(|deadline| *deadline > now) {
 			deadline = Some(deadline.map_or(sky, |deadline| deadline.min(sky)));
 		}

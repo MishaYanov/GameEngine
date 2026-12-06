@@ -1,6 +1,131 @@
 use super::*;
 
 #[test]
+fn navigation_update_survives_workspace_save_and_player_staging() {
+	use runtime::npc_navigation::{
+		NAVIGATION_SCHEMA_VERSION, NavigationBake, SceneNavigation, WalkableCell,
+	};
+	let fixture = Fixture::new();
+	let mut workspace = fixture.open();
+	let source = NavigationBake {
+		schema_version: NAVIGATION_SCHEMA_VERSION,
+		cells: vec![WalkableCell {
+			id: EntityKey::new("hall").unwrap(),
+			min: [-2.0, -2.0],
+			max: [2.0, 2.0],
+			floor_y: 0.0,
+			ceiling_y: 3.0,
+		}],
+		gates: Vec::new(),
+		followers: Vec::new(),
+	};
+	let update = incremental(
+		&mut workspace,
+		Command::SetSceneNavigation { navigation: Some(SceneNavigation::new(source.clone()).unwrap()) },
+	);
+	let wire = serde_json::to_value(&update).unwrap();
+	assert_eq!(wire["receipt"]["changes"]["navigation_changed"], true);
+	assert_eq!(wire["snapshot"]["document"]["navigation"], serde_json::to_value(&source).unwrap());
+	workspace.save_all(workspace.backend.session().revision()).unwrap();
+	let reopened = fixture.open();
+	assert_eq!(reopened.backend.session().authored_document().navigation.as_ref().unwrap().source(), &source);
+	let prepared = reopened.prepare_build(reopened.backend.session().revision()).unwrap();
+	let output = fixture.0.parent().unwrap().join("compiled-navigation");
+	fs::create_dir(&output).unwrap();
+	let staged = compiler::stage_prepared_project(&prepared, output.to_str().unwrap()).unwrap();
+	let disk = runtime::scene_io::load_data(&staged.path().join("assets/scenes/main.json")).unwrap();
+	assert_eq!(disk.data.navigation.as_ref().unwrap().source(), &source);
+}
+
+#[test]
+fn bulk_mesh_setup_survives_incremental_update_save_and_player_staging() {
+	let fixture = Fixture::new();
+	let source = fixture.0.join("scenes/main.json");
+	let mut scene = runtime::scene_io::load_data(&source).unwrap().data;
+	scene.entities.push(EntityData::new(
+		EntityKey::new("b").unwrap(),
+		"Second",
+		"models/triangle.glb",
+	));
+	fs::write(&source, scene.to_json().unwrap()).unwrap();
+	let mut workspace = fixture.open();
+	workspace
+		.backend
+		.set_model_bounds(
+			"models/triangle.glb".into(),
+			0,
+			runtime::Bounds3::new([-1.0; 3], [1.0; 3]).unwrap(),
+		)
+		.unwrap();
+	let keys: Vec<_> = ["a", "b"]
+		.into_iter()
+		.map(|key| EntityKey::new(key).unwrap())
+		.collect();
+	let _ = incremental(
+		&mut workspace,
+		Command::Select {
+			keys: vec!["a".into(), "b".into()],
+		},
+	);
+	let client = workspace.backend.snapshot().unwrap();
+	let update = incremental(
+		&mut workspace,
+		Command::SetupSelectedMeshes {
+			keys: keys.clone(),
+			base_color: Some([0.2, 0.3, 0.4]),
+			add_missing_colliders: false,
+		},
+	);
+	let EditorCommandUpdateDto::Delta { entities, .. } = &update else {
+		panic!("Expected a two-mesh delta for color changes");
+	};
+	assert_eq!(entities.len(), 2);
+	let client = apply_incremental(client, &update);
+	let update = incremental(
+		&mut workspace,
+		Command::SetupSelectedMeshes {
+			keys,
+			base_color: None,
+			add_missing_colliders: true,
+		},
+	);
+	let EditorCommandUpdateDto::Snapshot { receipt, .. } = &update else {
+		panic!("Expected a full snapshot for a collider topology change");
+	};
+	assert!(receipt.changes.topology_changed);
+	let edited = apply_incremental(client, &update).document;
+	for entity in &edited.entities {
+		if entity.model_path == "models/triangle.glb" {
+			assert_eq!(
+				entity.material.as_ref().unwrap().base_color_factor,
+				[0.2, 0.3, 0.4, 1.0]
+			);
+			assert!(matches!(
+				entity.collider,
+				Some(runtime::scene_data::ColliderData::OrientedBox { .. })
+			));
+		}
+	}
+	workspace
+		.save_all(workspace.backend.session().revision())
+		.unwrap();
+	let reopened = fixture.open();
+	assert_eq!(
+		reopened.backend.session().authored_document().entities,
+		edited.entities
+	);
+	let prepared = reopened
+		.prepare_build(reopened.backend.session().revision())
+		.unwrap();
+	let output = fixture.0.parent().unwrap().join("staged-mesh-setup");
+	fs::create_dir(&output).unwrap();
+	let staged = compiler::stage_prepared_project(&prepared, output.to_str().unwrap()).unwrap();
+	let saved =
+		runtime::scene_io::load_data(&staged.path().join("assets/scenes/main.json")).unwrap();
+	assert_eq!(saved.data.entities, edited.entities);
+}
+
+#[test]
 fn folder_changes_roundtrip_without_a_render_change_and_can_clear_the_last_folder() {
 	let fixture = Fixture::new();
 	let mut workspace = fixture.open();
@@ -82,6 +207,7 @@ fn incremental_commands_match_snapshots_through_edit_history_and_play() {
 				color: [1.0; 3],
 				intensity: 1.0,
 				range: 10.0,
+				spot: None,
 			},
 		},
 		Command::RemoveLight { key: "sun".into() },

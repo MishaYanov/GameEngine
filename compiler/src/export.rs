@@ -203,7 +203,7 @@ pub fn complete_staged_project_with_player(
 			writer.set_permissions(metadata.permissions())?;
 			writer.sync_all()?;
 			drop(writer);
-			publish_player(&temporary, &destination)?;
+			publish_new_file(&temporary, &destination)?;
 			Ok(PackageAsset {
 				relative,
 				bytes,
@@ -224,7 +224,7 @@ pub fn complete_staged_project_with_player(
 }
 
 #[cfg(windows)]
-pub(super) fn publish_player(source: &Path, destination: &Path) -> io::Result<()> {
+pub(super) fn publish_new_file(source: &Path, destination: &Path) -> io::Result<()> {
 	use std::os::windows::ffi::OsStrExt;
 	use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
@@ -242,7 +242,7 @@ pub(super) fn publish_player(source: &Path, destination: &Path) -> io::Result<()
 }
 
 #[cfg(not(windows))]
-pub(super) fn publish_player(source: &Path, destination: &Path) -> io::Result<()> {
+pub(super) fn publish_new_file(source: &Path, destination: &Path) -> io::Result<()> {
 	fs::hard_link(source, destination)
 }
 

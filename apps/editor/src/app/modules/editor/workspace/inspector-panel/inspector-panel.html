@@ -8,6 +8,10 @@
     @if (batchSelection().length > 1) {
         <editor-batch-transform-inspector [objects]="batchSelection()" [editable]="editable()"
                                           (edited)="batchTransformRequested.emit($event)"/>
+        @if (bulkMeshSetupAvailable()) {
+            <editor-batch-mesh-setup [objects]="batchSelection()" [editable]="editable()"
+                                    (applied)="batchMeshSetupRequested.emit($event)"/>
+        }
     }
     @for (selection of singleSelection(); track selection.identity) {
         @let selected = selection.entity;
@@ -42,6 +46,10 @@
                         </div>
                     </div>
                     <div class="object-actions" role="group" aria-label="Object actions">
+                        @if (embedded()) {
+                            <button type="button" aria-label="Lock Inspector on this object" title="Keep a separate Inspector on this object"
+                                    (click)="lockRequested.emit()"><editor-icon name="lock"/></button>
+                        }
                         @if (canPin()) {
                             <button type="button" aria-label="Pin local transform for comparison"
                                     title="Pin local transform for comparison" [attr.aria-pressed]="pinned()?.key === selected.key"

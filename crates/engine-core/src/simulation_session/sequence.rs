@@ -46,9 +46,39 @@ pub(super) struct SequenceStep<'a> {
 	pub(super) skip_pressed: bool,
 }
 
+pub(super) enum SequenceQueueError {
+	Unavailable,
+	Busy,
+	Completed,
+}
+
 impl SequenceDirector {
+	pub(super) fn queue(
+		&mut self,
+		library: &SequenceLibrary,
+		scene: &SceneId,
+		id: &EntityKey,
+	) -> Result<(), SequenceQueueError> {
+		let instance = library.instance_for(scene, id).ok_or(SequenceQueueError::Unavailable)?;
+		if self.needs_tick() {
+			return Err(SequenceQueueError::Busy);
+		}
+		if instance.once_per_entry && self.completed.contains(id) {
+			return Err(SequenceQueueError::Completed);
+		}
+		self.queued = Some(id.clone());
+		Ok(())
+	}
+
 	pub(super) fn needs_tick(&self) -> bool {
 		self.active.is_some() || self.queued.is_some()
+	}
+
+	pub(super) fn visible_subtitle(&self) -> Option<&str> {
+		let playback = self.active.as_ref()?;
+		playback.subtitle.as_ref().and_then(|(text, end)| {
+			(playback.elapsed_ms < *end).then_some(text.as_str())
+		})
 	}
 
 	pub(super) fn camera(&self) -> Option<&RuntimeEntityHandle> {
@@ -353,25 +383,18 @@ impl SimulationSession {
 		let playback = self.sequences.active.as_ref()?;
 		Some(crate::sequence::SequencePresentation {
 			instance: playback.instance.clone(),
-			subtitle: playback.subtitle.as_ref().filter(|(_, end)| playback.elapsed_ms < *end)
-				.map(|(text, _)| text.clone()),
+			subtitle: self.sequences.visible_subtitle().map(str::to_owned),
 		})
 	}
 
 	pub fn queue_sequence(&mut self, id: &EntityKey) -> Result<(), String> {
-		let instance = self
-			.project
-			.sequences
-			.instance_for(&self.scene_id, id)
-			.ok_or("Sequence instance is not registered in the active scene")?;
-		if self.sequences.needs_tick() {
-			return Err("A sequence is already active or queued".into());
-		}
-		if instance.once_per_entry && self.sequences.completed.contains(id) {
-			return Err("Sequence has already completed in this scene entry".into());
-		}
-		self.sequences.queued = Some(id.clone());
-		Ok(())
+		self.sequences.queue(&self.project.sequences, &self.scene_id, id).map_err(|error| {
+			match error {
+				SequenceQueueError::Unavailable => "Sequence instance is not registered in the active scene",
+				SequenceQueueError::Busy => "A sequence is already active or queued",
+				SequenceQueueError::Completed => "Sequence has already completed in this scene entry",
+			}.to_owned()
+		})
 	}
 
 	pub fn skip_sequence(&mut self) -> bool {
@@ -435,6 +458,7 @@ fn record_sequence_audio(
 			looping: false,
 			bus: source.settings.bus,
 			spatial: source.settings.spatial,
+			occlusion: source.settings.occlusion,
 		},
 		tick,
 		cause: AudioOnsetCause::Sequence {

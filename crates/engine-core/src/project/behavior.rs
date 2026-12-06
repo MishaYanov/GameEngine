@@ -178,6 +178,7 @@ impl ProjectData {
 		for entry in self.scenes.iter() {
 			SceneDescriptor::new(entry.id().clone(), entry.asset_path())?;
 		}
+		crate::rigid_body_scene::validate_bindings(self)?;
 		if self.fixed_hz == 0
 			|| self.fixed_hz > 1000
 			|| self.max_catchup_steps == 0
@@ -218,7 +219,13 @@ impl ProjectData {
 		self.sequences.validate_catalog(&self.scenes)?;
 		self.validate_scene_routes()?;
 		self.validate_world_regions()?;
+		self.environment.validate_catalog(&self.scenes, &self.sequences)?;
+		if self.world_regions.iter().any(|region| self.environment.profile_for(&region.scene).is_some()) {
+			return Err("Streamed cells inherit the persistent world's environment profile".into());
+		}
 		self.validate_world_lods()?;
+		self.validate_biome_assignments()?;
+		self.visibility.validate()?;
 		let mut definitions = HashMap::with_capacity(self.behavior_definitions.len());
 		if let Some(settings) = &self.gameplay_settings {
 			validate_gameplay_payload(settings)?;
@@ -357,10 +364,36 @@ impl ProjectData {
 		self.validate()?;
 		self.scenes.get(id).map_err(|e| e.to_string())?;
 		scene.validate()?;
+		if let Some(navigation) = &scene.navigation {
+			navigation.validate_follower_objects(scene)?;
+		}
 		self.sequences.validate_scene(id, scene)?;
+		self.environment.validate_scene(id, scene)?;
+		crate::rigid_body_scene::validate_document(self, id, scene)?;
 		self.validate_scene_routes_for(id, scene)?;
 		self.validate_region_document(id, scene)?;
 		self.validate_world_lod_proxies(id, scene)?;
+		let mut biome_assignments = None;
+		for entity in &scene.entities {
+			if let Some(provenance) = &entity.biome_provenance {
+				let assignments: &mut HashMap<_, _> = biome_assignments.get_or_insert_with(|| {
+					self.biome_assignments.iter().filter(|assignment| &assignment.scene_id == id)
+						.map(|assignment| (&assignment.rule_id, assignment)).collect()
+				});
+				let assignment = assignments.get(&provenance.rule_id)
+					.ok_or("Generated foliage has no matching biome assignment")?;
+				if assignment.excludes(provenance.candidate) {
+					return Err("Generated foliage candidate is excluded by its biome assignment".into());
+				}
+				let position = entity.transform.position;
+				if !(assignment.bounds.min[0]..assignment.bounds.max[0]).contains(&position[0])
+					|| !(assignment.bounds.min[2]..assignment.bounds.max[2]).contains(&position[2])
+					|| !(assignment.bounds.min[1]..=assignment.bounds.max[1]).contains(&position[1])
+				{
+					return Err("Generated foliage placement is outside its biome assignment".into());
+				}
+			}
+		}
 		let keys: HashSet<_> = scene
 			.entities
 			.iter()

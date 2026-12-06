@@ -26,7 +26,7 @@ interface LibraryState {
     readonly edits: Partial<Library> | null;
 }
 
-const empty: Library = {favorites: [], recent: [], collections: [], tiles: true, size: 104, sidebar: true};
+const empty: Library = {favorites: [], recent: [], collections: [], tiles: true, size: 128, sidebar: true};
 
 function ids(value: unknown): readonly string[] {
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
@@ -43,7 +43,7 @@ function read(key: string | null): Library {
         return {
             favorites: ids(raw.favorites), recent: ids(raw.recent).slice(0, 32), collections,
             tiles: raw.tiles !== false, sidebar: raw.sidebar !== false,
-            size: typeof raw.size === 'number' ? Math.min(160, Math.max(72, raw.size)) : empty.size,
+            size: typeof raw.size === 'number' ? Math.min(192, Math.max(72, raw.size)) : empty.size,
         };
     } catch {
         return empty;

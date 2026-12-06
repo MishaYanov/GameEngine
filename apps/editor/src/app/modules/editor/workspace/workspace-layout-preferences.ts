@@ -46,6 +46,9 @@ export const WORKSPACE_LAYOUT_SCOPE_PROVIDER = [
 
 export const WORKSPACE_LAYOUTS = [
     {id: 'build', label: 'Build'},
+    {id: 'level', label: 'Level design'},
+    {id: 'lighting', label: 'Lighting'},
+    {id: 'animation', label: 'Animation'},
     {id: 'playtest', label: 'Playtest'},
     {id: 'focus', label: 'Focus'},
 ] as const;
@@ -62,6 +65,7 @@ interface LayoutState {
     assetEdge?: DockEdge;
     grouped?: boolean;
     assetsPinned?: boolean;
+    fourViews?: boolean;
     sizes?: PanelSizes;
     preferred?: 'hierarchy' | 'details';
 }
@@ -75,6 +79,7 @@ function decodeState(value: unknown): LayoutState {
     const edge = value['assetEdge'];
     if (edge === 'top' || edge === 'bottom' || edge === 'left' || edge === 'right') state.assetEdge = edge;
     if (value['assetsPinned'] === true) state.assetsPinned = true;
+    if (value['fourViews'] === true) state.fourViews = true;
     if (value['grouped'] === true) state.grouped = true;
     if (isConfigObject(value['sizes'])) {
         state.sizes = Object.fromEntries(Object.entries(value['sizes']).map(([key, size]) => {
@@ -115,6 +120,7 @@ export class WorkspaceLayoutPreferences {
 
     private readonly drawers = inject(DrawerLayout, {optional: true});
     readonly assetEdge = computed(() => this.config().assetEdge ?? 'bottom');
+    readonly fourViews = computed(() => !!this.config().fourViews);
     readonly assetsPinned = computed(() => !!this.config().assetsPinned);
     readonly grouped = computed(() => this.config().grouped === true);
     readonly reversed = computed(() => this.config().reversed === true);
@@ -123,8 +129,8 @@ export class WorkspaceLayoutPreferences {
         (this.preset() === 'playtest' ? 'details' : 'hierarchy'));
     private readonly docks = computed<Record<WorkspaceDock, boolean>>(() => {
         const docks = {
-            hierarchy: this.preset() === 'build',
-            details: this.preset() !== 'focus',
+            hierarchy: ['build','level'].includes(this.preset()),
+            details: !['focus','animation'].includes(this.preset()),
             assets: false,
             ...this.config().docks,
         };
@@ -143,12 +149,19 @@ export class WorkspaceLayoutPreferences {
     }
 
     select(preset: WorkspaceLayoutPreset): void {
-        this.config.update(({saved}) => saved ? {preset, saved} : {preset});
+        const defaults: LayoutState = preset === 'level'
+            ? {preset, docks: {assets: true}, assetsPinned: true, assetEdge: 'bottom'}
+            : preset === 'lighting' ? {preset, preferred: 'details'} : {preset};
+        this.config.update(({saved}) => saved ? {...defaults, saved} : defaults);
     }
 
     reset(): void {
         this.select('build');
         this.drawers?.reset();
+    }
+
+    setFourViews(fourViews: boolean): void {
+        this.config.update(state => ({...state, fourViews}));
     }
 
     pinAssets(pinned: boolean): void {

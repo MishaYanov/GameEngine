@@ -1,4 +1,7 @@
-use engine_core::{EntityKey, SceneData, asset_catalog::AssetId, linked_prefab::resolve_scene};
+#[cfg(feature = "native-examples")]
+use engine_core::{EntityKey, SceneData, linked_prefab::resolve_scene};
+use engine_core::{asset_catalog::AssetId, project::ProjectData};
+#[cfg(feature = "native-examples")]
 use serde_json::{Value, json};
 use std::{
 	fs,
@@ -7,6 +10,7 @@ use std::{
 };
 
 const WORKSHOP: &str = "tests/fixtures/primitive-workshop";
+#[cfg(feature = "native-examples")]
 const SCENE: &str = "scenes/workshop.json";
 
 struct Scratch(PathBuf);
@@ -34,13 +38,20 @@ impl Drop for Scratch {
 	}
 }
 
-fn replay(project: &Path, route: &Path, state: &Path, foreign: &Path) -> (Value, SceneData) {
-	let output = Command::new(env!("CARGO_BIN_EXE_engine-headless"))
-		.current_dir(foreign)
+fn headless(project: &Path, route: &Path, working_directory: &Path) -> Command {
+	let mut command = Command::new(env!("CARGO_BIN_EXE_engine-headless"));
+	command
+		.current_dir(working_directory)
 		.arg("--project")
 		.arg(project)
 		.arg("--replay")
-		.arg(route)
+		.arg(route);
+	command
+}
+
+#[cfg(feature = "native-examples")]
+fn replay(project: &Path, route: &Path, state: &Path, foreign: &Path) -> (Value, SceneData) {
+	let output = headless(project, route, foreign)
 		.arg("--state-output")
 		.arg(state)
 		.output()
@@ -54,6 +65,7 @@ fn replay(project: &Path, route: &Path, state: &Path, foreign: &Path) -> (Value,
 	(serde_json::from_slice(&output.stdout).unwrap(), scene)
 }
 
+#[cfg(feature = "native-examples")]
 fn gate_yaw(scene: &SceneData, key: &EntityKey) -> f32 {
 	scene
 		.entities
@@ -64,6 +76,7 @@ fn gate_yaw(scene: &SceneData, key: &EntityKey) -> f32 {
 		.rotation[1]
 }
 
+#[cfg(feature = "native-examples")]
 fn onsets(report: &Value) -> Vec<&Value> {
 	report["scene_audio_events"]
 		.as_array()
@@ -74,6 +87,7 @@ fn onsets(report: &Value) -> Vec<&Value> {
 		.collect()
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn workshop_opens_nested_gate_and_restarts_after_source_and_package_replays() {
 	let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(WORKSHOP);
@@ -119,7 +133,7 @@ fn workshop_opens_nested_gate_and_restarts_after_source_and_package_replays() {
 	let unrelated = scratch.0.join("unrelated");
 	fs::create_dir(&destination).unwrap();
 	fs::create_dir(&unrelated).unwrap();
-	let project = engine_core::project::ProjectData::load(&manifest).unwrap();
+	let project = ProjectData::load(&manifest).unwrap();
 	let prepared = compiler::prepare_project(&project, &assets).unwrap();
 	let staged =
 		compiler::stage_prepared_project(&prepared, destination.to_str().unwrap()).unwrap();
@@ -199,4 +213,24 @@ fn workshop_opens_nested_gate_and_restarts_after_source_and_package_replays() {
 	assert_eq!(reset_scene, reset_package);
 	assert!(gate_yaw(&reset_scene, gate_key).abs() < 0.0001);
 	assert_eq!(fs::read_to_string(path).unwrap(), authored);
+}
+
+#[cfg(not(feature = "native-examples"))]
+#[test]
+fn stock_workshop_replay_and_preflight_reject_the_optional_gate_script() {
+	let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(WORKSHOP);
+	let manifest = root.join("project.json");
+	let route = root.join("route.replay.json");
+	let project = ProjectData::load(&manifest).unwrap();
+	let expected = "[missing_script]: Unknown script project.open_door_on_trigger";
+	let build_error = compiler::prepare_project(&project, &root.join("assets"))
+		.err()
+		.expect("the stock compiler must reject the optional gate script");
+	assert!(build_error.contains(expected), "{build_error}");
+
+	let scratch = Scratch::new();
+	let output = headless(&manifest, &route, &scratch.0).output().unwrap();
+	assert!(!output.status.success());
+	let error = String::from_utf8_lossy(&output.stderr);
+	assert!(error.contains(expected), "{error}");
 }

@@ -6,6 +6,7 @@ fn document(name: &str) -> SceneData {
 	SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: Default::default(),
@@ -22,6 +23,7 @@ fn document(name: &str) -> SceneData {
 			yaw: camera.yaw,
 			pitch: camera.pitch,
 			vertical_fov: camera.vertical_fov,
+			projection: camera.projection,
 			near_plane: camera.near,
 			far_plane: camera.far,
 		},

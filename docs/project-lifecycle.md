@@ -64,7 +64,8 @@ entity keys.
 ## Gameplay module selection
 
 Project schema 3 accepts an optional `gameplay_module`. A Blank project starts with the generic configured
-behavior module and one editable Main scene. Open Sample copies Cinder Oath with its authored `cinder_oath` module.
+behavior module and one editable Main scene. The demo build's **File → Open Demo Project…** copies Cinder Oath
+with its authored `cinder_oath` module.
 
 A module ID starts with a lowercase ASCII letter and uses up to 32 lowercase ASCII letters, digits, or underscores.
 The manifest parser checks that format. The shared native resolver recognizes `cinder_oath`, and an unsupported

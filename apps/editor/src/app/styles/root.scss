@@ -19,11 +19,25 @@
 
   @include tokens.registered-themes;
 
+  :root[data-density='standard'] {
+    --layout-toolbar-height: 39px;
+    --layout-pane-header-height: 33px;
+    --layout-statusbar-height: 26px;
+    --layout-tree-row-height: 28px;
+    --layout-control-height: 28px;
+    --layout-subject-gap: 7px;
+    --layout-icon-size: 17px;
+  }
+
   :root[data-density='comfortable'] {
+    --layout-icon-size: 18px;
+    --font-size-xs: 13px;
+    --font-size-sm: 14px;
+    --font-size-md: 15px;
     --layout-toolbar-height: 42px;
     --layout-pane-header-height: 36px;
     --layout-statusbar-height: 28px;
-    --layout-tree-row-height: 30px;
+    --layout-tree-row-height: 32px;
     --layout-control-height: 32px;
     --layout-subject-gap: 8px;
   }

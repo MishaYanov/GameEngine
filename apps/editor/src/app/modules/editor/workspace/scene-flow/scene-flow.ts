@@ -325,9 +325,13 @@ export class SceneFlow {
                 if (JSON.stringify(readFlow(snapshot.project)) !== this.baseline) {
                     throw new Error('Scene Flow changed while the dialog was open. Reopen it to review current settings.');
                 }
+                const flow = flowFields(pending);
+                const existing = snapshot.project.world_residency;
+                const worlds = new Set(flow.world_regions.map(region => region.world));
+                const residency = existing?.filter(entry => worlds.has(entry.world));
                 await this.editor.execute({
                     type: 'set_project',
-                    project: {...snapshot.project, ...flowFields(pending)},
+                    project: {...snapshot.project, ...flow, ...(residency === undefined ? {} : {world_residency: residency})},
                 }, generation, snapshot.revision);
                 if (this.current()) this.open.set(false);
             });

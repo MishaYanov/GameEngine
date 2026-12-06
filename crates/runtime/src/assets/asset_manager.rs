@@ -4,7 +4,7 @@ use std::{
 	fmt::{Display, Formatter},
 	io,
 	path::{Path, PathBuf},
-	sync::Arc,
+	sync::{Arc, Weak},
 	time::Instant,
 };
 
@@ -24,8 +24,13 @@ use super::{
 };
 
 mod gpu_budget;
+mod pbr;
+pub use pbr::validate_pbr_asset;
+mod probe_grid;
+pub use probe_grid::read_scene_probe_grid;
 mod sky;
 mod source_cache;
+mod terrain;
 mod upload;
 
 use crate::scene_load_timing::{AssetLoadBenchmark, micros};
@@ -40,6 +45,9 @@ pub struct AssetManager {
 	image_textures: HashMap<String, Arc<VulkanTexture>>,
 	models: HashMap<engine_core::asset_registry::AssetRef, Arc<Model>>,
 	animated_models: HashMap<String, Arc<Model>>,
+	surface_models: HashMap<String, Weak<Model>>,
+	pbr_models: pbr::PbrModelCache,
+	probe_grid: Option<probe_grid::LoadedProbeGrid>,
 	source_fingerprints: HashMap<PathBuf, String>,
 	source_cache: SourceCache,
 	scene_load_benchmark: Option<AssetLoadBenchmark>,
@@ -63,6 +71,9 @@ impl AssetManager {
 			image_textures: HashMap::new(),
 			models: HashMap::new(),
 			animated_models: HashMap::new(),
+			surface_models: HashMap::new(),
+			pbr_models: pbr::PbrModelCache::default(),
+			probe_grid: None,
 			source_fingerprints: HashMap::new(),
 			source_cache: SourceCache::default(),
 			scene_load_benchmark: None,
@@ -392,7 +403,7 @@ impl AssetManager {
 			self.loaded_mesh_count(),
 			self.loaded_texture_count(),
 		);
-		let model = Arc::new(Model::with_bounds(parts, bounds));
+		let model = Arc::new(Model::with_bounds(parts, bounds).with_source_fingerprint(&source_fingerprint));
 		self.models.insert(model_key, Arc::clone(&model));
 		self.source_fingerprints
 			.insert(full_path, source_fingerprint);
@@ -477,6 +488,15 @@ impl AssetManager {
 		renderer: &WindowRenderer,
 		change: &super::project_assets::PreparedAssetChange,
 	) -> Result<PreparedGpuAsset, AssetManagerError> {
+		self.prepare_gpu_asset_with_pbr(renderer, change, &[])
+	}
+
+	pub fn prepare_gpu_asset_with_pbr(
+		&mut self,
+		renderer: &WindowRenderer,
+		change: &super::project_assets::PreparedAssetChange,
+		variants: &[(usize, engine_core::material::pbr::PbrMaterialOverride)],
+	) -> Result<PreparedGpuAsset, AssetManagerError> {
 		let source = (!change.is_reimport())
 			.then(|| change.asset().aliases.last())
 			.flatten()
@@ -529,6 +549,18 @@ impl AssetManager {
 				return Err(error);
 			}
 		}
+		let mut catalog = None;
+		for (index, settings) in variants {
+			let reference = engine_core::asset_registry::AssetRef::new(&prepared.candidate_relative, Some(*index))
+				.map_err(|error| AssetManagerError::Gltf(GltfLoaderError::Resource(error)));
+			let result = reference.and_then(|reference| self.load_pbr_asset_with_source(
+				renderer, &reference, settings, &mut catalog, Some(&change.asset().fingerprint),
+			));
+			if let Err(error) = result {
+				self.discard_gpu_asset(prepared);
+				return Err(error);
+			}
+		}
 		Ok(prepared)
 	}
 
@@ -536,6 +568,7 @@ impl AssetManager {
 	/// Existing external Model/Scene Arcs continue owning the old resources.
 	pub fn promote_gpu_asset(&mut self, prepared: PreparedGpuAsset) {
 		self.forget_source(&prepared.destination, &prepared.destination_relative);
+		self.pbr_models.remap_source(&prepared.candidate_relative, &prepared.destination_relative);
 		let models: Vec<_> = self
 			.models
 			.keys()
@@ -580,6 +613,7 @@ impl AssetManager {
 
 	fn forget_source(&mut self, path: &Path, relative: &str) {
 		self.models.retain(|key, _| key.path != relative);
+		self.pbr_models.remove_source(relative);
 		self.source_fingerprints.remove(path);
 		let prefix = format!("{}#", path.display());
 		self.meshes.retain(|key, _| !key.starts_with(&prefix));
@@ -702,6 +736,11 @@ impl AssetManager {
 		self.source_cache.retained_bytes()
 	}
 
+	pub(crate) fn retained_animation_sources(&self) -> impl Iterator<Item = &Arc<engine_core::animation::AnimationAsset>> {
+		self.animated_models.values().filter_map(|model| model.animation_asset())
+	}
+
+
 	pub fn loaded_model_count(&self) -> usize {
 		self.models.len() + self.animated_models.len()
 	}
@@ -712,6 +751,17 @@ impl AssetManager {
 
 	pub fn gpu_resource_count(&self) -> usize {
 		self.gpu_budget.live_resources()
+	}
+
+	pub(crate) fn with_streaming_gpu_limit<T>(
+		&mut self,
+		limit: Option<usize>,
+		prepare: impl FnOnce(&mut Self) -> Result<T, String>,
+	) -> Result<T, crate::world_streaming::RegionApplyError> {
+		self.gpu_budget.begin_streaming_admission(limit);
+		let result = prepare(self);
+		let rejection = self.gpu_budget.finish_streaming_admission();
+		result.map_err(|error| rejection.map_or_else(|| error.into(), crate::world_streaming::RegionApplyError::Budget))
 	}
 
 	/// Hosts may tighten the default upload budgets. Existing external scene Arcs
@@ -738,6 +788,8 @@ impl AssetManager {
 
 	pub fn clear(&mut self) {
 		self.models.clear();
+		self.pbr_models.clear();
+		self.probe_grid = None;
 		self.animated_models.clear();
 		self.source_fingerprints.clear();
 		self.source_cache.clear();
@@ -765,6 +817,7 @@ impl AssetManager {
 	}
 
 	fn prune_resources(&mut self, retain_recent_source: bool) {
+		self.pbr_models.sweep();
 		self.animated_models
 			.retain(|_, model| Arc::strong_count(model) > 1);
 		self.models.retain(|_, model| {

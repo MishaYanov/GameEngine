@@ -12,9 +12,13 @@ struct PipelineOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MeshPass {
 	Surface,
+	PbrSurface,
 	WetSurface,
+	Water,
+	ParticleAlpha,
 	Shadow,
 	WireSurface,
+	Overdraw,
 	WireEdges,
 	VertexMarkers,
 }
@@ -23,8 +27,21 @@ impl MeshPass {
 	fn depth_read_only(self) -> bool {
 		matches!(
 			self,
-			Self::WetSurface | Self::WireEdges | Self::VertexMarkers
+			Self::Overdraw | Self::Water | Self::ParticleAlpha | Self::WetSurface | Self::WireEdges | Self::VertexMarkers
 		)
+	}
+
+	fn depth_compare(self) -> vk::CompareOp {
+		match self {
+			Self::WetSurface | Self::WireEdges | Self::VertexMarkers => {
+				vk::CompareOp::LESS_OR_EQUAL
+			}
+			_ => vk::CompareOp::LESS,
+		}
+	}
+
+	fn blends_color(self) -> bool {
+		matches!(self, Self::WetSurface | Self::Water | Self::ParticleAlpha | Self::Overdraw)
 	}
 }
 
@@ -51,11 +68,15 @@ pub struct VulkanMaterialPipelines {
 	depth_format: vk::Format,
 	single_sided: VulkanGraphicsPipeline,
 	double_sided: VulkanGraphicsPipeline,
-	overlay: VulkanGraphicsPipeline,
+	overlay: Option<VulkanGraphicsPipeline>,
 	wet: (VulkanGraphicsPipeline, VulkanGraphicsPipeline),
+	water: VulkanGraphicsPipeline,
+	particle_alpha: Option<VulkanGraphicsPipeline>,
 	skinned_single: VulkanGraphicsPipeline,
 	skinned_double: VulkanGraphicsPipeline,
+	overdraw: Option<EditorMeshPipelines>,
 	wire_surface: Option<EditorMeshPipelines>,
+	pbr: Option<EditorMeshPipelines>,
 	wire_edges: Option<EditorMeshPipelines>,
 	vertex_markers: Option<EditorMeshPipelines>,
 	shadows: Option<EditorMeshPipelines>,
@@ -76,11 +97,15 @@ impl VulkanMaterialPipelines {
 			depth_format: vk::Format::D32_SFLOAT,
 			single_sided: pipeline(),
 			double_sided: pipeline(),
-			overlay: pipeline(),
+			overlay: Some(pipeline()),
 			wet: (pipeline(), pipeline()),
+			water: pipeline(),
+			particle_alpha: None,
 			skinned_single: pipeline(),
 			skinned_double: pipeline(),
+			overdraw: None,
 			wire_surface: None,
+			pbr: None,
 			wire_edges: None,
 			vertex_markers: None,
 			shadows: None,
@@ -92,6 +117,41 @@ impl VulkanMaterialPipelines {
 		depth_format: vk::Format,
 		camera_layout: vk::DescriptorSetLayout,
 		texture_layout: vk::DescriptorSetLayout,
+	) -> Result<Self, String> {
+		Self::new_variant(
+			device,
+			color_format,
+			depth_format,
+			camera_layout,
+			texture_layout,
+			true,
+		)
+	}
+
+	pub(crate) fn new_hdr_world(
+		device: &Device,
+		color_format: vk::Format,
+		depth_format: vk::Format,
+		camera_layout: vk::DescriptorSetLayout,
+		texture_layout: vk::DescriptorSetLayout,
+	) -> Result<Self, String> {
+		Self::new_variant(
+			device,
+			color_format,
+			depth_format,
+			camera_layout,
+			texture_layout,
+			false,
+		)
+	}
+
+	fn new_variant(
+		device: &Device,
+		color_format: vk::Format,
+		depth_format: vk::Format,
+		camera_layout: vk::DescriptorSetLayout,
+		texture_layout: vk::DescriptorSetLayout,
+		display_composite: bool,
 	) -> Result<Self, String> {
 		let single_sided = VulkanGraphicsPipeline::new(
 			device,
@@ -111,15 +171,19 @@ impl VulkanMaterialPipelines {
 			true,
 			false,
 		)?;
-		let overlay = VulkanGraphicsPipeline::new(
-			device,
-			color_format,
-			depth_format,
-			camera_layout,
-			texture_layout,
-			true,
-			true,
-		)?;
+		let overlay = display_composite
+			.then(|| {
+				VulkanGraphicsPipeline::new(
+					device,
+					color_format,
+					depth_format,
+					camera_layout,
+					texture_layout,
+					true,
+					true,
+				)
+			})
+			.transpose()?;
 		let skinned_single = VulkanGraphicsPipeline::new_kind(
 			device,
 			color_format,
@@ -162,6 +226,19 @@ impl VulkanMaterialPipelines {
 			)
 		};
 		let wet = (wet(false)?, wet(true)?);
+		let water = VulkanGraphicsPipeline::new_kind(
+			device,
+			color_format,
+			depth_format,
+			camera_layout,
+			texture_layout,
+			PipelineOptions {
+				double_sided: true,
+				overlay: false,
+				skinned: false,
+				pass: MeshPass::Water,
+			},
+		)?;
 		let shadow = |skinned, double_sided| {
 			VulkanGraphicsPipeline::new_kind(
 				device,
@@ -179,11 +256,15 @@ impl VulkanMaterialPipelines {
 		};
 		// Front-face culling matches the color pass. Double-sided foliage
 		// retains its cutout silhouettes with either face turned to the light.
-		let shadows = EditorMeshPipelines {
-			ordinary: shadow(false, false)?,
-			skinned: shadow(true, false)?,
-			double_sided: Some((shadow(false, true)?, shadow(true, true)?)),
-		};
+		let shadows = display_composite
+			.then(|| -> Result<_, String> {
+				Ok(EditorMeshPipelines {
+					ordinary: shadow(false, false)?,
+					skinned: shadow(true, false)?,
+					double_sided: Some((shadow(false, true)?, shadow(true, true)?)),
+				})
+			})
+			.transpose()?;
 		Ok(Self {
 			skinned_single,
 			skinned_double,
@@ -192,12 +273,98 @@ impl VulkanMaterialPipelines {
 			single_sided,
 			double_sided,
 			overlay,
+			overdraw: None,
 			wire_surface: None,
+			pbr: None,
 			wire_edges: None,
 			vertex_markers: None,
 			wet,
-			shadows: Some(shadows),
+			water,
+			particle_alpha: None,
+			shadows,
 		})
+	}
+
+	pub(crate) fn prepare_pbr(
+		&mut self,
+		device: &Device,
+		camera_layout: vk::DescriptorSetLayout,
+		texture_layout: vk::DescriptorSetLayout,
+		pbr_layout: vk::DescriptorSetLayout,
+	) -> Result<(), String> {
+		if self.pbr.is_some() {
+			return Ok(());
+		}
+		let create = |skinned, double_sided| {
+			VulkanGraphicsPipeline::new_kind_with_surface_layout(
+				device,
+				self.color_format,
+				self.depth_format,
+				camera_layout,
+				texture_layout,
+				pbr_layout,
+				PipelineOptions {
+					double_sided,
+					overlay: false,
+					skinned,
+					pass: MeshPass::PbrSurface,
+				},
+			)
+		};
+		self.pbr = Some(EditorMeshPipelines {
+			ordinary: create(false, false)?,
+			skinned: create(true, false)?,
+			double_sided: Some((create(false, true)?, create(true, true)?)),
+		});
+		Ok(())
+	}
+
+	pub(super) fn has_pbr(&self) -> bool {
+		self.pbr.is_some()
+	}
+
+	pub(crate) fn prepare_particle_alpha(&mut self, device: &Device, camera: vk::DescriptorSetLayout, texture: vk::DescriptorSetLayout) -> Result<(), String> {
+		if self.particle_alpha.is_none() {
+			self.particle_alpha = Some(VulkanGraphicsPipeline::new_kind(device, self.color_format, self.depth_format, camera, texture,
+				PipelineOptions { double_sided: true, overlay: false, skinned: false, pass: MeshPass::ParticleAlpha })?);
+		}
+		Ok(())
+	}
+
+	pub(super) fn has_particle_alpha(&self) -> bool {
+		self.particle_alpha.is_some()
+	}
+
+	pub(crate) fn prepare_overdraw(
+		&mut self,
+		device: &Device,
+		camera_layout: vk::DescriptorSetLayout,
+		texture_layout: vk::DescriptorSetLayout,
+	) -> Result<(), String> {
+		if self.overdraw.is_some() {
+			return Ok(());
+		}
+		let create = |skinned, double_sided| {
+			VulkanGraphicsPipeline::new_kind(
+				device,
+				self.color_format,
+				self.depth_format,
+				camera_layout,
+				texture_layout,
+				PipelineOptions {
+					double_sided,
+					overlay: false,
+					skinned,
+					pass: MeshPass::Overdraw,
+				},
+			)
+		};
+		self.overdraw = Some(EditorMeshPipelines {
+			ordinary: create(false, false)?,
+			skinned: create(true, false)?,
+			double_sided: Some((create(false, true)?, create(true, true)?)),
+		});
+		Ok(())
 	}
 
 	pub(crate) fn prepare_editor_geometry(
@@ -260,6 +427,18 @@ impl VulkanMaterialPipelines {
 		overlay: bool,
 	) -> &VulkanGraphicsPipeline {
 		match pass {
+			MeshPass::Water => &self.water,
+			MeshPass::ParticleAlpha => self.particle_alpha.as_ref().expect("prepared alpha particle pipeline"),
+			MeshPass::Overdraw => self
+				.overdraw
+				.as_ref()
+				.expect("prepared overdraw pipelines")
+				.select(skinned, double_sided),
+			MeshPass::PbrSurface => self
+				.pbr
+				.as_ref()
+				.expect("prepared PBR color pipelines")
+				.select(skinned, double_sided),
 			MeshPass::WetSurface => {
 				if skinned {
 					&self.wet.1
@@ -316,7 +495,7 @@ impl VulkanMaterialPipelines {
 	}
 	pub fn for_object(&self, double_sided: bool, overlay: bool) -> &VulkanGraphicsPipeline {
 		if overlay {
-			&self.overlay
+			self.overlay.as_ref().expect("display overlay pipeline")
 		} else {
 			self.for_material(double_sided)
 		}
@@ -367,6 +546,26 @@ impl VulkanGraphicsPipeline {
 		texture_layout: vk::DescriptorSetLayout,
 		options: PipelineOptions,
 	) -> Result<Self, String> {
+		Self::new_kind_with_surface_layout(
+			device,
+			color_format,
+			depth_format,
+			camera_layout,
+			texture_layout,
+			texture_layout,
+			options,
+		)
+	}
+
+	fn new_kind_with_surface_layout(
+		device: &Device,
+		color_format: vk::Format,
+		depth_format: vk::Format,
+		camera_layout: vk::DescriptorSetLayout,
+		texture_layout: vk::DescriptorSetLayout,
+		surface_layout: vk::DescriptorSetLayout,
+		options: PipelineOptions,
+	) -> Result<Self, String> {
 		let PipelineOptions {
 			double_sided,
 			overlay,
@@ -375,27 +574,29 @@ impl VulkanGraphicsPipeline {
 		} = options;
 		let marker = pass == MeshPass::VertexMarkers;
 		let shadow = pass == MeshPass::Shadow;
+		let water = pass == MeshPass::Water;
 		let palette_layout = super::skinning::PaletteLayout::new(device)
 			.map_err(|e| format!("Skin descriptor layout: {e:?}"))?;
 		let vertex_shader = create_shader_module(
 			device,
-			match (skinned, marker, shadow) {
-				(true, _, true) => {
+			match (pass, skinned) {
+				(MeshPass::Water, _) => include_bytes!(concat!(env!("OUT_DIR"), "/water.vert.spv")),
+				(MeshPass::Shadow, true) => {
 					include_bytes!(concat!(env!("OUT_DIR"), "/skinned-shadow.vert.spv"))
 				}
-				(false, _, true) => {
+				(MeshPass::Shadow, false) => {
 					include_bytes!(concat!(env!("OUT_DIR"), "/triangle-shadow.vert.spv"))
 				}
-				(true, true, false) => {
+				(MeshPass::VertexMarkers, true) => {
 					include_bytes!(concat!(env!("OUT_DIR"), "/skinned-markers.vert.spv"))
 				}
-				(false, true, false) => {
+				(MeshPass::VertexMarkers, false) => {
 					include_bytes!(concat!(env!("OUT_DIR"), "/triangle-markers.vert.spv"))
 				}
-				(true, false, false) => {
+				(_, true) => {
 					include_bytes!(concat!(env!("OUT_DIR"), "/skinned.vert.spv"))
 				}
-				(false, false, false) => {
+				(_, false) => {
 					include_bytes!(concat!(env!("OUT_DIR"), "/triangle.vert.spv"))
 				}
 			},
@@ -410,8 +611,12 @@ impl VulkanGraphicsPipeline {
 
 		let fragment_shader = match create_shader_module(
 			device,
-			if shadow {
+			if water {
+				include_bytes!(concat!(env!("OUT_DIR"), "/water.frag.spv"))
+			} else if shadow {
 				include_bytes!(concat!(env!("OUT_DIR"), "/shadow.frag.spv"))
+			} else if pass == MeshPass::PbrSurface {
+				include_bytes!(concat!(env!("OUT_DIR"), "/pbr.frag.spv"))
 			} else {
 				include_bytes!(concat!(env!("OUT_DIR"), "/triangle.frag.spv"))
 			},
@@ -443,7 +648,7 @@ impl VulkanGraphicsPipeline {
 			camera_layout,
 			texture_layout,
 			palette_layout.raw,
-			texture_layout,
+			surface_layout,
 		];
 
 		let layout_info = vk::PipelineLayoutCreateInfo::default()
@@ -492,7 +697,7 @@ impl VulkanGraphicsPipeline {
 					input_rate,
 				},
 			]
-		} else if marker {
+		} else if marker || water {
 			vec![mesh_binding]
 		} else {
 			vec![mesh_binding, InstanceData::binding_description()]
@@ -502,6 +707,9 @@ impl VulkanGraphicsPipeline {
 			vertex_attribute_descriptions.retain(|attribute| attribute.location == 0);
 		} else if shadow {
 			vertex_attribute_descriptions.retain(|attribute| attribute.location <= 1);
+		} else if water {
+			vertex_attribute_descriptions
+				.retain(|attribute| matches!(attribute.location, 0 | 1 | 2 | 9));
 		}
 		if skinned {
 			vertex_attribute_descriptions.extend([
@@ -518,7 +726,7 @@ impl VulkanGraphicsPipeline {
 					offset: 8,
 				},
 			]);
-		} else if !marker {
+		} else if !marker && !water {
 			vertex_attribute_descriptions.extend(InstanceData::attribute_descriptions());
 		}
 
@@ -557,20 +765,20 @@ impl VulkanGraphicsPipeline {
 			.rasterization_samples(vk::SampleCountFlags::TYPE_1);
 
 		let depth_stencil = vk::PipelineDepthStencilStateCreateInfo::default()
-			.depth_test_enable(!overlay)
+			.depth_test_enable(!overlay && pass != MeshPass::Overdraw)
 			.depth_write_enable(!overlay && !pass.depth_read_only())
-			.depth_compare_op(if pass.depth_read_only() {
-				vk::CompareOp::LESS_OR_EQUAL
-			} else {
-				vk::CompareOp::LESS
-			})
+			.depth_compare_op(pass.depth_compare())
 			.depth_bounds_test_enable(false)
 			.stencil_test_enable(false);
 
 		let color_blend_attachment = [vk::PipelineColorBlendAttachmentState::default()
-			.blend_enable(overlay || pass == MeshPass::WetSurface)
+			.blend_enable(overlay || pass.blends_color())
 			.src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
-			.dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+			.dst_color_blend_factor(if pass == MeshPass::Overdraw {
+				vk::BlendFactor::ONE
+			} else {
+				vk::BlendFactor::ONE_MINUS_SRC_ALPHA
+			})
 			.color_blend_op(vk::BlendOp::ADD)
 			.src_alpha_blend_factor(vk::BlendFactor::ONE)
 			.dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
@@ -622,8 +830,11 @@ impl VulkanGraphicsPipeline {
 		let pipelines = match result {
 			Ok(pipelines) => pipelines,
 
-			Err((_, error)) => {
+			Err((pipelines, error)) => {
 				unsafe {
+					for pipeline in pipelines {
+						device.destroy_pipeline(pipeline, None);
+					}
 					device.destroy_pipeline_layout(layout, None);
 				}
 
@@ -640,7 +851,7 @@ impl VulkanGraphicsPipeline {
 					"pipeline",
 					pipelines[0],
 					"Graphics pipeline",
-					&format!("double_sided={double_sided}, overlay={overlay}"),
+					&format!("pass={pass:?}, double_sided={double_sided}, overlay={overlay}"),
 				),
 				crate::metrics::object(
 					device,
@@ -684,4 +895,28 @@ fn create_shader_module(device: &Device, bytes: &[u8]) -> Result<vk::ShaderModul
 
 	unsafe { device.create_shader_module(&create_info, None) }
 		.map_err(|error| format!("failed to create Vulkan shader module: {error:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn overdraw_blends_without_writing_scene_depth() {
+		assert!(MeshPass::Overdraw.blends_color());
+		assert!(MeshPass::Overdraw.depth_read_only());
+	}
+
+	#[test]
+	fn water_blends_strictly_in_front_of_opaque_depth_and_preserves_it() {
+		assert!(MeshPass::Water.blends_color());
+		assert!(MeshPass::Water.depth_read_only());
+		assert_eq!(MeshPass::Water.depth_compare(), vk::CompareOp::LESS);
+		assert!(!MeshPass::Surface.blends_color());
+		assert!(!MeshPass::Surface.depth_read_only());
+		assert_eq!(
+			MeshPass::WetSurface.depth_compare(),
+			vk::CompareOp::LESS_OR_EQUAL
+		);
+	}
 }

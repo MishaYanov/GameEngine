@@ -1,6 +1,7 @@
 //! Scan glTF mesh metadata and resolve payload URIs.
 
 use engine_core::asset_catalog::CATALOG_FILE;
+use std::{borrow::Cow, collections::BTreeSet};
 
 use super::{Closure, MAX_URI_EDGES, Path, PathBuf};
 
@@ -47,8 +48,7 @@ impl Closure<'_> {
 			};
 		}
 		let bytes = self.file(&relative)?;
-		let model =
-			gltf::Gltf::from_slice(&bytes).map_err(|error| format!("Invalid glTF: {error}"))?;
+		let model = bridge::gltf_document::parse(&bytes).map_err(|error| format!("Invalid glTF: {error}"))?;
 		let count = model.meshes().count();
 		if count > 10_000 || model.buffers().count() > 10_000 || model.images().count() > 10_000 {
 			return Err("Model dependency metadata exceeds 10000 entries".into());
@@ -72,6 +72,74 @@ impl Closure<'_> {
 			self.capture_uri(&relative, uri)?;
 		}
 		Ok(())
+	}
+
+	pub(super) fn pbr_mesh(&mut self, relative: &Path, mesh_index: usize, weathering: bool) -> Result<(), String> {
+		use bridge::pbr_material::{inspect_primitive, validate_geometry_ranges, validate_uv_ranges};
+
+		let key = (self.key(relative)?, mesh_index, weathering);
+		if self.pbr_meshes.contains(&key) {
+			return Ok(());
+		}
+		let bytes = self.file(&key.0)?;
+		let model = bridge::gltf_document::parse(&bytes).map_err(|error| format!("Invalid PBR model: {error}"))?;
+		if model.skins().len() != 0 {
+			return Err("Physically based material overrides require a static model".into());
+		}
+		let mesh = model.meshes().nth(mesh_index).ok_or("Missing PBR mesh")?;
+		bridge::pbr_material::preflight_mesh(&mesh)?;
+		let mut buffer_budget = 256 * 1024 * 1024usize;
+		let buffers = model.buffers().map(|buffer| {
+			let source = match buffer.source() {
+				gltf::buffer::Source::Bin => Cow::Borrowed(model.blob.as_deref().ok_or("Missing GLB buffer")?),
+				gltf::buffer::Source::Uri(uri) => Cow::Owned(self.pbr_resource(&key.0, uri, buffer_budget)?),
+			};
+			buffer_budget = buffer_budget.checked_sub(source.len()).ok_or("PBR buffers exceed their 256 MiB budget")?;
+			if source.len() < buffer.length() {
+				return Err("PBR buffer is smaller than its declared length".into());
+			}
+			Ok::<_, String>(source)
+		}).collect::<Result<Vec<_>, _>>()?;
+		let buffer_at = |index| buffers.get(index).map(std::borrow::Cow::as_ref);
+		let mut required_images = BTreeSet::new();
+		for primitive in mesh.primitives() {
+			let source = inspect_primitive(&primitive, mesh_index, weathering)?;
+			validate_uv_ranges(&primitive, &source, buffer_at)?;
+			validate_geometry_ranges(&primitive, &source, buffer_at)?;
+			required_images.extend(source.image_indices());
+		}
+		for image in model.images().filter(|image| required_images.contains(&image.index())) {
+			let image_key = (key.0.clone(), image.index());
+			if self.pbr_images.contains(&image_key) {
+				continue;
+			}
+			let bytes = match image.source() {
+				gltf::image::Source::Uri { uri, .. } => Cow::Owned(self.pbr_resource(&key.0, uri, buffer_budget)?),
+				gltf::image::Source::View { view, .. } => {
+					let end = view.offset().checked_add(view.length()).ok_or("PBR image range overflow")?;
+					Cow::Borrowed(buffer_at(view.buffer().index())
+						.and_then(|buffer| buffer.get(view.offset()..end))
+						.ok_or("PBR image extends outside its declared model buffer")?)
+				}
+			};
+			let decoded = bridge::gltf_data::validate_image(&bytes, buffer_budget)?;
+			buffer_budget -= decoded;
+			self.pbr_images.insert(image_key);
+		}
+		self.pbr_meshes.insert(key);
+		Ok(())
+	}
+
+	fn pbr_resource(&mut self, model_path: &Path, uri: &str, budget: usize) -> Result<Vec<u8>, String> {
+		let Some(relative) = uri_path(model_path, uri)? else {
+			return bridge::gltf_data::decode(uri, budget);
+		};
+		let relative = self.key(&relative)?;
+		let recorded = self.files.get(&relative).ok_or("PBR resource was missing from export dependencies")?;
+		if recorded.bytes > budget as u64 {
+			return Err("PBR resources exceed their 256 MiB budget".into());
+		}
+		self.file(&relative)
 	}
 }
 

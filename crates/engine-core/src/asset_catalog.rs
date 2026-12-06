@@ -49,15 +49,20 @@ impl<'de> Deserialize<'de> for AssetId {
 pub enum AssetKind {
 	AnimatorGraph,
 	AudioClip,
+	BiomeRule,
 	ControlsGraph,
 	InputActions,
 	Model,
 	Prefab,
+	ProbeGrid,
 	RustScript,
 	Scene,
 	SkyPanorama,
+	TerrainDrainage,
+	TerrainTile,
 	Texture,
 	UiDocument,
+	WaterRecipe,
 	AnimationClip,
 }
 
@@ -84,6 +89,13 @@ pub struct PersistentAsset {
 impl PersistentAsset {
 	pub fn validate(&self) -> Result<(), String> {
 		validate_model_path(&self.path)?;
+		if self.kind == AssetKind::ProbeGrid
+			&& (!self.path.to_ascii_lowercase().ends_with(crate::probe_grid::PROBE_GRID_SUFFIX)
+				|| self.bytes > crate::probe_grid::MAX_PROBE_GRID_BYTES as u64
+				|| !self.dependencies.is_empty())
+		{
+			return Err("Probe grids require a bounded .probe-grid asset with no external dependencies".into());
+		}
 		if self.kind == AssetKind::RustScript
 			&& (!self.path.to_ascii_lowercase().ends_with(".rs")
 			|| self.bytes > crate::components::MAX_RUST_SCRIPT_BYTES as u64)
@@ -165,6 +177,58 @@ impl PersistentAsset {
 			return Err(
 				"Sky Panorama requires a bounded self-contained .png asset and .png aliases".into(),
 			);
+		}
+		if self.kind == AssetKind::TerrainTile
+			&& (!self.path.ends_with(crate::terrain::TERRAIN_TILE_SUFFIX)
+				|| !(crate::terrain::MIN_TERRAIN_TILE_BYTES as u64
+					..=crate::terrain::MAX_TERRAIN_TILE_BYTES as u64)
+					.contains(&self.bytes)
+				|| self.revision != 1
+				|| !self.aliases.is_empty()
+				|| self.source_path.is_some()
+				|| self.dependencies.len() > crate::terrain::MAX_TERRAIN_TILE_LAYERS
+				|| self
+					.dependencies
+					.iter()
+					.enumerate()
+					.any(|(index, layer)| self.dependencies[..index].contains(layer)))
+		{
+			return Err("Terrain tiles require an immutable bounded .terrain-tile record with at most four distinct layer dependencies".into());
+		}
+		if self.kind == AssetKind::WaterRecipe
+			&& (!self.path.ends_with(crate::water::WATER_RECIPE_SUFFIX)
+				|| self.bytes == 0
+				|| self.bytes > crate::water::MAX_WATER_RECIPE_BYTES as u64
+				|| self.revision != 1
+				|| !self.aliases.is_empty()
+				|| self.source_path.is_some()
+				|| self.dependencies.len() > 1)
+		{
+			return Err("Water recipes require an immutable bounded .water.json record with at most one pattern dependency".into());
+		}
+		if self.kind == AssetKind::TerrainDrainage
+			&& (!self.path.ends_with(crate::terrain::DRAINAGE_ASSET_SUFFIX)
+				|| self.bytes == 0
+				|| self.bytes > crate::terrain::MAX_DRAINAGE_ASSET_BYTES as u64
+				|| self.revision != 1
+				|| !self.aliases.is_empty()
+				|| self.source_path.is_some()
+				|| !(1..=crate::terrain::MAX_WATERSHED_TILES).contains(&self.dependencies.len())
+				|| self.dependencies.iter().collect::<HashSet<_>>().len() != self.dependencies.len())
+		{
+			return Err("Derived drainage requires an immutable bounded .terrain-drainage record with distinct tile dependencies".into());
+		}
+		if self.kind == AssetKind::BiomeRule
+			&& (!self.path.ends_with(crate::biome::BIOME_RULE_SUFFIX)
+				|| self.bytes == 0
+				|| self.bytes > crate::biome::MAX_BIOME_RULE_BYTES as u64
+				|| self.revision != 1
+				|| !self.aliases.is_empty()
+				|| self.source_path.is_some()
+				|| !(1..=crate::biome::MAX_BIOME_PALETTE_ITEMS).contains(&self.dependencies.len())
+				|| self.dependencies.windows(2).any(|pair| pair[0] >= pair[1]))
+		{
+			return Err("Biome rules require an immutable bounded .biome.json record with 1–8 unique sorted palette models".into());
 		}
 		if self.aliases.len() > 64
 			|| self.meshes.len() > 10_000
@@ -311,7 +375,7 @@ impl AssetCatalog {
 		if self.schema_version != 1 || self.assets.len() > MAX_CATALOG_ASSETS {
 			return Err("Asset catalog requires version 1 and at most 4096 records".into());
 		}
-		let mut identities = HashSet::new();
+		let mut identities = HashMap::new();
 		let mut paths = HashMap::new();
 		let mut source_bytes = 0u64;
 		for asset in &self.assets {
@@ -320,7 +384,7 @@ impl AssetCatalog {
 				.checked_add(asset.bytes)
 				.filter(|bytes| *bytes <= 512 * 1024 * 1024)
 				.ok_or("Asset catalog source budget exceeds 512 MiB")?;
-			if !identities.insert(&asset.id) {
+			if identities.insert(&asset.id, asset.kind).is_some() {
 				return Err("Duplicate persistent asset identity".into());
 			}
 			for path in std::iter::once(&asset.path).chain(&asset.aliases) {
@@ -330,12 +394,22 @@ impl AssetCatalog {
 			}
 		}
 		for asset in &self.assets {
-			if asset
-				.dependencies
-				.iter()
-				.any(|dependency| !identities.contains(dependency))
-			{
-				return Err("Asset dependency has an unresolved persistent identity".into());
+			for dependency in &asset.dependencies {
+				let kind = identities
+					.get(dependency)
+					.ok_or("Asset dependency has an unresolved persistent identity")?;
+				if asset.kind == AssetKind::TerrainTile && *kind != AssetKind::Texture {
+					return Err("Terrain tile layers require Texture assets".into());
+				}
+				if asset.kind == AssetKind::WaterRecipe && *kind != AssetKind::Texture {
+					return Err("Water surface patterns require Texture assets".into());
+				}
+				if asset.kind == AssetKind::TerrainDrainage && *kind != AssetKind::TerrainTile {
+					return Err("Derived drainage sources require Terrain Tile assets".into());
+				}
+				if asset.kind == AssetKind::BiomeRule && *kind != AssetKind::Model {
+					return Err("Biome palette dependencies require Model assets".into());
+				}
 			}
 		}
 		Ok(())
@@ -465,6 +539,26 @@ impl AssetCatalog {
 			.iter_mut()
 			.find(|asset| asset.id == record.id)
 		{
+			if (existing.kind == AssetKind::TerrainTile || record.kind == AssetKind::TerrainTile)
+				&& *existing != record
+			{
+				return Err("A terrain tile revision requires a new asset identity".into());
+			}
+			if (existing.kind == AssetKind::WaterRecipe || record.kind == AssetKind::WaterRecipe)
+				&& *existing != record
+			{
+				return Err("A water recipe revision requires a new asset identity".into());
+			}
+			if (existing.kind == AssetKind::TerrainDrainage || record.kind == AssetKind::TerrainDrainage)
+				&& *existing != record
+			{
+				return Err("A drainage revision requires a new asset identity".into());
+			}
+			if (existing.kind == AssetKind::BiomeRule || record.kind == AssetKind::BiomeRule)
+				&& *existing != record
+			{
+				return Err("A biome rule revision requires a new asset identity".into());
+			}
 			*existing = record;
 		} else {
 			candidate.assets.push(record);

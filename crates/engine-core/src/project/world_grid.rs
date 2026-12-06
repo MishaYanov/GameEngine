@@ -57,6 +57,7 @@ impl WorldGridCell {
 			default_game_camera: None,
 			lights: Vec::new(),
 			organization: Default::default(),
+			navigation: None,
 			environment: Default::default(),
 		})
 	}

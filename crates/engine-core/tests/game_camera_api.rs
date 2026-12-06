@@ -1,6 +1,6 @@
 mod support;
 use engine_core::{
-	EngineBuilder,
+	Camera, CameraProjection, CpuCameraRay, EngineBuilder,
 	command::{EditorCommandDto as Command, EditorCommandRequest},
 	game_camera::{FollowCameraSettings, GameCameraController},
 	project::{BehaviorSpec, ProjectData},
@@ -262,6 +262,97 @@ fn authored_follow_settings_roundtrip_and_reject_missing_or_degenerate_targets()
 		follow.smoothing_seconds = smoothing;
 		assert!(invalid.validate().is_err());
 	}
+}
+
+#[test]
+fn orthographic_projection_uses_constant_screen_size_and_parallel_picking_rays() {
+	use glam::Vec3;
+	let camera = Camera {
+		position: [0.0; 3],
+		projection: CameraProjection::Orthographic {
+			vertical_height: 10.0,
+		},
+		..Default::default()
+	};
+	for aspect in [0.5, 1.0, 2.0, 3.0] {
+		let matrix = camera.view_projection(aspect).unwrap();
+		engine_core::visibility::Frustum::from_view_projection(matrix).unwrap();
+		for depth in [-2.0, -20.0] {
+			let ndc = matrix.project_point3(Vec3::new(2.0, 1.0, depth));
+			close(ndc.x, 0.4 / aspect);
+			close(ndc.y, -0.2);
+		}
+		close(matrix.project_point3(Vec3::new(0.0, 0.0, -camera.near)).z, 0.0);
+		close(matrix.project_point3(Vec3::new(0.0, 0.0, -camera.far)).z, 1.0);
+	}
+	let left = CpuCameraRay::from_screen(&camera, [50.0, 50.0], [200, 100]).unwrap();
+	let right = CpuCameraRay::from_screen(&camera, [150.0, 50.0], [200, 100]).unwrap();
+	close(left.origin.x, -5.0);
+	close(right.origin.x, 5.0);
+	assert_eq!(left.direction, -Vec3::Z);
+	assert_eq!(right.direction, -Vec3::Z);
+}
+
+#[test]
+fn smallest_orthographic_span_keeps_a_finite_portrait_frustum() {
+	let camera = Camera {
+		projection: CameraProjection::Orthographic {
+			vertical_height: CameraProjection::MIN_ORTHOGRAPHIC_HEIGHT,
+		},
+		..Default::default()
+	};
+	let narrowest_aspect = 1.0 / i32::MAX as f32;
+	let view_projection = camera.view_projection(narrowest_aspect).unwrap();
+	engine_core::visibility::Frustum::from_view_projection(view_projection).unwrap();
+}
+
+#[test]
+fn orthographic_lens_roundtrips_and_survives_follow_easing() {
+	let mut authored = followed();
+	let legacy = authored.to_json().unwrap();
+	assert!(!legacy.contains("\"projection\""));
+	let reopened_legacy = engine_core::SceneData::from_json(&legacy).unwrap();
+	assert_eq!(reopened_legacy.camera.projection, CameraProjection::Perspective);
+	let projection = CameraProjection::Orthographic {
+		vertical_height: 12.0,
+	};
+	authored.camera.projection = projection;
+	let disk = authored.to_json().unwrap();
+	let reopened = engine_core::SceneData::from_json(&disk).unwrap();
+	assert_eq!(reopened, authored);
+	let mut world = RuntimeWorld::new(Arc::new(reopened)).unwrap();
+	let mut camera = GameCameraController::new(&world).unwrap();
+	world
+		.set_transform(
+			&key("parent"),
+			TransformData {
+				position: [12.0, 0.0, 0.0],
+				..Default::default()
+			},
+		)
+		.unwrap();
+	camera.update(&world, 0.1).unwrap();
+	assert!(camera.camera().position[0] > 3.0 && camera.camera().position[0] < 13.0);
+	assert_eq!(camera.camera().projection, projection);
+	camera.camera().view_projection(3.0).unwrap();
+}
+
+#[test]
+fn orthographic_lens_rejects_invalid_height_or_first_person_rig() {
+	use engine_core::game_camera::{CameraRig, CameraSettings};
+	let mut data = scene(vec![]);
+	for vertical_height in [0.0, -1.0, 2.0e-19, f32::NAN, f32::INFINITY, 8_000_000.0] {
+		data.camera.projection = CameraProjection::Orthographic { vertical_height };
+		assert!(data.camera.validate().is_err(), "accepted height {vertical_height}");
+	}
+	data.camera.projection = CameraProjection::Orthographic {
+		vertical_height: 10.0,
+	};
+	let mut settings = CameraSettings::from_legacy(&data.camera);
+	settings.rig = CameraRig::FirstPerson(
+		serde_json::from_value(serde_json::json!({"target": "actor"})).unwrap(),
+	);
+	assert!(settings.validate().unwrap_err().contains("Fixed or Follow"));
 }
 
 #[test]

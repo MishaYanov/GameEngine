@@ -41,6 +41,12 @@ pub(super) fn reparent_roots(
 	if changed.is_empty() {
 		return Ok(());
 	}
+	for &index in &changed {
+		super::require_manual_foliage(&data.entities[index])?;
+	}
+	if let Some(index) = parent_index {
+		super::require_manual_foliage(&data.entities[index])?;
+	}
 	let transforms = if keep_world {
 		let world = data.world_matrices()?;
 		let parent_inverse = parent_index

@@ -16,6 +16,7 @@ pub struct VulkanDepthBuffer {
 	view: vk::ImageView,
 
 	extent: vk::Extent2D,
+	allocation_bytes: u64,
 	format: vk::Format,
 }
 
@@ -71,6 +72,7 @@ impl VulkanDepthBuffer {
 				height: 1,
 			},
 			format: Self::FORMAT,
+			allocation_bytes: 0,
 		}
 	}
 	pub const FORMAT: vk::Format = vk::Format::D32_SFLOAT;
@@ -176,10 +178,10 @@ impl VulkanDepthBuffer {
 			u64::from(extent.width)
 				* u64::from(extent.height)
 				* if format == vk::Format::D16_UNORM {
-				2
-			} else {
-				4
-			},
+					2
+				} else {
+					4
+				},
 			requirements.size,
 			memory_type_index,
 			&format!("{}x{} {format:?}", extent.width, extent.height),
@@ -233,6 +235,7 @@ impl VulkanDepthBuffer {
 			view,
 
 			extent,
+			allocation_bytes: requirements.size,
 			format,
 		})
 	}
@@ -251,6 +254,10 @@ impl VulkanDepthBuffer {
 
 	pub fn extent(&self) -> vk::Extent2D {
 		self.extent
+	}
+
+	pub(crate) fn allocation_bytes(&self) -> u64 {
+		self.allocation_bytes
 	}
 }
 

@@ -1,6 +1,6 @@
 use std::sync::{Arc, Weak};
 
-use renderer::vulkan::{VulkanMesh, VulkanTexture};
+use renderer::vulkan::{VulkanMesh, VulkanPbrBinding, VulkanTexture};
 
 use super::AssetManagerError;
 
@@ -10,10 +10,13 @@ pub(super) struct GpuBudget {
 	bytes: usize,
 	byte_limit: usize,
 	resource_limit: usize,
+	streaming_limit: Option<usize>,
+	streaming_rejection: Option<crate::world_streaming::ResidencyBudget>,
 }
 
 impl GpuBudget {
-	pub(super) const MAX_BYTES: usize = 512 * 1024 * 1024;
+	pub(super) const MAX_BYTES: usize =
+		engine_core::project::WorldResidencyLimits::MAX_LIVE_GPU_BYTES;
 	pub(super) const MAX_RESOURCES: usize = 8192;
 
 	pub(super) fn set_limits(
@@ -39,6 +42,18 @@ impl GpuBudget {
 			.sum()
 	}
 
+	pub(super) fn begin_streaming_admission(&mut self, limit: Option<usize>) {
+		self.streaming_limit = Some(limit.unwrap_or(self.byte_limit).min(self.byte_limit));
+		self.streaming_rejection = None;
+	}
+
+	pub(super) fn finish_streaming_admission(
+		&mut self,
+	) -> Option<crate::world_streaming::ResidencyBudget> {
+		self.streaming_limit = None;
+		self.streaming_rejection.take()
+	}
+
 	pub(super) fn live_resources(&self) -> usize {
 		self.allocations
 			.iter()
@@ -52,6 +67,13 @@ impl GpuBudget {
 
 	pub(super) fn track_texture(&mut self, texture: &Arc<VulkanTexture>, bytes: usize) {
 		self.track(GpuReference::Texture(Arc::downgrade(texture)), bytes);
+	}
+
+	pub(super) fn track_pbr(&mut self, binding: &Arc<VulkanPbrBinding>) {
+		self.track(
+			GpuReference::Pbr(Arc::downgrade(binding)),
+			VulkanPbrBinding::UNIFORM_BYTES,
+		);
 	}
 
 	fn track(&mut self, resource: GpuReference, bytes: usize) {
@@ -69,6 +91,22 @@ impl GpuBudget {
 	}
 
 	pub(super) fn admit(&mut self, bytes: usize, entries: usize) -> Result<(), AssetManagerError> {
+		if let Some(limit) = self
+			.streaming_limit
+			.filter(|limit| self.bytes.saturating_add(bytes) > *limit)
+		{
+			self.sweep();
+			let required = self.bytes.saturating_add(bytes);
+			if required > limit {
+				let budget = crate::world_streaming::ResidencyBudget {
+					kind: crate::world_streaming::ResidencyBudgetKind::GpuBytes,
+					required,
+					limit,
+				};
+				self.streaming_rejection = Some(budget);
+				return Err(AssetManagerError::ResourceBudget(budget.to_string()));
+			}
+		}
 		// Cached totals are conservative when callers have dropped their last Arc.
 		// Most uploads fit without traversing every previously loaded resource.
 		if self.fits(bytes, entries) {
@@ -106,6 +144,8 @@ impl Default for GpuBudget {
 			bytes: 0,
 			byte_limit: Self::MAX_BYTES,
 			resource_limit: Self::MAX_RESOURCES,
+			streaming_limit: None,
+			streaming_rejection: None,
 		}
 	}
 }
@@ -113,6 +153,7 @@ impl Default for GpuBudget {
 enum GpuReference {
 	Mesh(Weak<VulkanMesh>),
 	Texture(Weak<VulkanTexture>),
+	Pbr(Weak<VulkanPbrBinding>),
 }
 struct GpuAllocation {
 	resource: GpuReference,
@@ -123,6 +164,7 @@ impl GpuAllocation {
 		match &self.resource {
 			GpuReference::Mesh(resource) => resource.strong_count() > 0,
 			GpuReference::Texture(resource) => resource.strong_count() > 0,
+			GpuReference::Pbr(resource) => resource.strong_count() > 0,
 		}
 	}
 }

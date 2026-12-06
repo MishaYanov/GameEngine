@@ -5,6 +5,10 @@ use std::{
 	ptr,
 };
 
+#[path = "winmm_mixer.rs"]
+mod mixer_output;
+pub(crate) use mixer_output::MixerOutput;
+
 use windows_sys_audio::Win32::{
 	Foundation::WAIT_OBJECT_0,
 	Media::{

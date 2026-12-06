@@ -9,14 +9,7 @@ impl EditorSession {
 	) -> Result<(), String> {
 		self.require_edit()?;
 		let data = self.data.as_ref();
-		let camera = crate::Camera {
-			position: data.camera.position,
-			yaw: data.camera.yaw,
-			pitch: data.camera.pitch,
-			vertical_fov: data.camera.vertical_fov,
-			near: data.camera.near_plane,
-			far: data.camera.far_plane,
-		};
+		let camera = data.camera.to_camera();
 		let ray = crate::picking::CameraRay::from_screen(&camera, pixel, extent)?;
 		let world = data.world_matrices()?;
 		let mut nearest = ray.max_distance;

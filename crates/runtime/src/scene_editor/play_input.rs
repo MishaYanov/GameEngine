@@ -58,11 +58,11 @@ impl SceneEditor {
 		let profile = self.play_input_profile().cloned().unwrap_or_default();
 		let controls = profile.resolve_controls(input, gamepad);
 		let session = self.session.as_mut().expect("playing session");
-		if session.sample_action_keys(input, physical)? {
-			Ok(())
-		} else {
-			session.set_game_keyboard_input(&self.play_input_target, controls)
+		if !session.sample_action_keys(input, physical)? {
+			session.set_game_keyboard_input(&self.play_input_target, controls)?;
 		}
+		session.record_accepted_playtest_input(input, physical, gamepad);
+		Ok(())
 	}
 	pub fn play_first_person_active(&self) -> bool {
 		self.session

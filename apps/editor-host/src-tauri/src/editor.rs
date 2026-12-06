@@ -25,6 +25,20 @@ pub(crate) mod recovery;
 pub(crate) mod scene_verification;
 #[path = "editor/scene_warming.rs"]
 pub(crate) mod scene_warming;
+#[path = "editor/biome.rs"]
+pub(crate) mod biome;
+#[path = "editor/environment_preview.rs"]
+pub(crate) mod environment_preview;
+#[path = "editor/probe_bake.rs"]
+pub(crate) mod probe_bake;
+#[path = "editor/playtest.rs"]
+pub(crate) mod playtest;
+#[path = "editor/terrain.rs"]
+pub(crate) mod terrain;
+#[path = "editor/water.rs"]
+pub(crate) mod water;
+#[path = "editor/watershed.rs"]
+pub(crate) mod watershed;
 #[path = "editor/world_canopy.rs"]
 pub(crate) mod world_canopy;
 #[path = "editor/world_edit.rs"]
@@ -82,6 +96,8 @@ static NEXT_WORKSPACE: AtomicU64 = AtomicU64::new(1);
 pub struct EditorWorkspace {
 	// A pause and resume may both finish before the native worker next wakes.
 	pub(crate) camera_capture_epoch: u64,
+	pub(crate) diagnostic_geometry:
+		Option<(u64, std::sync::Weak<[crate::viewport_tools::PickTarget]>)>,
 	agent_proposals: agent_proposals::AgentProposals,
 	project_object_index: Arc<std::sync::Mutex<project_object_index::ProjectObjectIndex>>,
 	pub(crate) animation_preview: Option<crate::animation_preview::AnimationPreview>,
@@ -98,6 +114,13 @@ pub struct EditorWorkspace {
 	pub(crate) asset_sources: asset_sources::AssetSources,
 	scene_verification_gate: Arc<std::sync::Mutex<()>>,
 	pub(crate) scene_warming: scene_warming::SceneWarming,
+	pub(crate) terrain_brush: Option<terrain::TerrainBrushDraft>,
+	pub(crate) water_preview: Option<water::WaterPreview>,
+	pub(crate) biome_preview: Option<biome::BiomeJob>,
+	probe_bake: Option<probe_bake::ProbeBakeJob>,
+	environment_preview: Option<environment_preview::EnvironmentPreview>,
+	playtest: playtest::EditorPlaytest,
+	watershed: Option<watershed::WatershedJob>,
 	pub(crate) scene_switch: Option<(u64, std::time::Instant, std::time::Instant)>,
 	pub backend: runtime::Engine,
 	pub asset_root: PathBuf,
@@ -179,6 +202,9 @@ impl EditorWorkspace {
 				ScriptSource::Rust,
 			))
 			.animation_resolver(animation_resolver(&asset_root))
+			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(
+				asset_root.clone(),
+			))
 			.input_actions_resolver(input_actions_resolver(&asset_root))
 			.control_graph_resolver(control_graph_resolver(&asset_root))
 			.animator_resolver(animator_resolver(&asset_root))
@@ -230,6 +256,9 @@ impl EditorWorkspace {
 				ScriptSource::Rust,
 			))
 			.animation_resolver(animation_resolver(&asset_root))
+			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(
+				asset_root.clone(),
+			))
 			.input_actions_resolver(input_actions_resolver(&asset_root))
 			.control_graph_resolver(control_graph_resolver(&asset_root))
 			.animator_resolver(animator_resolver(&asset_root))
@@ -277,6 +306,7 @@ impl EditorWorkspace {
 		// are not represented by its key lists, so explicitly resync those cases.
 		let requires_snapshot = receipt.changes.full_resync
 			|| receipt.changes.topology_changed
+			|| receipt.changes.navigation_changed
 			|| receipt.project_changed
 			|| (document_changed
 				&& (before.bindings != after.bindings
@@ -337,6 +367,11 @@ impl EditorWorkspace {
 		let prop_closed = self.discard_stale_prop_preview();
 		let animation_closed = self.discard_stale_animation_preview();
 		let clip_closed = self.discard_stale_authored_clip_preview();
+		let water_closed = self.discard_stale_water_preview();
+		let watershed_closed = self.discard_stale_watershed();
+		let biome_closed = self.discard_stale_biome_preview();
+		self.discard_stale_probe_bake();
+		let environment_closed = self.discard_stale_environment_preview();
 		self.discard_stale_audio_audition();
 		let current = self.backend.session();
 		if current.active_scene_id() != &scene {
@@ -344,7 +379,8 @@ impl EditorWorkspace {
 		}
 		(
 			result,
-			camera_closed || prop_closed || animation_closed || clip_closed,
+			camera_closed || prop_closed || animation_closed || clip_closed || water_closed
+				|| watershed_closed || biome_closed || environment_closed,
 		)
 	}
 
@@ -359,6 +395,23 @@ impl EditorWorkspace {
 				message,
 				current_revision: Some(self.backend.session().revision()),
 			})?;
+		if self.playtest_replaying() && !matches!(&request.command, Command::StopPlay) {
+			return Err(runtime::BackendError {
+				code: runtime::BackendErrorCode::CommandRejected,
+				message: "The playtest replay owns the game controls. Stop Play to cancel it.".into(),
+				current_revision: Some(self.backend.session().revision()),
+			});
+		}
+		if self.uses_portable_playtest_input() && matches!(&request.command,
+			Command::SetPlayInput { .. } | Command::SetCharacterInput { .. } | Command::SetEntityInput { .. }
+			| Command::RequestSceneRoute { .. } | Command::RetrySceneRoute { .. })
+		{
+			return Err(runtime::BackendError {
+				code: runtime::BackendErrorCode::CommandRejected,
+				message: "Use gameplay controls and authored scene transitions for a portable playtest.".into(),
+				current_revision: Some(self.backend.session().revision()),
+			});
+		}
 		if matches!(
 			&request.command,
 			Command::AddScene { .. } | Command::ChangeScenePath { .. }
@@ -374,8 +427,38 @@ impl EditorWorkspace {
 		// Prepare filesystem-dependent intent before the coordinator mutates.
 		let preflight: Result<(), String> = (|| {
 			match &request.command {
+				Command::StartPlay => self.verify_armed_playtest_sources()?,
+				Command::SetProject { project } => {
+					let session = self.backend.session();
+					let prior = &session.project().visibility;
+					let incoming = &project.visibility;
+					// Removing stale settings must still work when their assets are gone.
+					if !session.is_playing() && incoming != prior {
+						incoming.validate()?;
+						let new_chain = incoming
+							.mesh_lods
+							.iter()
+							.any(|chain| !prior.mesh_lods.contains(chain));
+						let new_occluder = incoming
+							.occluders
+							.iter()
+							.any(|mesh| !prior.occluders.contains(mesh));
+						if new_chain || new_occluder {
+							compiler::validate_mesh_visibility(&self.asset_root, project)?;
+						}
+					}
+				}
 				Command::AddComponent { component, .. }
 				| Command::ReplaceComponent { component, .. } => {
+					if let runtime::components::ComponentData::MeshRenderer {
+						model_path, asset_id, mesh_index, mesh_id, material,
+					} = &component.data {
+						if let Some(pbr) = material.as_ref().and_then(|material| material.pbr.as_ref()) {
+							let reference = AssetRef::new(model_path, *mesh_index)?
+								.with_asset_id(asset_id.clone()).with_mesh_id(mesh_id.clone());
+							runtime::assets::validate_pbr_asset(&self.asset_root, &reference, pbr)?;
+						}
+					}
 					if let runtime::components::ComponentData::Sky { settings } = &component.data {
 						if let Some(id) = settings.background.image() {
 							let catalog =
@@ -396,6 +479,19 @@ impl EditorWorkspace {
 							runtime::assets::project_assets::load_catalog(&self.asset_root)?
 								.audio_clip(&clip.asset)?;
 						}
+					}
+				}
+				Command::SetMaterial { key, material } => {
+					if let Some(pbr) = material.as_ref().and_then(|material| material.pbr.as_ref()) {
+						let document = self.backend.session().authored_document();
+						let entity = document.entities.iter().find(|entity| entity.key.as_str() == key)
+							.ok_or("PBR material requires an existing object")?;
+						runtime::assets::validate_pbr_asset(&self.asset_root, &entity.model_reference()?, pbr)?;
+					}
+				}
+				Command::SetSceneLighting { lighting } => {
+					if let Some(id) = lighting.as_ref().and_then(|lighting| lighting.probe_grid.as_ref()) {
+						runtime::assets::read_scene_probe_grid(&self.asset_root, id)?;
 					}
 				}
 				Command::SetPlayCameraInput {
@@ -447,7 +543,10 @@ impl EditorWorkspace {
 			current_revision: Some(self.backend.session().revision()),
 		})?;
 		let pauses = matches!(&request.command, Command::SetPaused { paused: true });
+		let stopping_replay = self.playtest_replaying() && matches!(&request.command, Command::StopPlay);
 		let receipt = self.backend.execute(request)?;
+		self.clear_playtest_receipts_if_started();
+		let receipt = if stopping_replay { self.finish_external_replay_stop(receipt)? } else { receipt };
 		self.discard_stale_camera_preview();
 		self.discard_stale_prop_preview();
 		self.discard_stale_audio_audition();
@@ -527,8 +626,16 @@ impl EditorWorkspace {
 			generation: NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed),
 			scene_verification_gate: Default::default(),
 			camera_capture_epoch: 0,
+			diagnostic_geometry: None,
 			scene_switch: None,
 			scene_warming: scene_warming::SceneWarming::default(),
+			terrain_brush: None,
+			water_preview: None,
+			biome_preview: None,
+			probe_bake: None,
+			environment_preview: None,
+		playtest: Default::default(),
+			watershed: None,
 			backend,
 			asset_root,
 			scene_path,

@@ -1,8 +1,8 @@
 pub mod assets;
 pub use engine_core::{
-	animation, asset_catalog, asset_jobs, asset_registry, audio_clip, camera_input,
-	character_controller, events, game_camera, game_progress, game_session, material_graph,
-	project, scene_catalog, sequence, simulation_session, world,
+	animation, asset_catalog, asset_jobs, asset_registry, audio_clip, biome, camera_input,
+	character_controller, environment_profile, events, game_camera, game_progress, game_session, material, material_graph,
+	npc_navigation, probe_grid, project, scene_catalog, sequence, simulation_session, terrain, water, world,
 };
 pub mod bounds;
 pub mod camera;
@@ -18,6 +18,7 @@ pub mod gizmo;
 pub mod input;
 pub mod model_instance;
 pub mod particle_draw;
+pub mod playtest;
 pub mod picking;
 pub mod scene;
 pub mod scene_audio;
@@ -34,7 +35,7 @@ pub mod visibility;
 pub mod world_streaming;
 
 pub use bounds::Bounds3;
-pub use camera::Camera;
+pub use camera::{Camera, CameraProjection};
 pub use camera_controller::CameraController;
 pub use engine::{GraphicsProbe, GraphicsProbeError};
 pub use engine_core::PrimitiveKind;
@@ -44,6 +45,7 @@ pub use engine_core::components;
 pub use engine_core::game_camera::{GameCameraController, required_probe_radius};
 pub use engine_core::linked_prefab;
 pub use engine_core::play_route_replay;
+pub use engine_core::playtest_trace;
 pub use engine_core::state_machine;
 pub use engine_core::{BackendError, BackendErrorCode, CommandReceipt, Engine, EngineBuilder};
 pub use entity_key::EntityKey;

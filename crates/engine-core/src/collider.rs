@@ -1,8 +1,14 @@
 //! Authored collider geometry and interaction settings shared by all collision paths.
+mod compound;
+pub use compound::{ColliderPart, CompoundData, MAX_COMPOUND_PARTS};
 mod heightfield;
 pub use heightfield::HeightfieldData;
+pub(crate) use heightfield::grid_cell_triangles;
 mod particle_surface;
 pub use particle_surface::ParticleSurfaceData;
+mod solid_mesh;
+pub use solid_mesh::{ConvexHullData, StaticTriMeshData};
+pub(crate) use solid_mesh::nondegenerate_triangle;
 use serde::{
 	Deserialize, Deserializer, Serialize,
 	de::{MapAccess, Visitor, value::MapAccessDeserializer},
@@ -80,9 +86,19 @@ impl ColliderInteraction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ColliderData {
+	Compound(Box<CompoundData>),
+	ConvexHull(Box<ConvexHullData>),
+	StaticTriMesh(Box<StaticTriMeshData>),
 	ParticleSurface(Box<ParticleSurfaceData>),
 	Heightfield(Box<HeightfieldData>),
 	Box {
+		half_extents: [f32; 3],
+		offset: [f32; 3],
+		#[serde(default, skip_serializing_if = "ColliderInteraction::is_default")]
+		interaction: ColliderInteraction,
+	},
+	/// Follows the entity's world axes. The world transform must preserve orthogonal axes.
+	OrientedBox {
 		half_extents: [f32; 3],
 		offset: [f32; 3],
 		#[serde(default, skip_serializing_if = "ColliderInteraction::is_default")]
@@ -99,17 +115,30 @@ pub enum ColliderData {
 impl ColliderData {
 	pub fn interaction(&self) -> ColliderInteraction {
 		match self {
+			Self::Compound(compound) => compound.interaction,
+			Self::ConvexHull(hull) => hull.interaction,
+			Self::StaticTriMesh(mesh) => mesh.interaction,
 			Self::ParticleSurface(surface) => surface.interaction,
 			Self::Heightfield(field) => field.interaction,
-			Self::Box { interaction, .. } | Self::Sphere { interaction, .. } => *interaction,
+			Self::Box { interaction, .. }
+			| Self::OrientedBox { interaction, .. }
+			| Self::Sphere { interaction, .. } => *interaction,
 		}
 	}
 
 	pub fn validate(&self) -> Result<(), String> {
 		let (offset, valid_size) = match self {
+			Self::Compound(compound) => return compound.validate(),
+			Self::ConvexHull(hull) => return hull.validate(),
+			Self::StaticTriMesh(mesh) => return mesh.validate(),
 			Self::ParticleSurface(surface) => return surface.validate(),
 			Self::Heightfield(field) => return field.validate(),
 			Self::Box {
+				half_extents,
+				offset,
+				..
+			}
+			| Self::OrientedBox {
 				half_extents,
 				offset,
 				..

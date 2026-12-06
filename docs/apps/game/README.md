@@ -64,9 +64,11 @@ and the required GPU wait succeed. It then prunes unused assets and switches the
 and audio mix. A failed preparation leaves the source installed. A successful switch starts the destination
 world with the existing game-owned run progress.
 
-Additive regions use a different lifecycle. Nearby region scenes attach static props and colliders to a persistent
-world. Distant regions can unload when the runtime no longer needs them. The world keeps its simulation, camera
-and run state as the player moves across those boundaries.
+Additive regions use a different lifecycle. Nearby region scenes attach static props, colliders and enabled
+single-clip looping animations to a persistent world. Distant regions can unload when the runtime no longer needs
+them. The world keeps its simulation, camera and run state across those boundaries. Region-owned animation pauses
+while unloaded. A returning clip resumes from its recorded fixed-tick phase when the source, index and rate match.
+Configured residency budgets keep the current world playable if an incoming cell cannot be admitted.
 
 ## Play and restart Cinder Oath
 
@@ -77,6 +79,19 @@ Use **Stop** to return to authoring.
 
 The shared GameSession retains game-owned progress during a scene transition.
 [Typed progress](../../crates/runtime/README.md#game-progress) · [Windows quickstart](../../windows-editor-quickstart.md).
+
+## Record and replay a playtest
+
+Start the exported Player with its authored controls. Give recording a new absolute file path and replay an existing
+trace from the matching saved project. Finish the recording by exiting the Player normally.
+
+```powershell
+.\game.exe --record-playtest 'D:\Playtests\arena-attempt.json'
+.\game.exe --replay-playtest 'D:\Playtests\arena-attempt.json'
+```
+
+Use a separate process per run. Portable playtests use the saved project and its playable dependencies and require
+an ordinary Player session with the authored input settings. [Record and replay in the Editor](../../editor-workspace.md#record-and-replay-a-playtest)
 
 ## Movement input profiles
 

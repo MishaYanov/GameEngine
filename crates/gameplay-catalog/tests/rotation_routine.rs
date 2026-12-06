@@ -36,6 +36,7 @@ fn scene_with_routine(source: &str, version: u32) -> Arc<SceneData> {
 		bindings: Default::default(),
 		lights: Vec::new(),
 		organization: Default::default(),
+		navigation: None,
 		camera: Default::default(),
 		default_game_camera: None,
 		environment: Default::default(),

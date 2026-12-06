@@ -10,3 +10,4 @@ serde_json = "1"
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 glam = "0.33.6"
+rapier3d = { version = "0.36.1", features = ["enhanced-determinism"] }

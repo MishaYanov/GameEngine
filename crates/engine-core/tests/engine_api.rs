@@ -237,6 +237,45 @@ fn project_and_scene_boundaries_preserve_independent_dirty_baselines_and_event_m
 }
 
 #[test]
+fn idle_play_advances_presentation_on_fixed_steps_and_preserves_pause() {
+	let document = scene(vec![]);
+	let project = ProjectData::for_scene("Static world", "scenes/main.json", &document).unwrap();
+	let mut engine = Engine::new(document, project).unwrap();
+	engine.require_presentation_clock(true);
+	assert!(!engine.session().needs_tick());
+	run(&mut engine, Command::StartPlay);
+	assert!(!engine.session().needs_tick());
+
+	let revision = engine.session().revision();
+	let scene_revision = engine.session().scene_revision();
+	engine.require_presentation_clock(true);
+	assert!(engine.session().needs_tick());
+	let step = 1.0 / f64::from(engine.session().project().fixed_hz);
+	assert_eq!(engine.tick(step * 0.5).unwrap().steps, 0);
+	assert_eq!(engine.tick(step * 0.5).unwrap().steps, 1);
+	assert_eq!(engine.session().surface_weather().elapsed_seconds, step);
+	assert_eq!(engine.session().revision(), revision);
+	assert_eq!(engine.session().scene_revision(), scene_revision);
+
+	run(&mut engine, Command::SetPaused { paused: true });
+	assert!(!engine.session().needs_tick());
+	assert_eq!(engine.tick(1.0).unwrap().steps, 0);
+	assert_eq!(engine.session().surface_weather().elapsed_seconds, step);
+	run(&mut engine, Command::SetPaused { paused: false });
+	assert!(engine.session().needs_tick());
+	assert_eq!(engine.tick(step).unwrap().steps, 1);
+	assert_eq!(engine.session().surface_weather().elapsed_seconds, 2.0 * step);
+
+	engine.require_presentation_clock(false);
+	assert!(!engine.session().needs_tick());
+	engine.require_presentation_clock(true);
+	run(&mut engine, Command::StopPlay);
+	run(&mut engine, Command::StartPlay);
+	assert!(!engine.session().needs_tick());
+	assert_eq!(engine.session().surface_weather().elapsed_seconds, 0.0);
+}
+
+#[test]
 fn coordinator_journal_is_bounded_and_slow_consumers_receive_resync_marker() {
 	let mut engine = fixture();
 	for n in 0..260 {

@@ -1,0 +1,30 @@
+<fieldset [disabled]="!editable() || invalidSelection()">
+    <legend>Mesh Setup</legend>
+    @if (invalidSelection()) {
+        <p>Select 2 to 64 objects with enabled Mesh Renderers. Edit terrain, water, and generated foliage with their own tools.</p>
+    } @else {
+        <label>
+            <input #commonColor type="checkbox" [checked]="updateColor()" [disabled]="graphColor()"
+                   (change)="changeColor.set(commonColor.checked)">
+            Set a common base color
+        </label>
+        @if (graphColor()) {
+            <p>A selected mesh gets its color from a Material Graph.</p>
+        }
+        @if (updateColor()) {
+            <label>
+                <input #materialColor type="color" [value]="color()" (input)="color.set(materialColor.value)">
+                Base color
+            </label>
+        }
+        <label>
+            <input #fit type="checkbox" [checked]="updateColliders()" [disabled]="!eligibleColliders() || animatedTarget()"
+                   (change)="addColliders.set(fit.checked)">
+            Fit missing box colliders ({{ eligibleColliders() }})
+        </label>
+        @if (animatedTarget()) {
+            <p>Add collision to animated objects in their own Inspectors.</p>
+        }
+        <button type="button" [disabled]="!(updateColor() || updateColliders())" (click)="apply()">Apply Mesh Setup</button>
+    }
+</fieldset>

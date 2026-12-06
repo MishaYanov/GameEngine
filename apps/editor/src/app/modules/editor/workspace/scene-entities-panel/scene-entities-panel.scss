@@ -73,6 +73,8 @@
   gap: var(--space-1);
   width: 100%;
   height: var(--row-height);
+  // A virtual row follows its fixed stride even when the button default is taller.
+  min-height: 0;
   min-width: 0;
   padding-block: 0;
   padding-inline-end: var(--space-2);

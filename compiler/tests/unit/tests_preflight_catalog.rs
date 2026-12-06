@@ -29,6 +29,7 @@ impl Fixture {
 			environment: Default::default(),
 			lights: Vec::new(),
 			organization: Default::default(),
+			navigation: None,
 		};
 		fs::write(root.join("scene.json"), scene.to_json().unwrap()).unwrap();
 		fs::write(

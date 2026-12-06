@@ -16,11 +16,20 @@ export const folderColors = {
 type FolderColor = keyof typeof folderColors;
 interface Tint {scene: string; folder: string; color: FolderColor}
 export interface HierarchyFilter {name: string; query: string; type: string}
-interface Preferences {filters: HierarchyFilter[]; colors: Tint[]}
+interface SelectionGroup {scene: string; name: string; keys: string[]}
+interface Preferences {filters: HierarchyFilter[]; colors: Tint[]; groups: SelectionGroup[]}
 
 function decode(value: unknown): Preferences {
-    const result: Preferences = {filters: [], colors: []};
+    const result: Preferences = {filters: [], colors: [], groups: []};
     if (!isConfigObject(value)) return result;
+    for (const item of Array.isArray(value['groups']) ? value['groups'] : []) {
+        if (!isConfigObject(item)) continue;
+        const {scene, name, keys} = item;
+        if (typeof scene !== 'string' || typeof name !== 'string' || !name.trim() || !Array.isArray(keys) ||
+            result.groups.some(group => group.scene === scene && group.name === name)) continue;
+        const valid = keys.filter((key): key is string => typeof key === 'string' && !!key);
+        if (valid.length) result.groups.push({scene, name, keys: [...new Set(valid)]});
+    }
     for (const item of Array.isArray(value['colors']) ? value['colors'] : []) {
         if (!isConfigObject(item)) continue;
         const {scene, folder, color} = item;
@@ -47,14 +56,36 @@ export class HierarchyPreferences {
     private readonly editor = inject(EditorService, {optional: true});
     private readonly scene = computed(() => this.editor?.snapshot()?.active_scene_id ?? '');
     private readonly config = signal<Partial<Preferences>>({});
+    readonly groups = computed(() => (this.config().groups ?? []).filter(group => group.scene === this.scene()));
+    readonly selectionLimit = computed(() => this.editor?.capabilities?.()?.max_selection ?? 4096);
     readonly filters = computed(() => this.config().filters ?? []);
     readonly colors = computed(() => new Map((this.config().colors ?? [])
         .filter(entry => entry.scene === this.scene()).map(entry => [entry.folder, entry.color])));
 
     constructor() {
         inject(EditorComponentService).connectConfig<Preferences>(
-            () => 'editor.hierarchy-tools', this.config, {filters: [], colors: []}, decode,
+            () => 'editor.hierarchy-tools', this.config, {filters: [], colors: [], groups: []}, decode,
         );
+    }
+
+    saveGroup(label: string, selection: readonly string[]): void {
+        const name = label.trim();
+        if (!name || !selection.length || selection.length > this.selectionLimit()) return;
+        const scene = this.scene();
+        this.config.update(config => ({
+            ...config,
+            groups: [
+                ...(config.groups ?? []).filter(group => group.scene !== scene || group.name !== name),
+                {scene, name, keys: [...new Set(selection)]},
+            ],
+        }));
+    }
+
+    removeGroup(name: string): void {
+        this.config.update(config => ({
+            ...config,
+            groups: (config.groups ?? []).filter(group => group.scene !== this.scene() || group.name !== name),
+        }));
     }
 
     setColor(folder: string, color: FolderColor): void {

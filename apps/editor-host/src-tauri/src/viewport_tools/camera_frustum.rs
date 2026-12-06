@@ -1,5 +1,5 @@
 use super::*;
-use runtime::scene_data::CameraData;
+use runtime::{CameraProjection, scene_data::CameraData};
 
 const EDGES: [(usize, usize); 12] = [
 	(0, 1),
@@ -25,15 +25,20 @@ pub fn camera_frustum(camera: &CameraData, aspect: f32) -> Option<[(Vec3, Vec3);
 	let forward = Vec3::from_array(native.forward());
 	let right = Vec3::from_array(native.right());
 	let up = right.cross(forward);
-	let tangent = (camera.vertical_fov as f64 * 0.5).tan();
+	let [near_height, far_height] = match camera.projection {
+		CameraProjection::Perspective => {
+			let tangent = (f64::from(camera.vertical_fov) * 0.5).tan();
+			[camera.near_plane, camera.far_plane].map(|depth| f64::from(depth) * tangent)
+		}
+		CameraProjection::Orthographic { vertical_height } => [f64::from(vertical_height) * 0.5; 2],
+	};
 	let screen_corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
 	let corners: [Vec3; 8] = std::array::from_fn(|index| {
-		let depth = if index < 4 {
-			camera.near_plane
+		let (depth, height) = if index < 4 {
+			(camera.near_plane, near_height)
 		} else {
-			camera.far_plane
+			(camera.far_plane, far_height)
 		};
-		let height = f64::from(depth) * tangent;
 		let (x, y) = screen_corners[index % 4];
 		let half_width = height * f64::from(aspect);
 		(origin.as_dvec3()

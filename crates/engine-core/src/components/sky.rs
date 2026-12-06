@@ -88,6 +88,12 @@ pub struct SceneEnvironment {
 	pub sky_exposure_ev: f32,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub fog: Option<SceneFog>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub lighting: Option<super::SceneLighting>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub volumetric_fog: Option<super::VolumetricFog>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub acoustics: Option<super::SceneAcoustics>,
 }
 
 pub const DEFAULT_AMBIENT_LINEAR: [f32; 3] = [0.25; 3];
@@ -110,6 +116,9 @@ impl Default for SceneEnvironment {
 			ambient_linear: DEFAULT_AMBIENT_LINEAR,
 			sky_exposure_ev: 0.0,
 			fog: None,
+			lighting: None,
+			volumetric_fog: None,
+			acoustics: None,
 		}
 	}
 }
@@ -131,6 +140,11 @@ impl SceneEnvironment {
 
 	pub(crate) fn retained_bytes(&self) -> usize {
 		self.active_sky.as_ref().map_or(0, |key| key.as_str().len())
+			+ self.lighting.as_ref().and_then(|lighting| lighting.local_shadow_light.as_ref()).map_or(0, |key| key.as_str().len())
+			+ self.acoustics.as_ref().map_or(0, |acoustics| {
+				acoustics.zones.capacity() * std::mem::size_of::<super::AcousticZone>()
+					+ acoustics.zones.iter().map(|zone| zone.id.as_str().len()).sum::<usize>()
+			})
 	}
 }
 
@@ -161,10 +175,16 @@ impl SceneData {
 		if let Some(fog) = &self.environment.fog {
 			fog.validate()?;
 		}
+		if let Some(fog) = self.environment.volumetric_fog {
+			fog.validate()?;
+		}
+		if let Some(acoustics) = &self.environment.acoustics {
+			acoustics.validate()?;
+		}
 		if self.environment.active_sky.is_some() && self.active_sky().is_none() {
 			return Err("Scene Sky requires an enabled Sky on a scene-root object".into());
 		}
-		Ok(())
+		self.validate_scene_lighting()
 	}
 
 	pub(crate) fn set_active_sky(&mut self, key: Option<EntityKey>) -> Result<(), String> {

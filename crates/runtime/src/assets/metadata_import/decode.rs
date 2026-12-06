@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use bridge::gltf_document::{self, GltfDocumentError};
 use engine_core::{Bounds3, asset_jobs::AssetJobContext};
 
 use crate::assets::{
@@ -35,7 +36,13 @@ pub(in crate::assets) fn load_scene_metadata(
 	};
 	// Gltf owns a copy of a GLB binary chunk. Charge before its parser allocates.
 	budget.reserve(binary_bytes)?;
-	let gltf::Gltf { document, mut blob } = gltf::Gltf::from_slice(&bytes)?;
+	let gltf::Gltf { document, mut blob } = gltf_document::parse_checked(&bytes, || {
+		context.map_or(Ok(()), AssetJobContext::check_cancelled)
+	})
+	.map_err(|error| match error {
+		GltfDocumentError::Import(error) => GltfLoaderError::Import(error),
+		GltfDocumentError::Rejected(message) => reject(message),
+	})?;
 	drop(bytes);
 	budget.checkpoint()?;
 	reserve_descriptors(&document, &mut budget)?;

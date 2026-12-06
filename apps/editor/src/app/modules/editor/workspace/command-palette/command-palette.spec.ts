@@ -63,7 +63,7 @@ describe('Command Palette', () => {
             field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
             await fixture.whenStable();
         };
-        return {root, trigger, field, dialog, search, enter, executed, available};
+        return {fixture, root, trigger, field, dialog, search, enter, executed, available};
     }
 
     it('finds registry commands and invokes an enabled result once after closing', async () => {
@@ -94,6 +94,46 @@ describe('Command Palette', () => {
         await enter();
         dialog.dispatchEvent(new Event('close'));
         expect(executed).toEqual(['create_cube']);
+    });
+
+    it('opens a matching destination after close and rejects results from retired scenes', async () => {
+        const {fixture, root, search, dialog, enter} = await setup();
+        const selected: string[] = [];
+        fixture.componentInstance.destinationRequested.subscribe(id => selected.push(id));
+        fixture.componentRef.setInput('destinations', () => [
+            {id: 'object:42', label: 'Tower', description: 'North', keywords: 'North'},
+            {id: 'object:77', label: 'Tower', description: 'South', keywords: 'South'},
+        ]);
+        await fixture.whenStable();
+        await search('object: tower south');
+        expect(root.querySelector('[role="option"]')?.textContent).toContain('South');
+        await enter();
+        expect(selected).toEqual([]);
+        dialog.dispatchEvent(new Event('close'));
+        expect(selected).toEqual(['object:77']);
+        fixture.componentInstance.open.set(true);
+        await fixture.whenStable();
+        expect(root.querySelector('[role="option"]')?.textContent).toContain('Recent');
+        root.querySelector<HTMLInputElement>('[role="combobox"]')!.dispatchEvent(
+            new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}),
+        );
+        fixture.componentRef.setInput('context', 'different');
+        dialog.dispatchEvent(new Event('close'));
+        expect(selected).toEqual(['object:77']);
+    });
+
+    it('narrows a mixed query by category without losing the typed text', async () => {
+        const {fixture, root, search, field} = await setup();
+        fixture.componentRef.setInput('destinations', () => [
+            {id: 'object:hall', label: 'West tower'}, {id: 'asset:tower.glb', label: 'West tower model'},
+        ]);
+        await search('west tower');
+        expect(root.querySelectorAll('[role=option]')).toHaveLength(2);
+        [...root.querySelectorAll<HTMLButtonElement>('.scopes button')].find(item => item.textContent === 'Assets')!.click();
+        await fixture.whenStable();
+        expect(field.value).toBe('west tower');
+        expect(root.querySelectorAll('[role=option]')).toHaveLength(1);
+        expect(root.querySelector('[role=option]')?.textContent).toContain('West tower model');
     });
 
     it('finds Play without returning unrelated actions whose disabled reasons mention Play', async () => {

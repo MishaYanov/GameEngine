@@ -95,6 +95,7 @@ fn camera_room_sensor_doorway_lintel_and_rotated_proxy_match_the_authored_geomet
 			yaw: scene.camera.yaw,
 			pitch: scene.camera.pitch,
 			vertical_fov: scene.camera.vertical_fov,
+			projection: scene.camera.projection,
 			near: scene.camera.near_plane,
 			far: scene.camera.far_plane,
 		};

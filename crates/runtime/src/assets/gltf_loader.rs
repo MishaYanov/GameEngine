@@ -10,10 +10,12 @@ use renderer::vulkan::MaterialSurface;
 use super::{ImageAsset, ImageAssetError, MaterialData, MeshData};
 
 mod mesh;
+mod pbr;
 mod resources;
 
 pub use super::scene_import::{ImportedNode, ImportedNormalDetail, ImportedScene};
-pub(super) use mesh::preflight_meshes;
+pub(super) use mesh::{preflight_meshes, validate_collision_geometry_accessors};
+pub(super) use pbr::ImportedPbrMaterial;
 pub use resources::load_first_mesh;
 pub(super) use resources::{Resources, load_resources_in_root, load_warm_mesh};
 

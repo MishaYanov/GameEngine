@@ -16,6 +16,7 @@ import {AudioAuditionService} from './audio-audition.service';
         }
         @if (scope()) {
             <button type="button" [disabled]="!enabled() || !clip() || playing() || settings().gain === 0"
+                title="Preview the dry clip excerpt. Use Game Play to hear room and obstruction effects."
                 (click)="play()">Preview Audio</button>
             <button type="button" [disabled]="!playing()" (click)="stop()">Stop Audio</button>
             @if (settings().gain === 0 && clip()) {

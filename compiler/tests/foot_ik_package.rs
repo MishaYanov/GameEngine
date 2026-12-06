@@ -206,6 +206,7 @@ fn scene_with_step(settings: AnimatorSettings, model: &AssetId) -> SceneData {
 	SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		bindings: Default::default(),
 		environment: Default::default(),
@@ -223,6 +224,7 @@ fn scene_with_step(settings: AnimatorSettings, model: &AssetId) -> SceneData {
 			yaw: camera.yaw,
 			pitch: camera.pitch,
 			vertical_fov: camera.vertical_fov,
+			projection: camera.projection,
 			near_plane: camera.near,
 			far_plane: camera.far,
 		},

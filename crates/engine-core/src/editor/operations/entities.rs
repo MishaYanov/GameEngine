@@ -19,6 +19,15 @@ pub(super) fn duplicate(
 	let hierarchy = hierarchy(data)?;
 	let roots = selection_roots(&hierarchy, selection)?;
 	let indices = selected_subtree(&hierarchy, &roots);
+	if indices.iter().any(|&index| data.entities[index].terrain_tile.is_some()) {
+		return Err(TERRAIN_EDITOR_REQUIRED.into());
+	}
+	if indices.iter().any(|&index| data.entities[index].water_surface.is_some()) {
+		return Err(WATER_EDITOR_REQUIRED.into());
+	}
+	for &index in &indices {
+		require_manual_foliage(&data.entities[index])?;
+	}
 	let roots: HashSet<_> = roots.into_iter().collect();
 	if data
 		.entities

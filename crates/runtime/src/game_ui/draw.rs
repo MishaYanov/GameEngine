@@ -31,13 +31,17 @@ struct DrawBatch {
 	tint: [f32; 4],
 }
 
-#[derive(Default)]
 pub(super) struct VisualFrame {
 	batches: Vec<DrawBatch>,
 	clip: [f32; 4],
+	text_scale: f32,
 }
 
 impl VisualFrame {
+	fn new(text_scale: f32) -> Self {
+		Self { batches: Vec::new(), clip: [0.0; 4], text_scale }
+	}
+
 	fn push(&mut self, material: MaterialKey, tint: [f32; 4], from: usize, to: usize) {
 		if from == to {
 			return;
@@ -95,7 +99,7 @@ impl VisualFrame {
 
 	fn text(&mut self, canvas: &mut ScreenCanvas, rect: [f32; 4], text: &str, tint: [f32; 4]) {
 		let [x, y, width, height] = rect;
-		let glyph_height = height.clamp(0.0, 18.0);
+		let glyph_height = height.clamp(0.0, 18.0 * self.text_scale);
 		let scale = glyph_height / 14.0;
 		if scale <= 0.0 || tint[3] <= 0.0 {
 			return;
@@ -179,7 +183,7 @@ impl DrawResources {
 			white: VulkanMaterial::new(Arc::new(white), true, [1.; 4]),
 			text: VulkanMaterial::new(Arc::new(text), true, [1.; 4]),
 			images: HashMap::new(),
-			frame: VisualFrame::default(),
+			frame: VisualFrame::new(1.0),
 		})
 	}
 
@@ -231,6 +235,7 @@ pub(super) fn build_frame(
 	presentation: &UiPresentation,
 	focus: Option<&str>,
 	extent: [f32; 2],
+	text_scale: f32,
 ) -> Result<(ScreenCanvas, VisualFrame, Vec<HitTarget>), String> {
 	let widgets: HashMap<_, _> = document
 		.widgets
@@ -238,7 +243,7 @@ pub(super) fn build_frame(
 		.map(|widget| (widget.id.as_str(), widget))
 		.collect();
 	let mut canvas = ScreenCanvas::new(extent);
-	let mut frame = VisualFrame::default();
+	let mut frame = VisualFrame::new(text_scale);
 	let mut targets = Vec::new();
 	for rectangle in rectangles {
 		let Some(widget) = widgets.get(rectangle.id.as_str()).copied() else {
@@ -402,13 +407,13 @@ mod tests {
 			},
 		);
 		let (_, frame, _) =
-			build_frame(&document, &layout, &presentation, None, [100.; 2]).unwrap();
+			build_frame(&document, &layout, &presentation, None, [100.; 2], 1.0).unwrap();
 		assert_eq!(frame.batches[1].material, MaterialKey::Text);
 		assert_eq!(frame.batches[1].tint[3], 1.0);
 
 		presentation.widgets.get_mut("panel").unwrap().visible = Some(false);
 		let (_, frame, _) =
-			build_frame(&document, &layout, &presentation, None, [100.; 2]).unwrap();
+			build_frame(&document, &layout, &presentation, None, [100.; 2], 1.0).unwrap();
 		assert!(
 			frame
 				.batches
@@ -431,6 +436,7 @@ mod tests {
 			&UiPresentation::default(),
 			Some("button"),
 			[100.; 2],
+			1.0,
 		)
 		.unwrap();
 		assert_eq!(targets.len(), 1);
@@ -454,6 +460,7 @@ mod tests {
 			&UiPresentation::default(),
 			Some("button"),
 			[100.; 2],
+			1.0,
 		)
 		.unwrap();
 		assert!(targets.is_empty());
@@ -481,6 +488,7 @@ mod tests {
 			&UiPresentation::default(),
 			None,
 			[100.; 2],
+			1.0,
 		)
 		.unwrap();
 
@@ -494,5 +502,19 @@ mod tests {
 		assert_eq!(targets[0].rect, [20., 20., 10., 10.]);
 		assert!(targets[0].contains([25., 25.]));
 		assert!(!targets[0].contains([35., 35.]));
+	}
+
+	#[test]
+	fn large_text_uses_larger_glyphs_within_the_widget_clip() {
+		let span = |scale| {
+			let mut canvas = ScreenCanvas::new([100.0; 2]);
+			let mut frame = VisualFrame::new(scale);
+			frame.clip = [0.0, 0.0, 80.0, 40.0];
+			frame.text(&mut canvas, [0.0, 0.0, 80.0, 40.0], "A", [1.0; 4]);
+			let min = canvas.vertices().iter().map(|v| v.position[1]).fold(f32::INFINITY, f32::min);
+			let max = canvas.vertices().iter().map(|v| v.position[1]).fold(f32::NEG_INFINITY, f32::max);
+			max - min
+		};
+		assert!((span(1.5) / span(1.0) - 1.5).abs() < 1.0e-5);
 	}
 }

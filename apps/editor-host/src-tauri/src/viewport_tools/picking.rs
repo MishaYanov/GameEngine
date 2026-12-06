@@ -73,6 +73,13 @@ impl PickTarget {
 		self
 	}
 
+	pub(crate) fn projected_triangles(&self) -> Option<impl Iterator<Item = [Vec3; 3]> + '_> {
+		let surface = self.surface.as_ref()?;
+		Some(surface.parts.iter().flat_map(|part| part.editor_triangles()).map(|face| {
+			face.map(|point| surface.world_from_local.transform_point3(point))
+		}))
+	}
+
 	pub(crate) fn minimum_support(&self, origin: Vec3, normal: Vec3) -> f64 {
 		let normal = normal.as_dvec3();
 		let origin = origin.as_dvec3();
@@ -102,7 +109,7 @@ impl PickTarget {
 			.ray_distance(ray.origin, ray.direction, ray.max_distance)
 	}
 
-	fn surface_distance(&self, ray: Ray) -> Option<f32> {
+	pub(crate) fn surface_distance(&self, ray: Ray) -> Option<f32> {
 		let entry = self.bounds_distance(ray)?;
 		let Some(surface) = &self.surface else {
 			return Some(entry);
@@ -123,16 +130,25 @@ impl PickTarget {
 
 /// Hit the nearest real triangle, facing its geometric normal toward the ray origin.
 pub fn pick_contact(
-	mut ray: Ray,
+	ray: Ray,
 	targets: &[PickTarget],
 	excluded: &HashSet<String>,
 ) -> Option<(Vec3, Vec3)> {
+	pick_named_contact(ray, targets, |target| !excluded.contains(&target.key))
+		.map(|(_, position, normal)| (position, normal))
+}
+
+pub(crate) fn pick_named_contact(
+	mut ray: Ray,
+	targets: &[PickTarget],
+	include: impl Fn(&PickTarget) -> bool,
+) -> Option<(&str, Vec3, Vec3)> {
 	let mut closest = None;
 	for target in targets {
 		let Some(surface) = &target.surface else {
 			continue;
 		};
-		if excluded.contains(&target.key) || target.bounds_distance(ray).is_none() {
+		if !include(target) || target.bounds_distance(ray).is_none() {
 			continue;
 		}
 		let origin = surface.local_from_world.transform_point3(ray.origin);
@@ -160,7 +176,7 @@ pub fn pick_contact(
 				normal
 			};
 			ray.max_distance = distance;
-			closest = Some((ray.origin + ray.direction * distance, normal));
+			closest = Some((target.key.as_str(), ray.origin + ray.direction * distance, normal));
 		}
 	}
 	closest

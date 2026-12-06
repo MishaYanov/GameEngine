@@ -29,6 +29,7 @@ fn camera() -> CameraData {
 		yaw: 0.0,
 		pitch: 0.0,
 		vertical_fov: 66.0_f32.to_radians(),
+		projection: Default::default(),
 		near_plane: 0.02,
 		far_plane: 40.0,
 		follow: None,
@@ -78,6 +79,7 @@ fn arena(enemy_z: f32, wall: bool) -> SceneData {
 	SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: BTreeMap::from([
@@ -102,6 +104,7 @@ fn intro() -> SceneData {
 	SceneData {
 		schema_version: CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		bindings: BTreeMap::from([

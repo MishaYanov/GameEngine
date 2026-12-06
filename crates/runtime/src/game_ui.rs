@@ -232,10 +232,25 @@ pub struct GameUi {
 	interaction: UiInteraction,
 	viewport: Option<GameContentRect>,
 	last_presentation: UiPresentation,
+	text_scale: Option<f32>,
 	dirty: bool,
 }
 
 impl GameUi {
+	/// Use the player's saved accessibility scale for authored HUD and menu text.
+	/// Widget bounds and input targets stay in the document's layout coordinates.
+	pub fn set_text_scale(&mut self, scale: f32) -> Result<(), String> {
+		if !(1.0..=1.5).contains(&scale) {
+			return Err("Game UI text scale must be from 1.0 to 1.5".into());
+		}
+		let preference = (scale != 1.0).then_some(scale);
+		if self.text_scale != preference {
+			self.text_scale = preference;
+			self.dirty = true;
+		}
+		Ok(())
+	}
+
 	/// Refresh a project's document only when its ID, root, or asset generation changes.
 	pub fn load(
 		&mut self,
@@ -533,6 +548,7 @@ impl GameUi {
 			&presentation,
 			self.interaction.focus.as_deref(),
 			extent,
+			self.text_scale.unwrap_or(1.0),
 		)?;
 		let newly_focused = self.modal && self.interaction.focus.is_none() && !targets.is_empty();
 		if newly_focused {
@@ -650,6 +666,7 @@ mod tests {
 				&UiPresentation::default(),
 				None,
 				[100.; 2],
+				1.0,
 			)
 			.unwrap();
 			assert_eq!(targets.last().unwrap().id, id);

@@ -268,6 +268,89 @@ impl Drop for ImageFixture {
 }
 
 #[test]
+fn pbr_import_adopts_the_full_image_union_without_changing_legacy_decode() {
+	let fixture = ImageFixture::new();
+	let mut document: serde_json::Value =
+		serde_json::from_slice(&std::fs::read(&fixture.path).unwrap()).unwrap();
+	let set = serde_json::json!({"index": 1});
+	let material = &mut document["materials"][0];
+	material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = set.clone();
+	material["occlusionTexture"] = set.clone();
+	material["emissiveTexture"] = set;
+	material["emissiveFactor"] = serde_json::json!([0.2, 0.4, 0.6]);
+	std::fs::write(&fixture.path, document.to_string()).unwrap();
+	let mut resources = load_resources(&fixture.path).unwrap();
+	resources.prepare_mesh_images(0).unwrap();
+	let previous_budget = resources.budget;
+	let legacy = resources.import_mesh(0).unwrap();
+	assert_eq!(legacy[0].surface.emissive_factor, [0.; 3]);
+	assert!(matches!(resources.images[2], ImageResource::Encoded(_)));
+
+	let parts = resources.import_mesh_pbr(0, true).unwrap();
+	assert_eq!(parts.len(), 2);
+	assert_eq!(resources.budget, previous_budget - 4);
+	assert!(matches!(resources.images[0], ImageResource::Encoded(_)));
+	for (part, material) in parts {
+		assert_eq!(part.mesh.indices(), legacy[0].mesh.indices());
+		assert_eq!(material.source.emissive_factor, [0.2, 0.4, 0.6]);
+		let color = material.images.base_color_srgb.unwrap();
+		assert!(std::ptr::eq(
+			color.pixels(),
+			legacy[0]
+				.material
+				.base_color_image
+				.as_ref()
+				.unwrap()
+				.pixels()
+		));
+		let packed = material.images.metallic_roughness_linear.unwrap();
+		assert_eq!(packed.pixels(), &[4, 5, 6, 255]);
+		assert!(std::ptr::eq(
+			packed.pixels(),
+			material.images.occlusion_linear.unwrap().pixels()
+		));
+		assert!(std::ptr::eq(
+			packed.pixels(),
+			material.images.emissive_srgb.unwrap().pixels()
+		));
+	}
+}
+
+#[test]
+fn pbr_geometry_rejection_restores_new_image_cache_entries_and_budget() {
+	let fixture = ImageFixture::new();
+	let mut document: serde_json::Value =
+		serde_json::from_slice(&std::fs::read(&fixture.path).unwrap()).unwrap();
+	let mut bytes = geometry().remove(0).0;
+	bytes[36..38].copy_from_slice(&3_u16.to_le_bytes());
+	bytes.resize(68, 0);
+	document["buffers"][0]["uri"] = serde_json::json!(format!(
+		"data:application/octet-stream;base64,{}",
+		base64::encode(bytes)
+	));
+	std::fs::write(&fixture.path, document.to_string()).unwrap();
+	let mut resources = load_resources(&fixture.path).unwrap();
+	let retained = resources.retained_bytes();
+	let budget = resources.budget;
+	let error = resources.import_mesh_pbr(0, false).err().unwrap();
+	assert!(matches!(
+		error,
+		GltfLoaderError::IndexOutOfBounds {
+			index: 3,
+			vertex_count: 3
+		}
+	));
+	assert!(
+		resources
+			.images
+			.iter()
+			.all(|image| matches!(image, ImageResource::Encoded(_)))
+	);
+	assert_eq!(resources.retained_bytes(), retained);
+	assert_eq!(resources.budget, budget);
+}
+
+#[test]
 fn selected_mesh_images_keep_indices_share_pixels_and_preserve_the_source_snapshot() {
 	let fixture = ImageFixture::new();
 	let mut resources = load_resources(&fixture.path).unwrap();
@@ -334,6 +417,57 @@ fn selected_mesh_images_keep_indices_share_pixels_and_preserve_the_source_snapsh
 			.as_ptr(),
 		address
 	);
+}
+
+#[test]
+fn external_receipt_uses_captured_bytes_and_survives_decoding() {
+	let fixture = ImageFixture::new();
+	let mut original = load_resources(&fixture.path).unwrap();
+	let receipt = original.pbr_external_fingerprint().unwrap();
+	assert_eq!(receipt.len(), 64);
+	image::RgbaImage::from_raw(1, 1, vec![8, 16, 32, 255])
+		.unwrap()
+		.save(fixture.root.join("shared.png"))
+		.unwrap();
+	let altered = load_resources(&fixture.path).unwrap();
+	assert_eq!(original.source_fingerprint, altered.source_fingerprint);
+	assert_ne!(
+		altered.pbr_external_fingerprint().as_deref(),
+		Some(receipt.as_str())
+	);
+
+	// References already captured by the old snapshot remain immutable.
+	let result = original.import_mesh_pbr(0, false).unwrap();
+	assert_eq!(
+		result[0]
+			.1
+			.images
+			.base_color_srgb
+			.as_ref()
+			.unwrap()
+			.pixels(),
+		&[1, 2, 3, 255]
+	);
+	assert_eq!(
+		original.pbr_external_fingerprint().as_deref(),
+		Some(receipt.as_str())
+	);
+}
+
+#[test]
+fn embedded_model_needs_no_sidecar_receipt() {
+	let document = gltf::Gltf::from_slice(MODEL.as_bytes()).unwrap().document;
+	let bytes = geometry().remove(0).0;
+	let resources = build_resources(
+		document,
+		Some(bytes),
+		"primary".into(),
+		IMPORT_LIMIT,
+		|_, _| panic!("embedded geometry must not read another resource"),
+		&|| Ok(()),
+	)
+	.unwrap();
+	assert_eq!(resources.pbr_external_fingerprint(), None);
 }
 
 #[test]

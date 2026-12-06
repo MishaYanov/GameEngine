@@ -3,7 +3,7 @@ import axe from 'axe-core';
 import type {Collider} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ColliderInspector} from './collider-inspector';
-import {changeColliderInteraction, type ColliderInteractionChange} from './collider';
+import {changeColliderInteraction, defaultCollider, type ColliderInteractionChange} from './collider';
 
 describe('ColliderInspector', () => {
     let fixture: ComponentFixture<ColliderInspector>;
@@ -92,6 +92,45 @@ describe('ColliderInspector', () => {
         expect(select.value).toBe('sphere');
     });
 
+    it('offers an oriented box and shows its local dimensions after confirmation', async () => {
+        const select: HTMLSelectElement = fixture.nativeElement.querySelector('select');
+        const shapes: string[] = [];
+        fixture.componentInstance.shapeChanged.subscribe(kind => shapes.push(kind));
+        select.value = 'oriented_box';
+        select.dispatchEvent(new Event('change'));
+        expect(shapes).toEqual(['oriented_box']);
+        fixture.componentRef.setInput('collider', {kind: 'oriented_box', offset: [0, 0, 0], half_extents: [1, 2, 3]});
+        await fixture.whenStable();
+        expect(select.value).toBe('oriented_box');
+        const extent = fixture.nativeElement.querySelector('[aria-label="Collider Half extents Y"]');
+        expect(extent.value).toBe('2');
+    });
+
+    it('adds, rotates, and removes compound parts through complete authoring edits', async () => {
+        fixture.componentRef.setInput('collider', defaultCollider('compound'));
+        fixture.componentInstance.colliderChanged.subscribe(value => fixture.componentRef.setInput('collider', value));
+        let committed = 0;
+        fixture.componentInstance.editCommitted.subscribe(() => committed++);
+        const button = (label: string) => Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button'))
+            .find(control => control.textContent.trim() === label)!;
+        await fixture.whenStable();
+        expect(button('Remove Part').disabled).toBe(true);
+        button('Add Box').click();
+        await fixture.whenStable();
+        const rotation = fixture.nativeElement.querySelector('[aria-label="Part rotation Y (°)"]');
+        rotation.value = '90';
+        rotation.dispatchEvent(new Event('input', {bubbles: true}));
+        await fixture.whenStable();
+        rotation.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        const compound = fixture.componentInstance.collider();
+        if (compound?.kind !== 'compound') throw new Error('Expected compound collider');
+        expect(compound.parts[1]).toMatchObject({rotation: [0, Math.PI / 2, 0]});
+        button('Remove Part').click();
+        await fixture.whenStable();
+        expect(button('Remove Part').disabled).toBe(true);
+        expect(committed).toBe(3);
+    });
+
     it('clears drafts on context replacement and disables all authoring fields', async () => {
         change('-');
         fixture.componentRef.setInput('contextKey', '2:main:player');
@@ -104,7 +143,7 @@ describe('ColliderInspector', () => {
         expect([...fixture.nativeElement.querySelectorAll('input,select')].every(element => (element as HTMLInputElement).disabled)).toBe(true);
     });
 
-    it.each([sphere, {kind: 'box', offset: [0, 0, 0], half_extents: [0.5, 0.5, 0.5]}] as const)('has accessible controls for $kind', async value => {
+    it.each([sphere, defaultCollider('box')!, defaultCollider('oriented_box')!, defaultCollider('compound')!])('has accessible controls for $kind', async value => {
             fixture.componentRef.setInput('collider', value);
             await fixture.whenStable();
             fixture.nativeElement.querySelector('details').open = true;
@@ -216,5 +255,31 @@ describe('named collider layers', () => {
         expect(emitted).toHaveLength(1);
         buttons().find(button => button.textContent?.trim() === 'Apply Trigger preset')!.click();
         expect(emitted[1]).toEqual({...collider, interaction: {layers: 2 ** 31, sensor: true, mask: 7}});
+    });
+});
+
+describe('mesh collider baking', () => {
+    it('publishes a static collider in one edit and preserves its layer filters', async () => {
+        const mesh = {kind: 'static_tri_mesh', vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], indices: [0, 1, 2], offset: [0, 0, 0]} as const;
+        const bakeMeshCollider = vi.fn(async () => mesh);
+        TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {bakeMeshCollider}}]});
+        const fixture = TestBed.createComponent(ColliderInspector);
+        fixture.componentRef.setInput('collider', {
+            kind: 'sphere', radius: 1, offset: [0, 0, 0], interaction: {sensor: true, layers: 4, mask: 8},
+        });
+        fixture.componentRef.setInput('editable', true);
+        fixture.componentRef.setInput('bakeMeshKey', 'arch');
+        const commits = vi.fn();
+        const changes = vi.fn();
+        fixture.componentInstance.editCommitted.subscribe(commits);
+        fixture.componentInstance.colliderChanged.subscribe(changes);
+        await fixture.whenStable();
+        const root: HTMLElement = fixture.nativeElement;
+        [...root.querySelectorAll('button')].find(control => control.textContent === 'Bake Static Triangle Mesh')!.click();
+        await fixture.whenStable();
+        expect(bakeMeshCollider).toHaveBeenCalledWith('arch', 'static_tri_mesh');
+        expect(changes).toHaveBeenCalledWith({...mesh, interaction: {sensor: false, layers: 4, mask: 8}});
+        expect(commits).toHaveBeenCalledTimes(1);
+        expect(root.querySelector('[role=status]')?.textContent).toContain('Baked 1 collision triangles.');
     });
 });

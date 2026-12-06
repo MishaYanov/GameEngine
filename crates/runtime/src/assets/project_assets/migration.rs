@@ -118,6 +118,7 @@ pub(super) fn migrate_catalog_with_budget(
 		})?;
 	}
 	if catalog != initial {
+		let _publication = super::catalog_lock::lock_catalog(&asset_root)?;
 		if catalog_bytes(&asset_root)? != original_catalog {
 			return Err("Asset catalog changed while preparing migration; retry".into());
 		}

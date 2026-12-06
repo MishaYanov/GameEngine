@@ -4,7 +4,10 @@ use gameplay_catalog::cinder_oath::Phase;
 #[cfg(feature = "native-examples")]
 use gameplay_catalog::{castle_offense::VisorProgress, presentation::HelmetOverlay};
 use renderer::ui::{ScreenOverlay, ScreenOverlayLayout};
-use runtime::{particle_draw::ParticleDraw, scene::RenderVisibility};
+use runtime::{
+	particle_draw::ParticleDraw,
+	scene::{RenderVisibility, WorldViewDetailSettings, WorldViewDetailState},
+};
 
 impl GameApp {
 	pub(super) fn render(&mut self) -> Result<renderer::DrawStatus, String> {
@@ -83,6 +86,8 @@ impl GameApp {
 	}
 
 	fn render_frame(&mut self) -> Result<renderer::DrawStatus, String> {
+		let _profile = renderer::profile_frame(None);
+		let preparation = renderer::profile_scene_preparation();
 		if let Some(camera) = self.editor.play_rig_camera() {
 			self.camera = camera;
 		}
@@ -104,6 +109,7 @@ impl GameApp {
 			.editor
 			.play_progress::<VisorProgress>()
 			.map(VisorProgress::closed_amount);
+		let replaying_playtest = self.replaying_playtest();
 		let Some(renderer) = self.renderer.as_mut() else {
 			return Ok(renderer::DrawStatus::Suspended);
 		};
@@ -121,6 +127,8 @@ impl GameApp {
 			None
 		};
 		let content_extent = game_rect.map_or([width, height], GameContentRect::extent);
+		let display = self.player_controls.display();
+		self.authored_ui.set_text_scale(display.overlay_style().text_scale)?;
 		if let Err(error) = Self::prepare_authored_ui(
 			&mut self.authored_ui,
 			&self.editor,
@@ -140,7 +148,6 @@ impl GameApp {
 			.window
 			.as_ref()
 			.map_or(1.0, |window| window.scale_factor());
-		let display = self.player_controls.display();
 		let style = self
 			.player_controls
 			.caption_preview_style()
@@ -221,7 +228,20 @@ impl GameApp {
 								"Recording playtrace".into()
 							});
 						}
-						if rows.len() < capacity.rows {
+						if rows.len() < capacity.rows && self.portable_playtest.is_some() {
+							use runtime::playtest_trace::PlaytestRecordingStatus;
+							let label = if replaying_playtest {
+								"Replaying playtest. Esc to cancel"
+							} else if self.editor.playtest_recording_status() == PlaytestRecordingStatus::LimitReached {
+								"Playtest full. Quit to save"
+							} else if self.editor.playtest_recording_status() == PlaytestRecordingStatus::Interrupted {
+								"Playtest recording interrupted"
+							} else {
+								"Recording playtest. Quit to save"
+							};
+							rows.push(label.into());
+						}
+						if !replaying_playtest && rows.len() < capacity.rows {
 							rows.push(if cfg!(windows) {
 								"Esc / Menu: Controls".into()
 							} else {
@@ -232,22 +252,30 @@ impl GameApp {
 					});
 			}
 		}
-		let camera_uniform = CameraUniform::perspective(
-			self.camera.position,
-			self.camera.target(),
-			[0.0, 1.0, 0.0],
-			self.camera.vertical_fov,
-			game_rect.map_or(width as f32 / height as f32, GameContentRect::aspect),
-			self.camera.near,
-			self.camera.far,
-		);
+		let aspect = game_rect.map_or(width as f32 / height as f32, GameContentRect::aspect);
+		let camera_uniform = CameraUniform::from_view_projection(self.camera.view_projection(aspect)?);
 
-		renderer.set_lights(&self.scene.renderer_lights())?;
-		runtime::scene::Scene::configure_sky(
+		let environment_profile = self.editor.play_environment();
+		self.scene.apply_renderer_lights_at(renderer, environment_profile)?;
+		let exposure_key = {
+			use std::hash::{Hash, Hasher};
+			let mut hash = std::hash::DefaultHasher::new();
+			self.editor.play_scene_id().hash(&mut hash);
+			if let Some(status) = self.editor.play_status() {
+				status.run_id.hash(&mut hash);
+				status.scene_generation.hash(&mut hash);
+			}
+			hash.finish()
+		};
+		self.scene.apply_renderer_exposure(renderer, exposure_key)?;
+		self.scene.apply_renderer_probe_grid(renderer, self.asset_manager.as_mut())?;
+		self.scene.apply_renderer_atmosphere_at(renderer, environment_profile)?;
+		runtime::scene::Scene::configure_sky_at(
 			renderer,
 			self.asset_manager.as_mut(),
 			self.scene.sky_settings(),
 			self.scene.environment(),
+			environment_profile,
 		)?;
 		let visibility = if self.tools.culling {
 			RenderVisibility::from_camera(renderer, &camera_uniform, None)?
@@ -269,13 +297,30 @@ impl GameApp {
 			.iter()
 			.flat_map(|project| &project.world_lods)
 			.filter(|lod| world == Some(&lod.world));
-		let (mut objects, mut stats) = self.scene.try_render_world_view(
-			&visibility,
-			&[],
-			lods,
-			self.camera.position,
-			&self.editor.resident_regions(),
-		)?;
+		let resident = self.editor.resident_regions();
+		let (mut objects, mut stats) = if self.tools.culling
+			&& let Some(settings) = self.project.as_ref().map(|project| &project.visibility).filter(|settings| !settings.is_empty())
+		{
+			let detail = self.world_detail.get_or_insert_with(WorldViewDetailState::from_environment);
+			detail.prepare_scene_assets(&mut self.scene, self.asset_manager.as_mut(), renderer, settings);
+			let scene_revision = {
+				use std::hash::{Hash, Hasher};
+				let mut hash = std::hash::DefaultHasher::new();
+				exposure_key.hash(&mut hash);
+				self.scene.visibility_topology().hash(&mut hash);
+				resident.hash(&mut hash);
+				hash.finish()
+			};
+			let protected = self.editor.selected_entity().and_then(|id| self.scene.key(id));
+			let protected = protected.into_iter().cloned().collect::<Vec<_>>();
+			self.scene.try_render_world_view_with_detail(
+				&visibility, &[], lods, self.camera.position, &resident,
+				(detail, WorldViewDetailSettings { settings, camera: &camera_uniform,
+					physical: content_extent, scene_revision, protected_selection: &protected }),
+			)?
+		} else {
+			self.scene.try_render_world_view(&visibility, &[], lods, self.camera.position, &resident)?
+		};
 		for object in self.particle_draw.iter().flat_map(ParticleDraw::objects) {
 			stats.draw_calls += 1;
 			stats.triangles += object.index_range().len() / 3;
@@ -370,10 +415,29 @@ impl GameApp {
 		objects.extend(self.authored_ui.objects());
 		self.tools.stats = stats;
 
-		match game_rect {
+		drop(preparation);
+		let result = match game_rect {
 			Some(rect) => renderer.draw_in_rect(&camera_uniform, &objects, rect.pixels()),
 			None => renderer.draw(&camera_uniform, &objects),
+		};
+		if result.as_ref().is_ok_and(|status| *status == renderer::DrawStatus::Rendered)
+			&& self.project.as_ref().is_some_and(|project| !project.visibility.is_empty())
+			&& self.last_visibility_profile.is_none_or(|last| last.elapsed().as_secs() >= 5)
+		{
+			let visibility = self.tools.stats;
+			let gpu = renderer.last_metrics();
+			engine_logger::info!(target: "game_visibility",
+				"full_detail={}, lod={}, frustum={}, occluded={}, occlusion_cells={}, build_us={}, query_us={}, exhausted={}, draws={}, triangles={}, directional_shadow_draws={}, local_shadow_draws={}",
+				visibility.full_detail_entities, visibility.lod_entities, visibility.frustum_culled_entities,
+				visibility.occluded_entities, visibility.occlusion_cells, visibility.occlusion_build_us,
+				visibility.occlusion_query_us, visibility.occlusion_budget_exhausted, gpu.draw_calls,
+				gpu.triangles, gpu.directional_shadow_draw_calls, gpu.local_shadow_draw_calls);
+			if let Some(error) = self.world_detail.as_ref().and_then(WorldViewDetailState::preparation_error) {
+				engine_logger::warn!(target: "game_visibility", "{error}");
+			}
+			self.last_visibility_profile = Some(Instant::now());
 		}
+		result
 	}
 }
 

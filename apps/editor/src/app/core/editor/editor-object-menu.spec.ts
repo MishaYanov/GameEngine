@@ -15,4 +15,13 @@ describe('Object catalog availability', () => {
         }
         expect(allowsFolder(objectMenuEntry('create_point_light')!)).toBe(true);
     });
+
+    it('offers direct Spot Light creation when the native lighting contract is available', () => {
+        expect(availableObjectMenuActions(new Set(['create_light']), false)).not.toContain('create_spot_light');
+        expect(availableObjectMenuActions(new Set(['set_scene_lighting']), false)).not.toContain('create_spot_light');
+        expect(availableObjectMenuActions(new Set(['create_light', 'set_scene_lighting']), false)).toContain('create_spot_light');
+        expect(objectMenuEntry('create_spot_light')?.action).toMatchObject({kind: 'create', command: {
+            type: 'create_light', light_kind: 'spot',
+        }});
+    });
 });

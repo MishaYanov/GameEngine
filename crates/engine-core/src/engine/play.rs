@@ -2,6 +2,42 @@ use super::*;
 use crate::input::GamepadSample;
 
 impl Engine {
+	pub fn arm_playtest_recording(
+		&mut self,
+		identity: crate::playtest_trace::PlaytestIdentity,
+	) -> Result<(), String> {
+		self.session.arm_playtest_recording(identity)
+	}
+
+	pub fn finish_playtest_recording(&mut self) -> Result<crate::playtest_trace::PlaytestTrace, String> {
+		self.session.finish_playtest_recording()
+	}
+
+	pub fn cancel_playtest_recording(&mut self) {
+		self.session.cancel_playtest_recording();
+	}
+
+	pub fn playtest_recording_status(&self) -> crate::playtest_trace::PlaytestRecordingStatus {
+		self.session.playtest_recording_status()
+	}
+
+	pub fn set_playtest_replay_observing(&mut self, enabled: bool) -> Result<(), String> {
+		self.session.set_playtest_replay_observing(enabled)
+	}
+
+	pub fn playtest_initial_position(&self) -> Option<crate::playtest_trace::PlaytestObservation> {
+		self.session.playtest_initial_position()
+	}
+
+	pub fn record_accepted_playtest_controls(
+		&mut self,
+		scope: crate::playtest_trace::PlaytestScope<'_>,
+		held: &[crate::InputButton],
+		physical: crate::input::PhysicalGamepadSample,
+	) {
+		self.session.record_accepted_playtest_controls(scope, held, physical);
+	}
+
 	/// Start a temporary run from a native-validated ground position.
 	pub fn start_play_from_here(
 		&mut self,
@@ -297,12 +333,15 @@ impl Engine {
 		physical: crate::input::PhysicalGamepadSample,
 		logical: GamepadSample,
 	) -> Result<(), String> {
-		if self.session.sample_action_codes(held_codes, physical)? {
-			Ok(())
+		let observed = if self.session.sample_action_codes(held_codes, physical)? {
+			physical
 		} else {
 			self.session
-				.set_game_controls_from_codes(held_codes, logical)
-		}
+				.set_game_controls_from_codes(held_codes, logical)?;
+			crate::editor::playtest::legacy_playtest_gamepad(logical)
+		};
+		self.session.record_accepted_playtest_codes(held_codes, observed);
+		Ok(())
 	}
 
 	pub fn set_game_controls_from_codes(

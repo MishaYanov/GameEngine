@@ -219,7 +219,7 @@ pub(super) fn prefab_paths_excluding(
 		{
 			continue;
 		}
-		if path
+		if crate::declared_recipe_path(relative) || path
 			.file_name()
 			.and_then(|name| name.to_str())
 			.is_some_and(|name| name.to_ascii_lowercase().ends_with(".clip.json"))

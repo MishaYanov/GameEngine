@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const MAX_COLLIDER_UPDATES: usize = 3;
+pub const MAX_MESH_SETUP_TARGETS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -166,6 +167,22 @@ pub enum EditorCommandDto {
 		#[serde(deserialize_with = "Option::deserialize")]
 		fog: Option<SceneFog>,
 	},
+	SetSceneLighting {
+		#[serde(deserialize_with = "Option::deserialize")]
+		lighting: Option<crate::components::SceneLighting>,
+	},
+	SetSceneVolumetricFog {
+		#[serde(deserialize_with = "Option::deserialize")]
+		fog: Option<crate::components::VolumetricFog>,
+	},
+	SetSceneAcoustics {
+		#[serde(deserialize_with = "Option::deserialize")]
+		acoustics: Option<crate::components::SceneAcoustics>,
+	},
+	SetSceneNavigation {
+		#[serde(deserialize_with = "Option::deserialize")]
+		navigation: Option<crate::npc_navigation::SceneNavigation>,
+	},
 	SetLocalPlayer {
 		key: Option<EntityKey>,
 	},
@@ -236,6 +253,13 @@ pub enum EditorCommandDto {
 	},
 	SetColliders {
 		updates: Vec<ColliderUpdateDto>,
+	},
+	SetupSelectedMeshes {
+		keys: Vec<EntityKey>,
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		base_color: Option<[f32; 3]>,
+		#[serde(default)]
+		add_missing_colliders: bool,
 	},
 	AddComponent {
 		key: String,
@@ -503,6 +527,20 @@ pub struct EditorCapabilitiesDto {
 	pub scene_warming_supported: bool,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub scene_verification_supported: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub biome_authoring: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub pbr_materials: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub probe_grid_baking: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub environment_profiles: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub playtest_traces: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub world_residency_authoring: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub mesh_visibility_authoring: bool,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub document_recovery_supported: bool,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]

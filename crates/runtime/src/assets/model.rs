@@ -38,6 +38,8 @@ pub struct Model {
 	parts: Vec<ModelPart>,
 	bounds: Option<crate::Bounds3>,
 	animation_asset: Option<Arc<engine_core::animation::AnimationAsset>>,
+	source_fingerprint: Option<Arc<str>>,
+	flowing_water: bool,
 }
 
 impl Model {
@@ -49,6 +51,8 @@ impl Model {
 			parts,
 			bounds: None,
 			animation_asset: Some(asset),
+			source_fingerprint: None,
+			flowing_water: false,
 		}
 	}
 	pub fn animation_asset(&self) -> Option<&Arc<engine_core::animation::AnimationAsset>> {
@@ -60,6 +64,8 @@ impl Model {
 			parts,
 			bounds: None,
 			animation_asset: None,
+			source_fingerprint: None,
+			flowing_water: false,
 		}
 	}
 
@@ -68,11 +74,31 @@ impl Model {
 			parts,
 			bounds,
 			animation_asset: None,
+			source_fingerprint: None,
+			flowing_water: false,
 		}
 	}
 
 	pub fn bounds(&self) -> Option<crate::Bounds3> {
 		self.bounds
+	}
+
+	pub(crate) fn with_source_fingerprint(mut self, fingerprint: &str) -> Self {
+		self.source_fingerprint = Some(Arc::from(fingerprint));
+		self
+	}
+
+	pub(crate) fn source_fingerprint(&self) -> Option<&str> {
+		self.source_fingerprint.as_deref()
+	}
+
+	pub(crate) fn with_flowing_water(mut self, flowing: bool) -> Self {
+		self.flowing_water = flowing;
+		self
+	}
+
+	pub(crate) fn flowing_water(&self) -> bool {
+		self.flowing_water
 	}
 
 	pub fn parts(&self) -> &[ModelPart] {

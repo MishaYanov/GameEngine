@@ -7,6 +7,11 @@ use std::{
 	sync::Arc,
 };
 
+mod region;
+
+pub(crate) const MAX_ANIMATION_ELAPSED_TICKS: u64 = 1_000_000_000_000;
+const MAX_WORLD_ANIMATION_BYTES: usize = 128 * 1024 * 1024;
+
 pub type PreparedAnimationBindings = BTreeMap<EntityKey, Arc<AnimationAsset>>;
 pub type AnimationResolver =
 	Arc<dyn Fn(&crate::SceneData) -> Result<PreparedAnimationBindings, String> + Send + Sync>;
@@ -56,6 +61,7 @@ struct Instance {
 	pose: AnimationPose,
 	fade: Option<(Vec<LocalTrs>, u16)>,
 	active: bool,
+	region_loop: bool,
 }
 #[derive(Clone, Default)]
 pub struct AnimationBank {
@@ -73,18 +79,7 @@ impl AnimationBank {
 		handles: &BTreeMap<EntityKey, RuntimeEntityHandle>,
 	) -> Result<Self, String> {
 		let mut bank = Self::default();
-		let mut unique = std::collections::HashSet::new();
-		let mut bytes = 0usize;
-		for asset in bindings.values() {
-			if unique.insert(Arc::as_ptr(asset) as usize) {
-				bytes = bytes
-					.checked_add(asset.retained_bytes())
-					.ok_or("World animation byte overflow")?;
-				if bytes > 128 * 1024 * 1024 {
-					return Err("World animation CPU assets exceed 128 MiB".into());
-				}
-			}
-		}
+		check_asset_budget(bindings)?;
 		for (index, entity) in world.data().entities.iter().enumerate() {
 			if entity
 				.animator
@@ -147,6 +142,7 @@ impl AnimationBank {
 					pose,
 					fade: None,
 					active,
+					region_loop: false,
 				},
 			);
 		}
@@ -204,6 +200,11 @@ impl AnimationBank {
 	pub fn revision(&self) -> u64 {
 		self.revision
 	}
+
+	/// Iterate the retained decoded sources. Callers can deduplicate shared Arcs.
+	pub fn source_assets(&self) -> impl Iterator<Item = &Arc<AnimationAsset>> {
+		self.instances.values().map(|instance| &instance.pose.asset).chain(self.animators.source_assets())
+	}
 	pub fn poses(&self) -> impl Iterator<Item = (&EntityKey, &AnimationPose)> {
 		self.instances
 			.iter()
@@ -225,6 +226,9 @@ impl AnimationBank {
 	}
 
 	pub(crate) fn require_sequence_clip(&self, key: &EntityKey, clip: u32) -> Result<(), String> {
+		if self.region_loop_pose(key).is_some() {
+			return Err("Streamed animation loops cannot be driven by a sequence".into());
+		}
 		self.ordinary_pose(key)
 			.and_then(|pose| pose.asset.clips.get(clip as usize))
 			.ok_or_else(|| {
@@ -240,7 +244,7 @@ impl AnimationBank {
 	pub(crate) fn set_sequence_poses<'a>(
 		&mut self,
 		world: &RuntimeWorld,
-		clips: impl Iterator<Item=(&'a EntityKey, u32, f64)>,
+		clips: impl Iterator<Item = (&'a EntityKey, u32, f64)>,
 	) -> Result<Vec<EntityKey>, String> {
 		let mut clips = clips.peekable();
 		if clips.peek().is_none() && self.sequence_poses.is_empty() {
@@ -391,6 +395,9 @@ impl AnimationBank {
 			.instances
 			.get_mut(key)
 			.ok_or("Prepare the animation before selecting a runtime clip")?;
+		if instance.region_loop {
+			return Err("Streamed animation loops only play their authored clip".into());
+		}
 		if !instance.component.enabled
 			|| !matches!(
 				instance.component.settings.playback,
@@ -511,7 +518,7 @@ impl AnimationBank {
 					.pose
 					.elapsed_ticks
 					.checked_add(1)
-					.filter(|t| *t <= 1_000_000_000_000)
+					.filter(|t| *t <= MAX_ANIMATION_ELAPSED_TICKS)
 					.ok_or("Animation clock limit exceeded")?
 			} else {
 				instance.pose.elapsed_ticks
@@ -554,6 +561,23 @@ impl AnimationBank {
 		Ok(changed)
 	}
 }
+
+fn check_asset_budget(bindings: &PreparedAnimationBindings) -> Result<(), String> {
+	let mut unique = std::collections::HashSet::new();
+	let mut bytes = 0usize;
+	for asset in bindings.values() {
+		if unique.insert(Arc::as_ptr(asset)) {
+			bytes = bytes
+				.checked_add(asset.retained_bytes())
+				.ok_or("World animation byte overflow")?;
+			if bytes > MAX_WORLD_ANIMATION_BYTES {
+				return Err("World animation CPU assets exceed 128 MiB".into());
+			}
+		}
+	}
+	Ok(())
+}
+
 pub(super) fn make_pose(
 	asset: Arc<AnimationAsset>,
 	local: Vec<LocalTrs>,

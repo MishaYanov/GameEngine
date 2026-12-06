@@ -96,6 +96,7 @@ fn cell_document(key: &str, position: [f32; 3]) -> SceneData {
 		],
 		lights: Vec::new(),
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		camera: CameraData {
@@ -106,6 +107,7 @@ fn cell_document(key: &str, position: [f32; 3]) -> SceneData {
 			yaw: camera.yaw,
 			pitch: camera.pitch,
 			vertical_fov: camera.vertical_fov,
+			projection: camera.projection,
 			near_plane: camera.near,
 			far_plane: camera.far,
 		},
@@ -147,7 +149,9 @@ impl Visits {
 				.poll(&grid.project, &grid.world, focus, &ids, |_| true)
 				.unwrap()
 			{
-				Some(RegionOperation::Attach { region, document }) => {
+				Some(RegionOperation::Attach {
+					region, document, ..
+				}) => {
 					grid.project
 						.validate_region_document(&region, &document)
 						.unwrap();
@@ -158,7 +162,7 @@ impl Visits {
 					);
 					self.attached += 1;
 				}
-				Some(RegionOperation::Detach { region }) => {
+				Some(RegionOperation::Detach { region } | RegionOperation::Reclaim { region }) => {
 					let document = self
 						.resident
 						.remove(&region)
@@ -172,7 +176,10 @@ impl Visits {
 				None => thread::sleep(Duration::from_millis(1)),
 			}
 			self.peak_resident = self.peak_resident.max(self.resident.len());
-			assert!(self.peak_resident <= MAX_RESIDENT);
+			assert!(
+				self.peak_resident
+					<= engine_core::project::WorldResidencyLimits::MAX_RESIDENT_CELLS
+			);
 			assert!(
 				started.elapsed() < Duration::from_secs(5),
 				"streaming did not reach {} inside the stress-test time limit",
@@ -285,12 +292,14 @@ fn a_region_pinned_by_a_remote_actor_does_not_stall_streaming() {
 			})
 			.unwrap()
 		{
-			Some(RegionOperation::Detach { region }) => {
+			Some(RegionOperation::Detach { region } | RegionOperation::Reclaim { region }) => {
 				assert_eq!(region, old);
 				let prepared = session.prepare_region_detach(&region).unwrap();
 				session.commit_region_change(prepared).unwrap();
 			}
-			Some(RegionOperation::Attach { region, document }) => {
+			Some(RegionOperation::Attach {
+				region, document, ..
+			}) => {
 				assert_eq!(region, target);
 				let prepared = session.prepare_region_attach(&region, document).unwrap();
 				session.commit_region_change(prepared).unwrap();
@@ -315,7 +324,7 @@ fn a_failed_detach_yields_to_other_regions_and_can_retry() {
 		grid.project.clone(),
 		Arc::new(cell_document("anchor", focus)),
 	)
-		.unwrap();
+	.unwrap();
 	let attach = |session: &mut SimulationSession, id: &SceneId, position| {
 		let prepared = session
 			.prepare_region_attach(id, Arc::new(cell_document(id.as_str(), position)))
@@ -366,13 +375,15 @@ fn a_failed_detach_yields_to_other_regions_and_can_retry() {
 	let started = Instant::now();
 	loop {
 		match poll(&mut streaming, &session) {
-			Some(RegionOperation::Attach { region, document }) => {
+			Some(RegionOperation::Attach {
+				region, document, ..
+			}) => {
 				assert_eq!(region, target);
 				let prepared = session.prepare_region_attach(&region, document).unwrap();
 				session.commit_region_change(prepared).unwrap();
 				break;
 			}
-			Some(RegionOperation::Detach { region }) => {
+			Some(RegionOperation::Detach { region } | RegionOperation::Reclaim { region }) => {
 				panic!("unexpected detach while the failed region is deferred: {region:?}");
 			}
 			None => thread::sleep(Duration::from_millis(1)),
@@ -417,4 +428,237 @@ fn calibrated_guard_holds_at_the_seam_and_far_arrival_waits_for_confirmation() {
 	assert!(streaming.arrival_ready(&grid.project, &grid.world, &ids));
 	streaming.enter_world("restart", 1);
 	assert!(!streaming.arrival_ready(&grid.project, &grid.world, &ids));
+}
+
+#[test]
+fn configured_capacity_reclaims_the_farthest_optional_cell_first() {
+	let mut grid = Grid::new();
+	let focus = [21.0, 0.0, 5.0];
+	let near = cell_id(0, 1);
+	let optional = cell_id(0, 0);
+	let needed = cell_id(0, 2);
+	grid.project
+		.world_residency
+		.push(engine_core::project::WorldResidency {
+			world: grid.world.clone(),
+			max_resident_cells: Some(2),
+			max_retained_cpu_bytes: None,
+			max_live_gpu_bytes: None,
+		});
+	let mut stream = WorldStreaming::new(&grid.root).unwrap();
+	stream.enter_world("pressure-run", 1);
+	let usage = ResidencyUsage::default();
+	let resident = [near, optional.clone()];
+	let view = || WorldStreamingView {
+		project: &grid.project,
+		world: &grid.world,
+		focus,
+		resident: &resident,
+		usage,
+	};
+	assert!(
+		stream
+			.poll_with_usage(view(), |_, _| false)
+			.unwrap()
+			.is_none()
+	);
+	assert_eq!(
+		stream.budget_block(),
+		Some(&RegionBudgetBlock {
+			scene_id: needed,
+			budget: ResidencyBudget {
+				kind: ResidencyBudgetKind::Cells,
+				required: 3,
+				limit: 2
+			},
+		})
+	);
+	assert!(
+		matches!(stream.poll_with_usage(view(), |_, _| true).unwrap(), Some(RegionOperation::Reclaim { region }) if region == optional)
+	);
+	assert!(stream.waiting());
+}
+
+#[test]
+fn failed_transition_budget_waits_for_freed_capacity_or_scoped_retry() {
+	let mut grid = Grid::new();
+	grid.project
+		.world_residency
+		.push(engine_core::project::WorldResidency {
+			world: grid.world.clone(),
+			max_resident_cells: None,
+			max_retained_cpu_bytes: Some(1_000),
+			max_live_gpu_bytes: None,
+		});
+	let mut stream = WorldStreaming::new(&grid.root).unwrap();
+	stream.enter_world("pressure-run", 1);
+	let focus = center(0, 0);
+	let blocked = cell_id(0, 0);
+	let original = ResidencyUsage {
+		resident_cells: 0,
+		retained_cpu_bytes: 400,
+		live_gpu_bytes: 0,
+	};
+	let budget = ResidencyBudget {
+		kind: ResidencyBudgetKind::CpuBytes,
+		required: 1_100,
+		limit: 1_000,
+	};
+	stream.reject_budget(blocked.clone(), budget, original);
+	let view = |usage| WorldStreamingView {
+		project: &grid.project,
+		world: &grid.world,
+		focus,
+		resident: &[],
+		usage,
+	};
+	assert!(
+		stream
+			.poll_with_usage(view(original), |_, _| false)
+			.unwrap()
+			.is_none()
+	);
+	assert!(stream.pending_region().is_none());
+	assert!(!stream.waiting());
+	assert_eq!(stream.budget_block().unwrap().budget, budget);
+	let reclaimed = ResidencyUsage {
+		retained_cpu_bytes: 250,
+		..original
+	};
+	let deadline = Instant::now() + Duration::from_secs(5);
+	loop {
+		if matches!(stream.poll_with_usage(view(reclaimed), |_, _| false).unwrap(), Some(RegionOperation::Attach { region, .. }) if region == blocked)
+		{
+			break;
+		}
+		assert!(
+			Instant::now() < deadline,
+			"reclaim did not unblock admission"
+		);
+		thread::sleep(Duration::from_millis(1));
+	}
+	stream.reject_budget(blocked.clone(), budget, original);
+	assert!(stream.retry_region(&blocked));
+	assert!(!stream.retry_region(&blocked));
+	stream.reject_budget(blocked.clone(), budget, original);
+	stream.enter_world("replacement-run", 2);
+	assert!(!stream.retry_region(&blocked));
+	assert!(stream.budget_block().is_none());
+}
+
+#[test]
+fn live_starting_budget_excess_is_reported_without_a_candidate_cell() {
+	let mut grid = Grid::new();
+	grid.project
+		.world_residency
+		.push(engine_core::project::WorldResidency {
+			world: grid.world.clone(),
+			max_resident_cells: None,
+			max_retained_cpu_bytes: Some(800),
+			max_live_gpu_bytes: None,
+		});
+	let mut stream = WorldStreaming::new(&grid.root).unwrap();
+	stream.enter_world("baseline-diagnostic", 1);
+	let usage = ResidencyUsage {
+		resident_cells: 0,
+		retained_cpu_bytes: 1_000,
+		live_gpu_bytes: 0,
+	};
+	let operation = stream
+		.poll_with_usage(
+			WorldStreamingView {
+				project: &grid.project,
+				world: &grid.world,
+				focus: [-1_000.0; 3],
+				resident: &[],
+				usage,
+			},
+			|_, _| false,
+		)
+		.unwrap();
+	assert!(operation.is_none());
+	assert!(stream.budget_block().is_none());
+	assert_eq!(
+		stream.baseline_budget(),
+		Some(ResidencyBudget {
+			kind: ResidencyBudgetKind::CpuBytes,
+			required: 1_000,
+			limit: 800
+		})
+	);
+	stream.suspend();
+	assert!(stream.baseline_budget().is_none());
+}
+
+#[test]
+fn worker_resolves_cataloged_region_animation_after_a_scoped_restart() {
+	let grid = Grid::new();
+	let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/game/assets");
+	let animated = SceneData::from_json(
+		&fs::read_to_string(source.join("scenes/animation-room.json")).unwrap(),
+	)
+	.unwrap();
+	let mut cell = cell_document("anchor", center(0, 0));
+	let loop_prop = animated
+		.entities
+		.into_iter()
+		.find(|entity| entity.key.as_str() == "clip-demo")
+		.unwrap();
+	let loop_key = loop_prop.key.clone();
+	cell.entities.push(loop_prop);
+	fs::create_dir(grid.root.join("characters")).unwrap();
+	fs::copy(
+		source.join("characters/two-joint.glb"),
+		grid.root.join("characters/two-joint.glb"),
+	)
+	.unwrap();
+	fs::copy(
+		source.join("asset-catalog.json"),
+		grid.root.join("asset-catalog.json"),
+	)
+	.unwrap();
+	let target = cell_id(0, 0);
+	let cell_path = grid.root.join(grid.project.scene_path(&target).unwrap());
+	fs::write(cell_path, cell.to_json().unwrap()).unwrap();
+	let mut stream = WorldStreaming::new(&grid.root).unwrap();
+	let poll = |stream: &mut WorldStreaming| {
+		stream
+			.poll(&grid.project, &grid.world, center(0, 0), &[], |_| true)
+			.unwrap()
+	};
+	stream.enter_world("original", 1);
+	let deadline = Instant::now() + Duration::from_secs(5);
+	while stream.pending_region().is_none() {
+		assert!(poll(&mut stream).is_none());
+		assert!(Instant::now() < deadline);
+		thread::sleep(Duration::from_millis(1));
+	}
+	stream.enter_world("replacement", 1);
+	assert!(stream.pending_region().is_none());
+	loop {
+		if let Some(operation) = poll(&mut stream) {
+			assert!(operation.prefetch_elapsed().is_some());
+			let RegionOperation::Attach {
+				region,
+				document,
+				animations,
+				..
+			} = operation
+			else {
+				panic!("initial region attachment expected");
+			};
+			assert_eq!(region, target);
+			let expected = &document.entities[1]
+				.animation
+				.as_ref()
+				.unwrap()
+				.settings
+				.source
+				.expected_sha256;
+			assert_eq!(&animations[&loop_key].source_sha256, expected);
+			break;
+		}
+		assert!(Instant::now() < deadline);
+		thread::sleep(Duration::from_millis(1));
+	}
 }

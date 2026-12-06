@@ -1,14 +1,38 @@
 //! Bounded region adoption by the native Editor Play viewport.
 
 use super::*;
-use bridge::viewport::{RegionStreamingEventDto, RegionStreamingPhase, RegionStreamingStateDto};
-use runtime::{
-	scene_catalog::SceneId,
-	world_streaming::{RegionOperation, WorldStreaming},
+use bridge::viewport::{
+	RegionBudgetBlockDto, RegionResidencyBudgetDto, RegionResidencyBudgetKindDto,
+	RegionResidencyUsageDto, RegionStreamingEventDto, RegionStreamingPhase,
+	RegionStreamingStateDto,
 };
-use std::collections::VecDeque;
+use runtime::{
+	animation::AnimationAsset,
+	project::ProjectData,
+	scene_catalog::SceneId,
+	simulation_session::PreparedRegionChange,
+	world_streaming::{
+		RegionAnimationEvidence, RegionApplyError, RegionBudgetBlock, RegionOperation,
+		ResidencyBudget, ResidencyBudgetKind, ResidencyUsage, WorldStreaming, WorldStreamingView,
+	},
+};
+use std::{collections::VecDeque, sync::Arc};
 
 const MAX_REGION_EVENTS: usize = 64;
+
+struct StagedRegion {
+	workspace_generation: u64,
+	run_id: String,
+	scene_generation: u64,
+	prepared: Result<PreparedRegionChange, RegionApplyError>,
+	region: SceneId,
+	attaching: bool,
+	live_animations: Vec<Arc<AnimationAsset>>,
+	project: Arc<ProjectData>,
+	world: SceneId,
+	started: Instant,
+	prefetch_us: u128,
+}
 
 pub(super) struct RegionTelemetry {
 	run_id: String,
@@ -17,6 +41,9 @@ pub(super) struct RegionTelemetry {
 	waiting_at: Option<SceneId>,
 	route_focus: Option<runtime::play_route_replay::RouteFocus>,
 	events: VecDeque<RegionStreamingEventDto>,
+	usage: Option<ResidencyUsage>,
+	budget_block: Option<RegionBudgetBlock>,
+	baseline_budget: Option<ResidencyBudget>,
 }
 
 impl RegionTelemetry {
@@ -28,6 +55,9 @@ impl RegionTelemetry {
 			waiting_at: None,
 			route_focus: None,
 			events: VecDeque::with_capacity(MAX_REGION_EVENTS),
+			usage: None,
+			budget_block: None,
+			baseline_budget: None,
 		};
 		for scene in resident {
 			telemetry.push(scene, RegionStreamingPhase::Loaded, None);
@@ -53,7 +83,32 @@ impl RegionTelemetry {
 			waiting_at: self.waiting_at.clone(),
 			route_focus: self.route_focus,
 			events: self.events.iter().cloned().collect(),
+			residency_usage: self.usage.map(|usage| RegionResidencyUsageDto {
+				resident_cells: usage.resident_cells,
+				retained_cpu_bytes: usage.retained_cpu_bytes,
+				live_gpu_bytes: usage.live_gpu_bytes,
+			}),
+			budget_block: self
+				.budget_block
+				.as_ref()
+				.map(|block| RegionBudgetBlockDto {
+					scene_id: block.scene_id.clone(),
+					budget: budget_dto(block.budget),
+				}),
+			baseline_budget: self.baseline_budget.map(budget_dto),
 		}
+	}
+}
+
+fn budget_dto(budget: ResidencyBudget) -> RegionResidencyBudgetDto {
+	RegionResidencyBudgetDto {
+		kind: match budget.kind {
+			ResidencyBudgetKind::Cells => RegionResidencyBudgetKindDto::Cells,
+			ResidencyBudgetKind::CpuBytes => RegionResidencyBudgetKindDto::CpuBytes,
+			ResidencyBudgetKind::GpuBytes => RegionResidencyBudgetKindDto::GpuBytes,
+		},
+		required: budget.required,
+		limit: budget.limit,
 	}
 }
 
@@ -73,17 +128,20 @@ impl Worker {
 				.as_ref()
 				.ok_or("Open a project before retrying a world cell")?;
 			request.validate_context(workspace.generation, Instant::now())?;
+			if workspace.uses_portable_playtest_input() {
+				return Err("Finish or cancel the playtest before retrying a world cell".into());
+			}
 			let status = workspace
 				.backend
 				.play_status()
 				.ok_or("Start Play before retrying world cells")?;
 			if status.run_id != run_id
 				|| !workspace
-				.backend
-				.session()
-				.project()
-				.regions_for(&status.scene_id)
-				.any(|region| &region.scene == scene_id)
+					.backend
+					.session()
+					.project()
+					.regions_for(&status.scene_id)
+					.any(|region| &region.scene == scene_id)
 			{
 				return Err("The cell retry belongs to a previous Play session".into());
 			}
@@ -109,15 +167,15 @@ impl Worker {
 		};
 		session.streaming_focus().is_some()
 			&& session
-			.project()
-			.regions_for(&status.scene_id)
-			.next()
-			.is_some()
+				.project()
+				.regions_for(&status.scene_id)
+				.next()
+				.is_some()
 			&& self.world_streaming.as_ref().is_none_or(|(owner, stream)| {
-			*owner != workspace.generation
-				|| !stream.has_scope(&status.run_id, status.scene_generation)
-				|| stream.waiting()
-		})
+				*owner != workspace.generation
+					|| !stream.has_scope(&status.run_id, status.scene_generation)
+					|| stream.waiting()
+			})
 	}
 	pub(super) fn update_world_streaming(&mut self) -> Result<(), String> {
 		let staged = {
@@ -144,10 +202,10 @@ impl Worker {
 			};
 			if workspace.backend.pending_scene_transition().is_some()
 				|| session
-				.project()
-				.regions_for(&status.scene_id)
-				.next()
-				.is_none() || gpu.generation != workspace.generation
+					.project()
+					.regions_for(&status.scene_id)
+					.next()
+					.is_none() || gpu.generation != workspace.generation
 			{
 				self.world_streaming = None;
 				self.region_telemetry = None;
@@ -201,13 +259,32 @@ impl Worker {
 				changed = true;
 			}
 			let prior_pending = stream.pending_region().cloned();
-			let operation = stream.poll(
-				session.project(),
-				&status.scene_id,
-				focus,
-				&resident,
-				|region| session.can_detach_region(region),
+			let limits = session.project().residency_for(&status.scene_id);
+			let usage = ResidencyUsage::measure(&gpu.assets, resident.len(), session.animations());
+			let operation = stream.poll_with_usage(
+				WorldStreamingView {
+					project: session.project(),
+					world: &status.scene_id,
+					focus,
+					resident: &resident,
+					usage,
+				},
+				|region, reclaim| {
+					if reclaim {
+						session.can_reclaim_region(region)
+					} else {
+						session.can_detach_region(region)
+					}
+				},
 			);
+			let budget_block = stream.budget_block().cloned();
+			let baseline_budget = stream.baseline_budget();
+			changed |= telemetry.usage != Some(usage)
+				|| telemetry.budget_block != budget_block
+				|| telemetry.baseline_budget != baseline_budget;
+			telemetry.usage = Some(usage);
+			telemetry.budget_block = budget_block;
+			telemetry.baseline_budget = baseline_budget;
 			let pending = stream.pending_region();
 			if let Some(scene) = pending.filter(|scene| prior_pending.as_ref() != Some(*scene)) {
 				telemetry.push(scene, RegionStreamingPhase::Queued, None);
@@ -241,31 +318,69 @@ impl Worker {
 					return Ok(());
 				}
 			};
+			let started = Instant::now();
+			let prefetch_us = operation.prefetch_elapsed().unwrap_or_default().as_micros();
 			let (prepared, region, attaching) = match operation {
-				RegionOperation::Attach { region, document } => (
-					session.prepare_region_attach(&region, document),
+				RegionOperation::Attach {
+					region,
+					document,
+					animations,
+					..
+				} => (
+					session.prepare_region_attach_with_animation_bindings(
+						&region, document, animations,
+					),
 					region,
 					true,
 				),
 				RegionOperation::Detach { region } => {
 					(session.prepare_region_detach(&region), region, false)
 				}
+				RegionOperation::Reclaim { region } => {
+					(session.prepare_region_reclaim(&region), region, false)
+				}
 			};
-			(
-				workspace.generation,
-				status.run_id,
-				status.scene_generation,
-				prepared,
+			let live_animations: Vec<_> = if limits.max_retained_cpu_bytes.is_some() {
+				session
+					.animations()
+					.into_iter()
+					.flat_map(|bank| bank.source_assets())
+					.cloned()
+					.collect()
+			} else {
+				Vec::new()
+			};
+			StagedRegion {
+				workspace_generation: workspace.generation,
+				run_id: status.run_id,
+				scene_generation: status.scene_generation,
+				prepared: prepared.map_err(RegionApplyError::Preparation),
 				region,
 				attaching,
-			)
+				live_animations,
+				project: session.project_document(),
+				world: status.scene_id,
+				started,
+				prefetch_us,
+			}
 		};
-		let (generation, run_id, scene_generation, prepared, region, attaching) = staged;
+		let StagedRegion {
+			workspace_generation: generation,
+			run_id,
+			scene_generation,
+			prepared,
+			region,
+			attaching,
+			live_animations,
+			project,
+			world,
+			started,
+			prefetch_us,
+		} = staged;
+		let limits = project.residency_for(&world);
 		let result = prepared.and_then(|mut prepared| {
 			let gpu = self.gpu.as_mut().ok_or("Native viewport is unavailable")?;
-			let mut candidate =
-				gpu.scene
-					.prepare_region_geometry(&mut prepared, &mut gpu.assets, &gpu.renderer)?;
+			let mut candidate = gpu.scene.prepare_budgeted_region(&mut prepared, &mut gpu.assets, &gpu.renderer, limits, &live_animations, &project.visibility)?;
 
 			let mut shared = self
 				.shared
@@ -280,9 +395,13 @@ impl Worker {
 			}) else {
 				return Ok(false);
 			};
-			if let Some(bank) = workspace.backend.session().animations() {
-				candidate.synchronize_animation(bank)?;
+			if prepared.animations().is_none() {
+				if let Some(bank) = workspace.backend.session().animations() {
+					candidate.synchronize_animation(bank)?;
+				}
 			}
+			let restarted = prepared.animation_phase_restarts().to_vec();
+			let evidence = RegionAnimationEvidence::inspect(&prepared, &gpu.scene, &candidate, workspace.backend.session().animations());
 			workspace
 				.backend
 				.commit_world_region(prepared)
@@ -295,15 +414,56 @@ impl Worker {
 			self.dirty = true;
 			drop(shared);
 			drop(retired);
+			evidence.log();
+			for entity in restarted {
+				engine_logger::warn!(target: "world_streaming", "Region animation restarted after a saved source change: {}", entity.as_str());
+			}
 			Ok(true)
 		});
+		drop(live_animations);
 		if let Some(gpu) = self.gpu.as_mut() {
 			gpu.assets.prune_unused();
 		}
 		if matches!(result, Ok(false)) {
 			return Ok(());
 		}
+		let settled_usage = {
+			let shared = self
+				.shared
+				.lock()
+				.map_err(|_| "Editor document lock is poisoned")?;
+			let Some(session) = shared
+				.as_ref()
+				.filter(|workspace| workspace.generation == generation)
+				.map(|workspace| workspace.backend.session())
+				.filter(|session| session.owns_play_scene(&run_id, scene_generation))
+			else {
+				return Ok(());
+			};
+			self.gpu.as_ref().map(|gpu| {
+				ResidencyUsage::measure(
+					&gpu.assets,
+					session.resident_regions().len(),
+					session.animations(),
+				)
+			})
+		};
+		if let (Err(RegionApplyError::Budget(budget)), Some((_, stream)), Some(usage)) =
+			(&result, &mut self.world_streaming, settled_usage)
+		{
+			stream.reject_budget(region.clone(), *budget, usage);
+		}
+		if let (Ok(true), Some(usage)) = (&result, settled_usage) {
+			engine_logger::debug!(target: "world_streaming", "Region change committed: region={}, attach={}, elapsed_us={}, prefetch_us={}, cells={}, cpu_bytes={}, gpu_bytes={}",
+				region.as_str(), attaching, started.elapsed().as_micros(), prefetch_us, usage.resident_cells, usage.retained_cpu_bytes, usage.live_gpu_bytes);
+		}
 		if let Some(telemetry) = &mut self.region_telemetry {
+			telemetry.usage = settled_usage;
+			telemetry.budget_block = self
+				.world_streaming
+				.as_ref()
+				.and_then(|(_, stream)| stream.budget_block())
+				.cloned();
 			if result.is_ok() && telemetry.waiting_at.as_ref() == Some(&region) {
 				telemetry.waiting_at = None;
 			}
@@ -312,11 +472,12 @@ impl Worker {
 				(Ok(_), true) => RegionStreamingPhase::Loaded,
 				(Ok(_), false) => RegionStreamingPhase::Unloaded,
 			};
-			telemetry.push(&region, phase, result.as_ref().err().map(String::as_str));
+			let message = result.as_ref().err().map(ToString::to_string);
+			telemetry.push(&region, phase, message.as_deref());
 			self.interaction
 				.update_region_streaming(Some(telemetry.status()));
 		}
-		if let Err(error) = result {
+		if let Err(error @ RegionApplyError::Preparation(_)) = result {
 			if let Some((_, stream)) = &mut self.world_streaming {
 				if attaching {
 					stream.reject(region);

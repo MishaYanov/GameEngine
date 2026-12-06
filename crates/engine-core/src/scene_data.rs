@@ -2,11 +2,12 @@ mod activation;
 mod hierarchy;
 mod lights;
 mod organization;
-pub use crate::collider::{ColliderData, ColliderInteraction};
+pub use crate::collider::{ColliderData, ColliderInteraction, HeightfieldData};
 pub use crate::components::SceneEnvironment;
 pub use crate::game_camera::{FirstPersonCameraSettings, FollowCameraSettings, OrbitCameraSettings};
 pub use crate::scene_format::parse_json;
-use crate::{Transform, entity_key::EntityKey};
+use crate::{CameraProjection, Transform, entity_key::EntityKey};
+use crate::npc_navigation::SceneNavigation;
 use glam::{EulerRot, Mat4};
 pub use hierarchy::resolve_world_matrices;
 pub use organization::{
@@ -36,6 +37,7 @@ pub struct SceneData {
 	pub camera: CameraData,
 	pub default_game_camera: Option<EntityKey>,
 	pub environment: SceneEnvironment,
+	pub navigation: Option<SceneNavigation>,
 	pub lights: Vec<LightData>,
 	pub organization: SceneOrganization,
 }
@@ -62,6 +64,10 @@ pub struct EntityData {
 	pub material: Option<MaterialOverrideData>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub collider: Option<ColliderData>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub terrain_tile: Option<Box<crate::components::TerrainTileComponent>>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub water_surface: Option<Box<crate::components::WaterSurfaceComponent>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub mesh_index: Option<usize>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,6 +101,8 @@ pub struct EntityData {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub linked_prefab: Option<crate::linked_prefab::LinkedPrefabInstance>,
 	pub foliage_instance: Option<FoliageInstance>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub biome_provenance: Option<Box<crate::biome::BiomeProvenance>>,
 }
 
 pub(crate) fn default_renderable() -> bool {
@@ -138,6 +146,8 @@ impl EntityData {
 			parent: None,
 			material: None,
 			collider: None,
+			terrain_tile: None,
+			water_surface: None,
 			mesh_index: None,
 			mesh_id: None,
 			component_ids: BTreeMap::new(),
@@ -155,6 +165,7 @@ impl EntityData {
 			particle_emitter: None,
 			linked_prefab: None,
 			foliage_instance: None,
+			biome_provenance: None,
 		}
 	}
 	pub fn with_transform(mut self, transform: TransformData) -> Self {
@@ -219,6 +230,10 @@ struct EntityProjection {
 	#[serde(default)]
 	collider: Option<ColliderData>,
 	#[serde(default)]
+	terrain_tile: Option<Box<crate::components::TerrainTileComponent>>,
+	#[serde(default)]
+	water_surface: Option<Box<crate::components::WaterSurfaceComponent>>,
+	#[serde(default)]
 	mesh_index: Option<usize>,
 	#[serde(default)]
 	mesh_id: Option<crate::asset_catalog::MeshSubassetId>,
@@ -252,6 +267,8 @@ struct EntityProjection {
 	linked_prefab: Option<crate::linked_prefab::LinkedPrefabInstance>,
 	#[serde(default)]
 	foliage_instance: Option<FoliageInstance>,
+	#[serde(default)]
+	biome_provenance: Option<Box<crate::biome::BiomeProvenance>>,
 	/// A read-only transport projection; commands never take this as mutation authority.
 	#[serde(default)]
 	component_views: Option<Vec<crate::components::ComponentRecord>>,
@@ -279,6 +296,8 @@ impl TryFrom<EntityProjection> for EntityData {
 			parent: value.parent,
 			material: value.material,
 			collider: value.collider,
+			terrain_tile: value.terrain_tile,
+			water_surface: value.water_surface,
 			mesh_index: value.mesh_index,
 			mesh_id: value.mesh_id,
 			component_ids: value.component_ids,
@@ -296,6 +315,7 @@ impl TryFrom<EntityProjection> for EntityData {
 			particle_emitter: value.particle_emitter,
 			linked_prefab: value.linked_prefab,
 			foliage_instance: value.foliage_instance,
+			biome_provenance: value.biome_provenance,
 		})
 	}
 }
@@ -323,6 +343,12 @@ impl Serialize for EntityData {
 		}
 		if let Some(value) = &self.collider {
 			map.serialize_entry("collider", value)?;
+		}
+		if let Some(value) = &self.terrain_tile {
+			map.serialize_entry("terrain_tile", value)?;
+		}
+		if let Some(value) = &self.water_surface {
+			map.serialize_entry("water_surface", value)?;
 		}
 		if let Some(value) = &self.mesh_index {
 			map.serialize_entry("mesh_index", value)?;
@@ -375,6 +401,9 @@ impl Serialize for EntityData {
 		if let Some(value) = &self.foliage_instance {
 			map.serialize_entry("foliage_instance", value)?;
 		}
+		if let Some(value) = &self.biome_provenance {
+			map.serialize_entry("biome_provenance", value)?;
+		}
 		map.serialize_entry("component_views", &self.component_records())?;
 		map.end()
 	}
@@ -386,6 +415,8 @@ pub struct MaterialOverrideData {
 	pub base_color_factor: [f32; 4],
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub source_graph: Option<Box<crate::material_graph::MaterialGraph>>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub pbr: Option<crate::material::pbr::PbrMaterialOverride>,
 }
 
 impl MaterialOverrideData {
@@ -405,6 +436,9 @@ impl MaterialOverrideData {
 				return Err("Material color differs from the compiled Material Graph".into());
 			}
 		}
+		if let Some(pbr) = &self.pbr {
+			pbr.validate()?;
+		}
 		Ok(())
 	}
 }
@@ -414,6 +448,7 @@ impl MaterialOverrideData {
 pub enum LightKind {
 	Directional,
 	Point,
+	Spot,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -427,6 +462,8 @@ pub struct LightData {
 	pub color: [f32; 3],
 	pub intensity: f32,
 	pub range: f32,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub spot: Option<crate::components::SpotCone>,
 }
 
 impl LightData {
@@ -440,6 +477,7 @@ impl LightData {
 			color: [1.0; 3],
 			intensity: 0.75,
 			range: 10.0,
+			spot: (kind == LightKind::Spot).then(crate::components::SpotCone::default),
 		}
 	}
 }
@@ -509,6 +547,8 @@ pub struct CameraData {
 	pub yaw: f32,
 	pub pitch: f32,
 	pub vertical_fov: f32,
+	#[serde(default, skip_serializing_if = "CameraProjection::is_perspective")]
+	pub projection: CameraProjection,
 	#[serde(rename = "near")]
 	pub near_plane: f32,
 	#[serde(rename = "far")]
@@ -526,6 +566,7 @@ impl Default for CameraData {
 			yaw: camera.yaw,
 			pitch: camera.pitch,
 			vertical_fov: camera.vertical_fov,
+			projection: camera.projection,
 			near_plane: camera.near,
 			far_plane: camera.far,
 		}
@@ -602,12 +643,16 @@ impl SceneData {
 			}
 			Ok(())
 		};
+		if let Some(navigation) = &self.navigation {
+			charge(navigation.authored_bytes(), &[])?;
+		}
 		let mut keys = HashSet::new();
+		let mut biome_candidates = HashSet::new();
 		for (index, entity) in self.entities.iter().enumerate() {
 			// A single primitive only stores its transform and collider record.
 			// Allow for the longest component ID, f32 literals and pretty indentation.
 			let primitive_only = !entity.has_mesh_component()
-				&& matches!(entity.collider, Some(ColliderData::Box { .. } | ColliderData::Sphere { .. }))
+				&& matches!(entity.collider, Some(ColliderData::Box { .. } | ColliderData::OrientedBox { .. } | ColliderData::Sphere { .. }))
 				&& entity.linked_prefab.is_none()
 				&& entity.foliage_instance.is_none()
 				&& entity.component_records().len() == 1;
@@ -666,6 +711,15 @@ impl SceneData {
 					.map_err(|error| format!("{context}: {error}"))?;
 			}
 			if let Some(collider) = &entity.collider {
+				match collider {
+					ColliderData::ConvexHull(hull) => charge(hull.authored_bytes(), &[])?,
+					ColliderData::StaticTriMesh(mesh) => charge(mesh.authored_bytes(), &[])?,
+					_ => {}
+				}
+				if let ColliderData::Compound(compound) = collider {
+					// Account for the part records in addition to the common collider fields.
+					charge(compound.parts.len().saturating_mul(640), &[])?;
+				}
 				if let ColliderData::ParticleSurface(surface) = collider {
 					charge(surface.authored_bytes(), &[])?;
 				}
@@ -676,6 +730,18 @@ impl SceneData {
 				collider
 					.validate()
 					.map_err(|error| format!("{context}: {error}"))?;
+			}
+			if let Some(tile) = &entity.terrain_tile {
+				charge(0, &[tile.id.as_str(), tile.settings.asset_id.as_str()])?;
+			}
+			if let Some(surface) = &entity.water_surface {
+				charge(0, &[surface.id.as_str(), surface.settings.asset_id.as_str()])?;
+			}
+			if let Some(provenance) = &entity.biome_provenance {
+				charge(128, &[provenance.rule_id.as_str()])?;
+				if !biome_candidates.insert((&provenance.rule_id, provenance.candidate)) {
+					return Err("Generated biome candidates must be unique within their scene and rule".into());
+				}
 			}
 			if entity.mesh_index.is_some_and(|index| index > 1_000_000) {
 				return Err(format!("{context}: mesh index exceeds supported limit"));
@@ -775,13 +841,14 @@ impl SceneData {
 					light.name
 				));
 			}
-			if light.kind == LightKind::Directional
+			crate::components::LightSettings::from(light).validate()?;
+			if light.kind != LightKind::Point
 				&& (glam::Vec3::from_array(light.direction).length_squared() < 1.0e-12
 					|| !glam::Vec3::from_array(light.direction)
 						.length_squared()
 						.is_finite())
 			{
-				return Err("Directional lights require a nonzero direction".into());
+				return Err("Directional and Spot lights require a nonzero direction".into());
 			}
 		}
 		crate::components::validate_scene_components(self)?;
@@ -861,6 +928,9 @@ impl CameraData {
 		if self.follow.is_some() && self.orbit.is_some() {
 			return Err("Choose either Follow or Orbit camera mode, not both".into());
 		}
+		if !self.projection.is_perspective() && (self.orbit.is_some() || self.first_person.is_some()) {
+			return Err("Orthographic projection requires a Fixed or Follow camera".into());
+		}
 
 		if let Some(fps) = &self.first_person {
 			if self.follow.is_some() || self.orbit.is_some() { return Err("Choose a single game camera rig".into()); }
@@ -904,21 +974,14 @@ impl CameraData {
 		if self.far_plane <= self.near_plane {
 			return Err("Camera far plane must be greater than the near plane".into());
 		}
-		let camera = self.to_camera();
-		if (glam::Vec3::from_array(camera.target()) - glam::Vec3::from_array(camera.position))
-			.try_normalize()
-			.is_none()
-		{
-			return Err(
-				"Camera position cannot represent its viewing direction with f32 precision".into(),
-			);
-		}
-		let matrix = camera.view_projection(1.0)?;
-		if !matrix.is_finite() || matrix.determinant() == 0.0 || !matrix.inverse().is_finite() {
-			return Err(
-				"Camera settings cannot produce a finite invertible view/projection matrix".into(),
-			);
-		}
+		let aspect = if self.projection.is_perspective() {
+			1.0
+		} else {
+			// The game viewport can expand to this aspect. Reject an orthographic
+			// lens whose wider frustum is too broad to normalize reliably.
+			crate::game_camera::MAX_GAME_ASPECT as f32
+		};
+		let matrix = self.to_camera().view_projection(aspect)?;
 		crate::visibility::Frustum::from_view_projection(matrix).map_err(|error| {
 			format!("Camera settings cannot produce a finite view frustum: {error}")
 		})?;

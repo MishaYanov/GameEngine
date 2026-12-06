@@ -154,6 +154,7 @@ export class MaterialGraphDialog {
                 await this.editor.execute(CommandBuilder.material(target.key, {
                     ...material,
                     base_color_factor: [r, g, b, target.material?.base_color_factor[3] ?? 1],
+                    ...(target.material?.pbr ? {pbr: target.material.pbr} : {}),
                 }), target.generation, snapshot.revision);
             });
             if (this.target() !== target) return;

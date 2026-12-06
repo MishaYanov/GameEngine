@@ -188,6 +188,8 @@ fn scene_right_click_returns_a_scoped_work_plane_point_without_moving_the_camera
 		]
 	);
 	assert_eq!(result.position, Some([0.5, 0.0, 0.5]));
+	let measurement = Vec3::from_array(result.measurement_position.unwrap());
+	assert!(measurement.abs_diff_eq(Vec3::new(0.6, 0.0, 0.6), 1.0e-4));
 	assert_eq!(controller.camera.position(), initial);
 	assert_eq!(controller.camera.yaw, yaw);
 	assert!(!controller.captured());
@@ -551,6 +553,47 @@ fn walk_uses_wasd_and_mouse_look_and_only_explicit_cancel_restores_the_camera() 
 		}
 	}
 	assert!(!workspace.backend.session().is_dirty());
+}
+
+#[test]
+fn bookmarks_restore_exact_scene_view_and_reject_stale_or_invalid_inputs() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut view = controller(&mut workspace);
+	view.settings.projection = ViewportProjection::Orthographic;
+	view.camera.ortho_height = 8.5;
+	let saved = view.state().bookmark.unwrap();
+	let generation = workspace.generation;
+	let before = serde_json::to_value(workspace.backend.snapshot().unwrap()).unwrap();
+	view.camera.zoom(2.0);
+	view.settings.projection = ViewportProjection::Perspective;
+	let moved = view.state().bookmark.unwrap();
+	let mut other = saved.clone();
+	other.scene_id = "different".into();
+	let mut malformed = saved.clone();
+	malformed.near = -1.0;
+	for (expected_generation, bookmark) in [
+		(generation, other),
+		(generation + 1, saved.clone()),
+		(generation, malformed),
+	] {
+		let action = ViewportActionDto::RestoreBookmark {
+			expected_generation,
+			bookmark,
+		};
+		assert!(view.action(action, &mut workspace, EXTENT).is_err());
+		assert_eq!(view.state().bookmark.unwrap(), moved);
+	}
+	let action = ViewportActionDto::RestoreBookmark {
+		expected_generation: generation,
+		bookmark: saved.clone(),
+	};
+	view.action(action, &mut workspace, EXTENT).unwrap();
+	assert_eq!(view.state().bookmark.unwrap(), saved);
+	assert_eq!(
+		serde_json::to_value(workspace.backend.snapshot().unwrap()).unwrap(),
+		before
+	);
 }
 
 #[test]

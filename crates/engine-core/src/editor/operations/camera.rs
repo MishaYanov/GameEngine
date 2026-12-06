@@ -87,8 +87,15 @@ fn collider_bounds(collider: Option<&ColliderData>) -> Option<Result<Bounds3, St
 	collider.map(|collider| {
 		let (half, offset) = match collider {
 			ColliderData::ParticleSurface(surface) => return surface.local_bounds(),
+			ColliderData::Compound(compound) => return compound.local_bounds(),
+			ColliderData::ConvexHull(hull) => return hull.local_bounds(),
+			ColliderData::StaticTriMesh(mesh) => return mesh.local_bounds(),
 			ColliderData::Heightfield(field) => return field.local_bounds(),
 			ColliderData::Box {
+				half_extents,
+				offset,
+				..
+			} | ColliderData::OrientedBox {
 				half_extents,
 				offset,
 				..
@@ -145,11 +152,21 @@ pub(super) fn frame_selection(
 	let radius = (Vec3::from_array(bounds.max()) * 0.5 - Vec3::from_array(bounds.min()) * 0.5)
 		.length()
 		.max(0.01);
-	let distance = (radius / (data.camera.vertical_fov * 0.5).sin() * 1.2)
-		.max(radius + data.camera.near_plane * 2.0);
+	let mut camera = data.camera.clone();
+	let minimum_distance = radius + camera.near_plane * 2.0;
+	let distance = match camera.projection {
+		crate::CameraProjection::Perspective => {
+			(radius / (camera.vertical_fov * 0.5).sin() * 1.2).max(minimum_distance)
+		}
+		crate::CameraProjection::Orthographic { .. } => {
+			camera.projection = crate::CameraProjection::Orthographic {
+				vertical_height: radius * 2.4,
+			};
+			minimum_distance
+		}
+	};
 	finite_scalar(distance, "Camera framing distance")?;
 	let position = center - camera_forward(&data.camera) * distance;
-	let mut camera = data.camera.clone();
 	camera.position = finite_result(position, "Camera framing position")?.to_array();
 	camera.far_plane = camera.far_plane.max((distance + radius) * 1.2);
 	data.set_authored_game_camera(camera)

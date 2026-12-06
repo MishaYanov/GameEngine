@@ -11,7 +11,7 @@ import {
 import {EditorService} from '../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../core/editor/viewport-editor.service';
 import {
-    changeColliderInteraction, COLLIDER_NUMBER_ERROR, defaultCollider, normalizeCollider, sameCollider,
+    changeColliderInteraction, COLLIDER_NUMBER_ERROR, normalizeCollider, replaceColliderShape, sameCollider,
     type ColliderInteractionChange, type ColliderKind,
 } from './collider/collider';
 
@@ -32,6 +32,8 @@ export interface TransformFieldEdit {
     readonly value: number;
     readonly linked?: boolean;
 }
+
+export type MeshSetupEdit = Pick<Extract<EditorCommand, {type: 'setup_selected_meshes'}>, 'base_color' | 'add_missing_colliders'>;
 
 const TRANSFORM_FIELDS = ['position', 'rotation', 'scale'] as const;
 const IDENTITY_LOCAL_TRANSFORM: Transform = {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]};
@@ -217,6 +219,22 @@ export class SceneEditingService {
         });
     }
 
+    setupSelectedMeshes(edit: MeshSetupEdit): Promise<boolean> {
+        const captured = this.editor.snapshot();
+        const generation = this.editor.workspaceGeneration();
+        if (!captured || captured.selection.length < 2 || !this.ready()) return Promise.resolve(false);
+        return this.withCommittedEdit(async () => {
+            const latest = this.editor.snapshot();
+            if (!latest || this.editor.workspaceGeneration() !== generation || latest.active_scene_id !== captured.active_scene_id ||
+                latest.mode !== 'edit' || latest.transaction !== null || latest.selection.length !== captured.selection.length ||
+                latest.selection.some((key, index) => key !== captured.selection[index])) {
+                throw new Error('The mesh selection changed. Review the selected objects and apply the setup again.');
+            }
+            await this.execute({type: 'setup_selected_meshes', keys: latest.selection, ...edit}, generation);
+            this.errorState.set(null);
+        });
+    }
+
     setActive(active: boolean): Promise<boolean> {
         const capture = this.editor.snapshot();
         const key = capture?.selection[0];
@@ -329,8 +347,7 @@ export class SceneEditingService {
     }
 
     replaceCollider(kind: ColliderKind): Promise<boolean> {
-        return this.applyColliderChange(collider => (collider?.kind ?? 'none') === kind
-            ? collider : defaultCollider(kind, collider?.offset, collider?.interaction));
+        return this.applyColliderChange(collider => replaceColliderShape(kind, collider));
     }
 
     changeColliderInteraction(change: ColliderInteractionChange): Promise<boolean> {

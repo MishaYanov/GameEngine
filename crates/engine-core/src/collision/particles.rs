@@ -2,7 +2,7 @@
 //! index is allocated on first use and updated with the collision snapshot.
 use super::{CachedCollider, CollisionWorld, Shape, projectile::sphere_contact};
 use crate::{Bounds3, collider::ColliderInteraction, components::ParticleCollisionSettings};
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use std::collections::HashMap;
 
 const CELL: f64 = 8.;
@@ -18,6 +18,42 @@ pub(super) struct ParticleIndex {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn rotated_roof_blocks_sky_and_rain_inside_its_footprint() {
+		let collider = crate::collider::ColliderData::OrientedBox {
+			half_extents: [3.0, 0.1, 0.2],
+			offset: [0.0; 3],
+			interaction: ColliderInteraction::default(),
+		};
+		let matrix = glam::Mat4::from_translation(Vec3::Y * 4.0)
+			* glam::Mat4::from_rotation_y(std::f32::consts::FRAC_PI_4);
+		let (bounds, shape) = crate::collision::geometry::collider_geometry(&collider, matrix).unwrap();
+		let world = CollisionWorld {
+			matrix: crate::collision::InteractionMatrix::ALLOW_ALL,
+			records: vec![CachedCollider {
+				key: crate::EntityKey::new("roof").unwrap(),
+				entity_index: 0,
+				bounds,
+				shape,
+				interaction: collider.interaction(),
+			}],
+			indices: Default::default(),
+			ordered: Default::default(),
+			stats: Default::default(),
+			particle_index: Default::default(),
+		};
+		let mut queries = ParticleQueries::new(&world);
+		let settings = ParticleCollisionSettings { layers: 1, mask: 1, require_open_sky: true };
+		let inside = Vec3::new(1.5, 3.0, -1.5);
+		let outside = Vec3::new(1.5, 3.0, 1.5);
+		let above = Vec3::Y * 2.0;
+		assert!(queries.blocked(settings, inside, inside + above, true));
+		assert!(queries.blocked(settings, inside + above, inside, false));
+		assert!(!queries.blocked(settings, outside, outside + above, true));
+		assert!(!queries.blocked(settings, outside + above, outside, false));
+	}
+
 	#[test]
 	fn sparse_weather_queries_stay_local_with_thousands_of_colliders() {
 		let mut records = Vec::new();
@@ -78,12 +114,27 @@ fn range(min: [f32; 3], max: [f32; 3]) -> Option<(i32, i32, i32, i32)> {
 }
 
 impl ParticleIndex {
-	fn new(records: &[CachedCollider]) -> Self {
+	pub(super) fn new(records: &[CachedCollider]) -> Self {
 		let mut grid = Self::default();
 		for (i, c) in records.iter().enumerate() {
 			grid.insert(i, c.bounds);
 		}
 		grid
+	}
+
+	pub(super) fn local_candidates(
+		&self,
+		start: Vec3,
+		end: Vec3,
+	) -> Option<impl Iterator<Item = usize> + '_> {
+		let (a, b, c, d) = range(start.min(end).to_array(), start.max(end).to_array())?;
+		Some((a..=b).flat_map(move |x| {
+			(c..=d).flat_map(move |z| self.bins.get(&(x, z)).into_iter().flatten().copied())
+		}))
+	}
+
+	pub(super) fn wide_candidates(&self) -> impl Iterator<Item = usize> + '_ {
+		self.wide.iter().copied()
 	}
 	fn insert(&mut self, i: usize, bounds: Bounds3) {
 		if let Some((a, b, c, d)) = range(bounds.min(), bounds.max()) {
@@ -153,7 +204,7 @@ impl<'a> ParticleQueries<'a> {
 			mask: s.mask,
 			sensor: false,
 		};
-		let mut hit = |i: usize| {
+		let hit = |i: usize| {
 			let Some(left) = self.remaining.checked_sub(1) else {
 				return true;
 			};
@@ -173,54 +224,55 @@ impl<'a> ParticleQueries<'a> {
 				{
 					return false;
 				}
-				return match &c.shape {
-					Shape::Heightfield(f) => {
-						f.height(start.x, start.z).is_some_and(|y| y >= start.y)
-					}
-					Shape::Box => true,
-					Shape::Sphere { center, radius } => {
-						let dx = start.x - center.x;
-						let dz = start.z - center.z;
-						let h = radius * radius - dx * dx - dz * dz;
-						h >= 0. && start.y <= center.y + h.sqrt()
-					}
-					Shape::ParticleSurface(f) => {
-						f.segment_hit(start, Vec3::new(start.x, hi[1] + 1., start.z))
-					}
-				};
-			}
-			let delta = end - start;
-			if !(0..3).all(|a| start[a].min(end[a]) <= hi[a] && start[a].max(end[a]) >= lo[a]) {
+			} else if !(0..3).all(|a| start[a].min(end[a]) <= hi[a] && start[a].max(end[a]) >= lo[a]) {
 				return false;
 			}
-			match &c.shape {
-				Shape::Box => {
+			let actual_segment = || {
+				if sky {
+					DVec3::Y * (f64::from(hi[1]) - f64::from(start.y) + 1.0)
+				} else {
+					end.as_dvec3() - start.as_dvec3()
+				}
+			};
+			match (&c.shape, sky) {
+				(Shape::Box, true) => true,
+				(Shape::Box, false) => {
 					(0..3).all(|a| (lo[a]..=hi[a]).contains(&start[a]))
-						|| c.bounds.ray_distance(start, delta, 1.).is_some()
+						|| c.bounds.ray_distance(start, end - start, 1.).is_some()
 				}
-				Shape::Sphere { center, radius } => {
+				(Shape::OrientedBox(_), _) => c.shape.part_segment(start.as_dvec3(), actual_segment(), true).is_some(),
+				(Shape::ConvexHull(mesh) | Shape::StaticTriMesh(mesh), _) => {
+					if super::consume_candidates(&mut self.remaining, mesh.work()).is_err() { return true; }
+					mesh.segment(start.as_dvec3(), actual_segment(), true).is_some()
+				}
+				(Shape::Compound(parts), _) => {
+					let Some(remaining) = self.remaining.checked_sub(parts.len()) else {
+						self.remaining = 0;
+						return true;
+					};
+					self.remaining = remaining;
+					let delta = actual_segment();
+					parts.iter().any(|(_, part)| part.part_segment(start.as_dvec3(), delta, true).is_some())
+				}
+				(Shape::Sphere { center, radius }, true) => {
+					let dx = start.x - center.x;
+					let dz = start.z - center.z;
+					let h = radius * radius - dx * dx - dz * dz;
+					h >= 0. && start.y <= center.y + h.sqrt()
+				}
+				(Shape::Sphere { center, radius }, false) => {
 					start.distance_squared(*center) <= radius * radius
-						|| sphere_contact(*center, *radius, start, delta).is_some()
+						|| sphere_contact(*center, *radius, start, end - start).is_some()
 				}
-				Shape::Heightfield(f) => f.sweep(start.as_dvec3(), delta.as_dvec3(), 0.).is_some(),
-				Shape::ParticleSurface(f) => f.segment_hit(start, end),
+				(Shape::Heightfield(f), true) => f.height(start.x, start.z).is_some_and(|y| y >= start.y),
+				(Shape::Heightfield(f), false) => f.sweep(start.as_dvec3(), (end - start).as_dvec3(), 0.).is_some(),
+				(Shape::ParticleSurface(f), true) => f.segment_hit(start, Vec3::new(start.x, hi[1] + 1., start.z)),
+				(Shape::ParticleSurface(f), false) => f.segment_hit(start, end),
 			}
 		};
-		let Some((a, b, c, d)) = range(start.min(end).to_array(), start.max(end).to_array()) else {
-			return (0..q.records.len()).any(hit);
-		};
-		if grid.wide.iter().copied().any(&mut hit) {
-			return true;
+		match grid.local_candidates(start, end) {
+			Some(candidates) => grid.wide_candidates().chain(candidates).any(hit),
+			None => (0..q.records.len()).any(hit),
 		}
-		for x in a..=b {
-			for z in c..=d {
-				if let Some(bin) = grid.bins.get(&(x, z))
-					&& bin.iter().copied().any(&mut hit)
-				{
-					return true;
-				}
-			}
-		}
-		false
 	}
 }

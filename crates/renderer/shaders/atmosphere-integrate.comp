@@ -1,0 +1,81 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "atmosphere-medium.glsl"
+#include "atmosphere-view.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 1) uniform sampler2D opaqueDepth;
+layout(set = 0, binding = 2) uniform sampler2D sunDepth;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D halfScatter;
+layout(set = 0, binding = 4, r32f) uniform writeonly image2D halfEndDistance;
+
+float atmosphereSunVisibility(vec3 point) {
+    if (view.qualityAndProjection.z == 0u || !atmosphereFinite(point)) return 1.0;
+    vec4 clip = view.sunViewProjection * vec4(point, 1.0);
+    vec3 depth = clip.xyz / clip.w;
+    vec2 uv = depth.xy * 0.5 + 0.5;
+    if (!atmosphereFinite(depth) || depth.z <= 0.0 || depth.z >= 1.0
+        || any(lessThanEqual(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return 1.0;
+
+    // Bilinear depth comparisons. The outer two texels taper to the unshadowed world.
+    ivec2 imageExtent = textureSize(sunDepth, 0);
+    vec2 size = vec2(imageExtent);
+    vec2 texel = uv * size - 0.5;
+    ivec2 low = clamp(ivec2(floor(texel)), ivec2(0), imageExtent - 1);
+    ivec2 high = min(low + 1, imageExtent - 1);
+    vec2 f = fract(texel);
+    float pointDepth = depth.z - 0.00035;
+    float a = mix(step(pointDepth, texelFetch(sunDepth, low, 0).r),
+        step(pointDepth, texelFetch(sunDepth, ivec2(high.x, low.y), 0).r), f.x);
+    float b = mix(step(pointDepth, texelFetch(sunDepth, ivec2(low.x, high.y), 0).r),
+        step(pointDepth, texelFetch(sunDepth, high, 0).r), f.x);
+    vec2 edge = min(uv, 1.0 - uv) * size;
+    return mix(1.0, mix(a, b, f.y), smoothstep(0.0, 2.0, min(edge.x, edge.y)));
+}
+
+void main() {
+    ivec2 halfPixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 extent = view.contentRect.zw;
+    if (any(lessThanEqual(extent, ivec2(0))) || any(lessThan(view.contentRect.xy, ivec2(0)))
+        || any(greaterThanEqual(view.contentRect.xy, textureSize(opaqueDepth, 0)))
+        || any(greaterThan(extent, textureSize(opaqueDepth, 0) - view.contentRect.xy))) return;
+    ivec2 allocated = min(imageSize(halfScatter), imageSize(halfEndDistance));
+    ivec2 halfExtent = min((extent + 1) / 2, allocated);
+    if (any(lessThan(halfPixel, ivec2(0))) || any(greaterThanEqual(halfPixel, halfExtent))) return;
+
+    ivec2 local = min(2 * halfPixel + 1, extent - 1);
+    vec2 ndc = (vec2(local) + 0.5) / vec2(extent) * 2.0 - 1.0;
+    float depth = texelFetch(opaqueDepth, view.contentRect.xy + local, 0).r;
+    AtmosphereMedium medium = viewAtmosphereMedium();
+    AtmosphereRay ray;
+    vec3 scattered = vec3(0.0);
+    float transmission = 1.0;
+    float opacity = 0.0;
+    float endDistance = 0.0;
+    if (reconstructAtmosphereRay(view.inverseViewProjection, view.qualityAndProjection.y != 0u,
+        ndc, depth, medium.endDistance, ray)) {
+        endDistance = ray.endDistance;
+        if (medium.density > 0.0 && ray.endDistance > medium.startDistance) {
+            opacity = atmosphereOpacity(atmosphereOpticalDepth(medium, ray, medium.startDistance, ray.endDistance));
+            vec3 broad = atmosphereRadiance(view.broadRadiance.rgb);
+            float phase = atmospherePhase(dot(-ray.direction, view.sunDirection.xyz), medium.phaseAnisotropy);
+            vec3 sun = atmosphereRadiance(view.sunRadiance.rgb) * phase;
+            vec3 albedo = medium.tint * medium.scatteringIntensity;
+            float distance = ray.endDistance - medium.startDistance;
+            uint steps = clamp(view.qualityAndProjection.x, 16u, 32u);
+            for (uint i = 0u; i < steps && transmission > 0.0000001; ++i) {
+                float begin = fma(distance, float(i) / float(steps), medium.startDistance);
+                float end = fma(distance, float(i + 1u) / float(steps), medium.startDistance);
+                float tau = atmosphereOpticalDepth(medium, ray, begin, end);
+                vec3 point = fma(ray.direction, vec3(begin + 0.5 * (end - begin)), ray.origin);
+                float visibility = max(sun.r, max(sun.g, sun.b)) > 0.0
+                    ? atmosphereSunVisibility(point) : 0.0;
+                scattered += transmission * atmosphereOpacity(tau) * albedo * (broad + sun * visibility);
+                transmission *= exp(-tau);
+            }
+        }
+    }
+    // Preserve thin floating-point fog by storing opacity directly.
+    imageStore(halfScatter, halfPixel, vec4(atmosphereRadiance(scattered), opacity));
+    imageStore(halfEndDistance, halfPixel, vec4(endDistance));
+}

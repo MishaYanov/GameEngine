@@ -15,10 +15,19 @@ pub async fn editor_collisions(
 ) -> Result<CollisionSnapshotDto, String> {
 	trusted_window(&window)?;
 	workspace(state, false, None, |w| {
-		let document = w.backend.session().render_document();
+		let session = w.backend.session();
+		let document = session.render_document();
+		let prepared;
+		let terrain = match session.render_world() {
+			Some(world) => world.prepared_terrain_colliders(),
+			None => {
+				prepared = bridge::terrain_asset::prepare_colliders(&w.asset_root, &document)?;
+				&prepared
+			}
+		};
 		Ok(CollisionSnapshotDto {
-			contacts: runtime::collision::query_overlaps(&document)?,
-			shapes: runtime::collision::debug_shapes(&document)?,
+			contacts: runtime::collision::query_overlaps_with_prepared_terrain(&document, terrain)?,
+			shapes: runtime::collision::debug_shapes_with_prepared_terrain(&document, terrain)?,
 		})
 	})
 	.await

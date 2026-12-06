@@ -70,3 +70,15 @@ button:disabled, button:disabled span {
     outline-offset: calc(-1 * var(--focus-width));
   }
 }
+.scan, .filters, .pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+.scan p, .filters input, .pages span { flex: 1 1 12rem; }
+.filters :is(input, select) { min-width: 0; max-width: 100%; }
+.scan button, .pages button { width: auto; }
+.scan button:enabled { border-color: var(--color-selection-edge); }

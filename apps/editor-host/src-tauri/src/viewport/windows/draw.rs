@@ -5,10 +5,14 @@ use bridge::viewport::{
 };
 #[cfg(feature = "native-examples")]
 use native_game_examples::{castle_offense::VisorProgress, presentation::HelmetOverlay};
-use runtime::{particle_draw::ParticleDraw, scene::RenderVisibility};
+use runtime::{
+	particle_draw::ParticleDraw,
+	scene::{RenderVisibility, WorldViewDetailSettings, WorldViewDetailState},
+};
 
 impl Worker {
 	pub(super) fn draw(&mut self) -> Result<(), String> {
+		let _profile = renderer::profile_frame(self.profile_pending_update_us.take());
 		let result = self.draw_frame();
 		if result.is_err() {
 			if let Some(load) = self.authored_load.take() {
@@ -28,6 +32,7 @@ impl Worker {
 		if self.try_draw_prop_preview()? {
 			return Ok(());
 		}
+		let preparation = renderer::profile_scene_preparation();
 		let measurement_started = self.warm_measurement.then(Instant::now);
 		let was_captured = self.interaction.captured();
 		let packet = loop {
@@ -53,6 +58,7 @@ impl Worker {
 					let revision = session.scene_revision();
 					let generation = workspace.generation;
 					let cursor = workspace.backend.change_cursor();
+					let exposure_world_changed = self.gpu.as_ref().is_none_or(|gpu| gpu.revision != revision || gpu.assets_invalidated);
 					let mut synchronized = false;
 					let mut lights_changed = false;
 					// Only CPU metadata/matrices are touched under the workspace
@@ -118,7 +124,7 @@ impl Worker {
 										&changes,
 									)?
 								};
-								lights_changed = changes.lights_changed
+								lights_changed = changes.lights_changed || changes.environment_changed
 									|| changes.full_resync || ((had_light_objects
 									|| gpu.scene.has_light_objects())
 									&& (!changes.changed_entities.is_empty()
@@ -146,7 +152,9 @@ impl Worker {
 					let editor_shading = (game_camera.is_none()
 						&& animation_preview.is_none()
 						&& settings.view == bridge::viewport::ViewportView::Scene)
-						.then(|| editor_shading_mode(settings.shading));
+						.then(|| {
+							editor_shading_mode(settings.shading, settings.slope_limit_degrees)
+						});
 					let selected_mesh = if editor_shading.is_some() && !session.is_playing() {
 						match session.selection() {
 							[key] => Some(key.clone()),
@@ -156,14 +164,17 @@ impl Worker {
 						None
 					};
 					// Play can transition independently of the scene that owns the selection.
-					let marked_entities = if editor_shading.is_some()
-						&& settings.show_vertices
-						&& !settings.hide_overlays
+					let protected_entities = if editor_shading.is_some()
 						&& session
 							.play_scene_id()
 							.is_none_or(|id| id == session.active_scene_id())
 					{
 						session.selection().to_vec()
+					} else {
+						Vec::new()
+					};
+					let marked_entities = if settings.show_vertices && !settings.hide_overlays {
+						protected_entities.clone()
 					} else {
 						Vec::new()
 					};
@@ -180,8 +191,29 @@ impl Worker {
 					};
 					self.particle_samples.clear();
 					self.particle_samples.extend(session.particles());
+					let exposure_key = {
+						use std::hash::{Hash, Hasher};
+						let mut hash = std::hash::DefaultHasher::new();
+						generation.hash(&mut hash);
+						game_camera.is_some().hash(&mut hash);
+						workspace.camera_capture_epoch.hash(&mut hash);
+						session.play_scene_id().unwrap_or_else(|| session.active_scene_id()).hash(&mut hash);
+						if let Some(status) = session.play_status() {
+							status.run_id.hash(&mut hash);
+							status.scene_generation.hash(&mut hash);
+						}
+						hash.finish()
+					};
+					let preview = workspace.active_environment_preview();
+					let surface_weather = preview.map_or_else(|| session.surface_weather(), |preview| runtime::editor::SurfaceWeather {
+						elapsed_seconds: f64::from(preview.phase_ticks) / f64::from(session.project().fixed_hz),
+						rain_intensity: preview.values.wet_intensity,
+					});
 					Some(RenderPacket {
-						surface_weather: session.surface_weather(),
+						surface_weather,
+						exposure_key,
+						exposure_world_changed,
+						environment_profile: session.play_environment().or(preview).cloned(),
 						warm_requested,
 						warming: workspace.scene_warming.context(),
 						warmed,
@@ -201,6 +233,7 @@ impl Worker {
 						editor_shading,
 						selected_mesh,
 						marked_entities,
+						protected_entities,
 						revision,
 						generation,
 						scene_id,
@@ -222,6 +255,9 @@ impl Worker {
 		self.release_ended_scene_capture(was_captured);
 		let RenderPacket {
 			surface_weather,
+			exposure_key,
+			exposure_world_changed,
+			environment_profile,
 			warmed,
 			warm_requested,
 			warming,
@@ -235,6 +271,7 @@ impl Worker {
 			editor_shading,
 			selected_mesh,
 			marked_entities,
+			protected_entities,
 			revision,
 			generation,
 			scene_id,
@@ -414,6 +451,12 @@ impl Worker {
 				|| !is_current(),
 			)?;
 			renderer.wait_idle()?;
+			let Some((scene, _)) = candidate else {
+				self.authored_load = None;
+				self.dirty = true;
+				return Ok(());
+			};
+			let lighting = scene.apply_renderer_lights(&mut renderer);
 			let install_guard = shared
 				.lock()
 				.map_err(|_| "Editor document lock is poisoned")?;
@@ -422,16 +465,18 @@ impl Worker {
 					.as_ref()
 					.is_some_and(|workspace| key.matches(workspace))
 			});
-			let Some((scene, _)) = candidate.filter(|_| current) else {
+			if !current {
 				self.authored_load = None;
 				self.dirty = true;
 				return Ok(());
-			};
-			renderer.set_lights(&scene.renderer_lights())?;
+			}
+			lighting?;
 			engine_logger::debug!(target: "editor_viewport", "Viewport GPU state created: generation={generation}, width={width}, height={height}, entities={}, lights={}", data.entities.len(), data.lights.len());
 			drop(data);
 			self.gpu = Some(GpuState {
 				scene,
+				world_detail: WorldViewDetailState::from_environment(),
+				project_visibility: Default::default(),
 				prop_preview: None,
 				edit_regions: None,
 				particle_draw: None,
@@ -445,6 +490,7 @@ impl Worker {
 				generation,
 				change_cursor,
 				assets_invalidated: false,
+				environment_profile_active: false,
 			});
 			drop(install_guard);
 		}
@@ -519,13 +565,13 @@ impl Worker {
 				gpu.renderer.wait_idle()?;
 				gpu.assets.prune_unused();
 			}
-			gpu.renderer.set_lights(&gpu.scene.renderer_lights())?;
+			gpu.scene.apply_renderer_lights(&mut gpu.renderer)?;
 			gpu.revision = revision;
 			gpu.generation = generation;
 			gpu.change_cursor = change_cursor;
 			gpu.assets_invalidated = false;
 		} else if lights_changed {
-			gpu.renderer.set_lights(&gpu.scene.renderer_lights())?;
+			gpu.scene.apply_renderer_lights(&mut gpu.renderer)?;
 		}
 		if let (Some(load), Some(request_id), Some(identity)) = (
 			self.authored_load.as_mut(),
@@ -628,15 +674,14 @@ impl Worker {
 		let mut visuals = if game_rect.is_some() {
 			Default::default()
 		} else {
-			let workspace = self
+			let mut slot = self
 				.shared
 				.lock()
 				.map_err(|_| "Editor document lock is poisoned")?;
-			self.interaction.visuals(
-				workspace.as_ref().ok_or("No scene is open")?,
-				[width, height],
-				self.dpi,
-			)?
+			let workspace = slot.as_mut().ok_or("No scene is open")?;
+			self.interaction.publish_diagnostic_geometry(workspace);
+			self.interaction
+				.visuals(workspace, [width, height], self.dpi)?
 		};
 		let edit_region_visible = editor_shading.is_some()
 			&& !self.interaction.isolating()
@@ -652,11 +697,22 @@ impl Worker {
 			preview.append_boundaries(&mut visuals, self.interaction.camera.pivot.y);
 		}
 		gpu.renderer.set_editor_visuals(&visuals)?;
-		Scene::configure_sky(
+		if environment_profile.is_some() || gpu.environment_profile_active {
+			gpu.scene.apply_renderer_lights_at(&mut gpu.renderer, environment_profile.as_ref())?;
+			gpu.environment_profile_active = environment_profile.is_some();
+		}
+		gpu.scene.apply_renderer_exposure(&mut gpu.renderer, exposure_key)?;
+		if exposure_world_changed {
+			gpu.renderer.invalidate_exposure_measurement();
+		}
+		gpu.scene.apply_renderer_probe_grid(&mut gpu.renderer, Some(&mut gpu.assets))?;
+		gpu.scene.apply_renderer_atmosphere_at(&mut gpu.renderer, environment_profile.as_ref())?;
+		Scene::configure_sky_at(
 			&mut gpu.renderer,
 			Some(&mut gpu.assets),
 			gpu.scene.sky_settings(),
 			gpu.scene.environment(),
+			environment_profile.as_ref(),
 		)?;
 		let mut visibility = RenderVisibility::from_camera(&gpu.renderer, &uniform, editor_shading)?;
 		if editor_shading.is_some() {
@@ -678,14 +734,21 @@ impl Worker {
 		} else {
 			gpu.authored_ui.hide();
 		}
-		let (mut objects, _) = if let Some(camera) = &game_camera {
+		let (lods, resident) = {
 			let shared = self
 				.shared
 				.lock()
 				.map_err(|_| "Editor document lock is poisoned")?;
+			if let Some(workspace) = shared.as_ref() {
+				let authored = &workspace.backend.session().project().visibility;
+				if &gpu.project_visibility != authored {
+					gpu.project_visibility.clone_from(authored);
+				}
+			}
 			let lods = shared
 				.as_ref()
 				.into_iter()
+				.filter(|_| game_camera.is_some())
 				.flat_map(|workspace| {
 					let session = workspace.backend.session();
 					session
@@ -696,19 +759,46 @@ impl Worker {
 				})
 				.cloned()
 				.collect::<Vec<_>>();
-			let resident = shared.as_ref().map_or_else(Vec::new, |workspace| {
+			let resident = shared.as_ref().filter(|_| game_camera.is_some()).map_or_else(Vec::new, |workspace| {
 				workspace.backend.session().resident_regions()
 			});
-			drop(shared);
-			gpu.scene
-				.try_render_world_view(&visibility, &[], &lods, camera.position, &resident)?
-		} else {
-			gpu.scene.try_render_view(
-				&visibility,
-				&marked_entities,
-				std::iter::empty(),
-				[0.0; 3],
+			(lods, resident)
+		};
+		let use_detail = !gpu.project_visibility.is_empty() && animation_preview.is_none()
+			&& !(editor_shading.is_some() && self.interaction.isolating())
+			&& editor_shading.is_none_or(|mode| mode == EditorShadingMode::Lit);
+		let eye = game_camera.as_ref().map_or([0.0;3], |camera| camera.position);
+		if use_detail || (gpu.project_visibility.is_empty() && gpu.world_detail.has_prepared_assets()) {
+			gpu.world_detail.prepare_scene_assets(
+				&mut gpu.scene, Some(&mut gpu.assets), &gpu.renderer, &gpu.project_visibility,
+			);
+		}
+		let (mut objects, visibility_stats) = if use_detail {
+			let scene_revision = {
+				use std::hash::{Hash, Hasher};
+				let mut hash = std::hash::DefaultHasher::new();
+				exposure_key.hash(&mut hash);
+				if game_camera.is_none() {
+					revision.hash(&mut hash);
+				}
+				gpu.scene.visibility_topology().hash(&mut hash);
+				warming.asset_generation.hash(&mut hash);
+				resident.hash(&mut hash);
+				visibility.excluded_meshes.hash(&mut hash);
+				hash.finish()
+			};
+			gpu.scene.try_render_world_view_with_detail(
+				&visibility, &marked_entities, &lods, eye, &resident,
+				(&mut gpu.world_detail, WorldViewDetailSettings {
+					settings: &gpu.project_visibility,
+					camera: &uniform,
+					physical: game_rect.map_or([width, height], GameContentRect::extent),
+					scene_revision,
+					protected_selection: &protected_entities,
+				}),
 			)?
+		} else {
+			gpu.scene.try_render_world_view(&visibility, &marked_entities, &lods, eye, &resident)?
 		};
 		// Neighbor regions may reuse an entity key from the editable scene.
 		visibility.excluded_meshes = None;
@@ -735,6 +825,7 @@ impl Worker {
 			objects.extend(gpu.helmet_overlay.iter().flat_map(HelmetOverlay::objects));
 		}
 		objects.extend(gpu.authored_ui.objects());
+		drop(preparation);
 		let frame_status = match (game_rect, editor_shading) {
 			(Some(rect), _) => gpu
 				.renderer
@@ -775,6 +866,12 @@ impl Worker {
 				status.width = width;
 				status.height = height;
 				status.draw_calls = metrics.draw_calls as usize;
+				status.water_draw_calls = metrics.water_draw_calls as usize;
+				status.atmosphere_dispatches = metrics.atmosphere_integration_dispatches;
+				status.atmosphere_resolution = metrics.atmosphere_resolution;
+				status.atmosphere_diagnostic = gpu.renderer.volumetric_fog_diagnostic().map(str::to_owned);
+				status.render_visibility = Some(visibility_stats);
+				status.visibility_diagnostic = use_detail.then(|| gpu.world_detail.preparation_error()).flatten().map(str::to_owned);
 				status.instances = metrics.instances as usize;
 				status.triangles = metrics.triangles as usize;
 				status.gpu_time_ms = metrics.gpu_time_ms;

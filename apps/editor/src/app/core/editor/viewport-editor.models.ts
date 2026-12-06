@@ -1,3 +1,6 @@
+import type {TerrainBrushStatus, TerrainStrokeRequest} from './terrain.models';
+import type {RegionBudgetBlock, RegionResidencyBudget, RegionResidencyUsage} from './world-residency.models';
+
 /** Editor-only wire contracts mirror bridge::viewport, never SceneDocument. */
 export type ViewportTool = 'hand' | 'move' | 'rotate' | 'scale';
 export type ViewportSpace = 'world' | 'local';
@@ -5,7 +8,7 @@ export type ViewportPivot = 'pivot' | 'center';
 export type ViewportProjection = 'perspective' | 'orthographic';
 export type ViewportPlane = 'xz' | 'xy' | 'yz';
 export type ViewportView = 'scene' | 'game';
-export type ViewportShading = 'lit' | 'unlit' | 'wireframe';
+export type ViewportShading = 'lit' | 'unlit' | 'wireframe' | 'normals' | 'slope' | 'lighting' | 'complexity' | 'overdraw';
 export type ViewportOrientation = 'free' | 'top' | 'bottom' | 'front' | 'back' | 'left' | 'right';
 export type EditorWarmingMode = 'off' | 'references' | 'models';
 
@@ -29,8 +32,11 @@ export interface ViewportSettings {
     readonly pivot: ViewportPivot;
     readonly grid: boolean;
     readonly colliders: boolean;
+    readonly navigation_debug?: boolean;
     readonly shading: ViewportShading;
+    readonly slope_limit_degrees?: number;
     readonly show_vertices: boolean;
+    readonly acoustics_bypass?: boolean;
     readonly grid_spacing: number;
     readonly snap: boolean;
     readonly surface_snap: boolean;
@@ -53,6 +59,9 @@ export interface WorldStreamingStatus {
     readonly run_id: string;
     readonly waiting_at?: string | null;
     readonly events: readonly WorldRegionEvent[];
+    readonly residency_usage?: RegionResidencyUsage | null;
+    readonly budget_block?: RegionBudgetBlock | null;
+    readonly baseline_budget?: RegionResidencyBudget | null;
 }
 
 export interface WorldRegionRetryRequest {
@@ -60,7 +69,22 @@ export interface WorldRegionRetryRequest {
     readonly scene_id: string;
 }
 
+export interface ViewBookmark {
+    readonly scene_id: string;
+    readonly projection: ViewportProjection;
+    readonly plane: ViewportPlane;
+    readonly pivot: readonly [number, number, number];
+    readonly yaw: number;
+    readonly pitch: number;
+    readonly distance: number;
+    readonly ortho_height: number;
+    readonly vertical_fov: number;
+    readonly near: number;
+    readonly far: number;
+}
+
 export interface ViewportEditorState {
+    readonly bookmark?: ViewBookmark;
     readonly hidden_meshes?: readonly string[];
     readonly isolated_roots?: readonly string[];
     readonly pick_locked_meshes?: readonly string[];
@@ -80,6 +104,7 @@ export interface ViewportEditorState {
     readonly world_gpu_asset_bytes?: number;
     readonly region_streaming?: WorldStreamingStatus | null;
     readonly scene_warming_result?: SceneWarmingResult | null;
+    readonly terrain_brush?: TerrainBrushStatus | null;
     readonly focus_position?: readonly [number, number, number] | null;
     readonly neighbor_preview?: {
         readonly enabled: boolean;
@@ -127,13 +152,17 @@ export type ViewportAction =
     | { readonly type: 'set_neighbor_preview'; readonly enabled: boolean }
     | ({ readonly type: 'retry_world_region' } & WorldRegionRetryRequest)
     | {readonly type: 'set_colliders'; readonly visible: boolean}
+    | {readonly type: 'set_navigation_debug'; readonly visible: boolean}
+    | {readonly type: 'set_slope_limit'; readonly degrees: number}
     | { readonly type: 'set_shading'; readonly shading: ViewportShading }
     | { readonly type: 'set_show_vertices'; readonly visible: boolean }
+    | { readonly type: 'set_acoustics_bypass'; readonly enabled: boolean; readonly run_id: string }
     | {readonly type: 'set_grid_spacing'; readonly spacing: number}
     | {readonly type: 'set_snap'; readonly enabled: boolean}
     | { readonly type: 'set_surface_snap'; readonly enabled: boolean }
     | { readonly type: 'set_move_snap'; readonly translation: number }
     | {readonly type: 'set_snap_increments'; readonly translation: number; readonly rotation_degrees: number; readonly scale: number}
+    | {readonly type: 'restore_bookmark'; readonly expected_generation: number; readonly bookmark: ViewBookmark}
     | {readonly type: 'set_projection'; readonly projection: ViewportProjection}
     | {readonly type: 'set_plane'; readonly plane: ViewportPlane}
     | {readonly type: 'set_view'; readonly view: ViewportView}
@@ -151,6 +180,8 @@ export type ViewportAction =
     | {readonly type: 'frame_selection'}
     | {readonly type: 'reset_view'}
     | {readonly type: 'cancel'}
+    | ({readonly type: 'begin_terrain_stroke'} & TerrainStrokeRequest)
+    | {readonly type: 'cancel_terrain_stroke'; readonly expected_generation: number; readonly draft_id?: string}
     | {readonly type: 'begin_placement'; readonly path: string}
     | {readonly type: 'update_placement'; readonly normalized: readonly [number, number] | null}
     | {readonly type: 'commit_placement'}

@@ -1,4 +1,4 @@
-import {afterNextRender, Component, computed, DestroyRef, effect, inject, Injector, input, signal} from '@angular/core';
+import {afterNextRender, Component, computed, DestroyRef, effect, inject, Injector, input, linkedSignal, signal} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
 import type {ModelAsset, ProjectAssetFile} from '../../../../core/editor/editor.models';
 import {EditorService, type WorkspaceAssetScope} from '../../../../core/editor/editor.service';
@@ -8,6 +8,28 @@ import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import {SceneEditingService} from '../scene-editing.service';
 
 type FileAction = 'import' | 'import-audio' | 'import-sprite' | 'move' | 'prefab' | 'rust-script';
+
+interface AssetDialogContext {
+    readonly generation: number;
+    readonly nativeGeneration: number | null;
+    readonly sceneId: string;
+    readonly asset: ModelAsset | null;
+    readonly selection: string;
+}
+
+interface ScriptCheckDraft {
+    readonly context: AssetDialogContext;
+    readonly destination: {path: string};
+    readonly source: string;
+    readonly scope: WorkspaceAssetScope;
+}
+
+interface ScriptCheckFeedback {
+    readonly kind: 'success' | 'error';
+    readonly text: string;
+}
+
+const MAX_SCRIPT_DIAGNOSTICS = 24 * 1024;
 
 const SCRIPT_TEMPLATE = `use engine_script_sdk::Script;
 
@@ -82,7 +104,29 @@ export class AssetAuthoring {
             (this.destinationExtension() === '.json' ? value : value.toLowerCase()).endsWith(this.destinationExtension());
     });
     private source = '';
-    private context: {generation: number; nativeGeneration: number | null; sceneId: string; asset: ModelAsset | null; selection: string} | null = null;
+    private readonly context = signal<AssetDialogContext | null>(null);
+    private readonly scriptCheckDraft = computed<ScriptCheckDraft | null>(() => {
+        const context = this.context();
+        if (!context || !this.open() || this.mode() !== 'rust-script' || this.editor.playing() || !this.validPath()) return null;
+        const scope = this.scope();
+        if (!scope || this.editor.snapshot()?.active_scene_id !== context.sceneId ||
+            scope.workspaceGeneration !== context.generation || scope.nativeGeneration !== context.nativeGeneration) return null;
+        return {context, destination: this.draft(), source: this.scriptText(), scope};
+    }, {equal: (previous, draft) => previous === draft || (previous !== null && draft !== null &&
+        previous.context === draft.context && previous.destination === draft.destination &&
+        previous.source === draft.source && previous.scope.revision === draft.scope.revision)});
+    private readonly scriptCheckInFlight = signal<ScriptCheckDraft | null>(null);
+    protected readonly scriptCheckFeedback = linkedSignal<ScriptCheckDraft | null, ScriptCheckFeedback | null>({
+        source: this.scriptCheckDraft,
+        computation: () => null,
+    });
+    protected readonly canCheckScript = computed(() => this.available() && !!this.scriptCheckDraft() && !this.scriptCheckInFlight());
+    protected readonly scriptCheckStatus = computed(() => {
+        const inFlight = this.scriptCheckInFlight();
+        if (inFlight) return inFlight === this.scriptCheckDraft() ? 'Checking script…' : 'Finishing the previous script check…';
+        const feedback = this.scriptCheckFeedback();
+        return feedback?.kind === 'success' ? feedback.text : '';
+    });
 
     constructor() {
         effect(() => {
@@ -121,6 +165,28 @@ export class AssetAuthoring {
         }
     }
 
+    protected async checkScript(): Promise<void> {
+        const draft = this.scriptCheckDraft();
+        if (!draft || !this.canCheckScript()) return;
+        this.scriptCheckFeedback.set(null);
+        this.scriptCheckInFlight.set(draft);
+        const isCurrent = () => !this.destroy.destroyed && this.scriptCheckDraft() === draft;
+        try {
+            const result = await this.editor.checkRustScript(draft.destination.path.trim(), draft.source, draft.scope);
+            if (isCurrent()) this.scriptCheckFeedback.set({
+                kind: 'success',
+                text: `Script checked in ${result.elapsed_ms} ms. Compiled size ${result.wasm_bytes} bytes.`,
+            });
+        } catch (error) {
+            if (!isCurrent()) return;
+            const message = (error instanceof Error ? error.message : String(error)) || 'Script check failed.';
+            this.scriptCheckFeedback.set({kind: 'error', text: message.length <= MAX_SCRIPT_DIAGNOSTICS ? message
+                : `${message.slice(0, MAX_SCRIPT_DIAGNOSTICS)}\n… Additional diagnostics omitted.`});
+        } finally {
+            this.scriptCheckInFlight.set(null);
+        }
+    }
+
     protected async chooseImport(format: 'glb' | 'wav' | 'png' = 'glb', opener?: HTMLButtonElement): Promise<void> {
         const scope = this.scope();
         if (!this.available() || !scope) return;
@@ -152,16 +218,16 @@ export class AssetAuthoring {
         if (mode === 'move' && !this.canMove()) return;
         this.mode.set(mode);
         this.draft.set({path: path || (mode === 'prefab' ? 'gameplay.json' : this.selected()?.path ?? '')});
-        this.context = {generation: this.editor.workspaceGeneration(), nativeGeneration: this.scope()?.nativeGeneration ?? null,
+        this.context.set({generation: this.editor.workspaceGeneration(), nativeGeneration: this.scope()?.nativeGeneration ?? null,
             sceneId: snapshot.active_scene_id,
-            asset: this.selected(), selection: JSON.stringify(snapshot.selection)};
+            asset: this.selected(), selection: JSON.stringify(snapshot.selection)});
         this.error.set(null);
         this.status.set(null);
         this.open.set(true);
     }
 
     protected async apply(): Promise<void> {
-        const context = this.context;
+        const context = this.context();
         if (!context || !this.open() || !this.available() || !this.validPath()) return;
         const path = this.draft().path.trim();
         const mode = this.mode();

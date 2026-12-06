@@ -10,6 +10,12 @@ pub enum EditorShadingMode {
 	Lit,
 	Unlit,
 	Wireframe,
+	Normals,
+	/// Maximum acceptable geometric inclination in whole degrees.
+	Slope(u8),
+	Lighting,
+	Complexity,
+	Overdraw,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

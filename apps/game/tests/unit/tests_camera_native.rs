@@ -820,6 +820,7 @@ fn particle_batch_is_submitted_as_one_world_draw_and_can_be_cleared() {
 			position: [0.; 3],
 			size: 0.6,
 			color: [1.0, 0.3, 0.1],
+			opacity: 1.0,
 			sprite_asset_id: None,
 			sprite_down: None,
 		};
@@ -912,6 +913,7 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 				position: [0.; 3],
 				size: 1.5,
 				color: [0., 1., 0.],
+				opacity: 1.0,
 				sprite_asset_id: None,
 				sprite_down: None,
 			};
@@ -919,6 +921,7 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 				position: [0., 0., 0.5],
 				size: 1.2,
 				color: [1., 0., 0.],
+				opacity: 1.0,
 				sprite_asset_id: Some(Arc::new(texture.id)),
 				sprite_down: None,
 			};
@@ -931,7 +934,7 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 				&mut draw,
 				&renderer,
 				&camera,
-				&[sprite, solid, second],
+				&[sprite.clone(), solid.clone(), second],
 				Some(&mut assets),
 			)
 				.unwrap();
@@ -949,6 +952,12 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 			);
 			assert_eq!(renderer.last_metrics().triangles, 6);
 			renderer.wait_idle().unwrap();
+
+			let faded = ParticleSample { opacity: 0.25, ..sprite };
+			ParticleDraw::prepare(&mut draw, &renderer, &camera, &[faded, solid], Some(&mut assets)).unwrap();
+			let objects: Vec<_> = draw.iter().flat_map(ParticleDraw::objects).collect();
+			assert_eq!(renderer.draw(&camera, &objects).unwrap(), renderer::DrawStatus::Rendered);
+			renderer.wait_idle().unwrap();
 		});
 		return;
 	}
@@ -964,7 +973,7 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 		.env("LOCALAPPDATA", &directory)
 		.env("VK_INSTANCE_LAYERS", "VK_LAYER_LUNARG_screenshot")
 		.env("VK_SCREENSHOT_DIR", &directory)
-		.env("VK_SCREENSHOT_FRAMES", "0")
+		.env("VK_SCREENSHOT_FRAMES", "0,1")
 		.output()
 		.unwrap();
 	assert!(
@@ -973,12 +982,14 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 		String::from_utf8_lossy(&output.stdout),
 		String::from_utf8_lossy(&output.stderr)
 	);
-	let capture = fs::read_dir(&directory)
+	let mut captures: Vec<_> = fs::read_dir(&directory)
 		.unwrap()
 		.map(|entry| entry.unwrap().path())
-		.find(|path| path.extension().is_some_and(|extension| extension == "ppm"))
-		.unwrap();
-	let image = image::open(capture).unwrap().to_rgb8();
+		.filter(|path| path.extension().is_some_and(|extension| extension == "ppm"))
+		.collect();
+	captures.sort_unstable();
+	assert_eq!(captures.len(), 2);
+	let image = image::open(&captures[0]).unwrap().to_rgb8();
 	let above = image.get_pixel(160, 100).0;
 	let below = image.get_pixel(160, 140).0;
 	assert!(
@@ -989,4 +1000,8 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 		below[0] > 100 && below[1] < 25,
 		"opaque bottom row should draw red: {below:?}"
 	);
+	let faded = image::open(&captures[1]).unwrap().to_rgb8();
+	assert_eq!(faded.get_pixel(160, 100).0, above);
+	let pixel = faded.get_pixel(160, 140).0;
+	assert!(pixel[0] > 80 && pixel[1] > 150 && pixel[2] < 25, "quarter-opacity red should blend over the green diamond: {pixel:?}");
 }

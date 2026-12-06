@@ -92,11 +92,22 @@ focus loss, Stop and scene replacement clear held state. [Project settings](proj
 
 ## camera.rs: Camera
 
-`runtime::Camera` stores public position, yaw, pitch, vertical FOV, near, and far values. Defaults are position `[0, 0, 3]`, yaw/pitch zero, 60-degree FOV in radians, near 0.1, and far 100.
+`runtime::Camera` stores position, yaw, pitch, lens projection, vertical field of view, and near and far clip distances.
+It defaults to perspective at `[0, 0, 3]`, with zero yaw and pitch, a 60-degree vertical field of view stored in radians,
+a near clip of 0.1, and a far clip of 100.
 
-`forward()` gives the view direction (negative Z at default orientation). `right()` gives a horizontal yaw-dependent direction; `target()` is position plus forward. `rotate(yaw_delta, pitch_delta)` wraps yaw into one turn and clamps pitch to ±89 degrees. Angles/deltas are in radians. Public field writes bypass this rotation clamp; projection validation is handled by SceneData on scene-file load; a reusable CameraController now lives in its own module.
+`forward()` gives the view direction, which is negative Z at the default orientation. `right()` gives a horizontal
+yaw-dependent direction. `target()` adds `forward()` to the position. `rotate(yaw_delta, pitch_delta)` wraps yaw into
+one turn and clamps pitch to ±89 degrees. Angles and deltas use radians. Scene loading and authored camera edits
+validate projection settings.
 
-This CPU camera is distinct from `renderer::vulkan::VulkanCamera`, which owns GPU uniform resources. The game uses CPU camera values and the prepared surface aspect ratio to build `CameraUniform::perspective`, then passes it to `WindowRenderer::draw`.
+An omitted authored `projection` selects perspective. Orthographic cameras store `projection` with `mode: "orthographic"`
+and `vertical_height`, the full visible vertical span in scene units. The visible width is `vertical_height * aspect`.
+Fixed and Follow rigs support either projection. Orbit and First Person require perspective.
+
+Selected Camera Preview, Editor Play, and the standalone Player use the core `Camera::view_projection` with their
+fitted viewport aspect, then upload the matrix through a renderer camera uniform. The shared projection uses Vulkan's
+zero-to-one clip depth. [Save and preview a named viewpoint](viewport-implementation.md#save-a-named-viewpoint)
 
 ## camera_controller.rs — in progress
 

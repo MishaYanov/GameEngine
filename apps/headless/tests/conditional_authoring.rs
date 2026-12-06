@@ -5,16 +5,26 @@ use engine_core::{
 	editor::{EditorSession, PrefabData},
 	linked_prefab::LinkedPrefabSource,
 	project::ProjectData,
+};
+#[cfg(feature = "native-examples")]
+use engine_core::{
 	simulation_session::CommittedInputAction,
 	triggers::{TriggerEvent, TriggerPhase},
 };
+#[cfg(not(feature = "native-examples"))]
+use gameplay_catalog::resolve as resolve_gameplay;
+#[cfg(feature = "native-examples")]
+use native_game_examples::resolve as resolve_gameplay;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
 	fs,
 	path::{Path, PathBuf},
-	process::{Command, Stdio},
 	sync::Arc,
+};
+#[cfg(feature = "native-examples")]
+use std::{
+	process::{Command, Stdio},
 	time::{Duration, Instant},
 };
 
@@ -22,6 +32,7 @@ const FIXTURE: &str = "tests/fixtures/conditional-authoring";
 const SCENE: &str = "scenes/conditional-lab.json";
 const PROP: &str = "prefabs/trigger-door.prefab.json";
 const PROP_ID: &str = "90000000-0000-4000-8000-000000000031";
+#[cfg(feature = "native-examples")]
 const STEP: f64 = 1.0 / 60.0;
 
 struct TestProject {
@@ -91,6 +102,7 @@ impl TestProject {
 		self.root.join("assets")
 	}
 
+	#[cfg(feature = "native-examples")]
 	fn output(&self, name: &str) -> PathBuf {
 		let path = self.root.join(name);
 		fs::create_dir(&path).unwrap();
@@ -104,6 +116,7 @@ impl Drop for TestProject {
 	}
 }
 
+#[cfg(feature = "native-examples")]
 #[derive(Debug, PartialEq)]
 struct Observation {
 	label: String,
@@ -111,6 +124,7 @@ struct Observation {
 	yaws: Vec<f32>,
 }
 
+#[cfg(feature = "native-examples")]
 #[derive(Debug, PartialEq)]
 struct Trace {
 	actions: Vec<CommittedInputAction>,
@@ -135,6 +149,7 @@ fn copy_fixture(from: &Path, to: &Path) {
 	}
 }
 
+#[cfg(feature = "native-examples")]
 fn execute(engine: &mut Engine, command: EditorCommandDto) {
 	engine
 		.execute(EditorCommandRequest {
@@ -149,7 +164,7 @@ fn build_engine(manifest: &Path) -> Engine {
 	let assets = manifest.parent().unwrap().join("assets");
 	let data = fs::read_to_string(assets.join(SCENE)).unwrap();
 	EngineBuilder::new(SceneData::from_json(&data).unwrap(), project)
-		.module_resolver(Arc::new(gameplay_catalog::resolve))
+		.module_resolver(Arc::new(resolve_gameplay))
 		.input_actions_resolver(Arc::new(move |scene| {
 			bridge::input_actions::load_scene(&assets, scene)
 		}))
@@ -157,6 +172,7 @@ fn build_engine(manifest: &Path) -> Engine {
 		.unwrap()
 }
 
+#[cfg(feature = "native-examples")]
 fn observe(engine: &Engine, doors: &[(EntityKey, EntityKey)], label: &str) -> Observation {
 	let inspection = engine.runtime_inspection(0, 128).unwrap();
 	let grounded = inspection
@@ -185,6 +201,7 @@ fn observe(engine: &Engine, doors: &[(EntityKey, EntityKey)], label: &str) -> Ob
 	}
 }
 
+#[cfg(feature = "native-examples")]
 fn play_route(
 	manifest: &Path,
 	replay: &Value,
@@ -241,6 +258,7 @@ fn play_route(
 	trace
 }
 
+#[cfg(feature = "native-examples")]
 fn headless(manifest: &Path, replay: &Path, current_dir: &Path) -> Value {
 	let output = Command::new(env!("CARGO_BIN_EXE_engine-headless"))
 		.current_dir(current_dir)
@@ -258,6 +276,7 @@ fn headless(manifest: &Path, replay: &Path, current_dir: &Path) -> Value {
 	serde_json::from_slice(&output.stdout).unwrap()
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn conditional_controls_and_linked_doors_agree_in_source_and_staged_player_data() {
 	let fixture = TestProject::new();
@@ -338,6 +357,7 @@ fn conditional_controls_and_linked_doors_agree_in_source_and_staged_player_data(
 	assert_eq!(fs::read(scene_path).unwrap(), authored_bytes);
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
 fn ignored_player_trigger_pair_keeps_the_linked_door_closed() {
 	let fixture = TestProject::new();
@@ -353,6 +373,38 @@ fn ignored_player_trigger_pair_keeps_the_linked_door_closed() {
 	let trace = play_route(&manifest, &replay, &fixture.doors, 4);
 	assert_eq!(trace.observations.last().unwrap().yaws, [0.0, 0.0]);
 	assert!(trace.triggers.is_empty());
+}
+
+#[cfg(not(feature = "native-examples"))]
+#[test]
+fn stock_engine_rejects_the_unregistered_linked_door_script() {
+	let fixture = TestProject::new();
+	let manifest = fixture.manifest();
+	let mut engine = build_engine(&manifest);
+	let play_error = engine
+		.execute(EditorCommandRequest {
+			expected_revision: engine.session().revision(),
+			command: EditorCommandDto::StartPlay,
+		})
+		.err()
+		.expect("the stock engine must reject the optional native script");
+	assert!(
+		play_error
+			.message
+			.contains("[missing_script]: Unknown script project.open_door_on_trigger")
+	);
+	assert!(
+		fixture
+			.doors
+			.iter()
+			.any(|(door, _)| play_error.message.contains(door.as_str()))
+	);
+
+	let project = ProjectData::load(&manifest).unwrap();
+	let build_error = compiler::prepare_project(&project, &fixture.assets())
+		.err()
+		.expect("the stock compiler must reject the optional native script");
+	assert!(build_error.contains(&play_error.message), "{build_error}");
 }
 
 #[test]
@@ -383,8 +435,9 @@ fn preflight_rejects_an_unregistered_enabled_script() {
 	assert!(error.contains("project.missing_fixture_script"), "{error}");
 }
 
+#[cfg(feature = "native-examples")]
 #[test]
-#[ignore = "requires compiling the standalone Vulkan Player and a working Vulkan driver"]
+#[ignore = "requires compiling the standalone native-examples Vulkan Player and a working Vulkan driver"]
 fn exported_conditional_world_starts_in_the_actual_player() {
 	let fixture = TestProject::new();
 	let manifest = fixture.manifest();

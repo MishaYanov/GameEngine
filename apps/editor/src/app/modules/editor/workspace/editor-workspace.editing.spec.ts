@@ -881,6 +881,29 @@ describe('Workspace live editing flow', () => {
         expect(camera()?.camera?.settings.lens.vertical_fov).toBeCloseTo(Math.PI / 2);
         action('Undo').click();
         await vi.waitFor(() => expect(camera()?.camera?.settings.lens.vertical_fov).toBeCloseTo(Math.PI / 3));
+
+        root.querySelector<HTMLButtonElement>('button[aria-label="Edit Camera"]')!.click();
+        await fixture.whenStable();
+        const projection = root.querySelector<HTMLSelectElement>('editor-component-editor fieldset select')!;
+        projection.value = 'orthographic';
+        projection.dispatchEvent(new Event('change', {bubbles: true}));
+        projection.dispatchEvent(new Event('input', {bubbles: true}));
+        await fixture.whenStable();
+        const height = field('Vertical height (scene units)');
+        await change(height, '0');
+        expect(height.getAttribute('aria-invalid')).toBe('true');
+        expect(button('Apply Component').disabled).toBe(true);
+        await change(height, '16');
+        button('Apply Component').click();
+        await vi.waitFor(() => expect(camera()?.camera?.settings.lens.projection).toEqual({
+            mode: 'orthographic', vertical_height: 16,
+        }));
+        root.querySelector<HTMLButtonElement>('button[aria-label="Edit Camera"]')!.click();
+        await fixture.whenStable();
+        expect(field('Vertical height (scene units)').value).toBe('16');
+        button('Discard Component Draft').click();
+        action('Undo').click();
+        await vi.waitFor(() => expect(camera()?.camera?.settings.lens.projection).toBeUndefined());
     });
 
     it('previews a selected Camera over the stopped Game view and assigns the default in a separate edit', async () => {
@@ -1121,6 +1144,62 @@ describe('Workspace live editing flow', () => {
         expect(present).toHaveBeenCalledOnce();
         await vi.waitFor(() => expect(root.querySelector('editor-agent-drawer')?.textContent).toContain('Marked point'));
         expect(root.querySelector('editor-agent-drawer')?.textContent).toContain('6.25');
+        expect(editor.snapshot()?.revision).toBe(snapshot.revision);
+        expect(commands).toEqual([]);
+    });
+
+    it('measures two raw Scene hits without authoring changes and discards choices after leaving Scene', async () => {
+        const root: HTMLElement = fixture.nativeElement;
+        const viewport = fixture.debugElement.injector.get(ViewportEditorService);
+        await viewport.start();
+        await fixture.whenStable();
+        const snapshot = editor.snapshot()!;
+        const surface = root.querySelector<HTMLElement>('scene-viewport .surface')!;
+        vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 700, 400));
+        let resolveMenu!: (id: number | null) => void;
+        const present = vi.spyOn(viewport, 'openSceneContextMenu').mockImplementation(
+            () => new Promise(resolve => resolveMenu = resolve));
+        const click = (position: readonly number[] | null) => viewportMenuListener?.({
+            event: 'editor://viewport-context-menu', id: 1, payload: {
+                workspace_generation: viewport.state()?.workspace_generation,
+                scene_id: snapshot.active_scene_id, revision: snapshot.revision,
+                client_x: 151, client_y: 115, position: null, measurement_position: position,
+            },
+        });
+        const item = (label: string) => present.mock.lastCall?.[2].find(item => item.kind === 'action' && item.label === label);
+        const choose = (label: string) => {
+            const action = item(label);
+            if (action?.kind !== 'action') throw new Error(`Missing scene menu option ${label}`);
+            resolveMenu(action.id);
+        };
+        const status = () => root.querySelector('[role="status"][aria-label="Scene measurement"]');
+
+        click([1e40, 0, 0]);
+        expect(item('Start Measurement')).toBeUndefined();
+        resolveMenu(null);
+        await fixture.whenStable();
+        click([0, 0, 0]);
+        choose('Start Measurement');
+        await vi.waitFor(() => expect(status()?.textContent).toContain('Measure to Here'));
+        click([0, 3, 4]);
+        choose('Measure to Here');
+        await vi.waitFor(() => expect(status()?.textContent).toContain('Distance 5 scene units'));
+        click(null);
+        choose('Clear Measurement');
+        await vi.waitFor(() => expect(status()).toBeNull());
+
+        click([1, 2, 3]);
+        const gameTab = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+            .find(tab => tab.textContent?.trim() === 'Game')!;
+        gameTab.click();
+        await vi.waitFor(() => expect(gameTab.getAttribute('aria-selected')).toBe('true'));
+        const sceneTab = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+            .find(tab => tab.textContent?.trim() === 'Scene')!;
+        sceneTab.click();
+        await vi.waitFor(() => expect(sceneTab.getAttribute('aria-selected')).toBe('true'));
+        choose('Start Measurement');
+        await fixture.whenStable();
+        expect(status()).toBeNull();
         expect(editor.snapshot()?.revision).toBe(snapshot.revision);
         expect(commands).toEqual([]);
     });

@@ -31,6 +31,7 @@ impl Fixture {
 		let scene = SceneData {
 			schema_version: CURRENT_SCHEMA_VERSION,
 			organization: Default::default(),
+			navigation: None,
 			default_game_camera: None,
 			environment: Default::default(),
 			bindings: Default::default(),
@@ -59,6 +60,7 @@ impl Fixture {
 				yaw: camera.yaw,
 				pitch: camera.pitch,
 				vertical_fov: camera.vertical_fov,
+				projection: camera.projection,
 				near_plane: camera.near,
 				far_plane: camera.far,
 			},
@@ -139,6 +141,124 @@ fn failure(output: Output) -> Value {
 	let error: Value = serde_json::from_slice(&output.stderr).unwrap();
 	assert_eq!(error["error"]["code"], "headless_run_failed");
 	error
+}
+
+#[test]
+fn headless_play_uses_the_exact_authored_terrain_revision() {
+	use engine_core::{
+		asset_catalog::{AssetCatalog, AssetId, AssetKind, CATALOG_FILE, PersistentAsset},
+		character_controller::{CharacterControllerComponent, CharacterControllerSettings},
+		components::{ComponentId, NO_MESH_PATH, TerrainTileComponent, TerrainTileSettings},
+		input::GameInputBinding,
+		scene_data::ColliderData,
+		terrain::TerrainTile,
+	};
+	use sha2::{Digest, Sha256};
+
+	let fixture = Fixture::new();
+	let assets = fixture.root.join("assets");
+	let mut scene = SceneData::from_json(&fs::read_to_string(&fixture.scene).unwrap()).unwrap();
+	let player_key = EntityKey::new("player").unwrap();
+	let mut body = EntityData::new(player_key.clone(), "Body", NO_MESH_PATH)
+		.with_renderable(false)
+		.with_transform(TransformData {
+			position: [1.0, 2.0, 1.0],
+			..Default::default()
+		})
+		.with_collider(Some(ColliderData::Box {
+			half_extents: [0.35, 0.9, 0.35],
+			offset: [0.0; 3],
+			interaction: Default::default(),
+		}));
+	body.character_controller = Some(CharacterControllerComponent {
+		id: ComponentId::new("motor").unwrap(),
+		enabled: true,
+		settings: CharacterControllerSettings::default(),
+	});
+	let tile = TerrainTile {
+		terrain_id: AssetId::generate(),
+		grid: [0, 0],
+		columns: 2,
+		rows: 2,
+		cell_size: [2.0; 2],
+		layers: vec![],
+		heights: [0.5; 4].into(),
+		diagonals: [1].into(),
+		weights: [[255, 0, 0, 0]; 4].into(),
+	};
+	let bytes = tile.to_bytes().unwrap();
+	let tile_path = "tiles/main.terrain-tile";
+	let asset = PersistentAsset {
+		id: AssetId::generate(),
+		path: tile_path.into(),
+		kind: AssetKind::TerrainTile,
+		aliases: vec![],
+		revision: 1,
+		fingerprint: format!("{:x}", Sha256::digest(&bytes)),
+		bytes: bytes.len() as u64,
+		source_path: None,
+		meshes: vec![],
+		dependencies: vec![],
+	};
+	let mut ground = EntityData::new(EntityKey::new("ground").unwrap(), "Ground", NO_MESH_PATH)
+		.with_renderable(false);
+	ground.terrain_tile = Some(Box::new(TerrainTileComponent {
+		id: ComponentId::new("terrain").unwrap(),
+		enabled: true,
+		settings: TerrainTileSettings {
+			asset_id: asset.id.clone(),
+			max_walkable_slope_degrees: 45.0,
+			interaction: Default::default(),
+		},
+	}));
+	scene.entities = vec![ground, body];
+	let mut project = ProjectData::for_scene("Terrain replay", "scenes/main.json", &scene).unwrap();
+	project
+		.input_profile
+		.get_or_insert_with(Default::default)
+		.actions
+		.push(GameInputBinding {
+			id: "jump".into(),
+			key: engine_core::Key::Space,
+			animation_parameter: None,
+		});
+	fs::write(&fixture.scene, scene.to_json().unwrap()).unwrap();
+	fs::write(&fixture.project, project.to_json().unwrap()).unwrap();
+	fs::create_dir(assets.join("tiles")).unwrap();
+	fs::write(assets.join(tile_path), &bytes).unwrap();
+	let catalog = AssetCatalog {
+		assets: vec![asset],
+		..Default::default()
+	};
+	fs::write(assets.join(CATALOG_FILE), catalog.to_json().unwrap()).unwrap();
+
+	let state_path = fixture.root.join("terrain-state.json");
+	let report = success(
+		fixture
+			.command()
+			.args(["--steps", "90", "--state-output"])
+			.arg(&state_path)
+			.output()
+			.unwrap(),
+	);
+	assert_eq!(report["mode"], "play");
+	let state = SceneData::from_json(&fs::read_to_string(state_path).unwrap()).unwrap();
+	assert!(state.entities[0].collider.is_none());
+	assert_eq!(state.entities[1].key, player_key);
+	let height = state.entities[1].transform.position[1];
+	assert!((1.399..=1.402).contains(&height), "body height was {height}");
+
+	let mut changed = bytes;
+	*changed.last_mut().unwrap() ^= 1;
+	fs::write(assets.join(tile_path), changed).unwrap();
+	let rejection = failure(fixture.command().args(["--steps", "1"]).output().unwrap());
+	assert!(
+		rejection["error"]["message"]
+			.as_str()
+			.unwrap()
+			.contains("changed outside its catalog revision"),
+		"{rejection}"
+	);
 }
 
 #[test]

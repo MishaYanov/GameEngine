@@ -12,9 +12,12 @@ mod document;
 mod native;
 pub(crate) mod paths;
 mod references;
+mod terrain;
+mod water;
 pub use paths::resolve_confined_scene_path;
 
 pub(crate) use document::load_opened_data;
+pub(crate) use native::instantiate_prepared_region;
 pub use document::{
 	load_confined_data, load_confined_data_from_canonical_root, load_data,
 	read_confined_scene_source, replace_bytes, save_data, save_new_bytes, save_project_data,
@@ -24,6 +27,7 @@ pub use native::{
 	instantiate_with_warming,
 };
 pub use references::PreparedSceneReferences;
+pub use terrain::terrain_collider_resolver;
 
 pub struct LoadedScene {
 	pub scene: Scene,

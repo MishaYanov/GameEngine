@@ -12,6 +12,13 @@ import type {AnimationAttachment} from './animation.models';
 import type {MachineDescriptor} from './state-machine.models';
 import type {ParticleEmitterComponent} from './particle-emitter.models';
 import type {SceneRoute, SequenceLibrary, WorldRegion} from './scene-flow.models';
+import type {PbrMaterialOverride} from './pbr-material.models';
+import type {LightKind, SceneLighting, SpotCone} from './lighting.models';
+import type {VolumetricFog} from './volumetric-fog.models';
+import type {SceneAcoustics} from './scene-acoustics.models';
+import type {EnvironmentLibrary} from './environment-profiles.models';
+import type {WorldResidency} from './world-residency.models';
+import type {MeshVisibilitySettings} from './mesh-visibility.models';
 
 export type {ParticleEmitterComponent, ParticleEmitterSettings} from './particle-emitter.models';
 
@@ -59,7 +66,10 @@ export interface ProjectData {
     readonly gameplay_settings?: unknown;
     readonly scene_routes?: readonly SceneRoute[];
     readonly sequences?: SequenceLibrary;
+    readonly environment?: EnvironmentLibrary;
     readonly world_regions?: readonly WorldRegion[];
+    readonly world_residency?: readonly WorldResidency[];
+    readonly visibility?: MeshVisibilitySettings;
 }
 
 export interface SceneState extends SceneDescriptor {
@@ -80,6 +90,10 @@ export interface Transform {
     readonly scale: Vec3;
 }
 
+export type CameraProjection =
+    | {readonly mode: 'perspective'}
+    | {readonly mode: 'orthographic'; readonly vertical_height: number};
+
 export interface Camera {
     readonly position: Vec3;
     readonly yaw: number;
@@ -87,6 +101,7 @@ export interface Camera {
     readonly vertical_fov: number;
     readonly near: number;
     readonly far: number;
+    readonly projection?: CameraProjection;
     readonly follow?: FollowCamera | null;
     readonly orbit?: OrbitCamera | null;
     readonly first_person?: FirstPersonCamera | null;
@@ -130,7 +145,7 @@ export interface FollowCamera {
 }
 
 export interface CameraComponentSettings {
-    readonly lens: Pick<Camera, 'vertical_fov' | 'near' | 'far'>;
+    readonly lens: Pick<Camera, 'vertical_fov' | 'near' | 'far' | 'projection'>;
     readonly rig:
         | {readonly mode: 'fixed'}
         | {readonly mode: 'follow'; readonly settings: FollowCamera}
@@ -141,6 +156,7 @@ export interface CameraComponentSettings {
 export interface MaterialOverride {
     readonly base_color_factor: Vec4;
     readonly source_graph?: GraphDocument;
+    readonly pbr?: PbrMaterialOverride | null;
 }
 
 export interface ColliderInteraction {
@@ -150,11 +166,29 @@ export interface ColliderInteraction {
 }
 
 export type Collider =
-    | { readonly kind: 'box'; readonly half_extents: Vec3; readonly offset: Vec3; readonly interaction?: ColliderInteraction }
+    | { readonly kind: 'box' | 'oriented_box'; readonly half_extents: Vec3; readonly offset: Vec3; readonly interaction?: ColliderInteraction }
     | { readonly kind: 'sphere'; readonly radius: number; readonly offset: Vec3; readonly interaction?: ColliderInteraction }
+    | CompoundCollider
+    | MeshCollider
     | TerrainCollider
     | { readonly kind: 'particle_surface'; readonly vertices: readonly Vec3[]; readonly indices: readonly number[];
         readonly offset: Vec3; readonly interaction?: ColliderInteraction };
+
+export type MeshCollider =
+    | { readonly kind: 'convex_hull'; readonly vertices: readonly Vec3[]; readonly offset: Vec3; readonly interaction?: ColliderInteraction }
+    | { readonly kind: 'static_tri_mesh'; readonly vertices: readonly Vec3[]; readonly indices: readonly number[];
+        readonly offset: Vec3; readonly interaction?: ColliderInteraction };
+
+export interface CompoundCollider {
+    readonly kind: 'compound';
+    readonly parts: readonly ColliderPart[];
+    readonly offset: Vec3;
+    readonly interaction?: ColliderInteraction;
+}
+
+export type ColliderPart =
+    | { readonly kind: 'oriented_box'; readonly half_extents: Vec3; readonly offset: Vec3; readonly rotation: Vec3 }
+    | { readonly kind: 'sphere'; readonly radius: number; readonly offset: Vec3 };
 
 export interface TerrainCollider {
     readonly kind: 'heightfield';
@@ -192,6 +226,9 @@ export interface SceneEntity {
     readonly camera?: {readonly id: string; readonly enabled: boolean; readonly settings: CameraComponentSettings} | null;
     readonly sky?: import('./sky.models').SkyAttachment | null;
     readonly particle_emitter?: ParticleEmitterComponent | null;
+    readonly terrain_tile?: import('./editor-components').TerrainTileAttachment | null;
+    readonly water_surface?: import('./editor-components').WaterSurfaceAttachment | null;
+    readonly biome_provenance?: import('./biome.models').BiomeProvenance | null;
     readonly light?: {readonly id: string; readonly enabled: boolean; readonly settings: import('./editor-components').LightSettings} | null;
     readonly linked_prefab?: LinkedPrefabReferenceView | null;
 }
@@ -199,12 +236,13 @@ export interface SceneEntity {
 export interface Light {
     readonly key: EntityKey;
     readonly name: string;
-    readonly kind: 'directional' | 'point';
+    readonly kind: LightKind;
     readonly position: Vec3;
     readonly direction: Vec3;
     readonly color: Vec3;
     readonly intensity: number;
     readonly range: number;
+    readonly spot?: SpotCone | null;
 }
 
 export type SceneSchemaVersion = 3 | 4 | 5 | 6 | 7 | 8;
@@ -235,6 +273,7 @@ export interface SceneDocument {
     readonly lights: readonly Light[];
     readonly organization?: SceneOrganization;
     readonly environment?: import('./sky.models').SceneEnvironment;
+    readonly navigation?: import('./npc-navigation.models').SceneNavigation;
 }
 
 export interface CopiedPrefab {
@@ -334,6 +373,8 @@ export type EditorCommand =
     readonly type: 'set_colliders';
     readonly updates: readonly { readonly key: EntityKey; readonly collider: Collider }[]
 }
+    | { readonly type: 'setup_selected_meshes'; readonly keys: readonly EntityKey[];
+        readonly base_color: Vec3 | null; readonly add_missing_colliders: boolean }
     | { readonly type: 'add_component'; readonly key: EntityKey; readonly component: ComponentRecord }
     | { readonly type: 'replace_component'; readonly key: EntityKey; readonly component: ComponentRecord }
     | { readonly type: 'remove_component'; readonly key: EntityKey; readonly component_id: string }
@@ -351,6 +392,10 @@ export type EditorCommand =
     | { readonly type: 'set_active_sky'; readonly key: EntityKey | null }
     | { readonly type: 'set_scene_environment'; readonly ambient_linear: Vec3; readonly sky_exposure_ev: number }
     | { readonly type: 'set_scene_fog'; readonly fog: import('./sky.models').SceneFog | null }
+    | { readonly type: 'set_scene_navigation'; readonly navigation: import('./npc-navigation.models').SceneNavigation | null }
+    | { readonly type: 'set_scene_volumetric_fog'; readonly fog: VolumetricFog | null }
+    | { readonly type: 'set_scene_lighting'; readonly lighting: SceneLighting | null }
+    | { readonly type: 'set_scene_acoustics'; readonly acoustics: SceneAcoustics | null }
     | { readonly type: 'create_player' }
     | { readonly type: 'create_audio_source' }
     | { readonly type: 'set_local_player'; readonly key: EntityKey | null }
@@ -435,6 +480,18 @@ export interface EditorSnapshot {
 /** Authoritative UI state without copying the authored document or project. */
 export type EditorState = Omit<EditorSnapshot, 'document' | 'project'>;
 
+export interface SceneScan {
+    readonly generation: number;
+    readonly scene_revision: number;
+    readonly meshes: number;
+    readonly limited: boolean;
+    readonly findings: readonly {
+        readonly key: EntityKey;
+        readonly group: 'Possible overlap' | 'Possible floating' | 'No own collision' | 'Material references';
+        readonly detail: string;
+    }[];
+}
+
 export interface WorldChange {
     readonly changed_entities: readonly EntityKey[];
     readonly removed_entities: readonly EntityKey[];
@@ -484,6 +541,13 @@ export interface EditorCapabilities {
     readonly demo_project?: boolean;
     readonly input_action_assets?: boolean;
     readonly sky_panorama_assets?: boolean;
+    readonly biome_authoring?: boolean;
+    readonly pbr_materials?: boolean;
+    readonly probe_grid_baking?: boolean;
+    readonly environment_profiles?: boolean;
+    readonly playtest_traces?: boolean;
+    readonly mesh_visibility_authoring?: boolean;
+    readonly world_residency_authoring?: boolean;
     readonly primitive_assets?: boolean;
     readonly animator_assets?: boolean;
     readonly controls_graph_assets?: boolean;
@@ -542,7 +606,8 @@ export interface ProjectAssetFile {
     readonly name: string;
     readonly path: string;
     readonly kind: 'animation_clip' | 'animator_graph' | 'controls_graph' | 'input_actions' |
-        'sky_panorama' | 'texture' | 'game_audio' | 'rust_script' | 'ui_document';
+        'sky_panorama' | 'texture' | 'game_audio' | 'rust_script' | 'ui_document' | 'water_recipe' | 'terrain_drainage' |
+        'biome_rule' | 'probe_grid';
     readonly asset_id?: string | null;
     readonly script_descriptor?: import('./object-scripts.models').ScriptDescriptor;
 }
@@ -551,6 +616,11 @@ export interface RustScriptDocument {
     readonly path: string;
     readonly source: string;
     readonly fingerprint: string;
+}
+
+export interface RustScriptCheckResult {
+    readonly elapsed_ms: number;
+    readonly wasm_bytes: number;
 }
 
 export type PrimitiveKind = 'plane' | 'cube' | 'sphere' | 'capsule';
@@ -585,6 +655,10 @@ export interface CollisionContact {
 
 export type CollisionDebugShape =
     | { readonly kind: 'box'; readonly entity: EntityKey; readonly min: Vec3; readonly max: Vec3 }
+    | { readonly kind: 'oriented_box'; readonly entity: EntityKey; readonly min: Vec3; readonly max: Vec3; readonly corners: readonly Vec3[] }
+    | { readonly kind: 'compound'; readonly entity: EntityKey; readonly min: Vec3; readonly max: Vec3; readonly parts: readonly CollisionDebugShape[] }
+    | { readonly kind: MeshCollider['kind']; readonly entity: EntityKey; readonly min: Vec3; readonly max: Vec3;
+        readonly edges: readonly (readonly [Vec3, Vec3])[] }
     | {
     readonly kind: 'sphere';
     readonly entity: EntityKey;

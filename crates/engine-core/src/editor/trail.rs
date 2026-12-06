@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{
 	EntityKey, asset_catalog::PersistentAsset, scene_catalog::SceneId, scene_data::EntityData,
+	world::PreparedTerrainColliders,
 };
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -127,7 +128,8 @@ impl EditorSession {
 			surface: Default::default(),
 			operation: FoliageOperation::Erase,
 		};
-		let mut ground = Ground::new(&self.data, &probe)?;
+		let terrain = self.prepare_terrain_colliders(&draft.world_id, &self.data)?;
+		let mut ground = Ground::new(&self.data, &probe, &terrain)?;
 		let mut clearance = count_clearance(draft, &self.data)?;
 		let mut inspected = self.data.entities.len();
 		for region in &regions {
@@ -138,7 +140,7 @@ impl EditorSession {
 			{
 				return Err("Trail crosses too many objects. Preview a smaller section".into());
 			}
-			ground.extend(&scene, &probe)?;
+			ground.extend(&scene, &probe, &PreparedTerrainColliders::default())?;
 			clearance += count_clearance(draft, &scene)?;
 		}
 		let mut plan = ribbon(draft, &points, |p| {

@@ -44,7 +44,7 @@ fn explicit_project_paths_are_available_only_in_source_runs() {
 			["--project", "first.json", "--project", "second.json"],
 			false
 		)
-			.is_err()
+		.is_err()
 	);
 }
 
@@ -121,6 +121,57 @@ fn playtrace_is_opt_in_and_requires_a_regular_player_run() {
 			"trial.json",
 			"--record-playtrace",
 			"again.json",
+		],
+	] {
+		assert!(LaunchOptions::parse(arguments, true).is_err());
+	}
+}
+
+#[test]
+fn portable_playtest_arguments_keep_authored_inputs_and_legacy_capture_separate() {
+	use game::launch::PlaytestRequest;
+	use std::path::PathBuf;
+
+	let path = PathBuf::from("route.json");
+	assert_eq!(
+		LaunchOptions::parse(["--record-playtest", "route.json"], true)
+			.unwrap()
+			.playtest,
+		Some(PlaytestRequest::Record(path.clone()))
+	);
+	assert_eq!(
+		LaunchOptions::parse(["--player", "--replay-playtest", "route.json"], false)
+			.unwrap()
+			.playtest,
+		Some(PlaytestRequest::Replay(path))
+	);
+	for arguments in [
+		vec!["--replay-playtest"],
+		vec!["--development", "--record-playtest", "route.json"],
+		vec!["--smoke-test", "--replay-playtest", "route.json"],
+		vec![
+			"--record-playtest",
+			"route.json",
+			"--replay-playtest",
+			"route.json",
+		],
+		vec![
+			"--record-playtrace",
+			"legacy.json",
+			"--record-playtest",
+			"route.json",
+		],
+		vec![
+			"--replay-playtest",
+			"route.json",
+			"--input-profile",
+			"custom.json",
+		],
+		vec![
+			"--record-playtest",
+			"route.json",
+			"--transfer-directory",
+			"presets",
 		],
 	] {
 		assert!(LaunchOptions::parse(arguments, true).is_err());

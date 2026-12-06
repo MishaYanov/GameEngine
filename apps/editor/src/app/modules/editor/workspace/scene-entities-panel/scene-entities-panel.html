@@ -27,11 +27,10 @@
                     <small [title]="'Objects in this scene'">{{ scene().entities.length }} objects</small>
                 </div>
                 <div class="hierarchy-tools">
-                    @if (foldersEnabled()) {
-                        <input #searchBox class="hierarchy-search" (input)="search.set(searchBox.value)"
-                               (keydown.escape)="$event.stopPropagation(); search.set('')"
-                               [value]="search()" aria-label="Search Hierarchy" placeholder="Search Hierarchy" type="search"/>
-                    }
+                    <input #searchBox class="hierarchy-search" (input)="search.set(searchBox.value)"
+                           (keydown.escape)="$event.stopPropagation(); search.set('')"
+                           title="Search names or combine asset:, component:, material:, missing:collider and is: filters"
+                           [value]="search()" aria-label="Search Hierarchy" placeholder="Search Hierarchy" type="search"/>
                     <select #typeChoice class="type-filter" aria-label="Filter hierarchy by type or state"
                             [value]="typeFilter()" (change)="typeFilter.set(typeChoice.value)">
                         <option value="">All types</option>
@@ -39,7 +38,7 @@
                             <option [value]="type[0]">{{ type[1] }}</option>
                         }
                     </select>
-                    <button class="saved-filters" type="button" aria-label="Saved filters" title="Save or apply hierarchy filters"
+                    <button class="saved-filters" type="button" aria-label="Saved filters" title="Advanced filters and selection groups"
                             [attr.aria-expanded]="filtersOpen()" (click)="filtersOpen.set(!filtersOpen())">
                         <editor-icon name="star"/>
                     </button>
@@ -49,7 +48,9 @@
                     </button>
                 </div>
                 @if (filtersOpen()) {
-                    <editor-hierarchy-filters [query]="search()" [type]="typeFilter()" (applied)="applyFilter($event)"/>
+                    <editor-hierarchy-filters [query]="search()" [type]="typeFilter()" (applied)="applyFilter($event)"
+                            [selected]="selectedKeys()" [known]="knownEntities()" [disabled]="disabled()" [matches]="directMatches()"
+                            (recalled)="recallGroup($event)"/>
                 }
                 @if (rows().length) {
                     <div #tree aria-label="Entities in the active scene" aria-multiselectable="true" class="entity-list"

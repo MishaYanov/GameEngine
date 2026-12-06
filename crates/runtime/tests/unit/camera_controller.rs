@@ -46,6 +46,7 @@ fn no_held_arrows_leave_the_camera_unchanged() {
 			yaw: 0.3,
 			pitch: -0.2,
 			vertical_fov: 0.8,
+			projection: Default::default(),
 			near: 0.2,
 			far: 250.0,
 		};

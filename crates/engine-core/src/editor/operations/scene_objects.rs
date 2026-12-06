@@ -46,10 +46,11 @@ pub(super) fn create_light(data: &mut SceneData, kind: LightKind) -> Result<Enti
 	let name = match kind {
 		LightKind::Directional => "Directional Light",
 		LightKind::Point => "Point Light",
+		LightKind::Spot => "Spot Light",
 	};
-	let point = kind == LightKind::Point;
+	let local = kind != LightKind::Directional;
 	let mut light = LightData::new(fresh_key(data), name, kind);
-	if point {
+	if local {
 		light.position = [0.0, 3.0, 0.0];
 	}
 	let key = light.key.clone();
@@ -83,7 +84,7 @@ pub(super) fn upsert_light(data: &mut SceneData, light: LightData) -> Result<(),
 		.project(&entity.key, &entity.name, matrices[index]);
 	let mut transform = entity.transform.clone();
 	if light.position != previous.position
-		|| (light.kind == LightKind::Directional && light.direction != previous.direction)
+		|| (light.kind != LightKind::Point && light.direction != previous.direction)
 	{
 		let inverse = entity
 			.parent
@@ -105,7 +106,7 @@ pub(super) fn upsert_light(data: &mut SceneData, light: LightData) -> Result<(),
 		if light.position != previous.position {
 			transform.position = pose.position;
 		}
-		if light.kind == LightKind::Directional && light.direction != previous.direction {
+		if light.kind != LightKind::Point && light.direction != previous.direction {
 			transform.rotation = pose.rotation;
 		}
 	}

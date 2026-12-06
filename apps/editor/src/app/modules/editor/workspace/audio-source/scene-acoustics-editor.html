@@ -1,0 +1,46 @@
+@if (supported()) {
+    <fieldset [disabled]="!canEdit()">
+        <legend>Scene Acoustics</legend>
+        <p>Acoustic zones apply reverb to spatial effects. Where zones overlap, higher priority wins. Ties use zone ID order.</p>
+        <div class="zone-selection">
+            @if (zones().length) {
+                <label>Acoustic zone
+                    <select #zonePicker [value]="selectedZone()?.id ?? ''" [disabled]="draftOpen()" (change)="select(zonePicker.value)">
+                        @if (!selectedZone()) { <option value="" disabled>New zone</option> }
+                        @for (zone of zones(); track zone.id) { <option [value]="zone.id">{{ zone.id }}</option> }
+                    </select>
+                </label>
+            }
+            <button #addButton type="button" [disabled]="!canAdd()" (click)="add()">Add Zone</button>
+        </div>
+        @if (selection() !== null) {
+            <div class="fields">
+                <label>Zone ID<input #identifier [formField]="fields.id"/></label>
+                <label>Priority<input inputmode="numeric" [formField]="fields.priority"/></label>
+            </div>
+            <div class="fields" role="group" aria-label="Minimum bounds in scene units">
+                @for (axis of axes; track axis) {
+                    <label>Min {{ axis.toUpperCase() }}<input inputmode="decimal" [formField]="fields.min[axis]"/></label>
+                }
+            </div>
+            <div class="fields" role="group" aria-label="Maximum bounds in scene units">
+                @for (axis of axes; track axis) {
+                    <label>Max {{ axis.toUpperCase() }}<input inputmode="decimal" [formField]="fields.max[axis]"/></label>
+                }
+            </div>
+            <div class="fields" role="group" aria-label="Room response">
+                @for (field of roomFields; track field.key) {
+                    <label>{{ field.label }}<input inputmode="decimal" [formField]="fields.room[field.key]"/></label>
+                }
+            </div>
+            <div class="actions">
+                <button type="button" [disabled]="!canApply()" (click)="apply()">Apply Zone</button>
+                <button type="button" [disabled]="!draftOpen()" (click)="discard()">Discard Draft</button>
+                @if (selectedZone()) { <button type="button" [disabled]="draftOpen()" (click)="remove()">Remove Zone</button> }
+            </div>
+            @if (validation(); as message) { <small role="status">{{ message }}</small> }
+            @else if (draftOpen() && zones().length) { <small>Apply or discard the draft before switching zones.</small> }
+        }
+        @if (error(); as message) { <p role="alert">{{ message }}</p> }
+    </fieldset>
+}

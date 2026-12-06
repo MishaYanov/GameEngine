@@ -140,10 +140,13 @@ describe('Workspace layout presets', () => {
         expect(layout.assets()).toBe(false);
         layout.toggle('assets');
         layout.swapSides();
+        layout.setFourViews(true);
         layout.save('Lighting');
         layout.select('focus');
         expect(layout.reversed()).toBe(false);
+        expect(layout.fourViews()).toBe(false);
         layout.restore(layout.saved()[0]);
+        expect(layout.fourViews()).toBe(true);
         expect(layout.reversed()).toBe(true);
         expect(layout.assets()).toBe(true);
         layout.remove('Lighting');
@@ -157,7 +160,7 @@ describe('Workspace layout presets', () => {
         TestBed.tick();
         await preferences.flush();
         expect(save).toHaveBeenCalledWith({schema_version: 1, components: {
-            [`project:${scope()}:editor.workspace-view`]: {preset: 'build', reversed: true, preferred: 'details', docks: {details: true, assets: true}, saved: []},
+            [`project:${scope()}:editor.workspace-view`]: {preset: 'build', fourViews: true, reversed: true, preferred: 'details', docks: {details: true, assets: true}, saved: []},
         }});
         workspaceGeneration.set(2);
         scope.set('b'.repeat(64));

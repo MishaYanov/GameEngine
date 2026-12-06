@@ -85,6 +85,7 @@ fn authored_skies_share_exact_staged_png_and_broken_asset_reports_the_owner() {
 		default_game_camera: None,
 		lights: Vec::new(),
 		organization: Default::default(),
+		navigation: None,
 		environment: engine_core::scene_data::SceneEnvironment {
 			active_sky: Some(EntityKey::new("morning").unwrap()),
 			..Default::default()

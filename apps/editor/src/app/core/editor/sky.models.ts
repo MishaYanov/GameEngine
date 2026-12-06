@@ -1,5 +1,8 @@
 import type {EntityKey, Vec3} from './editor.models';
 import {validInputActionsId} from '../game-input/input-actions.models';
+import {type SceneLighting, validSceneLighting} from './lighting.models';
+import {type VolumetricFog, validVolumetricFog} from './volumetric-fog.models';
+import {type SceneAcoustics, validSceneAcoustics} from './scene-acoustics.models';
 
 export type SkyBackground = {readonly kind: 'gradient'} | {readonly kind: 'panorama'; readonly image: string};
 
@@ -29,6 +32,9 @@ export interface SceneEnvironment {
     readonly ambient_linear?: Vec3;
     readonly sky_exposure_ev?: number;
     readonly fog?: SceneFog | null;
+    readonly lighting?: SceneLighting | null;
+    readonly volumetric_fog?: VolumetricFog | null;
+    readonly acoustics?: SceneAcoustics | null;
 }
 
 export const DEFAULT_AMBIENT: Vec3 = [0.25, 0.25, 0.25];
@@ -77,13 +83,16 @@ export function validSkyAttachment(value: unknown): value is SkyAttachment {
 
 export function validSceneEnvironment(value: unknown): value is SceneEnvironment {
     return record(value) && Object.keys(value).every(key =>
-            key === 'active_sky' || key === 'ambient_linear' || key === 'sky_exposure_ev' || key === 'fog') &&
+            ['active_sky', 'ambient_linear', 'sky_exposure_ev', 'fog', 'lighting', 'volumetric_fog', 'acoustics'].includes(key)) &&
         (value['active_sky'] == null ||
             typeof value['active_sky'] === 'string' && value['active_sky'].length > 0 && !/\s/.test(value['active_sky'])) &&
         (value['ambient_linear'] === undefined || validSkyColor(value['ambient_linear'])) &&
         (value['sky_exposure_ev'] === undefined ||
             typeof value['sky_exposure_ev'] === 'number' && Math.abs(value['sky_exposure_ev']) <= SKY_EXPOSURE_LIMIT) &&
-        (value['fog'] == null || validSceneFog(value['fog']));
+        (value['fog'] == null || validSceneFog(value['fog'])) &&
+        (value['lighting'] == null || validSceneLighting(value['lighting'])) &&
+        (value['volumetric_fog'] == null || validVolumetricFog(value['volumetric_fog'])) &&
+        (value['acoustics'] == null || validSceneAcoustics(value['acoustics']));
 }
 
 function validSceneFog(value: unknown): value is SceneFog {

@@ -1,60 +1,87 @@
 use super::*;
+use crate::editor::playtest::ReplayFrame;
 #[cfg(feature = "native-examples")]
 use native_game_examples::castle_offense::VisorProgress;
 
 impl Worker {
 	pub(super) fn sync_scene_audio(&mut self) {
-		use runtime::scene_audio::{SceneAudioMix, SceneAudioOwner};
+		use runtime::scene_audio::{SceneAudioOwner, SceneAudioPresentation, VoiceObservation};
 
 		let snapshot = self.shared.lock().ok().and_then(|guard| {
 			let workspace = guard.as_ref()?;
-			let status = workspace.backend.play_status()?;
-			let scene = workspace.backend.session().render_document();
-			Some((status, scene, workspace.asset_root.clone()))
+			let session = workspace.backend.session();
+			let (run_id, scene_generation) = session.scene_audio_scope()?;
+			let owner = SceneAudioOwner {
+				run_id: run_id.to_owned(),
+				scene_generation,
+			};
+			Some((
+				owner,
+				session.render_document(),
+				workspace.asset_root.clone(),
+				session.render_camera(),
+				session.is_paused(),
+			))
 		});
 		let audible = self.active()
 			&& !self.failed
 			&& self.interaction.settings.view == bridge::viewport::ViewportView::Game
 			&& snapshot
 				.as_ref()
-				.is_some_and(|(status, _, _)| !status.paused);
-		let next = snapshot.as_ref().map(|(status, scene, path)| {
-			(
-				SceneAudioOwner::from_play(status),
-				scene.as_ref(),
-				path.as_path(),
-			)
-		});
+				.is_some_and(|(_, _, _, _, paused)| !paused);
+		let next = snapshot
+			.as_ref()
+			.map(|(owner, scene, path, _, _)| (owner.clone(), scene.as_ref(), path.as_path()));
 		let shared = &self.shared;
+		self.scene_audio.set_acoustics_bypass(
+			snapshot
+				.as_ref()
+				.is_some_and(|(owner, _, _, _, _)| self.interaction.acoustics_bypass(&owner.run_id)),
+		);
 		self.scene_audio.synchronize(
 			next,
-			audible,
-			SceneAudioMix::default(),
+			SceneAudioPresentation {
+				audible,
+				listener_position: snapshot
+					.as_ref()
+					.map(|(_, _, _, camera, _)| camera.position),
+				..SceneAudioPresentation::default()
+			},
 			|owner| {
 				shared.lock().ok().is_some_and(|guard| {
 					guard
 						.as_ref()
-						.and_then(|workspace| workspace.backend.play_status())
-						.is_some_and(|status| {
-							status.run_id == owner.run_id
-								&& status.scene_generation == owner.scene_generation
+						.and_then(|workspace| workspace.backend.session().scene_audio_scope())
+						.is_some_and(|(run, generation)| {
+							run == owner.run_id && generation == owner.scene_generation
 						})
 				})
 			},
-			|voice| {
+			|voice, check_occlusion| {
 				shared
 					.lock()
 					.ok()
 					.and_then(|guard| {
 						let session = guard.as_ref()?.backend.session();
-						Some(runtime::scene_audio::scene_stereo_gains(
-							session.render_world()?,
-							&session.render_camera(),
-							&voice.entity,
-							voice.spatial,
-						))
+						let (owner, _, _, camera, _) = snapshot.as_ref()?;
+						if session.scene_audio_scope()? != (owner.run_id.as_str(), owner.scene_generation) {
+							return None;
+						}
+						Some(VoiceObservation {
+							stereo_gain: runtime::scene_audio::scene_stereo_gains(
+								session.render_world()?,
+								camera,
+								&voice.entity,
+								voice.spatial,
+							),
+							obstructed: if check_occlusion {
+								session.audio_occlusion(&voice.entity, camera.position)
+							} else {
+								None
+							},
+						})
 					})
-					.unwrap_or([0.0; 2])
+					.unwrap_or_default()
 			},
 		);
 	}
@@ -127,11 +154,11 @@ impl Worker {
 	pub(super) fn tick_play(&mut self, elapsed: f64) -> Result<(), String> {
 		self.update_world_streaming()?;
 		let (transition, pending_steps, audio, sequence_events) = {
-			let mut workspace = self
+			let mut guard = self
 				.shared
 				.lock()
 				.map_err(|_| "Editor document lock is poisoned")?;
-			let workspace = workspace.as_mut().ok_or("No editor document is open")?;
+			let workspace = guard.as_mut().ok_or("No editor document is open")?;
 			if !self.gpu_matches(workspace) {
 				self.last_tick = None;
 				self.dirty = true;
@@ -156,6 +183,27 @@ impl Worker {
 				.session()
 				.play_progress::<VisorProgress>()
 				.copied();
+			let flowing = self.gpu.as_ref().is_some_and(|gpu| gpu.scene.has_flowing_water());
+			workspace.backend.require_presentation_clock(flowing);
+			let replaying = workspace.playtest_replaying();
+			let (elapsed, replay_transition) = if replaying {
+				match workspace.advance_replay_frame()? {
+					ReplayFrame::Tick(elapsed) => (elapsed, false),
+					ReplayFrame::Transition => (0.0, true),
+					ReplayFrame::Defer => return Ok(()),
+					ReplayFrame::Complete => {
+						self.interaction.sync_game_status(workspace);
+						let cursor = workspace.backend.change_cursor();
+						drop(guard);
+						let _ = self.parent.emit("editor://changes-ready", cursor);
+						self.last_tick = None;
+						self.dirty = true;
+						return Ok(());
+					}
+				}
+			} else {
+				(elapsed, false)
+			};
 			let outcome = workspace.backend.tick(elapsed);
 			#[cfg(feature = "native-examples")]
 			{
@@ -168,15 +216,42 @@ impl Worker {
 			}
 			self.interaction
 				.sync_game_status_after_tick(workspace, &outcome);
+			if replaying && !workspace.accept_replay_tick(elapsed, &outcome)? {
+				self.interaction.sync_game_status(workspace);
+				let cursor = workspace.backend.change_cursor();
+				drop(guard);
+				let _ = self.parent.emit("editor://changes-ready", cursor);
+				self.last_tick = None;
+				self.dirty = true;
+				return Ok(());
+			}
 			let outcome = outcome.map_err(|error| error.to_string())?;
-			self.dirty |= !outcome.changes.is_empty() || outcome.particles_changed;
-			let target = outcome.requested_scene.or_else(|| {
-				workspace
-					.backend
-					.pending_scene_transition()
-					.filter(|attempt| attempt.route_id().is_some())
-					.map(|attempt| attempt.scene_id().clone())
-			});
+			if !outcome.environment_cues.is_empty() {
+				if let Some(status) = workspace.backend.play_status() {
+					for cue in &outcome.environment_cues {
+						cue.log_committed(&status.scene_id, &status.run_id, status.scene_generation);
+					}
+				}
+			}
+			self.dirty |= !outcome.changes.is_empty()
+				|| outcome.particles_changed
+				|| outcome.environment_changed
+				|| (flowing && outcome.steps > 0);
+			let target = if replaying {
+				// The driver verifies observations at the outgoing tick before
+				// authorizing the matching scene change on its next frame.
+				replay_transition
+					.then(|| workspace.backend.pending_play_scene().cloned())
+					.flatten()
+			} else {
+				outcome.requested_scene.or_else(|| {
+					workspace
+						.backend
+						.pending_scene_transition()
+						.filter(|attempt| attempt.route_id().is_some())
+						.map(|attempt| attempt.scene_id().clone())
+				})
+			};
 			let transition = target.and_then(|target| {
 				let status = workspace.backend.play_status()?;
 				let timing = SceneLoadTiming::new("editor", LoadScope::Play, Instant::now());
@@ -216,40 +291,34 @@ impl Worker {
 			transition
 		{
 			self.last_tick = None;
+			let guard = PlayInstall::Transition {
+				generation,
+				target: &target,
+				attempt_id: attempt.as_ref().map(|attempt| attempt.id()),
+				run_id: &run_id,
+				scene_generation,
+			};
 			let result = self.install_timed_play_scene(
-				PlayInstall::Transition {
-					generation,
-					target: &target,
-					attempt_id: attempt.as_ref().map(|attempt| attempt.id()),
-					run_id: &run_id,
-					scene_generation,
-				},
+				guard,
 				prepared.map_err(|error| error.to_string()),
 				timing,
 			);
 			if let Err(error) = result {
-				let current = self.shared.lock().ok().is_some_and(|workspace| {
-					workspace.as_ref().is_some_and(|workspace| {
-						workspace.generation == generation
-							&& workspace.backend.pending_play_scene() == Some(&target)
-					})
-				});
-				if current {
-					if let (Some(attempt), Ok(mut shared)) = (
-						attempt
-							.as_ref()
-							.filter(|attempt| attempt.route_id().is_some()),
-						self.shared.lock(),
-					) {
-						if let Some(workspace) = shared
-							.as_mut()
-							.filter(|workspace| workspace.generation == generation)
-						{
-							let _ = workspace
-								.backend
-								.finish_unsuccessful_scene_transition(attempt, true);
-							self.interaction.sync_game_status(workspace);
-						}
+				let mut shared = self
+					.shared
+					.lock()
+					.map_err(|_| "Editor document lock is poisoned")?;
+				if let Some(workspace) = shared
+					.as_mut()
+					.filter(|workspace| guard.validate(workspace, Instant::now()) == Ok(true))
+				{
+					if let Some(attempt) = attempt.as_ref().filter(|attempt| {
+						workspace.playtest_replaying() || attempt.route_id().is_some()
+					}) {
+						let _ = workspace
+							.backend
+							.finish_unsuccessful_scene_transition(attempt, true);
+						self.interaction.sync_game_status(workspace);
 					}
 					engine_logger::error!(target: "editor_viewport", "Play scene transition failed: operation=install_play_scene");
 					self.interaction.report(format!(
@@ -463,11 +532,11 @@ impl Worker {
 				};
 			};
 
-			// Lights are validated CPU data. Keep renderer uploads and waits
-			// outside the workspace lock and restore the old lights on rejection.
-			gpu.renderer.set_lights(&scene.renderer_lights())?;
+			// Prior frames are complete. If the authored transition is rejected,
+			// restore the previous scene's lighting before drawing again.
+			scene.apply_renderer_lights(&mut gpu.renderer)?;
 			if let Err(error) = workspace.backend.commit_play_scene(prepared) {
-				gpu.renderer.set_lights(&gpu.scene.renderer_lights())?;
+				gpu.scene.apply_renderer_lights(&mut gpu.renderer)?;
 				return Err(error.to_string());
 			}
 			let retired_scene = std::mem::replace(&mut gpu.scene, scene);
@@ -502,6 +571,9 @@ impl Worker {
 			let workspace = shared
 				.as_ref()
 				.ok_or("Open a project before restarting a run")?;
+			if workspace.uses_portable_playtest_input() {
+				return Err("Finish or cancel the active playtest before restarting the run".into());
+			}
 			PlayInstall::Restart(request).validate(workspace, Instant::now())?;
 			if !self.gpu_matches(workspace) {
 				return Err(

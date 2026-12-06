@@ -571,7 +571,7 @@ impl GameApp {
 				draft: self.player_controls.applied.movement,
 				presets: self.installed_project && self.project_path.is_some(),
 				#[cfg(feature = "native-examples")]
-				checkpoints: self.supports_checkpoint_transfer(),
+				checkpoints: self.portable_playtest.is_none() && self.supports_checkpoint_transfer(),
 				page: Page::Main,
 			});
 			self.clear_controls_input();
@@ -657,7 +657,7 @@ impl GameApp {
 			Key::Enter
 				if !self.player_controls.override_active && matches!(menu.focus, Row::Apply) =>
 			{
-				if self.play_trace.is_some() {
+				if self.recording_gameplay() {
 					self.player_controls.message =
 						Some("Movement cannot change during playtrace recording".into());
 					return false;
@@ -777,7 +777,7 @@ impl GameApp {
 			KeyboardAction::Locked => {
 				self.player_controls.message = Some("Launch profile override is active".into());
 			}
-			KeyboardAction::Apply if self.play_trace.is_some() => {
+			KeyboardAction::Apply if self.recording_gameplay() => {
 				self.player_controls.message =
 					Some("Keyboard cannot change during playtrace recording".into());
 			}
@@ -954,6 +954,9 @@ impl GameApp {
 				*button = FaceButton::ALL[(*button as usize + step) % FaceButton::ALL.len()];
 				self.player_controls.message = None;
 			}
+			Key::Enter if *focus == 2 && self.portable_playtest.is_some() => {
+				self.player_controls.message = Some("Controller mapping cannot change during a playtest".into());
+			}
 			Key::Enter if *focus == 2 => match self.player_controls.apply_controller(*draft) {
 				Ok(()) => {
 					self.clear_controls_input();
@@ -969,7 +972,7 @@ impl GameApp {
 	}
 
 	fn input_preset_apply_blocked(&self) -> Option<&'static str> {
-		if self.play_trace.is_some() {
+		if self.recording_gameplay() {
 			Some("Playtrace recording: Apply disabled")
 		} else if self.player_controls.override_active {
 			Some("Launch profile override: Apply disabled")

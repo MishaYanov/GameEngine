@@ -10,7 +10,7 @@ use crate::{
 	EntityKey,
 	command::{
 		CommandDescriptorDto, EditorCommandDto, EditorCommandRequest, MAX_COLLIDER_UPDATES,
-		SceneBindingTarget, TransformDto,
+		MAX_MESH_SETUP_TARGETS, SceneBindingTarget, TransformDto,
 	},
 	scene_data::{
 		CURRENT_SCHEMA_VERSION, CameraData, FolderRecord, SceneData, validate_model_path,
@@ -236,28 +236,36 @@ impl CommandFactory {
 					update.collider.validate()?;
 				}
 			}
+			EditorCommandDto::SetupSelectedMeshes { keys, base_color, add_missing_colliders } => {
+				if !(2..=MAX_MESH_SETUP_TARGETS).contains(&keys.len()) {
+					return Err(format!("Select 2 to {MAX_MESH_SETUP_TARGETS} meshes for bulk setup"));
+				}
+				if base_color.is_none() && !add_missing_colliders {
+					return Err("Choose a material or collision change before applying bulk setup".into());
+				}
+				if base_color.is_some_and(|rgb| !rgb.iter().all(|channel| (0.0..=1.0).contains(channel))) {
+					return Err("Mesh base color channels must be finite and within 0 to 1".into());
+				}
+				let mut unique = HashSet::with_capacity(keys.len());
+				for key in keys {
+					validate_key(key.as_str())?;
+					if !unique.insert(key) {
+						return Err("Bulk mesh setup requires distinct objects".into());
+					}
+				}
+			}
 			EditorCommandDto::UpsertLight { light } => {
 				// Reuse the authoritative schema validator for the typed light
 				// payload; the active scene additionally checks key collisions.
-				let camera = crate::Camera::default();
 				SceneData {
 					schema_version: CURRENT_SCHEMA_VERSION,
 					organization: Default::default(),
+					navigation: None,
 					default_game_camera: None,
 					environment: Default::default(),
 					bindings: BTreeMap::new(),
 					entities: Vec::new(),
-					camera: CameraData {
-						follow: None,
-						first_person: None,
-						orbit: None,
-						position: camera.position,
-						yaw: camera.yaw,
-						pitch: camera.pitch,
-						vertical_fov: camera.vertical_fov,
-						near_plane: camera.near,
-						far_plane: camera.far,
-					},
+					camera: CameraData::default(),
 					lights: vec![light.clone()],
 				}
 				.validate()?;
@@ -336,6 +344,21 @@ impl CommandFactory {
 			EditorCommandDto::SetSceneFog { fog } => {
 				if let Some(fog) = fog {
 					fog.validate()?;
+				}
+			}
+			EditorCommandDto::SetSceneLighting { lighting } => {
+				if let Some(lighting) = lighting {
+					lighting.validate()?;
+				}
+			}
+			EditorCommandDto::SetSceneVolumetricFog { fog } => {
+				if let Some(fog) = fog {
+					fog.validate()?;
+				}
+			}
+			EditorCommandDto::SetSceneAcoustics { acoustics } => {
+				if let Some(acoustics) = acoustics {
+					acoustics.validate()?;
 				}
 			}
 			EditorCommandDto::SetProject { project } => project.validate()?,
@@ -422,6 +445,7 @@ impl CommandFactory {
 				}
 			}
 			EditorCommandDto::CreateCamera
+			| EditorCommandDto::SetSceneNavigation { .. }
 			| EditorCommandDto::CreatePlayer
 			| EditorCommandDto::CreateAudioSource
 			| EditorCommandDto::CreateSky
@@ -469,6 +493,10 @@ impl CommandFactory {
 				false,
 			),
 			("set_scene_fog", "Configure Scene Fog", "scene", true, false),
+			("set_scene_lighting", "Configure Scene Lighting", "scene", true, false),
+			("set_scene_volumetric_fog", "Configure Volumetric Fog", "scene", true, false),
+			("set_scene_acoustics", "Configure Scene Acoustics", "scene", true, false),
+			("set_scene_navigation", "Set Scene Navigation", "scene", true, false),
 			("create_player", "Create Player", "player", true, false),
 			(
 				"create_audio_source",
@@ -677,6 +705,7 @@ impl CommandFactory {
 				true,
 				false,
 			),
+			("setup_selected_meshes", "Set up selected meshes", "component", true, false),
 			("upsert_light", "Set light", "lighting", true, false),
 			("remove_light", "Remove light", "lighting", true, false),
 			("set_camera", "Set camera", "camera", true, false),

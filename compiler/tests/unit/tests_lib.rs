@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use engine_core::{project::BehaviorSpec, scene_catalog::SceneDescriptor, scene_data::SceneData};
 
-use super::export::publish_player;
+use super::export::publish_new_file;
 use super::preflight::{OMISSION_NOTICE, append_scene_error, prepared_asset_path, read_scene_file};
 #[path = "tests_dependencies.rs"]
 mod dependency_tests;
@@ -36,6 +36,7 @@ fn authored_scene_fixture(source: &Path) -> (ProjectData, SceneData) {
 	let scene = SceneData {
 		schema_version: engine_core::scene_data::CURRENT_SCHEMA_VERSION,
 		organization: Default::default(),
+		navigation: None,
 		default_game_camera: None,
 		environment: Default::default(),
 		entities: vec![],
@@ -49,6 +50,7 @@ fn authored_scene_fixture(source: &Path) -> (ProjectData, SceneData) {
 			yaw: camera.yaw,
 			pitch: camera.pitch,
 			vertical_fov: camera.vertical_fov,
+			projection: camera.projection,
 			near_plane: camera.near,
 			far_plane: camera.far,
 		},
@@ -530,7 +532,7 @@ mod staging {
 		fs::write(&installed, b"existing user file").unwrap();
 		assert!(complete_staged_project_with_player(staged.clone(), &executable).is_err());
 		assert_eq!(fs::read(&installed).unwrap(), b"existing user file");
-		assert!(publish_player(&executable, &installed).is_err());
+		assert!(publish_new_file(&executable, &installed).is_err());
 		assert_eq!(fs::read(&installed).unwrap(), b"existing user file");
 		fs::remove_file(&installed).unwrap();
 		let installed = complete_staged_project_with_player(staged, &executable).unwrap();

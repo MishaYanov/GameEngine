@@ -165,17 +165,49 @@ def foreground_editor():
         raise RuntimeError('Native popup testing requires the disposable Editor in the foreground')
 
 
-def forward_route_key(pressed):
+def forward_route_key(pressed, reverse=False):
     if not belongs_to_test(target):
         raise RuntimeError('The native route target no longer belongs to the test')
     if pressed and not belongs_to_test(user.GetForegroundWindow()):
-        raise RuntimeError('The native route test window must own foreground before pressing W')
-    # W scan code and Win32 key transition flags. Delivery is restricted to the
+        raise RuntimeError('The native route test window must own foreground before sending movement')
+    # W or S scan code and Win32 key transition flags. Delivery is restricted to the
     # verified HWND, so this does not touch another window's keyboard state.
-    flags = 1 | (0x11 << 16) | (0 if pressed else (3 << 30))
+    key, scan = (0x53, 0x1F) if reverse else (0x57, 0x11)
+    flags = 1 | (scan << 16) | (0 if pressed else (3 << 30))
     message = 0x0100 if pressed else 0x0101
-    if not user.PostMessageW(target, message, 0x57, flags):
+    if not user.PostMessageW(target, message, key, flags):
         raise C.WinError(C.get_last_error())
+
+
+def hold_route_key(milliseconds, reverse):
+    if not 50 <= milliseconds <= 1500 or reverse not in (0, 1):
+        raise ValueError('Expected a bounded movement duration and a direction flag')
+    info = GuiThreadInfo(size=C.sizeof(GuiThreadInfo))
+    if (not belongs_to_test(user.GetForegroundWindow()) or
+            not user.GetGUIThreadInfo(0, C.byref(info)) or info.focus != target):
+        raise RuntimeError('Physical route input requires the disposable Game viewport to own keyboard focus')
+    virtual_key, scan = (0x53, 0x1F) if reverse else (0x57, 0x11)
+    user.GetAsyncKeyState.argtypes = (C.c_int,)
+    user.GetAsyncKeyState.restype = C.c_short
+    if user.GetAsyncKeyState(virtual_key) < 0:
+        raise RuntimeError('Release the movement key before starting the disposable route test')
+
+    def send(released):
+        input_flags = 0x0008 | (0x0002 if released else 0)
+        event = Input(1, InputData(key=KeyInput(0, scan, input_flags, 0, 0)))
+        if user.SendInput(1, C.byref(event), C.sizeof(event)) != 1:
+            raise C.WinError(C.get_last_error())
+
+    send(False)
+    try:
+        deadline = time.monotonic() + milliseconds / 1000
+        while time.monotonic() < deadline:
+            if (not belongs_to_test(user.GetForegroundWindow()) or
+                    not user.GetGUIThreadInfo(0, C.byref(info)) or info.focus != target):
+                raise RuntimeError('The disposable Game viewport lost keyboard focus during physical movement')
+            time.sleep(.025)
+    finally:
+        send(True)
 
 
 def transform_tool_key(key):
@@ -331,7 +363,13 @@ elif ACTION == 'player-route-focus':
     if user.GetForegroundWindow() != target:
         raise RuntimeError('The disposable Player must be in the foreground')
 elif ACTION in ('route-down', 'route-up', 'player-route-down', 'player-route-up'):
-    forward_route_key(ACTION.endswith('-down'))
+    if ARGUMENTS not in ([], [1]):
+        raise ValueError('Expected the default forward direction or reverse flag 1')
+    forward_route_key(ACTION.endswith('-down'), bool(ARGUMENTS))
+elif ACTION == 'route-hold':
+    if len(ARGUMENTS) != 2:
+        raise ValueError('Expected a physical route duration and direction')
+    hold_route_key(*ARGUMENTS)
 elif ACTION == 'transform-tool':
     if len(ARGUMENTS) != 1:
         raise ValueError('Expected one Scene transform shortcut')

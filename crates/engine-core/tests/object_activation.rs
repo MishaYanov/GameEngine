@@ -46,6 +46,7 @@ fn activation_is_inherited_in_play_and_saved_as_an_undoable_authored_edit() {
 		bindings: Default::default(),
 		lights: Vec::new(),
 		organization: Default::default(),
+		navigation: None,
 		camera: Default::default(),
 		default_game_camera: None,
 		environment: Default::default(),

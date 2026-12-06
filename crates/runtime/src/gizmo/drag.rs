@@ -57,7 +57,7 @@ impl GizmoDrag {
 		let origin = pose.origin();
 		let size = length(camera, extent, origin.to_array());
 		let vector = pose.axis(mode, axis);
-		let view_projection = matrix(camera, extent);
+		let view_projection = matrix(camera, extent).ok_or("Gizmo camera projection is invalid")?;
 		let screen_axis = project_with_matrix(view_projection, extent, origin + vector * size)
 			.ok_or("Gizmo is outside the camera")?
 			- project_with_matrix(view_projection, extent, origin)

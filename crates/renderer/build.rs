@@ -9,13 +9,32 @@ fn main() {
 	println!("cargo:rerun-if-changed=shaders/triangle.frag");
 	println!("cargo:rerun-if-changed=shaders/normal-map.glsl");
 	println!("cargo:rerun-if-changed=shaders/wet-surface.glsl");
+	println!("cargo:rerun-if-changed=shaders/local-shadow.glsl");
+	println!("cargo:rerun-if-changed=shaders/local-shadow-uniform.glsl");
+	println!("cargo:rerun-if-changed=shaders/water-surface.glsl");
+	println!("cargo:rerun-if-changed=shaders/metallic-roughness.glsl");
+	println!("cargo:rerun-if-changed=shaders/exposure-curve.glsl");
+	println!("cargo:rerun-if-changed=shaders/atmosphere-medium.glsl");
+	println!("cargo:rerun-if-changed=shaders/atmosphere-view.glsl");
+	println!("cargo:rerun-if-changed=shaders/probe-grid.glsl");
 
 	compile_shader("shaders/triangle.vert", "triangle.vert.spv", &[]);
 
 	compile_shader("shaders/triangle.frag", "triangle.frag.spv", &[]);
+	compile_shader(
+		"shaders/triangle.frag",
+		"pbr.frag.spv",
+		&["-DPHYSICALLY_BASED"],
+	);
+	compile_shader(
+		"shaders/triangle.frag",
+		"water.frag.spv",
+		&["-DFLOWING_WATER"],
+	);
 	for shader in [
 		"skinned.vert",
 		"shadow.frag",
+		"water.vert",
 		"editor-grid.vert",
 		"editor-grid.frag",
 		"editor-lines.vert",
@@ -23,6 +42,11 @@ fn main() {
 		"sky.vert",
 		"sky.frag",
 		"sky_panorama.frag",
+		"exposure-meter.comp",
+		"exposure-present.vert",
+		"exposure-present.frag",
+		"atmosphere-integrate.comp",
+		"atmosphere-resolve.frag",
 	] {
 		println!("cargo:rerun-if-changed=shaders/{shader}");
 		compile_shader(&format!("shaders/{shader}"), &format!("{shader}.spv"), &[]);

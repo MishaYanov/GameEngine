@@ -2,6 +2,7 @@
 
 use crate::{
 	SceneData,
+	animation::PreparedAnimationBindings,
 	project::{ProjectData, WorldRegion},
 	scene_catalog::SceneId,
 	scene_prefetch::{PrefetchKey, ScenePrefetch},
@@ -13,27 +14,83 @@ use std::{
 	time::{Duration, Instant},
 };
 
-const MAX_RESIDENT: usize = 8;
+mod animation_evidence;
+mod budget;
+pub use animation_evidence::RegionAnimationEvidence;
+pub use budget::{
+	RegionApplyError, RegionBudgetBlock, ResidencyBudget, ResidencyBudgetKind, ResidencyUsage,
+};
+
 const DETACH_RETRY_DELAY: Duration = Duration::from_secs(1);
 
 pub enum RegionOperation {
 	Attach {
 		region: SceneId,
 		document: Arc<SceneData>,
+		animations: PreparedAnimationBindings,
+		prefetch_elapsed: Duration,
 	},
 	Detach {
 		region: SceneId,
 	},
+	Reclaim {
+		region: SceneId,
+	},
+}
+
+impl RegionOperation {
+	pub fn region(&self) -> &SceneId {
+		match self {
+			Self::Attach { region, .. } | Self::Detach { region } | Self::Reclaim { region } => {
+				region
+			}
+		}
+	}
+
+	pub fn is_attach(&self) -> bool {
+		matches!(self, Self::Attach { .. })
+	}
+
+	pub fn prefetch_elapsed(&self) -> Option<Duration> {
+		match self {
+			Self::Attach {
+				prefetch_elapsed, ..
+			} => Some(*prefetch_elapsed),
+			_ => None,
+		}
+	}
+}
+
+pub struct WorldStreamingView<'a> {
+	pub project: &'a ProjectData,
+	pub world: &'a SceneId,
+	pub focus: [f32; 3],
+	pub resident: &'a [SceneId],
+	pub usage: ResidencyUsage,
+}
+
+struct BudgetFailure {
+	block: RegionBudgetBlock,
+	usage_after_rollback: ResidencyUsage,
+}
+
+struct PendingRegion {
+	key: PrefetchKey,
+	queued_at: Instant,
 }
 
 pub struct WorldStreaming {
 	worker: ScenePrefetch,
 	root: PathBuf,
 	scope: Option<(String, u64)>,
-	pending: Option<PrefetchKey>,
+	pending: Option<PendingRegion>,
 	failed: HashSet<SceneId>,
 	deferred_detaches: HashMap<SceneId, Instant>,
 	arrival: Option<[f32; 3]>,
+	budget_failure: Option<BudgetFailure>,
+	budget_block: Option<RegionBudgetBlock>,
+	baseline_budget: Option<ResidencyBudget>,
+	recheck: bool,
 }
 
 impl WorldStreaming {
@@ -46,6 +103,10 @@ impl WorldStreaming {
 			failed: HashSet::new(),
 			deferred_detaches: HashMap::new(),
 			arrival: None,
+			budget_failure: None,
+			budget_block: None,
+			baseline_budget: None,
+			recheck: false,
 		})
 	}
 
@@ -110,24 +171,62 @@ impl WorldStreaming {
 	}
 
 	pub fn waiting(&self) -> bool {
-		self.pending.is_some() || !self.deferred_detaches.is_empty()
+		self.pending.is_some() || !self.deferred_detaches.is_empty() || self.recheck
 	}
 
 	pub fn pending_region(&self) -> Option<&SceneId> {
-		self.pending.as_ref().map(|pending| &pending.scene)
+		self.pending.as_ref().map(|pending| &pending.key.scene)
 	}
 
 	pub fn retry_region(&mut self, region: &SceneId) -> bool {
-		self.failed.remove(region) | self.deferred_detaches.remove(region).is_some()
+		let budget_failure = self
+			.budget_failure
+			.as_ref()
+			.is_some_and(|failure| &failure.block.scene_id == region);
+		if budget_failure {
+			self.budget_failure = None;
+		}
+		self.failed.remove(region)
+			| self.deferred_detaches.remove(region).is_some()
+			| budget_failure
 	}
 
 	pub fn retry_failed(&mut self) {
 		self.failed.clear();
 		self.deferred_detaches.clear();
+		self.budget_failure = None;
+		self.budget_block = None;
+		self.baseline_budget = None;
+		self.recheck = false;
 	}
 
 	pub fn reject(&mut self, region: SceneId) {
 		self.failed.insert(region);
+	}
+
+	pub fn reject_budget(
+		&mut self,
+		scene_id: SceneId,
+		budget: ResidencyBudget,
+		usage_after_rollback: ResidencyUsage,
+	) {
+		let block = RegionBudgetBlock { scene_id, budget };
+		self.budget_block = Some(block.clone());
+		self.budget_failure = Some(BudgetFailure {
+			block,
+			usage_after_rollback,
+		});
+		self.recheck = true;
+	}
+
+	pub fn budget_block(&self) -> Option<&RegionBudgetBlock> {
+		self.budget_block.as_ref()
+	}
+
+	/// Current retained resources already exceed an explicit streaming cap.
+	/// The live world stays active and future additions still need to fit.
+	pub fn baseline_budget(&self) -> Option<ResidencyBudget> {
+		self.baseline_budget
 	}
 
 	/// Give other region work a chance after failing to retire a resident region.
@@ -146,11 +245,54 @@ impl WorldStreaming {
 		resident: &[SceneId],
 		mut can_detach: impl FnMut(&SceneId) -> bool,
 	) -> Result<Option<RegionOperation>, String> {
+		self.poll_with_usage(
+			WorldStreamingView {
+				project,
+				world,
+				focus,
+				resident,
+				usage: ResidencyUsage::default(),
+			},
+			|region, _| can_detach(region),
+		)
+	}
+
+	/// Use the same accounted admission pressure and retirement ordering in
+	/// native Editor and Player. The callback validates live ownership again.
+	pub fn poll_with_usage(
+		&mut self,
+		view: WorldStreamingView<'_>,
+		mut can_retire: impl FnMut(&SceneId, bool) -> bool,
+	) -> Result<Option<RegionOperation>, String> {
+		let WorldStreamingView {
+			project,
+			world,
+			focus,
+			resident,
+			mut usage,
+		} = view;
+		usage.resident_cells = resident.len();
+		self.recheck = false;
+		self.budget_block = None;
 		let Some((_, generation)) = &self.scope else {
 			return Ok(None);
 		};
 		let generation = *generation;
 		let arrival = self.arrival;
+		let limits = project.residency_for(world);
+		self.baseline_budget = usage.exceeds_memory(limits);
+		if self.budget_failure.as_ref().is_some_and(|failure| {
+			let previous = failure.usage_after_rollback;
+			usage.resident_cells < previous.resident_cells
+				|| usage.retained_cpu_bytes < previous.retained_cpu_bytes
+				|| usage.live_gpu_bytes < previous.live_gpu_bytes
+				|| !project.regions_for(world).any(|region| {
+					region.scene == failure.block.scene_id
+						&& Self::distance(region, focus, arrival) <= region.release_distance
+				})
+		}) {
+			self.budget_failure = None;
+		}
 		if !self.deferred_detaches.is_empty() {
 			let now = Instant::now();
 			self.deferred_detaches
@@ -163,24 +305,43 @@ impl WorldStreaming {
 			})
 		});
 		let next = next_region(project, world, focus, self.arrival, resident, &self.failed);
+		self.budget_block = next.and_then(|region| {
+			self.budget_failure
+				.as_ref()
+				.filter(|failure| failure.block.scene_id == region.scene)
+				.map(|failure| failure.block.clone())
+				.or_else(|| {
+					usage
+						.blocking_next_cell(limits)
+						.map(|budget| RegionBudgetBlock {
+							scene_id: region.scene.clone(),
+							budget,
+						})
+				})
+		});
+		let pressure = self.budget_block.is_some();
 		if let Some(pending) = &self.pending {
 			let keep = project.regions_for(world).any(|region| {
-				region.scene == pending.scene
+				region.scene == pending.key.scene
 					&& Self::distance(region, focus, arrival) <= region.release_distance
 			});
 			let urgent = next.is_some_and(|region| {
-				region.scene != pending.scene
+				region.scene != pending.key.scene
 					&& Self::distance(region, focus, arrival) <= region.preload_distance * 0.25
 			});
-			if !keep || urgent {
+			if !keep || urgent || pressure {
 				self.worker.cancel();
 				self.pending = None;
-			} else if let Some(result) = self.worker.take_confirmed(pending) {
-				let region = self.pending.take().expect("matched pending region").scene;
+			} else if let Some(result) = self.worker.take_confirmed(&pending.key) {
+				let pending = self.pending.take().expect("matched pending region");
+				let region = pending.key.scene;
+				self.recheck = result.is_ok();
 				return match result {
 					Ok(ready) => Ok(Some(RegionOperation::Attach {
 						region,
 						document: Arc::new(ready.document.data),
+						animations: ready.region_animations,
+						prefetch_elapsed: pending.queued_at.elapsed(),
 					})),
 					Err(error) => {
 						self.failed.insert(region.clone());
@@ -192,25 +353,33 @@ impl WorldStreaming {
 				};
 			}
 		}
-		if let Some(region) = project
+		if let Some((region, reclaim)) = project
 			.regions_for(world)
-			.filter(|region| {
+			.filter_map(|region| {
 				let distance = Self::distance(region, focus, arrival);
-				resident.contains(&region.scene)
-					&& distance > region.release_distance
-					&& !self.deferred_detaches.contains_key(&region.scene)
-					&& can_detach(&region.scene)
+				let reclaim = distance <= region.release_distance;
+				let retire = !reclaim
+					|| (pressure && limits.is_configured() && distance > region.preload_distance);
+				(resident.contains(&region.scene)
+					&& retire && !self.deferred_detaches.contains_key(&region.scene)
+					&& can_retire(&region.scene, reclaim))
+				.then_some((region, reclaim))
 			})
-			.max_by(|left, right| {
+			.max_by(|(left, _), (right, _)| {
 				Self::distance(left, focus, arrival)
 					.total_cmp(&Self::distance(right, focus, arrival))
+					.then_with(|| right.scene.as_str().cmp(left.scene.as_str()))
 			}) {
-			return Ok(Some(RegionOperation::Detach {
-				region: region.scene.clone(),
+			let region = region.scene.clone();
+			self.recheck = next.is_some();
+			return Ok(Some(if reclaim {
+				RegionOperation::Reclaim { region }
+			} else {
+				RegionOperation::Detach { region }
 			}));
 		}
 		if self.pending.is_none()
-			&& resident.len() < MAX_RESIDENT
+			&& !pressure
 			&& let Some(region) = next
 		{
 			let key = PrefetchKey {
@@ -218,11 +387,12 @@ impl WorldStreaming {
 				scene: region.scene.clone(),
 				source_generation: generation,
 			};
-			if self.worker.confirm(
+			let queued_at = Instant::now();
+			if self.worker.confirm_region(
 				key.clone(),
 				PathBuf::from(project.scene_path(&region.scene)?),
 			) {
-				self.pending = Some(key);
+				self.pending = Some(PendingRegion { key, queued_at });
 			}
 		}
 		Ok(None)
@@ -323,7 +493,7 @@ mod tests {
 		let document = SceneData::from_json(include_str!(
 			"../../../apps/game/assets/scenes/camera-room.json"
 		))
-			.unwrap();
+		.unwrap();
 		let world = SceneId::new("world").unwrap();
 		let mut project =
 			ProjectData::for_scene_with_id("World", world.clone(), "world.json", &document)
@@ -357,9 +527,9 @@ mod tests {
 				&[],
 				&failed
 			)
-				.unwrap()
-				.scene
-				.as_str(),
+			.unwrap()
+			.scene
+			.as_str(),
 			"far"
 		);
 	}

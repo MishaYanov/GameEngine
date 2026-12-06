@@ -5,6 +5,9 @@ use std::{
 };
 
 use ash::{Device, vk};
+use engine_logger::metrics::{FrameFenceReadiness, GpuFrameTiming};
+
+use crate::frame_profile::{self, Phase};
 
 use super::{
 	CameraUniform, DrawMetrics, LightingUniform, RenderObject, VulkanBuffer, VulkanBufferError,
@@ -12,12 +15,13 @@ use super::{
 	VulkanSwapchain, instancing::InstanceData,
 };
 
-use draw_plan::DrawBatch;
+use super::local_shadow_geometry::LocalShadowViews;
+use draw_plan::{DrawBatch, WaterOrder};
 use timing::GpuTimer;
 
 mod draw_plan;
 mod recording;
-mod timing;
+pub(super) mod timing;
 
 // Bounds both CPU scratch storage and the reusable GPU allocation (80 MiB).
 const MAX_FRAME_INSTANCES: usize = 1_048_576;
@@ -28,6 +32,7 @@ struct InstanceStorage {
 	capacity: usize,
 	data: Vec<InstanceData>,
 	order: Vec<usize>,
+	water_order: Vec<WaterOrder>,
 	batches: Vec<DrawBatch>,
 }
 
@@ -42,6 +47,7 @@ impl InstanceStorage {
 			capacity,
 			data: Vec::with_capacity(capacity),
 			order: Vec::with_capacity(capacity),
+			water_order: Vec::new(),
 			batches: Vec::with_capacity(capacity),
 		})
 	}
@@ -67,6 +73,8 @@ pub struct VulkanFrame {
 	instances: Option<InstanceStorage>,
 	palettes: Option<super::skinning::PaletteStorage>,
 	timer: Option<GpuTimer>,
+	pending_gpu_submission: Option<u64>,
+	completed_gpu: Option<GpuFrameTiming>,
 	metrics: DrawMetrics,
 	lighting: LightingUniform,
 }
@@ -90,6 +98,10 @@ pub(crate) struct FrameView<'a> {
 	pub shading: Option<crate::EditorShadingMode>,
 	pub vertex_markers: bool,
 	pub normal_maps: bool,
+	pub local_shadow: Option<&'a LocalShadowViews>,
+	pub exposure: Option<super::exposure::ExposureFrame<'a>>,
+	pub atmosphere: Option<super::atmosphere::AtmosphereFrame<'a>>,
+	pub atmosphere_transparent: bool,
 }
 
 pub(crate) struct FrameSky<'a> {
@@ -111,6 +123,8 @@ pub enum VulkanFrameError {
 	Buffer(VulkanBufferError),
 	TooManyInstances,
 	Editor(String),
+	Material(String),
+	Atmosphere(&'static str),
 }
 
 impl Display for VulkanFrameError {
@@ -129,6 +143,10 @@ impl Display for VulkanFrameError {
 				"frame exceeds {MAX_FRAME_INSTANCES} render instances"
 			),
 			Self::Editor(error) => write!(formatter, "Editor visualization failed: {error}"),
+			Self::Material(error) => write!(formatter, "Material preparation failed: {error}"),
+			Self::Atmosphere(error) => {
+				write!(formatter, "Volumetric fog preparation failed: {error}")
+			}
 		}
 	}
 }
@@ -139,7 +157,9 @@ impl Error for VulkanFrameError {
 			Self::Vulkan(error) => Some(error),
 			Self::Camera(error) => Some(error),
 			Self::Buffer(error) => Some(error),
-			Self::TooManyInstances | Self::Editor(_) => None,
+			Self::TooManyInstances | Self::Editor(_) | Self::Material(_) | Self::Atmosphere(_) => {
+				None
+			}
 		}
 	}
 }
@@ -168,6 +188,10 @@ impl VulkanFrame {
 	}
 
 	pub(crate) fn wait_complete_raw(&self) -> Result<(), vk::Result> {
+		self.wait_complete_for(Phase::ResourceFenceWait)
+	}
+
+	pub(crate) fn wait_complete_for(&self, reason: Phase) -> Result<(), vk::Result> {
 		if self.completion_observed.load(Ordering::Acquire) {
 			return Ok(());
 		}
@@ -182,6 +206,24 @@ impl VulkanFrame {
 			count += 1;
 		}
 		if count != 0 {
+			frame_profile::record_previous_frame_fences(|| {
+				let signaled = |pending, fence| {
+					if pending {
+						// The same frame owns both handles throughout this wait.
+						unsafe { self.device.get_fence_status(fence) }.ok()
+					} else {
+						None
+					}
+				};
+				FrameFenceReadiness {
+					acquisition_signaled: signaled(
+						self.acquisition_pending,
+						self.acquisition_fence,
+					),
+					submission_signaled: signaled(self.submission_pending, self.in_flight),
+				}
+			});
+			let _timing = frame_profile::phase(reason);
 			unsafe {
 				self.device
 					.wait_for_fences(&fences[..count], true, u64::MAX)?;
@@ -226,7 +268,7 @@ impl VulkanFrame {
 			}
 			_ => InstanceStorage::new(device)?,
 		};
-		let timer = GpuTimer::new(device)?;
+		let timer = GpuTimer::with_boundary(device, frame_profile::frame_profile_enabled())?;
 		let metrics = DrawMetrics {
 			gpu_timestamps_supported: timer.is_some(),
 			..DrawMetrics::default()
@@ -351,6 +393,8 @@ impl VulkanFrame {
 			instances: Some(instances),
 			palettes: None,
 			timer,
+			pending_gpu_submission: None,
+			completed_gpu: None,
 			metrics,
 			lighting: LightingUniform::default(),
 		})
@@ -388,6 +432,10 @@ impl VulkanFrame {
 				shading: None,
 				vertex_markers: false,
 				normal_maps: true,
+				local_shadow: None,
+				exposure: None,
+				atmosphere: None,
+				atmosphere_transparent: false,
 			},
 		)
 	}
@@ -404,6 +452,7 @@ impl VulkanFrame {
 		if self.invalidated {
 			return Ok(FrameStatus::SwapchainNeedsRebuild);
 		}
+		let _capture = frame_profile::profile_frame(None);
 		let result = self.draw_once(device, targets, pipelines, camera, objects, view);
 		// Acquisition can leave its semaphore signaled even when recording or
 		// submission fails. Only a fresh frame may acquire another image.
@@ -424,7 +473,29 @@ impl VulkanFrame {
 	) -> Result<FrameStatus, VulkanFrameError> {
 		let swapchain = targets.swapchain;
 
-		self.wait_complete()?;
+		self.wait_complete_for(Phase::FrameFenceWait)?;
+		let preparation = frame_profile::phase(Phase::FramePrepare);
+		let color_pipelines = view
+			.exposure
+			.as_ref()
+			.map_or(pipelines, |exposure| exposure.world_pipelines);
+		if !color_pipelines.has_pbr()
+			&& objects
+				.iter()
+				.any(|object| object.material().pbr_binding().is_some())
+		{
+			return Err(VulkanFrameError::Material(
+				"Color pipelines for PBR materials were not prepared".into(),
+			));
+		}
+		if !color_pipelines.has_particle_alpha()
+			&& objects.iter().any(|object| {
+				object.transform().flags[0] & super::ModelPushConstants::PARTICLE_OPACITY != 0
+			}) {
+			return Err(VulkanFrameError::Material(
+				"Particle opacity pipeline was not prepared".into(),
+			));
+		}
 		self.acquisition_pending = false;
 		self.submission_pending = false;
 		if let Some(editor) = &mut view.editor {
@@ -440,11 +511,18 @@ impl VulkanFrame {
 				.map_err(VulkanFrameError::Editor)?;
 		}
 
-		if let Some(timer) = &mut self.timer {
-			timer.collect()?;
+		if let Some(timer) = &mut self.timer
+			&& timer.collect()?
+			&& let Some((submission, total_ms)) = self.pending_gpu_submission.zip(timer.last_ms())
+		{
+			self.completed_gpu = Some(GpuFrameTiming {
+				submission,
+				total_ms,
+				shadow_and_setup_ms: timer.last_boundary_ms(),
+			});
 		}
 
-		self.prepare_instances(device, objects)?;
+		self.prepare_instances(device, objects, view.uniform)?;
 		if objects.iter().any(|object| object.skin_palette().is_some()) {
 			if self.palettes.is_none() {
 				self.palettes = Some(super::skinning::PaletteStorage::new(device)?);
@@ -455,18 +533,60 @@ impl VulkanFrame {
 		}
 
 		camera.update(view.uniform)?;
-		camera.update_lighting(&self.lighting)?;
+		let mut lighting = self.lighting;
+		lighting.set_probe_grid_active(camera.has_probe_grid());
 		let shadow = camera
 			.shadow_map()
 			.filter(|_| pipelines.has_shadows() && !objects.is_empty())
 			.and_then(|map| map.uniform(view.uniform, &self.lighting, view.shading))
 			.unwrap_or_default();
 		camera.update_shadow(&shadow)?;
+		if let Some(atmosphere) = &view.atmosphere {
+			let region = view.region;
+			let broad = lighting.atmosphere_broad_radiance();
+			let sun = lighting.atmosphere_sun(shadow.enabled().then(|| shadow.view_projection()));
+			let uniform = super::atmosphere_reference::AtmosphereUniform::new(
+				atmosphere.profile,
+				glam::Mat4::from_cols_array(&view.uniform.view_projection),
+				[
+					region.offset.x,
+					region.offset.y,
+					region.extent.width as i32,
+					region.extent.height as i32,
+				],
+				broad,
+				sun,
+			)
+			.map_err(VulkanFrameError::Atmosphere)?;
+			atmosphere.target.collect_timing()?;
+			atmosphere.target.update_uniform(&uniform)?;
+			lighting.set_forward_atmosphere(atmosphere.profile, broad);
+		} else if view.atmosphere_transparent {
+			lighting.suppress_analytic_fog();
+		}
+		camera.update_lighting(&lighting)?;
+		let local_shadow = view.local_shadow.filter(|_| {
+			pipelines.has_shadows()
+				&& !objects.is_empty()
+				&& view.shading.is_none_or(|mode| {
+					matches!(
+						mode,
+						crate::EditorShadingMode::Lit | crate::EditorShadingMode::Lighting
+					)
+				})
+		});
+		camera.update_local_shadow(
+			&local_shadow
+				.map(LocalShadowViews::uniform)
+				.unwrap_or_default(),
+		)?;
 		unsafe {
 			self.device
 				.reset_fences(&[self.acquisition_fence, self.in_flight])?;
 		}
+		drop(preparation);
 
+		let acquire = frame_profile::phase(Phase::AcquireImage);
 		let (image_index, acquire_suboptimal) = match swapchain.acquire_next_image(
 			u64::MAX,
 			self.image_available,
@@ -482,9 +602,11 @@ impl VulkanFrame {
 				return Err(error.into());
 			}
 		};
+		drop(acquire);
 		self.acquisition_pending = true;
 		*self.completion_observed.get_mut() = false;
 
+		let recording = frame_profile::phase(Phase::RecordCommands);
 		unsafe {
 			self.device
 				.reset_command_pool(self.command_pool, vk::CommandPoolResetFlags::empty())?;
@@ -496,9 +618,11 @@ impl VulkanFrame {
 			pipelines,
 			camera,
 			shadow.enabled(),
+			local_shadow.is_some(),
 			objects,
 			&view,
 		)?;
+		drop(recording);
 
 		let wait_semaphores = [self.image_available];
 
@@ -516,13 +640,22 @@ impl VulkanFrame {
 			.command_buffers(&command_buffers)
 			.signal_semaphores(&signal_semaphores);
 
-		unsafe {
-			self.device
-				.queue_submit(device.graphics_queue(), &[submit_info], self.in_flight)?;
+		{
+			let _submit = frame_profile::phase(Phase::QueueSubmit);
+			unsafe {
+				self.device.queue_submit(
+					device.graphics_queue(),
+					&[submit_info],
+					self.in_flight,
+				)?;
+			}
 		}
 		self.submission_pending = true;
 		if let Some(timer) = &mut self.timer {
 			timer.mark_submitted();
+		}
+		if let Some(atmosphere) = &view.atmosphere {
+			atmosphere.target.mark_submitted();
 		}
 		let (editor_draws, editor_triangles) = view
 			.editor
@@ -537,10 +670,22 @@ impl VulkanFrame {
 			triangles: mesh_metrics.triangles + editor_triangles,
 			gpu_time_ms: self.timer.as_ref().and_then(GpuTimer::last_ms),
 			gpu_timestamps_supported: self.timer.is_some(),
+			atmosphere_integration_gpu_ms: view
+				.atmosphere
+				.as_ref()
+				.and_then(|atmosphere| atmosphere.target.integration_ms()),
+			atmosphere_resolve_gpu_ms: view
+				.atmosphere
+				.as_ref()
+				.and_then(|atmosphere| atmosphere.target.resolve_ms()),
 			..mesh_metrics
 		};
 
-		crate::metrics::frame(&self.device, self.metrics);
+		let submission = crate::metrics::frame(&self.device, self.metrics);
+		let present_started = crate::metrics::presentation_start();
+		if present_started.is_some() {
+			self.pending_gpu_submission = submission;
+		}
 		let present_suboptimal =
 			match swapchain.present(device.present_queue(), &signal_semaphores, image_index) {
 				Ok(suboptimal) => suboptimal,
@@ -553,6 +698,9 @@ impl VulkanFrame {
 					return Err(error.into());
 				}
 			};
+		if let Some(started) = present_started {
+			crate::metrics::presented(&self.device, started, submission, self.completed_gpu);
+		}
 
 		if acquire_suboptimal || present_suboptimal {
 			return Ok(FrameStatus::SwapchainNeedsRebuild);
@@ -565,6 +713,7 @@ impl VulkanFrame {
 		&mut self,
 		device: &VulkanDevice,
 		objects: &[RenderObject<'_>],
+		camera: &CameraUniform,
 	) -> Result<(), VulkanFrameError> {
 		if objects.len() > MAX_FRAME_INSTANCES {
 			return Err(VulkanFrameError::TooManyInstances);
@@ -578,7 +727,9 @@ impl VulkanFrame {
 		}
 		draw_plan::build(
 			objects,
+			camera,
 			&mut instances.order,
+			&mut instances.water_order,
 			&mut instances.data,
 			&mut instances.batches,
 		);

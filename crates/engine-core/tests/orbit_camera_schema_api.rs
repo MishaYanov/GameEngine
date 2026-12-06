@@ -1,7 +1,7 @@
 mod support;
 
 use engine_core::{
-	Engine, SceneData,
+	CameraProjection, Engine, SceneData,
 	command::{EditorCommandDto as Command, EditorCommandRequest},
 	game_camera::{CameraRig, FollowCameraSettings, OrbitCameraSettings, required_probe_radius},
 	project::ProjectData,
@@ -46,6 +46,15 @@ fn orbit_scene() -> SceneData {
 	]);
 	document.camera.orbit = Some(orbit());
 	document
+}
+
+#[test]
+fn orbit_rejects_an_orthographic_lens() {
+	let mut data = orbit_scene();
+	data.camera.projection = CameraProjection::Orthographic {
+		vertical_height: 10.0,
+	};
+	assert!(data.camera.validate().unwrap_err().contains("Fixed or Follow"));
 }
 
 fn disk(document: &SceneData) -> Value {

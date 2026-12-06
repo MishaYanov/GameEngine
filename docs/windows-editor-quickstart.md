@@ -30,20 +30,22 @@ npm.cmd ci --prefix apps/admin-dashboard
 if ($LASTEXITCODE -ne 0) { throw 'Dashboard dependency install failed.' }
 
 $out = "D:\Builds\Game Engine\$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-.\apps\editor-host\build-windows-release.ps1 -OutputDirectory $out -CargoTargetDirectory $cargoTarget
+.\apps\editor-host\build-windows-release.ps1 -IncludeDemoProject -OutputDirectory $out -CargoTargetDirectory $cargoTarget
 ```
 
 The script prints the installer path and the portable Editor folder. It builds the Editor and Player from the same
-checkout and includes the editable Cinder Oath sample. The optional Admin Dashboard is also inside the installer. The
-example puts installer output, Cargo targets, Cargo's dependency cache, npm's cache, and temporary build files on
-`D:`. Changing `CARGO_HOME` selects a separate dependency cache, so populate it before using `-Offline`.
+checkout. `-IncludeDemoProject` includes the editable Cinder Oath sample used below. The optional Admin Dashboard
+is inside the installer.
+
+The example puts installer output, Cargo targets, Cargo's dependency cache, npm's cache, and temporary build
+files on `D:`. Changing `CARGO_HOME` selects a separate dependency cache, so populate it before using `-Offline`.
 Build tools must already be available on `PATH`. The installer and portable Editor are separate from the Cargo
 target directory, so cleaning that target directory leaves the packaged files available.
 
-| Output                            | Use it to                                                                                             |
-|-----------------------------------|-------------------------------------------------------------------------------------------------------|
-| `Game Engine_0.1.0_x64-setup.exe` | Install the Editor. The filename follows the version in `apps/editor-host/src-tauri/tauri.conf.json`. |
-| `Editor\game-engine-editor.exe`   | Run the portable Editor. Keep the entire `Editor` folder, including its `release` subfolder.          |
+| Output                                                | Use it to                                                                                             |
+|-------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| `Game Engine with Demo Projects_0.1.0_x64-setup.exe` | Install the Editor with Cinder Oath. The filename follows the version in `apps/editor-host/src-tauri/tauri.conf.json`. |
+| `Editor\game-engine-editor.exe`                       | Run the portable Editor. Keep the entire `Editor` folder, including its `release` subfolder.          |
 
 For just the portable folder, add `-PortableOnly` to the build command and install only the Editor’s npm
 dependencies. [Release packaging details](apps/editor-host/README.md#development-and-packaging)
@@ -54,8 +56,8 @@ dependencies. [Release packaging details](apps/editor-host/README.md#development
    from a trusted build. Local builds without a signing configuration produce an unsigned installer.
 2. Follow the setup prompts. On a fresh interactive install, choose **Yes** at the Admin Dashboard prompt to add logs,
    performance metrics, and a task board. Choose **No** to install the Editor only.
-3. Open **Game Engine** from the Start menu. If you installed the optional Dashboard, it has its own **Game Engine Admin
-   Dashboard** shortcut.
+3. Open **Game Engine with Demo Projects** from the Start menu. If you installed the optional Dashboard, use its
+   separate **Game Engine Admin Dashboard** shortcut.
 
 The installed Editor needs WebView2 and a Vulkan-capable graphics driver. Setup can download WebView2 if it is missing.
 Creating and exporting a project from the installed Editor works without Rust, Node.js, or the source
@@ -65,8 +67,8 @@ To use an external AI client with the Editor, see [Connect Codex, Claude, Cursor
 
 ## 3. Make your own copy of Cinder Oath
 
-1. Create a folder for editable projects, such as `D:\Projects`. In the Editor, choose **File → Open Sample…**. If you
-   are on **Create your project**, select **Cinder Oath sample** in **Start with**.
+1. Create a folder for editable projects, such as `D:\Projects`. In the Editor, choose **File → Open Demo Project…**.
+   If you are on **Create a project**, select **Cinder Oath demo** in **Start with**.
 2. Set **Project name** to `Vault Trial`. Use **Browse…** to choose `D:\Projects` as the **Destination folder**, then
    click **Create project**. The Editor creates and opens `D:\Projects\Vault Trial\project.json`. If the project was
    created but did not open, use **Open in Editor**.

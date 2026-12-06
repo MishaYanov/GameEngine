@@ -18,7 +18,7 @@ pub use scene_flow::{
 };
 use std::collections::{HashMap, HashSet};
 pub use world_grid::{WorldGridCell, WorldGridDraft, WorldGridPreview};
-pub use world_regions::{RegionBounds, WorldCanopySource, WorldLod, WorldRegion};
+pub use world_regions::{RegionBounds, WorldCanopySource, WorldLod, WorldRegion, WorldResidency, WorldResidencyLimits};
 
 pub(crate) use physics_layers::validate_required_physics_contacts;
 pub use physics_layers::{COLLISION_LAYER_COUNT, PhysicsLayer, PhysicsLayers};
@@ -94,6 +94,8 @@ pub struct ProjectData {
 	/// An optional v3 extension. Omission preserves the legacy all-allowed pair policy.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub physics_layers: Option<PhysicsLayers>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub rigid_body_scenes: Vec<crate::rigid_body_scene::ScenePhysics>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub gameplay_module: Option<String>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,10 +112,18 @@ pub struct ProjectData {
 		skip_serializing_if = "crate::sequence::SequenceLibrary::is_empty"
 	)]
 	pub sequences: crate::sequence::SequenceLibrary,
+	#[serde(default, skip_serializing_if = "crate::environment_profile::EnvironmentLibrary::is_empty")]
+	pub environment: crate::environment_profile::EnvironmentLibrary,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub world_regions: Vec<WorldRegion>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub world_residency: Vec<WorldResidency>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub world_lods: Vec<WorldLod>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub biome_assignments: Vec<crate::biome::BiomeAssignment>,
+	#[serde(default, skip_serializing_if = "crate::visibility::VisibilitySettings::is_empty")]
+	pub visibility: crate::visibility::VisibilitySettings,
 }
 
 fn default_hz() -> u32 {
@@ -157,21 +167,76 @@ impl ProjectData {
 			behavior_definitions: Vec::new(),
 			input_profile: None,
 			physics_layers: None,
+			rigid_body_scenes: Vec::new(),
 			gameplay_module: None,
 			game_hud: None,
 			game_pause_ui: None,
 			gameplay_settings: None,
 			scene_routes: Vec::new(),
 			sequences: Default::default(),
+			environment: Default::default(),
 			world_regions: Vec::new(),
+			world_residency: Vec::new(),
 			world_lods: Vec::new(),
+			biome_assignments: Vec::new(),
+			visibility: Default::default(),
 		};
 		project.validate_scene(scene)?;
 		Ok(project)
 	}
 
+	/// A streamed cell uses the persistent world's environment profile.
+	pub fn environment_profile_for(&self, scene: &SceneId) -> Option<&crate::environment_profile::EnvironmentProfile> {
+		let world = self.world_regions.iter().find(|region| &region.scene == scene)
+			.map_or(scene, |region| &region.world);
+		self.environment.profile_for(world)
+	}
+
 	pub fn validate(&self) -> Result<(), String> {
 		self.validated_definitions().map(|_| ())
+	}
+
+	pub(crate) fn validate_biome_assignments(&self) -> Result<(), String> {
+		if self.biome_assignments.len() > 4096 {
+			return Err("Project exceeds 4,096 biome assignments".into());
+		}
+		if self.biome_assignments.is_empty() {
+			return Ok(());
+		}
+		let regions: HashMap<_, _> = self
+			.world_regions
+			.iter()
+			.map(|region| (&region.scene, region.bounds))
+			.collect();
+		let mut used = HashSet::new();
+		for assignment in &self.biome_assignments {
+			assignment.validate()?;
+			self.scenes
+				.get(&assignment.scene_id)
+				.map_err(|error| error.to_string())?;
+			if !used.insert((&assignment.scene_id, &assignment.rule_id)) {
+				return Err("A scene can have only one assignment for each biome rule".into());
+			}
+			if let Some(bounds) = regions.get(&assignment.scene_id)
+				&& assignment.bounds != *bounds
+			{
+				return Err("A streamed cell biome assignment must match its authored bounds".into());
+			}
+		}
+		Ok(())
+	}
+
+	pub(crate) fn upsert_biome_assignment(&mut self, assignment: crate::biome::BiomeAssignment) {
+		if let Some(previous) = self.biome_assignments.iter_mut().find(|previous| {
+			previous.scene_id == assignment.scene_id && previous.rule_id == assignment.rule_id
+		}) {
+			*previous = assignment;
+		} else {
+			self.biome_assignments.push(assignment);
+		}
+		self.biome_assignments.sort_unstable_by(|left, right| {
+			(left.scene_id.as_str(), &left.rule_id).cmp(&(right.scene_id.as_str(), &right.rule_id))
+		});
 	}
 
 	pub fn startup_scene_path(&self) -> Result<&str, String> {

@@ -31,7 +31,9 @@
             @switch (component.data.kind) {
                 @case ('mesh_renderer') {
                     <p class="binding" [title]="component.data.model_path">{{ modelLabel(component.data.model_path, component.data.asset_id) }}</p>
-
+                    @if (component.data.material?.pbr; as pbr) {
+                        <p class="binding">{{ pbr.weathering ? 'PBR material with weathering' : 'PBR material' }}</p>
+                    }
                 }
                 @case ('collider') {
                     <p class="binding">{{ colliderLabels[component.data.collider.kind] }}</p>
@@ -60,13 +62,15 @@
                     }
                 }
                 @case ('light') {
-                    <p class="binding">{{ component.data.settings.kind === 'directional' ? 'Directional' : 'Point' }}
+                    <p class="binding">{{ lightKinds[component.data.settings.kind] }}
                         · Intensity {{ component.data.settings.intensity }}</p>
                 }
                 @case ('camera') {
                     <p class="binding">{{ component.data.settings.rig.mode.replaceAll('_', ' ') }}</p>
                 }
-
+                @case ('terrain_tile') {
+                    <p class="binding">Maximum walkable slope {{ component.data.settings.max_walkable_slope_degrees }}°</p>
+                }
                 @case ('sky') {
                     @if (component.data.settings.background; as background) {
                         @if (background.kind === 'panorama') {
@@ -96,9 +100,14 @@
                     <p class="binding">{{ particlePresetLabel(component.data.settings) || 'Custom settings' }}</p>
                     <p class="binding">{{ component.data.settings.rate_per_second }} particles per second
                         · {{ component.data.settings.lifetime_seconds }} s lifetime</p>
+                    <editor-particle-inspector-preview [settings]="component.data.settings"/>
                 }
             }
-            @if (pinned(component.data.kind)) {
+            @if (component.data.kind === 'terrain_tile') {
+                <p class="binding">Terrain settings are read-only in the component inspector.</p>
+            } @else if (component.data.kind === 'water_surface') {
+                <p class="binding">Edit this surface in Water and Watershed.</p>
+            } @else if (pinned(component.data.kind)) {
                 <p class="binding">Edit the Prop source or unpack this instance to change its {{ label(component) }}.</p>
             } @else {
                 <div class="actions component-actions">
@@ -271,7 +280,11 @@
                         <editor-property property="audioSource.far" [defaultValue]="defaults().audioSource.far">
                             <label>Far distance<input inputmode="decimal" [formField]="fields.audioSource.far"/></label>
                         </editor-property>
-
+                        @if (draft().audioSource.bus === 'effects' && audioOcclusionAvailable()) {
+                            <editor-property property="audioSource.occlusion" [defaultValue]="defaults().audioSource.occlusion">
+                                <label class="check"><input type="checkbox" [formField]="fields.audioSource.occlusion"/>Occlusion by solid colliders</label>
+                            </editor-property>
+                        }
                     }
                     <editor-property property="audioSource.playback" [defaultValue]="defaults().audioSource.playback">
                         <label>Playback
@@ -329,8 +342,16 @@
 				@case ('camera') {
 					<fieldset>
 						<legend>Lens</legend>
-
-						@for (field of cameraLensFields; track field.key) {
+						<label>Projection
+							<select [formField]="fields.camera.lens.projection" [attr.aria-invalid]="!!cameraLensErrors().projection">
+								<option value="perspective">Perspective</option>
+								<option value="orthographic" [disabled]="!orthographicCameraAvailable()">Orthographic</option>
+							</select>
+							@if (cameraLensErrors().projection; as message) {
+								<small class="error" role="status">{{ message }}</small>
+							}
+						</label>
+						@for (field of cameraLensFields(); track field.key) {
 							<editor-property [property]="'camera.lens.' + field.key" [defaultValue]="defaults().camera.lens[field.key]">
 								<label>{{ field.label }}
 									<input type="text" inputmode="decimal" [formField]="fields.camera.lens[field.key]"
@@ -351,7 +372,9 @@
                             <select [formField]="fields.light.kind">
                                 <option value="point">Point</option>
                                 <option value="directional">Sun (directional)</option>
-
+                                @if (spotAvailable() || draft().light.kind === 'spot') {
+                                    <option value="spot">Spot</option>
+                                }
                             </select>
                         </label>
                     </editor-property>
@@ -367,11 +390,25 @@
                     <editor-property property="light.intensity" [defaultValue]="defaults().light.intensity">
                         <label>Intensity<input inputmode="decimal" [formField]="fields.light.intensity"/></label>
                     </editor-property>
-                    @if (draft().light.kind === 'point') {
+                    @if (draft().light.kind !== 'directional') {
                         <editor-property property="light.range" [defaultValue]="defaults().light.range">
                             <label>Range (metres)<input inputmode="decimal" [formField]="fields.light.range"/></label>
                         </editor-property>
-                    } @else {
+                    }
+                    @if (draft().light.kind === 'spot') {
+                        <fieldset>
+                            <legend>Spotlight cone</legend>
+                            <div class="channel-grid">
+                                <editor-property property="light.spot.innerDegrees" [defaultValue]="defaults().light.spot.innerDegrees">
+                                    <label>Inner half-angle (degrees)<input inputmode="decimal" [formField]="fields.light.spot.innerDegrees"/></label>
+                                </editor-property>
+                                <editor-property property="light.spot.outerDegrees" [defaultValue]="defaults().light.spot.outerDegrees">
+                                    <label>Outer half-angle (degrees)<input inputmode="decimal" [formField]="fields.light.spot.outerDegrees"/></label>
+                                </editor-property>
+                            </div>
+                        </fieldset>
+                        <p>Rotate this light to aim its cone.</p>
+                    } @else if (draft().light.kind === 'directional') {
                         <p>Rotate this light to aim the sun and its shadows.</p>
                     }
                 }
@@ -439,7 +476,9 @@
 							</div>
 						}
 					}
-
+					@if (pbrMaterialsAvailable()) {
+						<editor-pbr-material-fields [fields]="fields.pbr" [masks]="weatheringMaskOptions()" [disabled]="!available()"/>
+					}
 				}
 				@case ('collider') {
 					<editor-collider-inspector

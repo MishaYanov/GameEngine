@@ -15,6 +15,7 @@ pub(crate) type AssetChangeResult = Result<(PersistentAsset, EditorSnapshotDto),
 
 pub(crate) struct AssetChangeRequest {
 	pub change: PreparedAssetChange,
+	pub pbr_variants: Vec<(usize, runtime::material::pbr::PbrMaterialOverride)>,
 	pub generation: u64,
 	pub revision: u64,
 	pub reply: mpsc::SyncSender<AssetChangeResult>,
@@ -24,12 +25,14 @@ pub(crate) struct AssetChangeRequest {
 impl AssetChangeRequest {
 	pub fn new(
 		change: PreparedAssetChange,
+		pbr_variants: Vec<(usize, runtime::material::pbr::PbrMaterialOverride)>,
 		generation: u64,
 		revision: u64,
 		reply: mpsc::SyncSender<AssetChangeResult>,
 	) -> Self {
 		Self {
 			change,
+			pbr_variants,
 			generation,
 			revision,
 			reply,

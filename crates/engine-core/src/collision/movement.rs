@@ -1,4 +1,4 @@
-use super::geometry::{Shape, bounds_overlap, contact_geometry, sweep_hit, translated};
+use super::geometry::{Shape, SweepHit, bounds_overlap, contact_geometry, mesh_slope, sweep_hit, translated};
 use super::{CachedCollider, CollisionWorld, MAX_CANDIDATES, consume_candidates};
 use crate::{Bounds3, EntityKey, SceneData};
 use glam::Vec3;
@@ -61,7 +61,7 @@ impl CollisionWorld {
 		let start = translated(&self.records[index].borrowed(), offset)?;
 		let end = translated(&start, delta)?;
 		let swept = start.bounds.union(end.bounds);
-		let mut earliest: Option<(f64, Vec3, &CachedCollider)> = None;
+		let mut earliest: Option<(SweepHit, &CachedCollider)> = None;
 		for entry in &self.ordered {
 			let obstacle = &self.records[entry.index];
 			if obstacle.bounds.min()[0] > swept.max()[0] {
@@ -77,19 +77,19 @@ impl CollisionWorld {
 				continue;
 			}
 			if !matches!(obstacle.shape, Shape::Heightfield(_))
-				&& contact_geometry(&start, &obstacle.borrowed())
+				&& contact_geometry(&start, &obstacle.borrowed(), remaining)?
 					.is_some_and(|(_, depth)| depth > 0.0001)
 			{
 				return Err("Character body starts penetrating a blocking collider".into());
 			}
-			if let Some((fraction, normal)) = sweep_hit(&start, &obstacle.borrowed(), delta)?
-				&& earliest.as_ref().is_none_or(|(time, _, old)| {
-					fraction < *time || fraction == *time && obstacle.key < old.key
+			if let Some(hit) = sweep_hit(&start, &obstacle.borrowed(), delta, remaining)?
+				&& earliest.as_ref().is_none_or(|(old_hit, old)| {
+					hit.fraction < old_hit.fraction || hit.fraction == old_hit.fraction && obstacle.key < old.key
 				}) {
-				earliest = Some((fraction, normal, obstacle));
+				earliest = Some((hit, obstacle));
 			}
 		}
-		let Some((fraction, normal, obstacle)) = earliest else {
+		let Some((SweepHit { fraction, normal, obstacle_bounds, flat_oriented_support }, obstacle)) = earliest else {
 			return Ok(BodyCast {
 				applied: delta,
 				contact: None,
@@ -129,20 +129,19 @@ impl CollisionWorld {
 				fraction,
 			}),
 			flat_support: matches!(obstacle.shape, Shape::Box) && aligned && normal.y < -0.999
+				|| flat_oriented_support
 				|| matches!(&obstacle.shape, Shape::Heightfield(field) if field.walkable(normal)),
-			obstacle_bounds: Some(obstacle.bounds),
+			obstacle_bounds: Some(obstacle_bounds),
 		})
 	}
 
 	pub(crate) fn terrain_grade(&self, contact: &MovementContact) -> Option<(bool, f32)> {
-		let Shape::Heightfield(surface) = &self.records[*self.indices.get(&contact.entity)?].shape
-		else {
-			return None;
-		};
-		Some((
-			surface.walkable(Vec3::from_array(contact.normal)),
-			surface.max_grade(),
-		))
+		let normal = Vec3::from_array(contact.normal);
+		match &self.records[*self.indices.get(&contact.entity)?].shape {
+			Shape::Heightfield(surface) => Some((surface.walkable(normal), surface.max_grade())),
+			Shape::ConvexHull(_) | Shape::StaticTriMesh(_) if normal.y < -0.01 => Some(mesh_slope(normal)),
+			_ => None,
+		}
 	}
 	pub(crate) fn slide_body(
 		&self,
@@ -313,8 +312,8 @@ impl CollisionWorld {
 					{
 						continue;
 					}
-					if let Some((fraction, normal)) =
-						sweep_hit(&start, &obstacle.borrowed(), remainder)?
+					if let Some(SweepHit { fraction, normal, .. }) =
+						sweep_hit(&start, &obstacle.borrowed(), remainder, budget)?
 						&& earliest.as_ref().is_none_or(|(time, _, key)| {
 							fraction < *time
 								|| fraction == *time && obstacle.key.as_str() < key.as_str()

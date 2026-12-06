@@ -1,0 +1,11 @@
+.water-rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.water-rows li { padding-block-end: var(--space-1); }
+.water-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-block: var(--space-1); }
+.water-check { display: flex; align-items: center; }
+.water-check input { inline-size: auto; }

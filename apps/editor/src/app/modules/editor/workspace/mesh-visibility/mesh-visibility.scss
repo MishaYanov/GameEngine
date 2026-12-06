@@ -1,0 +1,22 @@
+:host { display: block; min-inline-size: 0; }
+summary { cursor: var(--cursor-action); }
+fieldset {
+    display: grid;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    margin-block-start: var(--space-2);
+    border: 1px solid var(--color-pane-edge);
+}
+.lod-level { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); align-items: start; }
+.actions, .occluder { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.height { display: grid; gap: var(--space-1); min-inline-size: 0; }
+.height input { box-sizing: border-box; inline-size: 100%; }
+.lod-import-fields {
+    display: grid;
+    gap: var(--space-2);
+    margin-block-start: var(--space-2);
+}
+.lod-import-fields label { display: grid; gap: var(--space-1); }
+.lod-import-fields textarea { box-sizing: border-box; inline-size: 100%; resize: vertical; }
+p { margin: 0; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.feedback-error { color: var(--color-danger); }
