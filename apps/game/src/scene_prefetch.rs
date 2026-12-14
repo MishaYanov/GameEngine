@@ -97,8 +97,12 @@ impl PlayerPrefetch {
 		}
 	}
 
-	pub fn confirm(&self, scene: &SceneId, path: &str) -> bool {
-		self.worker.confirm(self.key(scene), PathBuf::from(path))
+	pub fn confirm(&self, scene: &SceneId, path: &str, pinned: Option<[u8; 32]>) -> bool {
+		let key = self.key(scene);
+		match pinned {
+			Some(hash) => self.worker.confirm_pinned(key, path.into(), hash),
+			None => self.worker.confirm(key, path.into()),
+		}
 	}
 
 	pub fn take_confirmed(&self, scene: &SceneId) -> Option<Result<ConfirmedScene, String>> {

@@ -148,6 +148,7 @@ fn at(scene: &SceneData, key: &str) -> EntityData {
 fn walk_quest_save_resume_complete_and_restart_without_changing_authored_data() {
 	let (scene, project) = fixture();
 	let mut run = play(scene.clone(), project.clone()).unwrap();
+	let initial = progress(&run);
 	assert_eq!(progress(&run).stage(), Stage::MeetKeeper);
 	assert!(status(&run).objective.contains("[E]"));
 	hold(&mut run, "KeyE", 8);
@@ -186,14 +187,30 @@ fn walk_quest_save_resume_complete_and_restart_without_changing_authored_data() 
 	assert_eq!(progress(&run).stage(), Stage::Relight);
 	assert_eq!(progress(&run).inventory().oil, 1);
 	hold(&mut run, "KeyW", 52);
+	press(&mut run, "KeyI");
 	press(&mut run, "KeyE");
 	let finished = progress(&run);
 	assert!(finished.complete());
 	assert!(status(&run).completed);
+	assert!(status(&run).detail.unwrap().contains("badge"));
+	press(&mut run, "KeyI");
+	press(&mut run, "KeyH");
+	assert!(status(&run).detail.unwrap().contains("badge"));
 	assert_eq!(finished.trust(), 3);
 	assert_eq!((finished.village_trust(), finished.ranger_trust()), (3, 0));
 	assert_eq!(finished.inventory().oil + finished.inventory().timber, 0);
 	assert!(at(&run.render_document(), "beacon").material.is_some());
+	run.apply_play_progress(&[initial.restore_action().unwrap()])
+		.unwrap();
+	hold(&mut run, "", 1);
+	assert!(at(&run.render_document(), "timber").renderable);
+	assert!(at(&run.render_document(), "oil").renderable);
+	assert_eq!(
+		at(&run.render_document(), "beacon").material,
+		at(&scene, "beacon").material
+	);
+	assert!(!status(&run).completed);
+	let finished = ExpeditionProgress::from_bytes(&finished.to_bytes().unwrap(), &project).unwrap();
 	let mut fresh = play(scene, project).unwrap();
 	assert_eq!(progress(&fresh).checkpoint_id(), 0);
 	fresh
@@ -201,6 +218,7 @@ fn walk_quest_save_resume_complete_and_restart_without_changing_authored_data() 
 		.unwrap();
 	hold(&mut fresh, "", 1);
 	assert!(status(&fresh).completed);
+	assert!(status(&fresh).detail.unwrap().contains("badge"));
 	assert!(!at(&fresh.render_document(), "oil").renderable);
 	assert_eq!(at(&fresh.authored_document(), "beacon").material, None);
 }
@@ -359,6 +377,7 @@ fn invalid_bindings_settings_and_saves_are_rejected() {
 		("lit", json!(true)),
 		("health", json!(999)),
 		("version", json!(2)),
+		("tick", json!(u64::MAX - 1)),
 		("checkpoint", json!([1., 2., 3.])),
 		("herbs_used", json!(1)),
 	] {
@@ -369,7 +388,10 @@ fn invalid_bindings_settings_and_saves_are_rejected() {
 		);
 		json[key] = original;
 	}
-	assert!(ExpeditionProgress::from_bytes(&[0; 4097], &project).is_err());
+	assert!(
+		ExpeditionProgress::from_bytes(&[0; ExpeditionProgress::MAX_SAVE_BYTES + 1], &project)
+			.is_err()
+	);
 	project.gameplay_settings = Some(json!({"day_seconds": 20}));
 	assert!(ExpeditionProgress::from_bytes(&saved, &project).is_err());
 	scene.bindings.remove("keeper");
@@ -384,8 +406,39 @@ fn invalid_bindings_settings_and_saves_are_rejected() {
 		json!({"resource_target": 3}),
 		json!({"ending": " "}),
 		json!({"keeper_name":"\n"}),
+		json!({"keeper_name":"Mira\u{2028}II"}),
+		json!({"ending":"Done\u{2029}."}),
 	] {
 		project.gameplay_settings = Some(invalid);
 		assert!(Settings::from_project(&project).is_err());
 	}
+}
+
+#[test]
+fn hud_uses_the_live_profile_without_overwriting_project_bindings() {
+	let (scene, mut project) = fixture();
+	project.gameplay_settings = Some(
+		json!({"keeper_name":"é".repeat(12),"greeting":"界".repeat(32),"ending":"界".repeat(42),"max_health":1000}),
+	);
+	let mut remap = project.input_profile.clone().unwrap();
+	remap.actions[1].key = Key::Q;
+	remap.actions[2].key = Key::MediaTrackPrevious;
+	remap.actions[3].key = Key::NumpadMemorySubtract;
+	let mut run = play(scene, project).unwrap();
+	let hud = run
+		.play_status_with_input(Some(&remap))
+		.unwrap()
+		.gameplay
+		.unwrap();
+	assert!(hud.objective.contains("[Q]"));
+	let detail = hud.detail.unwrap();
+	assert!(
+		detail.contains("[PrevTrack]") && detail.contains("[NumMemSubtract]"),
+		"{detail}"
+	);
+	assert!(detail.len() <= GameplayStatus::MAX_TEXT_BYTES);
+	assert!(status(&run).objective.contains("[E]"));
+	press(&mut run, "KeyE");
+	let greeting = status(&run).detail.unwrap();
+	assert!(greeting.contains('界') && greeting.len() <= GameplayStatus::MAX_TEXT_BYTES);
 }

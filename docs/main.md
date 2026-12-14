@@ -6,6 +6,8 @@ checkout, follow [setup and usage](usage.md).
 
 ## Work in the Editor
 
+- [Play Crossroads](windows-editor-quickstart.md#play-crossroads) to try a complete survival quest,
+  [change the quest](editor-workspace.md#configure-an-expedition) and [resume a saved game](apps/game/README.md#save-and-resume-an-expedition).
 - [Build a playable project](windows-editor-quickstart.md#start-with-a-game-profile) from a game profile,
   [draw a world](editor-workspace.md#draw-a-world) and [check the player route](editor-workspace.md#run-gameplay-checks).
 - [Plan from design tasks](editor-workspace.md#plan-from-a-design-document) or ask an

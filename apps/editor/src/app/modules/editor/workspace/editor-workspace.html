@@ -432,6 +432,8 @@
                                          [hidden]="rightDrawerView() !== 'builder'"
                                          [active]="rightDrawerView() === 'builder' && showingAuthoringDrawer()"
                                          [blocked]="workspaceActionBlocked()" [canOpen]="canOpenBuilderTool"
+                                         [inputActionsAvailable]="canOpenInputActionsAsset()"
+                                         (inputActionsRequested)="openInputActionsAsset($event)"
                                          (toolRequested)="openBuilderTool($event)"/>
                 }
             </app-drawer>

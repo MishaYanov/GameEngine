@@ -12,7 +12,10 @@ const plan = 'editor-project-plan';
 const checks = plan + ' editor-gameplay-checks';
 
 async function selectDocument(view, id, total, done) {
-    const field = 'document.querySelector("editor-project-plan select:has(option[value=' + id + '])")';
+    // A map starter can have the same id as a document, including "crossroads".
+    const field = 'Array.from(document.querySelectorAll("editor-project-plan label"))' +
+        '.find(label => label.firstChild?.textContent.trim() === "Design document")' +
+        '?.querySelector("select:has(option[value=' + id + '])")';
     await view.waitFor(field + '?.matches(":enabled")', id + ' design document');
     await view.evaluate(`(() => {
         const field = ${field};

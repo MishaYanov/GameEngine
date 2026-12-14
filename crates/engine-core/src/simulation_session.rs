@@ -539,9 +539,19 @@ impl SimulationSession {
 				|| self.pending_possession.is_some()
 				|| self.module.needs_tick(&self.inputs))
 	}
-	pub(crate) fn gameplay_status(&self, progress: ProgressView<'_>) -> Option<GameplayStatus> {
+	pub(crate) fn gameplay_status(
+		&self,
+		progress: ProgressView<'_>,
+		profile_override: Option<&crate::input::InputProfile>,
+	) -> Option<GameplayStatus> {
 		self.module
-			.status_in_world(&self.world, &self.collisions, progress)
+			.status_with_input(
+				&self.world,
+				&self.collisions,
+				progress,
+				self.effective_input_map(),
+				profile_override,
+			)
 			.filter(GameplayStatus::is_valid)
 	}
 

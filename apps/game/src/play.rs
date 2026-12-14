@@ -417,7 +417,6 @@ impl GameApp {
 			.startup_scene_id
 			.clone();
 		self.install_play_scene(startup, true)?;
-		self.expedition = Default::default();
 		self.feedback_audio.invalidate();
 		self.feedback_captions.clear();
 		Ok(())
@@ -607,17 +606,36 @@ impl GameApp {
 			.asset_root
 			.as_ref()
 			.ok_or("Asset root is not initialized")?;
+		let mut fresh_storage = None;
 		let (scene_path, parsed, outcome, estimated_bytes) =
 			timing.measure(BenchmarkPhase::Read, || {
+				if !new_game
+					&& let Some(expected) = self.expedition.pinned_source(project, &scene_id)
+				{
+					let loaded = runtime::scene_prefetch::load_pinned_scene(
+						asset_root,
+						Path::new(relative_path),
+						expected,
+						None,
+					)?;
+					return Ok((loaded.path, loaded.document, loaded.outcome, 0));
+				}
 				if let Some(prefetch) = self.scene_prefetch.as_ref()
 					&& !new_game
 				{
 					prefetch.load(&scene_id, Path::new(relative_path))
 				} else {
-					let (path, parsed) = scene_io::load_confined_data_from_canonical_root(
-						asset_root,
-						Path::new(relative_path),
-					)?;
+					let (path, parsed) = if new_game {
+						let (path, parsed, storage) =
+							expedition::Storage::load_entry(asset_root, project, &scene_id)?;
+						fresh_storage = Some(storage);
+						(path, parsed)
+					} else {
+						scene_io::load_confined_data_from_canonical_root(
+							asset_root,
+							Path::new(relative_path),
+						)?
+					};
 					Ok((
 						path,
 						parsed,
@@ -639,7 +657,11 @@ impl GameApp {
 					.prepare_play_scene(scene_id, Arc::clone(&document))
 			}
 		})?;
-		self.adopt_prepared_scene(&document, prepared, scene_path, timing)
+		self.adopt_prepared_scene(&document, prepared, scene_path, timing)?;
+		if let Some(storage) = fresh_storage {
+			self.expedition = storage;
+		}
+		Ok(())
 	}
 
 	pub(super) fn adopt_prepared_scene(

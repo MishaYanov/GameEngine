@@ -260,7 +260,13 @@ impl EditorSession {
 	}
 
 	pub fn play_status(&self) -> Option<PlayStatusDto> {
-		self.play.as_ref().map(GameSession::status)
+		self.play_status_with_input(None)
+	}
+
+	pub fn play_status_with_input(&self, profile: Option<&InputProfile>) -> Option<PlayStatusDto> {
+		self.play
+			.as_ref()
+			.map(|play| play.status_with_input(profile))
 	}
 
 	pub fn play_environment(&self) -> Option<&crate::environment_profile::RuntimeEnvironment> {

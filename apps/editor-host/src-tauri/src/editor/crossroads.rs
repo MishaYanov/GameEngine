@@ -110,6 +110,8 @@ fn configure(root: &Path) -> Result<(), String> {
 		PreparedPrimitive::Existing(asset) => asset.id,
 		PreparedPrimitive::New(change) => change.publish_new_with(|asset| Ok(asset.id.clone()))?,
 	};
+	let scene_path = w.scene_path.clone();
+	let project_path = w.project_path.clone();
 	drop(w);
 	actors::populate(&mut scene, cube)?;
 	project.gameplay_module = Some(expedition::ID.into());
@@ -130,8 +132,8 @@ fn configure(root: &Path) -> Result<(), String> {
 			animation_parameter: None,
 		});
 	}
-	fs::write(root.join("project.json"), project.to_json()?).map_err(|e| e.to_string())?;
-	fs::write(root.join("assets/scenes/main.json"), scene.to_json()?).map_err(|e| e.to_string())?;
+	fs::write(project_path, project.to_json()?).map_err(|e| e.to_string())?;
+	fs::write(scene_path, scene.to_json()?).map_err(|e| e.to_string())?;
 	let w = open(root)?;
 	for (kind, id, markdown) in [("game", "crossroads", GAME), ("story", "story", STORY)] {
 		w.builder_design(
@@ -165,6 +167,45 @@ fn crossroads_opens_runs_the_quest_and_preserves_authored_documents() {
 	let dir = tempfile::tempdir().unwrap();
 	let folder = create("Crossroads", dir.path().to_str().unwrap()).unwrap();
 	let w = open(&folder).unwrap();
+	assert_route(&w);
+	assert!(create("Crossroads", dir.path().to_str().unwrap()).is_err());
+}
+
+#[test]
+fn crossroads_check_accepts_oil_first_and_either_supply_when_only_one_is_required() {
+	let dir = tempfile::tempdir().unwrap();
+	let folder = create("Crossroads", dir.path().to_str().unwrap()).unwrap();
+	let w = open(&folder).unwrap();
+	let mut scene = (*w.backend.session().authored_document()).clone();
+	let mut project = w.backend.session().project().clone();
+	let scene_path = w.scene_path.clone();
+	let project_path = w.project_path.clone();
+	drop(w);
+	let timber = scene.bindings["timber"].clone();
+	let oil = scene.bindings["oil"].clone();
+	scene.bindings.insert("timber".into(), oil.clone());
+	scene.bindings.insert("oil".into(), timber);
+	fs::write(&scene_path, scene.to_json().unwrap()).unwrap();
+	assert_route(&open(&folder).unwrap());
+
+	// With a one-supply objective, a player can walk past an unreachable
+	// first pickup and still complete the quest with the second.
+	let first = scene.bindings["oil"].clone();
+	scene
+		.entities
+		.iter_mut()
+		.find(|e| e.key == first)
+		.unwrap()
+		.transform
+		.position[0] = 12.;
+	project.gameplay_settings = Some(json!({"resource_target":1}));
+	fs::write(project_path, project.to_json().unwrap()).unwrap();
+	fs::write(scene_path, scene.to_json().unwrap()).unwrap();
+	assert_route(&open(&folder).unwrap());
+}
+
+#[cfg(test)]
+fn assert_route(w: &EditorWorkspace) {
 	let session = w.backend.session();
 	let before = session.authored_document();
 	let result = session.capture_gameplay_checks_with(check_route).unwrap()(
@@ -178,5 +219,4 @@ fn crossroads_opens_runs_the_quest_and_preserves_authored_documents() {
 	);
 	assert_eq!(before, session.authored_document());
 	assert!(!session.is_playing());
-	assert!(create("Crossroads", dir.path().to_str().unwrap()).is_err());
 }

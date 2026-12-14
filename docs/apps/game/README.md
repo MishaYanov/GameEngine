@@ -6,13 +6,21 @@ behavior and scene semantics.
 
 ## Run
 
-From the repository root, launch the bundled Cinder Oath game in Player mode. [Setup](../../usage.md).
+From the repository root, launch an editable [Crossroads project](../../windows-editor-quickstart.md#play-crossroads)
+in Player mode. Substitute the path to your saved project. [Setup](../../usage.md)
 
 ```powershell
-cargo run --locked --offline -p game -- --player
+cargo run --locked --offline -p game -- --player --project 'D:\Projects\Crossroads\project.json'
 ```
 
-The source launch opens ``projects/cinder-oath/project.json``. An installed Player opens the ``project.json``
+To launch the bundled Cinder Oath sample instead, enable the examples feature. This selects
+`projects/cinder-oath/project.json` by default.
+
+```powershell
+cargo run --locked --offline -p game --features native-examples -- --player
+```
+
+An installed Player opens the `project.json`
 beside the executable. Keep that manifest and its ``assets`` directory together. Development builds need
 Vulkan 1.3 and the Vulkan shader compiler.
 
@@ -32,7 +40,7 @@ the same simulation paths from an automated replay.
 
 ## Modes and authored gameplay
 
-Use `cargo run -p game -- --development` or `cargo run -p game -- --player` to choose explicitly. Installed project
+For a source launch, use `--development` or `--player` with the project argument above. Installed project
 detection selects Player by default; the older environment switch remains a compatibility input. Development retains
 existing controls, but native SceneEditor delegates edits/history to core EditorSession.
 
@@ -46,6 +54,28 @@ See [project lifecycle](../../project-lifecycle.md), [workspace architecture](..
 and [runtime](../../crates/runtime/README.md).
 
 Keep the manifest, scenes, models and asset dependencies together in an installed project.
+
+## Save and resume an Expedition
+
+Export [Crossroads](../../windows-editor-quickstart.md#play-crossroads) or a project with
+[Expedition](../../editor-workspace.md#configure-an-expedition) enabled. In the standalone Player,
+meeting the keeper, collecting supplies, resting at camp and completing the quest set checkpoints.
+Watch the HUD for confirmation. **F5** saves your current position and progress to the same slot.
+After launching the same game again, press **F9** to resume. **F10** starts a fresh run.
+The next save or checkpoint replaces the previous one.
+
+On Windows, saves live under `%LOCALAPPDATA%\GameEngine\Expedition`. The Player selects a slot
+from the project configuration and the exact startup scene file at the start of each run. All saves
+in that run use the same slot.
+
+If the startup scene changes on disk during play, the Player blocks **F9** and any return to the
+changed scene. Restart the game to use the new scene. The new version has its own slot. If you see
+**No compatible save**, launch the build that created the save. The Player validates progress
+before loading it.
+
+Use the startup scene for these shortcuts. Gameplay bindings for F5 or F9 take priority.
+Editor Play, recordings, replay and smoke tests leave local game saves alone.
+**Save All** in the Editor saves authored changes separately.
 
 ## Player scene switching
 
@@ -105,7 +135,7 @@ input types, preserving unidentified platform scan codes and extra mouse-button 
 mapping is WASD. To choose another four-key mapping, pass a UTF-8 JSON file:
 
 ```powershell
-cargo run -p game -- --player --input-profile .\movement.json
+cargo run -p game --features native-examples -- --player --input-profile .\movement.json
 ```
 
 ```json

@@ -1,7 +1,7 @@
 //! Exercise the ordinary keyboard path, including a checkpoint round trip.
 //! A moved objective is reported as a route failure. Never teleport to it.
 use bridge::editor::{EditorCommandDto, EditorCommandRequest};
-use gameplay_catalog::expedition::{ExpeditionProgress, Stage, ID};
+use gameplay_catalog::expedition::{ExpeditionProgress, Settings, Stage, ID};
 use runtime::{
 	editor::{EditorSession, GameplayEvidence},
 	input::{ActionBinding, InputActionMap, InputProfile},
@@ -127,23 +127,31 @@ fn run(
 			.map(|p| p.transform.position)
 			.ok_or("No player in this scene.")
 	};
-	for role in ["keeper", "timber", "oil", "beacon"] {
-		if role == "oil"
-			&& sim
-				.play_progress::<ExpeditionProgress>()
-				.is_some_and(|p| p.stage() == Stage::Relight)
-		{
-			continue;
-		}
-		let target = doc
-			.bindings
+	let target = |role: &str| {
+		doc.bindings
 			.get(role)
 			.and_then(|key| doc.entities.iter().find(|e| &e.key == key))
-			.ok_or_else(|| format!("Bind {role} in the scene."))?
-			.transform
-			.position;
+			.map(|entity| entity.transform.position[2])
+			.ok_or_else(|| format!("Bind {role} in the scene."))
+	};
+	// The template faces negative Z. Visit the supplies in encounter order
+	// even when their bindings have been swapped by the author.
+	let mut supplies = [("timber", target("timber")?), ("oil", target("oil")?)];
+	supplies.sort_by(|a, b| b.1.total_cmp(&a.1));
+	let either = Settings::from_project(sim.project())?.resource_target == 1;
+	let mut checkpoint_checked = false;
+	for (role, z) in [
+		("keeper", target("keeper")?),
+		supplies[0],
+		supplies[1],
+		("beacon", target("beacon")?),
+	] {
+		let supply = matches!(role, "timber" | "oil");
+		if supply && either && checkpoint_checked {
+			continue;
+		}
 		for _ in 0..hz * 6 {
-			if position(sim)?[2] - target[2] <= if role == "keeper" { 1.6 } else { 0.85 } {
+			if position(sim)?[2] - z <= if role == "keeper" { 1.6 } else { 0.85 } {
 				break;
 			}
 			step(sim, Some(&forward))?;
@@ -156,21 +164,26 @@ fn run(
 			.ok_or("Open the Expedition startup scene.")?;
 		let passed = match role {
 			"keeper" => p.stage() == Stage::Gather,
+			"timber" | "oil" if either => p.stage() == Stage::Relight,
 			"timber" => p.inventory().timber > 0,
 			"oil" => p.inventory().oil > 0,
 			_ => p.complete(),
 		};
 		if !passed {
+			if either && role == supplies[0].0 && p.stage() == Stage::Gather {
+				continue;
+			}
 			let at = position(sim)?;
 			return Err(format!(
 				"Couldn't reach {role} at {at:.1?}. Check the forward route and {interact} binding."
 			));
 		}
-		if role == "timber" {
+		if supply && !checkpoint_checked {
+			let inventory = p.inventory();
 			let restored = ExpeditionProgress::from_bytes(&p.to_bytes()?, sim.project())?;
 			let checkpoint = restored
 				.checkpoint()
-				.ok_or("Timber pickup did not set a checkpoint.")?;
+				.ok_or("Supply pickup did not set a checkpoint.")?;
 			let scene = restored.restored_document(&doc)?;
 			let prepared = sim.prepare_restored_game(
 				sim.play_scene_id().ok_or("No active scene.")?.clone(),
@@ -184,10 +197,11 @@ fn run(
 				|| moved > 0.2
 				|| !sim
 					.play_progress::<ExpeditionProgress>()
-					.is_some_and(|p| p.inventory().timber > 0)
+					.is_some_and(|p| p.inventory() == inventory)
 			{
 				return Err("Checkpoint lost the player or inventory.".into());
 			}
+			checkpoint_checked = true;
 		}
 	}
 	Ok(format!("Used {forward} and {interact}, met the keeper, restored the checkpoint with supplies and lit the beacon."))

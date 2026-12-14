@@ -4,12 +4,16 @@
     @if (blocked(); as reason) {
         <p class="warning">{{reason}}</p>
         <button type="button" [disabled]="!canOpen()('scene')" (click)="toolRequested.emit('scene')">Scene settings</button>
+        @if (dirty()) {
+            <button type="button" [disabled]="pending()" (click)="reset()">Reset to project</button>
+        }
     } @else if (!player()) {
         <p>Set up a local player and a camera before play.</p>
         <button type="button" (click)="setupRequested.emit()">Open Setup</button>
     } @else if (enabled() && !missing().length) {
-        <button type="button" [disabled]="!canOpen()('play') || pending()" (click)="toolRequested.emit('play')">Play Test</button>
+        <button type="button" [disabled]="!canOpen()('play') || pending() || dirty()" (click)="toolRequested.emit('play')">Play Test</button>
     }
+    @if (dirty()) { <p class="warning">Apply or reset your edits before testing.</p> }
     @if (error()) { <p role="alert">{{error()}}</p> }
     @if (notice()) { <p role="status">{{notice()}}</p> }
 </section>
@@ -36,18 +40,21 @@
             <label>Ending<textarea rows="3" [formField]="fields.ending"></textarea></label>
         </section>
         <section>
-            <h3>Project controls</h3>
-            @if (player()?.player_controller?.settings?.input?.kind === 'asset') {
-                <p class="warning">This player uses an input asset. Map interact, inventory and heal in that asset too.</p>
+            @if (inputAsset(); as assetId) {
+                <h3>Player controls</h3>
+                <p>Map interact, inventory and heal in the player's Input Actions asset. Project controls stay unchanged.</p>
+                <button type="button" [disabled]="!inputActionsAvailable()" (click)="openInputAsset(assetId)">Edit Input Actions</button>
+            } @else {
+                <h3>Project controls</h3>
+                @for (action of actions; track action.id) {
+                    <label>{{action.label}}
+                        <select [formField]="fields.keys[action.id]">
+                            @for (key of keys(); track key.key) { <option [value]="key.key">{{key.label}}</option> }
+                        </select>
+                    </label>
+                }
+                <button type="button" [disabled]="!canOpen()('input')" (click)="toolRequested.emit('input')">Game Input</button>
             }
-            @for (action of actions; track action.id) {
-                <label>{{action.label}}
-                    <select [formField]="fields.keys[action.id]">
-                        @for (key of keys(); track key.key) { <option [value]="key.key">{{key.label}}</option> }
-                    </select>
-                </label>
-            }
-            <button type="button" [disabled]="!canOpen()('input')" (click)="toolRequested.emit('input')">Game Input</button>
             @if (problem()) { <p role="alert">{{problem()}}</p> }
             <div class="actions">
                 <button type="button" class="primary" [disabled]="!!problem()" (click)="apply()">

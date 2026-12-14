@@ -315,6 +315,19 @@ pub trait GameModule: Send {
 	) -> Option<GameplayStatus> {
 		self.status(progress)
 	}
+
+	/// Read-only HUD projection. An effective action map takes precedence
+	/// over a host's legacy keyboard override. Neither changes the project.
+	fn status_with_input(
+		&self,
+		world: &RuntimeWorld,
+		collisions: &CollisionWorld,
+		progress: ProgressView<'_>,
+		_map: Option<&crate::input::InputActionMap>,
+		_profile_override: Option<&crate::input::InputProfile>,
+	) -> Option<GameplayStatus> {
+		self.status_in_world(world, collisions, progress)
+	}
 }
 
 pub trait GameModuleFactory: Send + Sync {

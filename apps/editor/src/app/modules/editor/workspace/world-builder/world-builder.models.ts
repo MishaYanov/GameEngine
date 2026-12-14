@@ -2,6 +2,7 @@ import type {BuilderDraft} from '../game-builder/game-builder.models';
 
 export const bucketKinds = ['ground', 'grass', 'trees', 'rocks', 'mountains', 'walls', 'paths', 'structures', 'custom'] as const;
 export const tools = ['select', 'point', 'line', 'area', 'brush', 'erase'] as const;
+export type WorldStarter = 'forest' | 'village' | 'crossroads';
 export type Tool = typeof tools[number];
 export type Kind = typeof bucketKinds[number];
 export type Pair = [number, number];

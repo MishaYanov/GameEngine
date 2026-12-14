@@ -146,6 +146,11 @@ impl EditorWorkspace {
 							.replace(' ', "-");
 						if row["passed"] != true {
 							row["fix"] = json!(check_fix(&id));
+							// Route errors can originate in local asset and script loaders.
+							// Only desktop reviewers receive their diagnostic text.
+							if external && id == "expedition" {
+								row["detail"] = json!("The expedition route failed. Inspect the desktop gameplay checks for details.");
+							}
 						}
 						row["id"] = json!(id);
 					}
@@ -179,8 +184,8 @@ impl EditorWorkspace {
 			.map(|_| string(args, "starter"))
 			.transpose()?
 			.unwrap_or("map");
-		if !matches!(starter, "map" | "forest" | "village") {
-			return Err("Choose map, forest or village.".into());
+		if !matches!(starter, "map" | "forest" | "village" | "crossroads") {
+			return Err("Choose map, forest, village or crossroads.".into());
 		}
 		let mut source = Value::Null;
 		// Use a single result even if the worker finishes while checking a document.

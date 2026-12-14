@@ -119,9 +119,15 @@ provides for the Windows path.
    {"profile":"survival","starter":"village"}
    ```
 
-   The starter can be `map`, `forest` or `village`. For a shared document, add its `id` and
-   `expected_hash` from `design.list`. Use `tasks.list` or `tasks.verify` for evidence. The plan
-   considers eligible links across all task pages, even when `offset` changes the returned page.
+   Use `map` for the profile default, or choose `forest`, `village` or `crossroads`. The Crossroads
+   world starter generates the map. Start with the [Crossroads project](windows-editor-quickstart.md#play-crossroads)
+   in the desktop Editor for the quest, actors and design documents.
+
+   For a shared document, add its `id` and `expected_hash` from `design.list`. Use `tasks.list`
+   or `tasks.verify` to read progress, `waiting_for` prerequisites, `missing` evidence and each task's
+   `action`. By default the plan considers eligible links across task pages even when `offset` changes
+   the returned page. Include `task_id` with `id` and `expected_hash` to focus `project.plan` on one
+   task's setup links and dependencies.
 3. Follow the returned next step. Preview the world before preparing the player when starting
    from empty terrain. Stop after each proposal and wait for the user's decision.
 
@@ -130,6 +136,7 @@ provides for the Windows path.
    | World | Send the suggested starter to `world.preview`. Poll `world.preview.status` with the returned `job_id`. Pass that ID, the completed `preview_hash` and a brief `summary` to `world.propose`. |
    | Game setup | Send the returned `setup` object as `draft` to `setup.preview`. Repeat the same arguments with the `preview_hash` and a `summary` in `setup.propose`. |
    | Design text | Read the current shared version with `design.read`. Send the `id`, `expected_hash`, replacement `markdown` and a `summary` to `design.propose`. |
+   | Task completion | When `action` is `accept`, verify the acceptance criteria, then send `id`, `expected_hash`, `task_id` and a `summary` of the evidence to `tasks.propose`. The Editor rechecks evidence on approval. |
 
 4. In **Game Builder → Setup → MCP proposals**, choose **Refresh → Review proposal**. For a world,
    **World Builder → Review → Refresh proposals** also works. Check the preview and either accept the
@@ -137,7 +144,10 @@ provides for the Windows path.
    plan after each applied change. Reconnect if the grant expired and share any revised text again.
 5. Use **Run gameplay checks** in the Editor. The client can call `project.checks` to read the
    [latest evidence](editor-workspace.md#run-gameplay-checks). If the results are missing or stale,
-   rerun the checks in the Editor.
+   rerun the checks in the Editor. Read any suggested fix, then refresh the plan. Approval of a
+   completion saves a private document revision. Share the revision again before continuing from it.
+   Saving or unsharing the document cancels a pending proposal to edit it. If an Expedition check
+   fails, inspect the full diagnostic in the desktop Editor.
 
 ## Verify and renew
 

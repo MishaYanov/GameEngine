@@ -68,7 +68,10 @@ behavior module and one editable Main scene. The demo build's **File → Open De
 with its authored `cinder_oath` module.
 
 A module ID starts with a lowercase ASCII letter and uses up to 32 lowercase ASCII letters, digits, or underscores.
-The manifest parser checks that format. The shared native resolver recognizes `cinder_oath`, and an unsupported
+The manifest parser checks that format. Both the standard and demo builds recognize `expedition`.
+The [Crossroads template](windows-editor-quickstart.md#play-crossroads) selects it, saves its rules in
+`gameplay_settings` and assigns the cast through scene bindings. The quest runs in the startup scene.
+Other scenes use configured behaviors. The examples build also recognizes `cinder_oath`. An unsupported
 ID fails when starting Play or preparing an export. The editor resolves the current in-memory project each time
 Play starts, so project edits and Undo/Redo affect the next run. The Player and headless runner use the same resolver.
 
@@ -79,7 +82,8 @@ roles to be complete immediately; scene-specific preparation validates them on P
 
 The selected factory supplies both the scene module and its initial progress. Ordinary runtime scene replacement
 retains that progress, while New Game initializes fresh progress. The module ID is authored project data. Play state
-lives in memory. See [the game demo](apps/game/README.md#play-and-restart-cinder-oath) for its current rule.
+lives in memory during Editor Play. The standalone Player can [save Expedition progress](apps/game/README.md#save-and-resume-an-expedition)
+in a local slot. See [the game demo](apps/game/README.md#play-and-restart-cinder-oath) for the Cinder Oath rules.
 
 ## Open a project or standalone scene
 

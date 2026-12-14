@@ -731,10 +731,8 @@ impl GameApp {
 			.clone()
 			.ok_or("Project configuration is not initialized")?;
 		let entry_scene = self.portable_playtest.as_ref().map_or(&project.startup_scene_id, PortablePlaytest::entry).clone();
-		let (scene_path, parsed) = scene_io::load_confined_data_from_canonical_root(
-			&asset_root,
-			Path::new(project.scene_path(&entry_scene)?),
-		)?;
+		let (scene_path, parsed, expedition) =
+			expedition::Storage::load_entry(&asset_root, &project, &entry_scene)?;
 		if let Some(timing) = &mut self.scene_load_timing {
 			timing.cpu_ready();
 			timing.gpu_started();
@@ -807,6 +805,7 @@ impl GameApp {
 		self.tools = tools;
 		self.selection_overlay = overlay;
 		self.project = Some(project);
+		self.expedition = expedition;
 		self.asset_root = Some(asset_root);
 		self.feedback_audio = feedback_audio;
 		self.project_sound = project_sound::ProjectSound::new(project_audio, !self.smoke_test);

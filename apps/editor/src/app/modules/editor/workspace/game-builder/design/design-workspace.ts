@@ -3,7 +3,7 @@ import {EditorService} from '../../../../../core/editor/editor.service';
 import type {Library, WorldFile} from '../../world-builder/world-builder.models';
 import {labels, type Step} from '../game-builder.models';
 import {
-    type DesignDocument, type DesignLibrary, type DesignProposal, type DesignReport, type DesignTask,
+    type DesignDocument, type DesignLibrary, type DesignProposal, type DesignReport, type DesignSummary, type DesignTask,
     type DocumentKind, previewLines, replaceSection, scaffold, sections, taskBrief, updateTask
 } from './design-markdown';
 
@@ -13,13 +13,30 @@ const emptyLibrary = (): DesignLibrary => ({documents: [], templates: []});
 @Service()
 export class DesignDraft {
     private readonly generation = inject(EditorService).workspaceGeneration;
+    readonly library = linkedSignal({source: this.generation, computation: emptyLibrary});
     readonly saved = linkedSignal({source: this.generation, computation: (): DesignDocument | null => null});
     readonly document = linkedSignal({source: this.generation, computation: (): DesignDocument | null => null});
     readonly dirty = computed(() => {
         const saved = this.saved();
         const draft = this.document();
-        return !!draft && (!saved || saved.markdown !== draft.markdown || saved.kind !== draft.kind || saved.id !== draft.id);
+        return !!draft && (!saved || saved.hash !== draft.hash || saved.markdown !== draft.markdown ||
+            saved.kind !== draft.kind || saved.id !== draft.id);
     });
+
+    // A task can finish after the user has returned to Design and started typing.
+    // Keep those edits, but never show the old sharing grant on the new revision.
+    taskCompleted(updated: DesignDocument, expectedHash: string): void {
+        const matches = (item: DesignSummary | null) => item?.id === updated.id && item.hash === expectedHash;
+        this.library.update(value => ({
+            ...value, documents: value.documents.map(item => matches(item) ? updated : item),
+        }));
+        if (!matches(this.saved())) return;
+        const draft = this.document();
+        const dirty = this.dirty();
+        this.saved.set(updated);
+        if (!dirty) this.document.set(updated);
+        else if (draft && matches(draft)) this.document.set({...draft, shared: false});
+    }
 }
 
 @Component({
@@ -37,7 +54,7 @@ export class DesignWorkspace {
     readonly dirty = this.state.dirty;
     protected readonly draft = this.state.document;
     protected readonly saved = this.state.saved;
-    protected readonly library = signal<DesignLibrary>(emptyLibrary());
+    protected readonly library = this.state.library;
     protected readonly busy = signal(false);
     protected readonly error = signal('');
     protected readonly message = signal('');
@@ -59,7 +76,8 @@ export class DesignWorkspace {
             !this.sections().some(item => item.name.toLowerCase() === name.toLowerCase())) ?? []);
     protected readonly preview = computed(() => previewLines(this.draft()?.markdown ?? ''));
     protected readonly title = computed(() => this.draft()?.markdown.match(/^# (.*)$/m)?.[1] ?? '');
-    protected readonly canSave = computed(() => !!this.draft()?.markdown.trim() &&
+    protected readonly conflict = computed(() => !!this.saved() && this.saved()?.hash !== this.draft()?.hash);
+    protected readonly canSave = computed(() => !this.conflict() && !!this.draft()?.markdown.trim() &&
         /^[a-zA-Z0-9_-]{1,64}$/.test(this.draft()?.id ?? '') && this.dirty());
     private readonly validation = signal<{
         source: DesignDocument; result: DesignReport; scene: string | undefined; assets: number;
@@ -114,7 +132,6 @@ export class DesignWorkspace {
         effect(() => {
             this.editor.workspaceGeneration();
             untracked(() => {
-                this.library.set(emptyLibrary());
                 this.busy.set(false);
                 this.message.set('');
                 this.error.set('');
@@ -255,6 +272,7 @@ export class DesignWorkspace {
     }
 
     protected save(proposal = false) {
+        if (this.conflict()) return;
         const draft = this.draft();
         const change = this.proposal();
         const base = this.proposalBase();

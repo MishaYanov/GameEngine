@@ -73,6 +73,17 @@ separate working directory and check focus, physical input, displayed frames, au
 
 ## Builder and launcher checks
 
+Run these focused checks for [Crossroads](windows-editor-quickstart.md#play-crossroads) from the repository root.
+
+```powershell
+cargo test --locked --offline -p gameplay-catalog --test expedition
+cargo test --locked --offline -p game expedition
+cargo test --locked --offline -p app --lib crossroads
+```
+
+These exercise quest progression, visibility, weather, save validation, local files, route checks,
+design evidence and walkable buildings. The packaged test below covers the desktop workflow.
+
 Run the offline update checks from the repository root on Windows. The suite creates a temporary
 signing key and local fixture releases under the chosen output directory. It checks version rules,
 damaged files, signature validation, incremental downloads and rollback.
@@ -90,6 +101,7 @@ $env:GAME_ENGINE_EDITOR_E2E_PACKAGE = 'D:\Builds\editor\Editor'
 $env:GAME_ENGINE_EDITOR_E2E_ROOT = 'D:\Builds\builder-checks'
 $env:GAME_ENGINE_EDITOR_E2E_DEMO = '0'
 $cases = @(
+    'apps/editor-e2e/crossroads.test.mjs'
     'apps/editor-e2e/project-plan.test.mjs'
     'apps/editor-e2e/game-builder.test.mjs'
     'apps/editor-e2e/world-builder.test.mjs'
@@ -97,6 +109,11 @@ $cases = @(
 )
 node.exe --test --test-concurrency=1 @cases
 ```
+
+The Crossroads case checks both design documents, gameplay evidence, Play and Stop, day length,
+Undo and an independent export. Player smoke restores a checkpoint in memory. For a disk check, talk
+to Mira, collect timber, press **F5**, quit and launch the same export. Press **F9** and open the
+pack with **I**. Verify the player position and timber, finish the quest and restart with **F10**.
 
 Check that preview leaves the scene unchanged, a reviewed change applies, a village can run gameplay
 checks and an exported Player starts with the source offline. Separately exercise installation, upgrade,

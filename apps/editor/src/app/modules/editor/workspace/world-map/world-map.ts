@@ -11,6 +11,7 @@ import {
     viewChild
 } from '@angular/core';
 import type {SceneId, SceneState, Vec2, Vec3} from '../../../../core/editor/editor.models';
+import type {WorldStarter} from '../world-builder/world-builder.models';
 import type {WorldRegion} from '../../../../core/editor/scene-flow.models';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import type {WorldRegionRetryRequest, WorldStreamingStatus} from '../../../../core/editor/viewport-editor.models';
@@ -87,7 +88,7 @@ export class WorldMap {
     protected readonly builder = linkedSignal(() => {
         this.playing();
         this.activeSceneId();
-        return null as {sketch: BuilderDraft | null; proposal: boolean; starter?: 'forest' | 'village'} | null;
+        return null as {sketch: BuilderDraft | null; proposal: boolean; starter?: WorldStarter} | null;
     });
     private readonly builderView = viewChild(WorldBuilder);
     readonly showingPreview = computed(() => this.builderView()?.viewing() ?? false);
@@ -191,7 +192,7 @@ export class WorldMap {
     protected readonly marker = computed(() => this.markerPosition(this.startPoint()?.position));
     private pan: MapPan | null = null;
 
-    showBuilder(sketch: BuilderDraft | null = null, proposal = false, starter?: 'forest' | 'village'): void {
+    showBuilder(sketch: BuilderDraft | null = null, proposal = false, starter?: WorldStarter): void {
         if (this.playing()) return;
         const owner = this.terrainOwner();
         if (owner) {

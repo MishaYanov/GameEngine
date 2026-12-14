@@ -32,7 +32,8 @@ npm.cmd --version
 
 ## 2. Install the native game with the CLI
 
-The compiler CLI takes two positional arguments:
+To install the Cinder Oath sample, the compiler's `native-examples` feature accepts two positional arguments.
+To [export an existing project](compiler/README.md#cli-and-library) such as Crossroads, use `--export`.
 
 ```text
 compiler <project-name> <destination-folder>
@@ -43,7 +44,7 @@ The destination is an **existing parent folder**. The installer creates a child 
 ```powershell
 Set-Location 'D:\Coding\Game Engine'
 New-Item -ItemType Directory -Path 'D:\Projects' -Force
-cargo run -p compiler -- 'My Game' 'D:\Projects'
+cargo run -p compiler --features native-examples -- 'My Game' 'D:\Projects'
 ```
 
 This builds the game runtime in release mode and installs it into `D:\Projects\My Game`. A successful command prints:
@@ -119,8 +120,9 @@ python launcher.py --run client
 
 In the setup screen:
 
-1. Choose **Blank project** for a Main scene with a Game Camera and directional light or **First Playable · Key
-   and Door** for a starter with a playable goal. In the demo build, **Cinder Oath demo** copies the full sample
+1. Choose **Blank project** for a Main scene with a Game Camera and directional light, **First Playable · Key
+   and Door** for a room with a playable goal, or [Crossroads](windows-editor-quickstart.md#play-crossroads)
+   for an editable survival quest. In the demo build, **Cinder Oath demo** copies the full sample
    and is also available from **File → Open Demo Project…**.
 2. Enter a project name and choose an existing destination folder. The Editor creates a new child folder.
 3. Choose **Create project**. If opening is cancelled or fails, use **Open in Editor** to retry with the created folder.

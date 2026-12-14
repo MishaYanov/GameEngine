@@ -1,4 +1,5 @@
 import {EditHistory} from './workbench-tools/edit-history';
+import type {WorldStarter} from './world-builder/world-builder.models';
 import {PerformancePanel} from './workbench-tools/performance-panel';
 import {LockedInspectors} from './workbench-tools/locked-inspectors';
 import {OrthographicViews} from './workbench-tools/orthographic-views';
@@ -763,10 +764,10 @@ export class EditorWorkspace {
         }
     }
 
-    protected async openWorldBuilder(request: {sketch?: BuilderDraft; proposal?: boolean; starter?: 'forest' | 'village'}): Promise<void> {
-        if (!await this.requestWorkspaceView('world-map')) return;
-        this.rightDrawerMode.set('inspector');
+    protected async openWorldBuilder(request: {sketch?: BuilderDraft; proposal?: boolean; starter?: WorldStarter}): Promise<void> {
         const context = this.sceneContext();
+        if (!await this.requestWorkspaceView('world-map') || context !== this.sceneContext()) return;
+        this.rightDrawerMode.set('inspector');
         const open = () => {
             if (context === this.sceneContext()) this.worldMap()?.showBuilder(request.sketch, request.proposal, request.starter);
         };

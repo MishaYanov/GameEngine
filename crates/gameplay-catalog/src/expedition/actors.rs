@@ -1,7 +1,7 @@
 use engine_core::{
 	EntityKey, SceneData,
 	collision::CollisionWorld,
-	scene_data::EntityData,
+	scene_data::{EntityData, MaterialOverrideData},
 	simulation_session::{ActionWriter, GameplayContext, SimulationAction},
 	world::RuntimeWorld,
 };
@@ -18,6 +18,7 @@ pub(super) struct Cast {
 	pub oil: EntityKey,
 	pub herbs: Option<EntityKey>,
 	pub beacon: EntityKey,
+	pub unlit_material: Option<MaterialOverrideData>,
 	camp: Option<EntityKey>,
 }
 
@@ -73,9 +74,18 @@ impl Cast {
 				|| !object.active
 				|| object.parent.is_some()
 				|| object.character_controller.is_some()
+				|| object
+					.player_controller
+					.as_ref()
+					.is_some_and(|controller| controller.enabled)
 			{
 				return Err(format!(
-					"Bind {role} to a distinct active root without a Character Controller"
+					"Bind {role} to a distinct active root without a Character Controller or active Player Controller"
+				));
+			}
+			if object.terrain_tile.is_some() || object.water_surface.is_some() {
+				return Err(format!(
+					"Terrain and water cannot serve as the {role} object"
 				));
 			}
 			if matches!(role, "timber" | "oil" | "herbs" | "beacon") && !object.renderable {
@@ -91,12 +101,14 @@ impl Cast {
 		};
 		let mut required =
 			|role: &str| bind(role)?.ok_or_else(|| format!("Bind expedition role {role}"));
+		let beacon = required("beacon")?;
 		Ok(Self {
 			player: player.key.clone(),
 			keeper: Actor::new(required("keeper")?),
 			timber: required("timber")?.key.clone(),
 			oil: required("oil")?.key.clone(),
-			beacon: required("beacon")?.key.clone(),
+			beacon: beacon.key.clone(),
+			unlit_material: beacon.material.clone(),
 			herbs: bind("herbs")?.map(|object| object.key.clone()),
 			ranger: bind("ranger")?.map(Actor::new),
 			deer: bind("deer")?.map(Actor::new),

@@ -1,4 +1,4 @@
-import {Component, computed, inject, input, linkedSignal, output, signal} from '@angular/core';
+import {Component, computed, DestroyRef, inject, input, linkedSignal, output} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
 import {EditorService} from '../../../../core/editor/editor.service';
 import type {EditorCommand, GameplayModuleDescriptor, ProjectData, SceneEntity} from '../../../../core/editor/editor.models';
@@ -28,10 +28,11 @@ function knownSettings(raw: unknown): raw is Partial<typeof defaults> {
             && typeof value === typeof defaults[key as keyof typeof defaults]);
 }
 
-function draftFor(project?: ProjectData) {
+function draftFor(project: ProjectData | undefined, usesAsset: boolean) {
     const raw = project?.gameplay_settings;
     const settings = {...defaults, ...(knownSettings(raw) ? raw : {})};
-    const binding = (id: string, fallback: string) => project?.input_profile?.actions?.find(entry => entry.id === id)?.key ?? fallback;
+    const bindings = usesAsset ? undefined : project?.input_profile?.actions;
+    const binding = (id: string, fallback: string) => bindings?.find(entry => entry.id === id)?.key ?? fallback;
     return {
         ...settings,
         day_seconds: String(settings.day_seconds),
@@ -42,6 +43,16 @@ function draftFor(project?: ProjectData) {
 }
 
 type Draft = ReturnType<typeof draftFor>;
+interface Source { generation: number; usesAsset: boolean; draft: Draft }
+interface Edits { saved: Source; draft: Draft }
+
+function sameDraft(a: Draft, b: Draft): boolean {
+    return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+function changed(edits: Edits): boolean {
+    return !sameDraft(edits.draft, edits.saved.draft);
+}
 
 function updateInput(profile: GameInputProfile, keys: Draft['keys']): GameInputProfile {
     const bindings = [...profile.actions ?? []];
@@ -53,11 +64,11 @@ function updateInput(profile: GameInputProfile, keys: Draft['keys']): GameInputP
     return {...profile, actions: bindings};
 }
 
-function validation(draft: Draft, profile: GameInputProfile): string | null {
+function validation(draft: Draft, profile: GameInputProfile | null): string | null {
     const encoder = new TextEncoder();
     for (const [key, label, limit] of textLimits) {
         const value = draft[key];
-        if (typeof value !== 'string' || !value.trim() || /\p{Cc}/u.test(value) || encoder.encode(value).length > limit) {
+        if (!value.trim() || /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u.test(value) || encoder.encode(value).length > limit) {
             return label + ' must be one line of 1–' + limit + ' UTF-8 bytes.';
         }
     }
@@ -66,6 +77,7 @@ function validation(draft: Draft, profile: GameInputProfile): string | null {
     if (!whole(draft.day_seconds, 20, 3600)) return 'Day length must be 20–3600 whole seconds.';
     if (!whole(draft.max_health, 10, 1000)) return 'Health must be a whole number from 10 to 1000.';
     if (!['1', '2'].includes(draft.resource_target)) return 'Choose how much fuel the beacon requires.';
+    if (!profile) return null;
     if (new Set(Object.values(draft.keys)).size !== actions.length) return 'Use different keys for expedition actions.';
     for (const {id, label} of actions) {
         const key = draft.keys[id];
@@ -77,7 +89,8 @@ function validation(draft: Draft, profile: GameInputProfile): string | null {
 }
 
 function compatible(entity: SceneEntity, role: string): boolean {
-    if (entity.active === false || entity.parent || entity.character_controller) return false;
+    if (entity.active === false || entity.parent != null || entity.character_controller ||
+        entity.player_controller?.enabled || entity.terrain_tile || entity.water_surface) return false;
     if (role !== 'camp' && role !== 'beacon' && entity.collider && entity.collision_enabled !== false) return false;
     return !['timber', 'oil', 'herbs', 'beacon'].includes(role) || entity.renderable;
 }
@@ -93,15 +106,22 @@ export class ExpeditionSettings {
     readonly disabled = input(false);
     readonly canOpen = input<(tool: BuilderTool) => boolean>(() => true);
     readonly toolRequested = output<BuilderTool>();
+    readonly inputActionsAvailable = input(false);
+    readonly inputActionsRequested = output<{assetId: string; workspaceGeneration: number}>();
     readonly setupRequested = output<void>();
 
     private readonly editor = inject(EditorService);
+    private readonly destroy = inject(DestroyRef);
     private readonly snapshot = this.editor.snapshot;
     protected readonly project = computed(() => this.snapshot()?.project);
     protected readonly startup = computed(() => this.snapshot()?.active_scene_id === this.project()?.startup_scene_id);
     protected readonly enabled = computed(() => this.project()?.gameplay_module === this.module().id);
     protected readonly player = computed(() => this.snapshot()?.document.entities.find(entity =>
         entity.active !== false && entity.player_controller?.enabled && entity.player_controller.settings.local));
+    protected readonly inputAsset = computed(() => {
+        const ref = this.player()?.player_controller?.settings.input;
+        return ref?.kind === 'asset' ? ref.asset_id : null;
+    });
     protected readonly blocked = computed(() => {
         const project = this.project();
         if (!project || !this.startup()) return 'Open the startup scene to configure its expedition.';
@@ -113,26 +133,43 @@ export class ExpeditionSettings {
         return null;
     });
 
-    // Binding edits and ordinary selection updates must leave text being edited intact.
-    private readonly source = computed(() => ({
-        generation: this.editor.workspaceGeneration(),
-        scene: this.snapshot()?.active_scene_id,
-        module: this.project()?.gameplay_module,
-        draft: draftFor(this.project()),
-    }), {equal: (a, b) => JSON.stringify(a) === JSON.stringify(b)});
-    private readonly draft = linkedSignal(() => this.source().draft);
-    protected readonly fields = form(this.draft);
+    // This draft belongs to the project. A binding edit, selection or scene
+    // switch shouldn't discard it. Never overwrite a concurrent settings edit.
+    private readonly source = computed<Source>(() => {
+        const usesAsset = this.inputAsset() !== null;
+        return {generation: this.editor.workspaceGeneration(), usesAsset, draft: draftFor(this.project(), usesAsset)};
+    }, {equal: (a, b) => a.generation === b.generation && a.usesAsset === b.usesAsset && sameDraft(a.draft, b.draft)});
+    private readonly edits = linkedSignal<Source, Edits>({
+        source: this.source,
+        computation: (source, previous) => {
+            if (previous?.source.generation === source.generation && changed(previous.value) &&
+                !sameDraft(previous.value.draft, source.draft)) return previous.value;
+            return {draft: source.draft, saved: source};
+        },
+    });
+    protected readonly fields = form(this.edits).draft;
+    protected readonly dirty = computed(() => changed(this.edits()));
     protected readonly keys = computed(() => {
         const custom = [...new Set(Object.values(this.source().draft.keys))]
             .filter(code => !GAME_KEYS.some(item => code === item.key));
         return [...GAME_KEYS, ...custom.map(key => ({key, label: key}))];
     });
     protected readonly actions = actions;
-    private readonly profile = computed(() => updateInput(this.project()?.input_profile ?? DEFAULT_GAME_INPUT, this.draft().keys));
-    protected readonly problem = computed(() => validation(this.draft(), this.profile()));
-    protected readonly pending = signal(false);
-    protected readonly notice = linkedSignal({source: this.editor.workspaceGeneration, computation: () => ''});
-    protected readonly error = linkedSignal({source: this.editor.workspaceGeneration, computation: () => ''});
+    private readonly profile = computed(() => this.inputAsset() ? null :
+        updateInput(this.project()?.input_profile ?? DEFAULT_GAME_INPUT, this.edits().draft.keys));
+    protected readonly problem = computed(() => {
+        const {saved, draft} = this.edits();
+        if (saved.usesAsset !== this.source().usesAsset || !sameDraft(saved.draft, this.source().draft)) {
+            return 'Settings changed elsewhere. Copy your edits and reset to the current project before applying.';
+        }
+        return validation(draft, this.profile());
+    });
+    private readonly context = computed(() => this.editor.workspaceGeneration() + ':' + this.snapshot()?.active_scene_id);
+    private readonly revision = computed(() => this.context() + ':' + this.snapshot()?.revision);
+    private readonly request = linkedSignal({source: this.context, computation: (): symbol | null => null});
+    protected readonly pending = computed(() => this.request() !== null);
+    protected readonly notice = linkedSignal({source: this.revision, computation: () => ''});
+    protected readonly error = linkedSignal({source: this.revision, computation: () => ''});
     protected readonly inactive = computed(() => this.disabled() || this.pending() || !!this.blocked());
 
     protected readonly roles = computed(() => {
@@ -155,8 +192,22 @@ export class ExpeditionSettings {
     });
     protected readonly missing = computed(() => this.roles().filter(role => !role.valid && (role.required || role.current)));
 
+    canLeaveProject(): boolean {
+        if (this.pending()) return false;
+        if (!this.dirty()) return true;
+        this.error.set('Apply your expedition edits or reset to the project before leaving.');
+        return false;
+    }
+
+    protected openInputAsset(assetId: string): void {
+        if (!this.inactive() && this.inputActionsAvailable() && assetId === this.inputAsset()) {
+            this.inputActionsRequested.emit({assetId, workspaceGeneration: this.editor.workspaceGeneration()});
+        }
+    }
+
     protected reset(): void {
-        this.draft.set(this.source().draft);
+        const saved = this.source();
+        this.edits.set({draft: saved.draft, saved});
         this.error.set('');
         this.notice.set('');
     }
@@ -164,14 +215,16 @@ export class ExpeditionSettings {
     protected async apply(): Promise<void> {
         const project = this.project();
         if (!project || this.inactive() || this.problem()) return;
-        const {keys: _, ...options} = this.draft();
+        const {keys: _, ...options} = this.edits().draft;
+        const profile = this.profile();
         const settings = {
             ...options, day_seconds: Number(options.day_seconds), max_health: Number(options.max_health),
             resource_target: Number(options.resource_target),
         };
         await this.commit({
             type: 'set_project',
-            project: {...project, gameplay_module: this.module().id, gameplay_settings: settings, input_profile: this.profile()},
+            project: {...project, gameplay_module: this.module().id, gameplay_settings: settings,
+                ...(profile && {input_profile: profile})},
         }, 'Expedition settings applied. Use Save All to keep your changes.');
     }
 
@@ -190,16 +243,21 @@ export class ExpeditionSettings {
         const snapshot = this.snapshot();
         if (!snapshot || snapshot.mode !== 'edit' || snapshot.transaction !== null) return;
         const generation = this.editor.workspaceGeneration();
-        this.pending.set(true);
+        const token = Symbol();
+        this.request.set(token);
+        const current = () => !this.destroy.destroyed && this.request() === token;
         this.error.set('');
         this.notice.set('');
         try {
-            await this.editor.execute(command, generation, snapshot.revision);
-            if (generation === this.editor.workspaceGeneration()) this.notice.set(message);
+            const applied = await this.editor.execute(command, generation, snapshot.revision);
+            if (current() && applied.revision === this.snapshot()?.revision) {
+                if (command.type === 'set_project') this.reset();
+                this.notice.set(message);
+            }
         } catch (error) {
-            if (generation === this.editor.workspaceGeneration()) this.error.set(error instanceof Error ? error.message : String(error));
+            if (current()) this.error.set(error instanceof Error ? error.message : String(error));
         } finally {
-            this.pending.set(false);
+            if (current()) this.request.set(null);
         }
     }
 }

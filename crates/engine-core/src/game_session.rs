@@ -149,6 +149,13 @@ impl GameSession {
 	}
 
 	pub fn status(&self) -> PlayStatusDto {
+		self.status_with_input(None)
+	}
+
+	pub(crate) fn status_with_input(
+		&self,
+		profile_override: Option<&crate::input::InputProfile>,
+	) -> PlayStatusDto {
 		let failed = self.failed_transition();
 		PlayStatusDto {
 			play_session_id: self.play_session_id.clone(),
@@ -163,7 +170,9 @@ impl GameSession {
 				.map(SceneTransitionAttempt::id),
 			sequence: self.active.sequence_presentation(),
 			resident_regions: self.active.resident_regions(),
-			gameplay: self.active.gameplay_status(self.progress.view()),
+			gameplay: self
+				.active
+				.gameplay_status(self.progress.view(), profile_override),
 		}
 	}
 

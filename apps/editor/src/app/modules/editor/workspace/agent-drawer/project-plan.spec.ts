@@ -85,6 +85,26 @@ describe('Project plan and gameplay evidence', () => {
         expect(gameBuilder).not.toHaveBeenCalledWith('apply',expect.anything());
     });
 
+    it('sends Crossroads as a distinct starter and opens the reviewed world', async () => {
+        const {fixture, root, gameBuilder} = setup();
+        const accepted = vi.fn();
+        fixture.componentInstance.requested.subscribe(accepted);
+        fixture.componentInstance.open();
+        await fixture.whenStable();
+        const select = root.querySelectorAll('select')[1];
+        expect(select.querySelector('option[value="village"]')?.textContent).toBe('Village');
+        expect(select.querySelector('option[value="crossroads"]')?.textContent).toBe('Crossroads');
+        gameBuilder.mockImplementation(async action => action === 'design' ? {documents: []}
+            : {world: 'crossroads', steps: [], objects: 0, revision: 4});
+        select.value = 'crossroads';
+        select.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        expect(gameBuilder).toHaveBeenCalledWith('project_plan', expect.objectContaining({starter: 'crossroads'}));
+        Array.from(root.querySelectorAll('button')).find(b => b.textContent.includes('Open crossroads'))!.click();
+        await fixture.whenStable();
+        expect(accepted).toHaveBeenCalledWith(expect.objectContaining({world: 'crossroads'}));
+    });
+
     it('reviews the same document before handing off and invalidates the plan after a scene edit', async () => {
         const {fixture,root,gameBuilder,snapshot} = setup();
         const accepted=vi.fn();

@@ -220,6 +220,8 @@
         <editor-expedition-settings [module]="module" [hidden]="page() !== 'Expedition'"
                                     [disabled]="page() !== 'Expedition' || busy() || unavailable()"
                                     [canOpen]="canOpen()" (toolRequested)="toolRequested.emit($event)"
+                                    [inputActionsAvailable]="inputActionsAvailable()"
+                                    (inputActionsRequested)="inputActionsRequested.emit($event)"
                                     (setupRequested)="navigate('Setup')"/>
     }
     @if (showDocs()) {

@@ -1,5 +1,8 @@
 <section class="documents" aria-label="Design and story documents" [attr.aria-busy]="busy()">
     @if (error()) { <p role="alert">{{ error() }}</p> }
+    @if (conflict()) {
+        <p role="alert">A task was completed while you were editing. Copy your edits before discarding the draft to load the new revision.</p>
+    }
     <p role="status" aria-live="polite">{{ message() }}</p>
     @if (proposal(); as change) {
         <fieldset class="review" [disabled]="busy()">

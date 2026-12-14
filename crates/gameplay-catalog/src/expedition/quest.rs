@@ -65,6 +65,7 @@ impl ExpeditionProgress {
 			}
 			Some(Target::Beacon) if self.stage() == Stage::Relight => {
 				self.lit = true;
+				self.inventory_open = false;
 				self.recover();
 				(Message::Reward, true)
 			}
@@ -91,28 +92,41 @@ impl Expedition {
 			(self.cast.herbs.as_ref(), state.herbs),
 		] {
 			if let Some(key) = key
-				&& collected && world
-				.entity_index(key)
-				.is_some_and(|i| world.data().entities[i].renderable)
+				&& (collected || state.restoring_visuals)
+				&& world
+					.entity_index(key)
+					.is_some_and(|i| world.data().entities[i].renderable == collected)
 			{
 				output.push(SimulationAction::SetVisible {
 					entity: key.clone(),
-					visible: false,
+					visible: !collected,
 				})?;
 			}
 		}
-		if state.lit
+		if (state.lit || state.restoring_visuals)
 			&& let Some(index) = world.entity_index(&self.cast.beacon)
 		{
-			let flame = MaterialOverrideData {
-				base_color_factor: [1., 0.65, 0.05, 1.],
-				pbr: None,
-				source_graph: None,
+			let current = &world.data().entities[index].material;
+			let material = if state.lit {
+				let gold = [1., 0.65, 0.05, 1.];
+				if current
+					.as_ref()
+					.is_some_and(|m| m.base_color_factor == gold)
+				{
+					return Ok(());
+				}
+				Some(MaterialOverrideData {
+					base_color_factor: gold,
+					pbr: None,
+					source_graph: None,
+				})
+			} else {
+				self.cast.unlit_material.clone()
 			};
-			if world.data().entities[index].material.as_ref() != Some(&flame) {
+			if current != &material {
 				output.push(SimulationAction::SetMaterial {
 					entity: self.cast.beacon.clone(),
-					material: Some(flame),
+					material,
 				})?;
 			}
 		}
@@ -159,27 +173,28 @@ impl GameModule for Expedition {
 			.player_position(context.world)
 			.ok_or("Missing expedition player")?;
 		next.advance(self.cast.sheltered(&context, player));
-		if context.input.action_pressed("inventory") {
+		if !next.lit && context.input.action_pressed("inventory") {
 			next.inventory_open = !next.inventory_open;
 			output.accept_action(self.cast.player.clone(), "inventory")?;
 		}
-		if context.input.action_pressed("interact") {
+		if !next.lit && context.input.action_pressed("interact") {
 			let target = self.cast.target(context.world, context.collisions, &next);
 			if next.interact(target, player.to_array()) {
 				output.accept_action(self.cast.player.clone(), "interact")?;
 			}
 		}
-		if context.input.action_pressed("heal") && next.heal() {
+		if !next.lit && context.input.action_pressed("heal") && next.heal() {
 			output.accept_action(self.cast.player.clone(), "heal")?;
 		}
 		self.cast
 			.animate(&context, output, player, &self.settings, &next)?;
 		self.sync_objects(context.world, &next, output)?;
+		next.restoring_visuals = false;
 		output.push_progress::<ExpeditionProgress>(Advance(next))
 	}
 
 	fn status(&self, progress: ProgressView<'_>) -> Option<GameplayStatus> {
-		Some(self.describe(progress.get()?, None))
+		Some(self.describe(progress.get()?, None, &self.controls))
 	}
 
 	fn status_in_world(
@@ -188,7 +203,24 @@ impl GameModule for Expedition {
 		collisions: &CollisionWorld,
 		progress: ProgressView<'_>,
 	) -> Option<GameplayStatus> {
+		self.status_with_input(world, collisions, progress, None, None)
+	}
+
+	fn status_with_input(
+		&self,
+		world: &RuntimeWorld,
+		collisions: &CollisionWorld,
+		progress: ProgressView<'_>,
+		map: Option<&engine_core::input::InputActionMap>,
+		profile_override: Option<&engine_core::input::InputProfile>,
+	) -> Option<GameplayStatus> {
 		let state = progress.get()?;
-		Some(self.describe(state, self.cast.target(world, collisions, state)))
+		let controls = (map.is_some() || profile_override.is_some())
+			.then(|| Controls::new(map, profile_override));
+		Some(self.describe(
+			state,
+			self.cast.target(world, collisions, state),
+			controls.as_ref().unwrap_or(&self.controls),
+		))
 	}
 }

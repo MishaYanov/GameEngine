@@ -2,7 +2,7 @@ import {signal} from '@angular/core';
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {EditorService} from '../../../../../core/editor/editor.service';
 import {type DesignDocument, type DesignTask, replaceSection, scaffold, sections, taskBrief, updateTask} from './design-markdown';
-import {DesignWorkspace} from './design-workspace';
+import {DesignDraft, DesignWorkspace} from './design-workspace';
 
 const story = {kind: 'story' as const, label: 'Story', headings: ['Setting', 'Characters']};
 const document: DesignDocument = {
@@ -125,6 +125,29 @@ describe('Design workspace', () => {
         expect(configured).toHaveBeenCalledWith('spawn');
         expect(bridge).not.toHaveBeenCalledWith('design', expect.objectContaining({action: 'save'}));
         expect(bridge).not.toHaveBeenCalledWith('apply', expect.anything());
+    });
+
+    it('keeps edits made during task completion and shows the new revision as private', async () => {
+        const library = root.querySelector<HTMLSelectElement>('[aria-label="Saved document"]')!;
+        library.value = document.id;
+        library.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        const field = root.querySelector('textarea')!;
+        field.value = 'An unsaved draft';
+        field.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        const updated = {...document, shared: false, hash: 'hash-2', markdown: document.markdown.replace('At dusk', 'At dawn')};
+        TestBed.inject(DesignDraft).taskCompleted(updated, document.hash);
+        await fixture.whenStable();
+        expect(root.querySelector('textarea')!.value).toBe('An unsaved draft');
+        expect(button('Save').disabled).toBe(true);
+        expect(button('Share with AI').disabled).toBe(true);
+        expect(library.textContent).not.toContain('shared');
+        await click('Discard…');
+        await click('Discard');
+        expect(root.querySelector('textarea')!.value).toContain('At dawn');
+        expect(button('Share with AI').disabled).toBe(false);
+        expect(fixture.componentInstance.canLeaveProject()).toBe(true);
     });
 
     it('can revoke a grant while keeping unsaved local edits', async () => {

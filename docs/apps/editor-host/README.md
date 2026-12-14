@@ -157,7 +157,9 @@ and export steps.
 .\apps\editor-host\build-windows-release.ps1
 ```
 
-The wrapper builds and bundles the locked Player used by Export. Pass `-IncludeDemoProject` to bundle an editable
+The wrapper builds and bundles the locked Player used by Export. Both release profiles can create
+[Crossroads](../../windows-editor-quickstart.md#play-crossroads) through the Editor's built-in
+generator and run its Expedition module. Pass `-IncludeDemoProject` to bundle an editable
 Cinder Oath project and enable **File → Open Demo Project…**. The default build produces an x64 NSIS installer with
 an optional Admin Dashboard. Pass `-PortableOnly` to produce the Editor folder without building the Dashboard.
 Keep the `release` resource directory alongside the Editor executable.

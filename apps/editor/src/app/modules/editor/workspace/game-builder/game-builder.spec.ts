@@ -94,9 +94,13 @@ describe('Game Builder panel', () => {
         name.value = 'Lena';
         name.dispatchEvent(new Event('input', {bubbles: true}));
         await click('Setup');
-        await click('Expedition');
+        expect(fixture.componentInstance.canLeaveProject()).toBe(false);
+        await fixture.whenStable();
+        expect(button('Expedition').getAttribute('aria-pressed')).toBe('true');
         expect(root.querySelector<HTMLInputElement>('editor-expedition-settings input:not([inputmode]):not([type=checkbox])')!.value)
             .toBe('Lena');
+        await click('Reset to project');
+        expect(fixture.componentInstance.canLeaveProject()).toBe(true);
     });
 
     it('reviews missing steps, applies one reviewed request and rejects stale reviews', async () => {

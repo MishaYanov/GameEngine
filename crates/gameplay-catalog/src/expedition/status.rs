@@ -1,4 +1,7 @@
-use engine_core::{project::ProjectData, simulation_session::GameplayStatus};
+use engine_core::{
+	input::{ActionBinding, InputActionMap, InputProfile, Key, NativeKeyCode},
+	simulation_session::GameplayStatus,
+};
 
 use super::{ExpeditionProgress, Stage, actors::Target, progress::Message, quest::Expedition};
 
@@ -9,29 +12,60 @@ pub(super) struct Controls {
 }
 
 impl Controls {
-	pub fn new(project: &ProjectData) -> Self {
+	pub fn new(map: Option<&InputActionMap>, profile: Option<&InputProfile>) -> Self {
+		// The active action map owns all prompts, including unbound actions.
 		let binding = |id: &str| {
-			if let Some(profile) = &project.input_profile {
-				if let Some(binding) = profile.actions.iter().find(|entry| entry.id == id) {
-					let code = binding.key.physical_code();
-					let label = code.strip_prefix("Key").unwrap_or(&code);
-					// Keep three prompts and the live status within the 128-byte
-					// engine limit even with long physical keyboard scan codes.
-					if label.len() <= 16 {
-						return label.to_owned();
-					}
-				}
-				if let Some(binding) = profile.mouse_actions.iter().find(|entry| entry.id == id) {
-					return format!("{:?}", binding.button);
-				}
+			match map {
+				Some(map) => Self::map_label(map, id),
+				None => profile.and_then(|p| Self::profile_label(p, id)),
 			}
-			id.to_owned()
+			.unwrap_or_else(|| "Unbound".into())
 		};
 		Self {
 			interact: binding("interact"),
 			heal: binding("heal"),
 			inventory: binding("inventory"),
 		}
+	}
+
+	// Keep all three labels within GameplayStatus::MAX_TEXT_BYTES.
+	fn keyboard(key: Key) -> String {
+		match key {
+			Key::MediaTrackPrevious => "PrevTrack".into(),
+			Key::Unidentified(NativeKeyCode::Android(id)) => format!("Android {id:X}"),
+			_ => {
+				let code = key.physical_code();
+				code.strip_prefix("Key")
+					.unwrap_or(&code)
+					.replace("NumpadMemory", "NumMem")
+			}
+		}
+	}
+
+	fn map_label(map: &InputActionMap, id: &str) -> Option<String> {
+		let action = map.actions.iter().find(|entry| entry.id == id)?;
+		let mut pad = None;
+		for binding in &action.bindings {
+			match binding {
+				ActionBinding::Key { key } => return Some(Self::keyboard(*key)),
+				ActionBinding::GamepadButton { button } if pad.is_none() => pad = Some(*button),
+				_ => {}
+			}
+		}
+		pad.map(|button| format!("Pad {button:?}"))
+	}
+
+	fn profile_label(profile: &InputProfile, id: &str) -> Option<String> {
+		if let Some(entry) = profile.actions.iter().find(|entry| entry.id == id) {
+			return Some(Self::keyboard(entry.key));
+		}
+		profile
+			.mouse_actions
+			.iter()
+			.find(|entry| entry.id == id)?
+			.button
+			.input_code()
+			.map(str::to_owned)
 	}
 }
 
@@ -50,7 +84,7 @@ impl Expedition {
 		}
 	}
 
-	fn message(&self, message: Message) -> String {
+	fn message(&self, message: Message, controls: &Controls) -> String {
 		let keeper = &self.settings.keeper_name;
 		match message {
 			Message::Welcome => format!("{keeper} — {}", self.settings.greeting),
@@ -60,12 +94,14 @@ impl Expedition {
 			Message::Oil => "Packed a flask of lamp oil.".into(),
 			Message::Herbs => format!(
 				"Picked healing herbs. Press {} to recover health.",
-				self.controls.heal
+				controls.heal
 			),
 			Message::Healing => "You used a bundle of herbs.".into(),
 			Message::Rest => "You rest by the fire. Health restored and checkpoint set.".into(),
 			Message::RangerGift => {
-				format!("Ranger — {keeper} sent you? Take these herbs. I'll show you how to approach deer.")
+				format!(
+					"Ranger — {keeper} sent you? Take these herbs. I'll show you how to approach deer."
+				)
 			}
 			Message::RangerThanks => {
 				"Ranger — Come in any time. The rain can't reach you here.".into()
@@ -78,7 +114,12 @@ impl Expedition {
 		}
 	}
 
-	pub fn describe(&self, state: &ExpeditionProgress, target: Option<Target>) -> GameplayStatus {
+	pub fn describe(
+		&self,
+		state: &ExpeditionProgress,
+		target: Option<Target>,
+		controls: &Controls,
+	) -> GameplayStatus {
 		let mut objective = match state.stage() {
 			Stage::MeetKeeper => format!("Meet {} at the crossroads", self.settings.keeper_name),
 			Stage::Gather if state.timber => "Find the lamp oil".into(),
@@ -95,11 +136,13 @@ impl Expedition {
 		{
 			objective.push_str(&format!(
 				"  [{}] {}",
-				self.controls.interact,
+				controls.interact,
 				self.prompt(target, state)
 			));
 		}
-		let detail = if state.inventory_open {
+		let detail = if state.complete() {
+			self.message(Message::Reward, controls)
+		} else if state.inventory_open {
 			let items = state.inventory();
 			format!(
 				"Timber {} · Oil {} · Herbs {} · Village {} · Rangers {} · [{}] Heal · [{}] Close",
@@ -108,11 +151,11 @@ impl Expedition {
 				items.herbs,
 				state.village_trust(),
 				state.ranger_trust(),
-				self.controls.heal,
-				self.controls.inventory
+				controls.heal,
+				controls.inventory
 			)
 		} else if let Some(message) = state.message {
-			self.message(message)
+			self.message(message, controls)
 		} else {
 			let sky = state.environment();
 			let minutes = (sky.hour * 60.).floor() as u32;
@@ -131,9 +174,9 @@ impl Expedition {
 				state.health(),
 				state.max_health(),
 				state.trust(),
-				self.controls.interact,
-				self.controls.inventory,
-				self.controls.heal
+				controls.interact,
+				controls.inventory,
+				controls.heal
 			)
 		};
 		GameplayStatus {
@@ -143,4 +186,38 @@ impl Expedition {
 			score: Some(i32::from(state.trust())),
 		}
 	}
+}
+
+#[test]
+fn effective_action_map_wins_even_when_a_legacy_key_exists() {
+	use engine_core::input::{FaceButton, GameInputBinding};
+	let mut map = InputActionMap::starter();
+	let action = map
+		.actions
+		.iter_mut()
+		.find(|entry| entry.id == "attack")
+		.unwrap();
+	action.id = "interact".into();
+	action.bindings = vec![
+		ActionBinding::GamepadButton {
+			button: FaceButton::X,
+		},
+		ActionBinding::Key { key: Key::Q },
+	];
+	let profile = InputProfile {
+		actions: vec![GameInputBinding {
+			id: "interact".into(),
+			key: Key::E,
+			animation_parameter: None,
+		}],
+		..Default::default()
+	};
+	assert_eq!(Controls::new(Some(&map), Some(&profile)).interact, "Q");
+	map.actions
+		.iter_mut()
+		.find(|entry| entry.id == "interact")
+		.unwrap()
+		.bindings
+		.pop();
+	assert_eq!(Controls::new(Some(&map), Some(&profile)).interact, "Pad X");
 }

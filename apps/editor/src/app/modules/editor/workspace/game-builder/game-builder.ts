@@ -3,6 +3,7 @@ import {
     output, signal, untracked, viewChild,
 } from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
+import type {WorldStarter} from '../world-builder/world-builder.models';
 import type {EditorSnapshot} from '../../../../core/editor/editor.models';
 import {BlueprintLibrary} from './blueprint-library';
 import {DesignWorkspace} from './design/design-workspace';
@@ -32,7 +33,9 @@ export class GameBuilder {
     readonly blocked = input(false);
     readonly canOpen = input<(tool: BuilderTool) => boolean>(() => true);
     readonly toolRequested = output<BuilderTool>();
-    readonly worldRequested = output<{sketch?: BuilderDraft; proposal?: boolean; starter?: 'forest' | 'village'}>();
+    readonly inputActionsAvailable = input(false);
+    readonly inputActionsRequested = output<{assetId: string; workspaceGeneration: number}>();
+    readonly worldRequested = output<{sketch?: BuilderDraft; proposal?: boolean; starter?: WorldStarter}>();
     readonly plannedDraft = input<BuilderDraft | 'animation' | null>(null);
     readonly planConsumed = output<void>();
     readonly initialProfile = input<GameProfile | null>(null);
@@ -47,6 +50,7 @@ export class GameBuilder {
     private readonly reviewTitle = viewChild<ElementRef<HTMLElement>>('reviewTitle');
     private readonly stepFields = viewChild<StepFields, ElementRef<HTMLElement>>(StepFields, {read: ElementRef});
     private readonly documents = viewChild(DesignWorkspace);
+    private readonly expeditionSettings = viewChild(ExpeditionSettings);
     protected readonly editor = inject(EditorService);
     protected readonly sceneName = computed(() => {
         const snapshot = this.editor.snapshot();
@@ -179,6 +183,10 @@ export class GameBuilder {
     focus(): void { this.title().nativeElement.focus(); }
 
     canLeaveProject(): boolean {
+        if (this.expeditionSettings()?.canLeaveProject() === false) {
+            this.navigate('Expedition');
+            return false;
+        }
         if (this.documents()?.canLeaveProject() === false) {
             this.navigate('Design');
             return false;

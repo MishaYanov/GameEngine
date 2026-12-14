@@ -36,7 +36,7 @@ pub(super) fn descriptors() -> impl Iterator<Item = Value> {
                 "selection"=>json!({"type":"boolean"}),
                 "draft"=>json!({"type":"object","description":"Partial profile recipe. See setup.profiles for supported keys, presets and units."}),
                 "profile"=>json!({"type":"string","enum":GAME_BUILDER_PROFILES}),
-                "starter"=>json!({"type":"string","enum":["map","forest","village"]}),
+                "starter"=>json!({"type":"string","enum":["map","forest","village","crossroads"]}),
                 _=>json!({"type":"string"}),
             };
         }

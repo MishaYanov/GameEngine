@@ -57,3 +57,24 @@ File replacement, read limits and slot separation have separate tests.
 The 0.1.199 release directory is `D:/Builds/Game Engine/20261214-crossroads`. Keep the installer,
 playable export, editable project and checksums together. The standard package contains the starter
 generator. It requires no example-project feature or network service.
+
+## Review after 0.1.199
+
+On 2026-12-14 the review covered `aa4cde5..85c2367`. Fixes are local and uncommitted on
+`main` at `85c2367`. The existing installer and release files are unchanged.
+
+- Game Builder, the gameplay catalog and Player now agree on eligible actors, active controls,
+  restored pickups, the completion badge and the startup scene used for a checkpoint.
+- World Builder checks sidewalk corners and rejects folded bends. River edits respect eraser
+  coverage, work limits and cancellation. Crossroads checks both supply orders and single-supply
+  quests. The route still assumes a forward trail along negative Z.
+- Project plan distinguishes the two village maps. The editor keeps concurrent drafts. Revoking
+  document access cancels pending proposals. Task approval preserves the original file layout,
+  and the MCP check report keeps local failure details private. Ten guides were updated.
+
+`python -B test_all.py` passed with 2,158 Rust and Rustdoc tests, 44 ignored, 1,218 editor tests,
+17 dashboard tests and 167 Python tests. The host rerun using the packaged worker passed 266 tests
+with one ignored. All eight site checks and seven packaged desktop cases passed. Simulated Windows
+keys in three isolated Player launches verified autosave, F5, F9, quest completion, F10 and a
+mid-game change to the scene file. External MCP clients and installer upgrades were outside this run.
+The next release needs a new build from the reviewed tree.

@@ -1,6 +1,7 @@
 import {computed, inject, Injectable, linkedSignal, Service, signal} from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {
+    type WorldStarter,
     type AssetBucket, type ControlPoint, type Drawing, type Kind, type Layer, type Pin, type Placement, type Tool,
     type WorldFile, type WorldRecipe, type WorldStatus, blank, entry, assignedBucket, remapMembership, shape, title, uid,
 } from './world-builder.models';
@@ -119,7 +120,7 @@ export class WorldSession {
         this.page.set('World');
     }
 
-    preset(starter: 'empty' | 'forest' | 'village' | 'crossroads'): void {
+    preset(starter: 'empty' | WorldStarter): void {
         const status = this.status();
         if (!status) return;
         const template = starter === 'empty' ? status.forest : status[starter];

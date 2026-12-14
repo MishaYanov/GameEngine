@@ -16,7 +16,8 @@
                 <select #world (change)="options.starter.set(world.value); refresh()">
                     <option value="map">Profile default</option>
                     <option value="forest" [selected]="options.starter() === 'forest'">Forest clearing</option>
-                    <option value="village" [selected]="options.starter() === 'village'">Crossroads village</option>
+                    <option value="village" [selected]="options.starter() === 'village'">Village</option>
+                    <option value="crossroads" [selected]="options.starter() === 'crossroads'">Crossroads</option>
                 </select>
             </label>
             <label>Design document
@@ -98,11 +99,11 @@
                 }
             }
             @if (value.world) {
-                <button type="button" (click)="proceed()">Open {{value.world}} in World Builder</button>
+                <button type="button" [disabled]="pending()" (click)="proceed()">Open {{value.world}} in World Builder</button>
             } @else if (value.setup) {
-                <button type="button" (click)="proceed()">Review {{value.setup.steps.length}} setup steps</button>
+                <button type="button" [disabled]="pending()" (click)="proceed()">Review {{value.setup.steps.length}} setup steps</button>
             } @else if (value.next === 'inspector') {
-                <button type="button" (click)="proceed()">Configure animation in Game Builder</button>
+                <button type="button" [disabled]="pending()" (click)="proceed()">Configure animation in Game Builder</button>
             } @else {
                 <p>Setup complete. Check the route, then review any remaining design tasks.</p>
             }

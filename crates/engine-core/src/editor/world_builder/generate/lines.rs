@@ -82,7 +82,6 @@ pub(super) fn path(
 		Some(road_section(ctx, land, d, &stroke)?)
 	};
 	let mut sections = Vec::new();
-	let mut current = vec![];
 	if road.is_some()
 		|| !ctx
 			.erasers
@@ -91,6 +90,8 @@ pub(super) fn path(
 	{
 		sections.push(stroke);
 	} else {
+		let mut current = vec![];
+		let mut cut = false;
 		let mut remaining = 128 * 127usize;
 		for edge in stroke.windows(2) {
 			let delta = edge[1] - edge[0];
@@ -102,6 +103,7 @@ pub(super) fn path(
 			for i in 0..=steps {
 				let pt = edge[0] + delta * (i as f32 / steps as f32);
 				if ctx.erased(d, pt)? {
+					cut = true;
 					if current.len() > 1 {
 						sections.push(std::mem::take(&mut current));
 					}
@@ -111,7 +113,11 @@ pub(super) fn path(
 				}
 			}
 		}
-		if current.len() > 1 {
+		// A mask elsewhere must not change the original river banks, split
+		// an untouched trail into new assets or change its identity.
+		if !cut {
+			sections.push(stroke);
+		} else if current.len() > 1 {
 			sections.push(current);
 		}
 	}
@@ -152,7 +158,11 @@ pub(super) fn path(
 				opacity: 0.78,
 				surface_pattern: None,
 			};
-			water.geometry().map_err(|e| format!("{}: {e}", d.id))?;
+			ctx.spend(water.geometry_work()? as usize)?;
+			water
+				.geometry_cancellable(|| ctx.cancel.load(Ordering::Relaxed))
+				.map_err(|e| format!("{}: {e}", d.id))?
+				.ok_or("World preview cancelled")?;
 			plan.rivers.push(ProjectedRiver {
 				id: drawing,
 				drawing: d.id.clone(),
@@ -198,6 +208,27 @@ pub(super) fn path(
 	Ok(())
 }
 
+/// Join adjacent edges once so projection and the sidewalk mesh use the same corners.
+fn road_rows(d: &Drawing, stroke: &[Vec2]) -> Result<Vec<[Vec2; 5]>, String> {
+	let inner = d.width * 0.5;
+	let outer = inner + d.road_margin();
+	let mut rows = Vec::with_capacity(stroke.len());
+	let mut side = (stroke[1] - stroke[0]).normalize().perp();
+	for (i, &p) in stroke.iter().enumerate() {
+		let next = stroke
+			.get(i + 1)
+			.map_or(side, |&q| (q - p).normalize().perp());
+		let miter = (side + next).normalize_or_zero();
+		let dot = miter.dot(side);
+		if dot < 0.6 {
+			return Err(format!("Smooth the sharp bend in {}", d.id));
+		}
+		rows.push([-outer, -inner, 0., inner, outer].map(|offset| p + miter * (offset / dot)));
+		side = next;
+	}
+	Ok(rows)
+}
+
 fn road_section(
 	ctx: &Context<'_>,
 	land: &Landscape,
@@ -212,43 +243,26 @@ fn road_section(
 	if !(2.0..=max).contains(&length) {
 		return Err(format!("{} needs a road from 2 to {max} m", d.id));
 	}
-	let mut sidewalks = Vec::new();
-	let half = d.width * 0.5 + d.road_margin();
-
+	let rows = road_rows(d, stroke)?;
 	let mut low = f32::INFINITY;
 	let mut high = f32::NEG_INFINITY;
 	let mut peak = f32::NEG_INFINITY;
-	for (k, w) in stroke.windows(2).enumerate() {
-		let (a, b) = (w[0], w[1]);
-		let steps = (a.distance(b) * 2.).ceil().max(1.) as usize;
-		let side = (b - a).normalize().perp();
-		for i in 0..=steps {
-			let mid = a.lerp(b, i as f32 / steps as f32);
-			if stroke.len() > 2 && (i == 0 || (i == steps && k + 2 == stroke.len())) {
-				let prev = if k > 0 && i == 0 {
-					(a - stroke[k - 1]).normalize().perp()
-				} else {
-					side
-				};
-				let miter = (side + prev).normalize_or_zero();
-				let dot = miter.dot(side);
-				if dot < 0.6 {
-					return Err(format!("Smooth the sharp bend in {}", d.id));
-				}
-				let row = [-half, -d.width * 0.5, d.width * 0.5, half].map(|offset| {
-					let p = mid + miter * (offset / dot);
-					[p.x, 0., p.y]
-				});
-				for [x, _, z] in row {
-					let p = Vec2::new(x, z);
-					if ctx.erased(d, p)? || land.surface(ctx, p)?.is_none() {
-						return Err(format!("{} needs solid ground around each bend", d.id));
-					}
-				}
-				sidewalks.push(row);
+	for pair in rows.windows(2) {
+		let (from, to) = (pair[0], pair[1]);
+		let direction = to[2] - from[2];
+		let mut span = direction.length();
+		for i in [0, 4] {
+			let edge = to[i] - from[i];
+			// The inside of a short, wide turn can fold even at a gentle angle.
+			if edge.dot(direction) <= 0. {
+				return Err(format!("Widen the turn or narrow the road in {}", d.id));
 			}
-			for offset in [-half, -d.width * 0.5, 0., d.width * 0.5, half] {
-				let p = mid + side * offset;
+			span = span.max(edge.length());
+		}
+		let steps = (span * 2.).ceil().max(1.) as usize;
+		for i in 0..=steps {
+			for (start, end) in from.into_iter().zip(to) {
+				let p = start.lerp(end, i as f32 / steps as f32);
 				if ctx.erased(d, p)? {
 					return Err(format!(
 						"{} intersects an erase mask. Shorten the road or move the mask",
@@ -273,15 +287,19 @@ fn road_section(
 			}
 		}
 	}
-	for p in sidewalks.iter_mut().flatten() {
-		p[1] = high + 0.1;
-	}
 	if high - low > 0.12 || peak > high + 0.08 {
 		return Err(format!(
 			"{} needs level sidewalks or bridge banks within 12 cm and a clear span",
 			d.id
 		));
 	}
+	let sidewalks = if rows.len() > 2 {
+		rows.into_iter()
+			.map(|[a, b, _, c, d]| [a, b, c, d].map(|p| [p.x, high + 0.1, p.y]))
+			.collect()
+	} else {
+		Vec::new()
+	};
 	let center = (a + b) * 0.5;
 	Ok(RoadSection {
 		bridge,

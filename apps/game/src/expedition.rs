@@ -1,25 +1,62 @@
 //! One atomic, user-local save per project and startup scene. The exported
 //! package remains read-only and a failed restore keeps the active game.
 use super::{
-	GameApp, Instant, Key, Path, PathBuf,
+	GameApp, Instant, Key, Path, PathBuf, ProjectData, SceneId,
 	local_player_files::{lock, ordinary_file, profile_directory, read_bounded},
 };
-use engine_gameplay_catalog::expedition::ExpeditionProgress;
+use engine_gameplay_catalog::expedition::{ExpeditionProgress, ID};
 use runtime::{
-	scene_data::parse_json,
-	scene_io::{read_confined_scene_source, replace_bytes},
+	scene_data::{ParsedScene, parse_json},
+	scene_io::{load_confined_data_from_canonical_root, read_confined_scene_source, replace_bytes},
 	scene_load_timing::{Outcome, SceneLoadTiming, Scope},
 };
 use sha2::{Digest, Sha256};
 
 #[derive(Default)]
 pub(super) struct Storage {
+	slot: Option<Slot>,
 	last_checkpoint: u32,
 	retry_after: Option<Instant>,
 	notice: Option<(Instant, &'static str)>,
 }
 
 impl Storage {
+	/// Identify the save from the exact bytes used to start this run. A later
+	/// scene edit must never redirect an autosave into a different game's slot.
+	pub(super) fn load_entry(
+		root: &Path,
+		project: &ProjectData,
+		scene: &SceneId,
+	) -> Result<(PathBuf, ParsedScene, Self), String> {
+		let relative = Path::new(project.scene_path(scene)?);
+		if project.gameplay_module.as_deref() != Some(ID) || scene != &project.startup_scene_id {
+			let (path, parsed) = load_confined_data_from_canonical_root(root, relative)?;
+			return Ok((path, parsed, Self::default()));
+		}
+		let (path, source) = read_confined_scene_source(root, relative)?;
+		let parsed = parse_json(&source)
+			.map_err(|e| format!("Failed to load scene '{}': {e}", path.display()))?;
+		let slot = Slot::new(&project.to_json()?, &source);
+		Ok((
+			path,
+			parsed,
+			Self {
+				slot: Some(slot),
+				..Self::default()
+			},
+		))
+	}
+
+	fn slot(&self) -> Result<&Slot, String> {
+		self.slot
+			.as_ref()
+			.ok_or_else(|| "No expedition startup scene".into())
+	}
+
+	pub(super) fn pinned_source(&self, project: &ProjectData, scene: &SceneId) -> Option<[u8; 32]> {
+		(scene == &project.startup_scene_id).then_some(self.slot.as_ref()?.source_hash)
+	}
+
 	pub fn prompt(&self, save: bool, resume: bool) -> String {
 		let keys = match (save, resume) {
 			(true, true) => "F5 Save  /  F9 Resume",
@@ -43,15 +80,37 @@ impl Storage {
 	}
 }
 
-fn slot(root: &Path, project: &str, source: &str, create: bool) -> Result<PathBuf, String> {
-	let folder = profile_directory(root, &["GameEngine", "Expedition"], create)?
-		.ok_or("No saved expedition")?;
-	let digest = Sha256::new()
-		.chain_update(project)
-		.chain_update([0])
-		.chain_update(source)
-		.finalize();
-	Ok(folder.join(format!("{digest:x}.json")))
+#[derive(PartialEq, Eq)]
+struct Slot {
+	name: String,
+	source_hash: [u8; 32],
+}
+
+impl Slot {
+	fn new(project: &str, source: &str) -> Self {
+		let digest = Sha256::new()
+			.chain_update(project)
+			.chain_update([0])
+			.chain_update(source)
+			.finalize();
+		Self {
+			name: format!("{digest:x}.json"),
+			source_hash: Sha256::digest(source.as_bytes()).into(),
+		}
+	}
+
+	fn path(&self, root: &Path, create: bool) -> Result<PathBuf, String> {
+		let folder = profile_directory(root, &["GameEngine", "Expedition"], create)?
+			.ok_or("No saved expedition")?;
+		Ok(folder.join(&self.name))
+	}
+
+	fn check_document(&self, project: &str, source: &str) -> Result<(), String> {
+		if self != &Self::new(project, source) {
+			return Err("The startup scene changed. Restart before resuming.".into());
+		}
+		Ok(())
+	}
 }
 
 fn write(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -68,6 +127,7 @@ impl GameApp {
 			|| self.replaying_playtest()
 			|| self.scene_transition.is_some()
 			|| self.failed_scene_transition.is_some()
+			|| self.editor.pending_play_scene().is_some()
 			|| self.editor.play_scene_id() != Some(&self.project.as_ref()?.startup_scene_id)
 		{
 			return None;
@@ -78,19 +138,22 @@ impl GameApp {
 	fn checkpoint_document(&self) -> Result<(PathBuf, String), String> {
 		let project = self.project.as_ref().ok_or("No active project")?;
 		let root = self.asset_root.as_deref().ok_or("No active assets")?;
-		read_confined_scene_source(
+		let (path, source) = read_confined_scene_source(
 			root,
 			Path::new(project.scene_path(&project.startup_scene_id)?),
-		)
+		)?;
+		self.expedition
+			.slot()?
+			.check_document(&project.to_json()?, &source)?;
+		Ok((path, source))
 	}
 
-	fn checkpoint_path(&self, source: &str, create: bool) -> Result<PathBuf, String> {
+	fn checkpoint_path(&self, create: bool) -> Result<PathBuf, String> {
 		let root = self
 			.player_controls
 			.storage_root()
 			.ok_or("No local storage")?;
-		let project = self.project.as_ref().ok_or("No active project")?;
-		slot(root, &project.to_json()?, source, create)
+		self.expedition.slot()?.path(root, create)
 	}
 
 	fn checkpoint_data(&self, manual: bool) -> Result<Vec<u8>, String> {
@@ -112,8 +175,7 @@ impl GameApp {
 	fn save_expedition(&mut self, manual: bool) {
 		let result = (|| {
 			let data = self.checkpoint_data(manual)?;
-			let (_, source) = self.checkpoint_document()?;
-			write(&self.checkpoint_path(&source, true)?, &data)
+			write(&self.checkpoint_path(true)?, &data)
 		})();
 		if result.is_ok() {
 			self.expedition.last_checkpoint = self
@@ -176,9 +238,10 @@ impl GameApp {
 		}
 		if self.player_shortcut_pressed(Key::F9) {
 			let result = (|| {
+				let slot = self.checkpoint_path(false)?;
+				let bytes = read_bounded(&slot, ExpeditionProgress::MAX_SAVE_BYTES)?
+					.ok_or("No saved expedition")?;
 				let (path, source) = self.checkpoint_document()?;
-				let slot = self.checkpoint_path(&source, false)?;
-				let bytes = read_bounded(&slot, 4096)?.ok_or("No saved expedition")?;
 				self.restore_expedition(path, &source, &bytes)
 			})();
 			let (result, failure) = match result {
@@ -215,7 +278,9 @@ impl GameApp {
 	/// Exercise the packaged project and GPU adoption without touching the
 	/// player's local save slot, even when smoke is run on a real installation.
 	pub(super) fn exercise_expedition(&mut self) -> Result<(), String> {
-		if self.editor.play_progress::<ExpeditionProgress>().is_none() {
+		if self.editor.play_progress::<ExpeditionProgress>().is_none()
+			|| self.expedition.slot.is_none()
+		{
 			return Ok(());
 		}
 		let (path, source) = self.checkpoint_document()?;
@@ -240,12 +305,20 @@ impl GameApp {
 #[test]
 fn expedition_slots_are_isolated_bounded_and_replace_atomically() {
 	let temp = tempfile::tempdir().unwrap();
-	let first = slot(temp.path(), "project", "scene", true).unwrap();
-	let other = slot(temp.path(), "project", "other", false).unwrap();
+	let running = Slot::new("project", "scene");
+	let first = running.path(temp.path(), true).unwrap();
+	let other = Slot::new("project", "other")
+		.path(temp.path(), false)
+		.unwrap();
+	running.check_document("project", "scene").unwrap();
+	assert!(running.check_document("project", "other").is_err());
+	assert!(running.check_document("different", "scene").is_err());
 	assert_ne!(first, other);
 	assert_ne!(
 		first,
-		slot(temp.path(), "different", "scene", false).unwrap()
+		Slot::new("different", "scene")
+			.path(temp.path(), false)
+			.unwrap()
 	);
 	write(&first, b"123").unwrap();
 	write(&first, b"456").unwrap();

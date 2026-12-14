@@ -52,7 +52,7 @@ impl SceneEditor {
 		Ok(())
 	}
 	pub fn play_status(&self) -> Option<engine_core::command::PlayStatusDto> {
-		self.session.as_ref()?.play_status()
+		self.session.as_ref()?.play_status_with_input(self.play_input_override.as_ref())
 	}
 	pub fn play_environment(&self) -> Option<&engine_core::environment_profile::RuntimeEnvironment> {
 		self.session.as_ref()?.play_environment()

@@ -1,26 +1,30 @@
 {
-  "last_checked_commit": "543daf47f525aedec09fc240bfb87d559fc22941",
+  "last_checked_commit": "85c236754c6959512f9aae6522bfad6ea3df23ab",
   "last_checked_date": "2026-12-14",
-  "last_documentation_update_commit": "543daf47f525aedec09fc240bfb87d559fc22941",
+  "last_documentation_update_commit": "85c236754c6959512f9aae6522bfad6ea3df23ab",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared 0d3ffc157fdd2ec5d54d84b12c9bc83b59874196 through 543daf47f525aedec09fc240bfb87d559fc22941 and inspected the empty index, unstaged changes and untracked files. The previous pending guides are in 543daf4. The new guide edits below describe local P0–P3 changes and remain uncommitted.",
-  "documentation_scope": "Explain the five startup profiles, Game Builder modules, World Builder drawing and village workflows, portable blueprints, private and shared design tasks, reviewed MCP proposals, gameplay checks and the Windows launcher. Include build, update, rollback and acceptance guidance in the Engine Developer space.",
+  "baseline_note": "Compared 543daf47f525aedec09fc240bfb87d559fc22941 through 85c236754c6959512f9aae6522bfad6ea3df23ab and inspected staged, unstaged and untracked changes during the P4–P7 review. The previous pending guides are in aa4cde5. The changes below remain uncommitted.",
+  "documentation_scope": "Distinguish the Crossroads project from the Village and Crossroads maps. Cover Expedition controls and route checks, settlements, roads and waterways, design task evidence, conflicting edits, MCP review, save compatibility, export and verification in the Engine Developer space.",
   "pending_documentation_changes": [
     "update docs/apps/editor-host/README.md",
+    "update docs/apps/game/README.md",
+    "update docs/compiler/README.md",
     "update docs/editor-mcp-clients.md",
     "update docs/editor-workspace.md",
     "update docs/main.md",
+    "update docs/project-lifecycle.md",
     "update docs/testing.md",
+    "update docs/usage.md",
     "update docs/windows-editor-quickstart.md"
   ],
   "verification": [
     "npm.cmd test --prefix docs-site built and link-checked 30 pages. All eight tests passed, including anchor checks, search, diagrams and the empty Game App Developer space.",
-    "Verified 16 workflow labels in the generated search index. All ten packaged help sources stay within 64 KiB.",
-    "Parsed the new JSON example and three PowerShell examples. Checked the four desktop test paths and compared the guide labels, MCP tool names and release options against source.",
+    "Verified 16 workflow terms in the generated search index. All ten packaged help sources stay within 64 KiB.",
+    "Parsed 39 PowerShell examples in the changed guides. Compared Editor labels, MCP tools, launch options and save behavior with source.",
     "git diff --check passed for the guides and documentation checkpoint."
   ],
   "verification_limits": [
-    "The site tests exercise generated pages and DOM behavior. They do not measure real browser rendering or execute the desktop workflows, third-party MCP clients, production signing or an installed update. The checks in docs/testing.md describe those separate steps.",
+    "The site tests exercise generated pages and DOM behavior. Desktop gameplay, disk saves, external MCP clients and installer behavior require separate checks. See docs/testing.md.",
     "No site or release feed was published."
   ],
   "world_design_engine": {

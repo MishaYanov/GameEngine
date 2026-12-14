@@ -45,6 +45,77 @@ fn check(w: &mut EditorWorkspace) -> Value {
 }
 
 #[test]
+fn crossroads_starter_and_failure_reports_respect_the_desktop_boundary() {
+	let root = tempfile::tempdir().unwrap();
+	let mut w = open(root.path());
+	for external in [true, false] {
+		let plan = w
+			.project_plan(
+				&json!({"starter":"crossroads","profile":"survival"}),
+				external,
+			)
+			.unwrap();
+		assert_eq!(plan["next"], "world.preview");
+		assert_eq!(plan["world"], "crossroads");
+	}
+	assert!(w.project_plan(&json!({"starter":"unknown"}), true).is_err());
+	check(&mut w);
+	let local = "Local asset loader diagnostic";
+	*w.plan_checks.as_ref().unwrap().result.lock().unwrap() = Some(Ok(json!({
+		"checks": [{"name":"Expedition","passed":false,"detail":local}]
+	})));
+	let external = w.project_plan(&json!({}), true).unwrap();
+	assert!(!external.to_string().contains(local));
+	assert_eq!(external["checks"]["state"], "failed");
+	assert!(external["checks"]["evidence"]["checks"][0]["fix"].is_string());
+	assert_eq!(
+		w.check_evidence(false).unwrap()["evidence"]["checks"][0]["detail"],
+		local
+	);
+}
+
+#[test]
+fn revoking_design_access_retires_its_review_and_task_edits_preserve_source_bytes() {
+	use crate::editor::game_builder::store;
+	let root = tempfile::tempdir().unwrap();
+	let mut w = open(root.path());
+	call(&mut w, "proposals", json!({"allow":true})).unwrap();
+	for (id, marker) in [
+		("plain", ""),
+		("marked", "<!-- Game Builder: Game Design -->\r\n"),
+	] {
+		let source = format!("{marker}# Walk\r\n## Vision\r\nA village.\r\n## Core loop\r\n  - [ ] Visit [[task:visit]]\r\n");
+		let hash = store::write(&w.asset_root, "design", id, &source, None).unwrap();
+		let share = json!({"action":"share","id":id,"shared":true,"expected_hash":hash});
+		w.builder_design(share.clone(), false).unwrap();
+		let design = w.propose_design_task(id, &hash, "visit").unwrap();
+		let submit = |w: &EditorWorkspace| {
+			w.submit_builder(
+				"Visited village",
+				None,
+				Some(design.clone()),
+				None,
+				Box::new(|| true),
+			)
+			.unwrap()
+		};
+		submit(&w);
+		let accept = json!({"action":"save","proposal":true,"id":id,"kind":"game","markdown":design["markdown"],"expected_hash":hash});
+		w.builder_design(json!({"action":"share","id":id,"shared":false}), false)
+			.unwrap();
+		w.builder_design(share, false).unwrap();
+		assert!(call(&mut w, "design", accept.clone()).is_err());
+		submit(&w);
+		call(&mut w, "design", accept).unwrap();
+		assert_eq!(
+			store::read(&w.asset_root, "design", id).unwrap(),
+			source.replace("- [ ]", "- [x]")
+		);
+		assert!(w.builder_status(true).unwrap()["pending"].is_null());
+	}
+}
+
+#[test]
 fn checks_use_real_input_and_preserve_the_authored_scene() {
 	let root = tempfile::tempdir().unwrap();
 	let mut w = open(root.path());

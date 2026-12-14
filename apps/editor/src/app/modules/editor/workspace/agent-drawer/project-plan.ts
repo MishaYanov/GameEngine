@@ -1,4 +1,5 @@
 import {Component, computed, DestroyRef, effect, inject, linkedSignal, output, Service, signal, untracked} from '@angular/core';
+import type {WorldStarter} from '../world-builder/world-builder.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {type BuilderDraft, labels, type Step} from '../game-builder/game-builder.models';
 import {profiles} from '../game-builder/project-start';
@@ -6,7 +7,7 @@ import {type DesignDocument, type DesignTask} from '../game-builder/design/desig
 import {DesignDraft} from '../game-builder/design/design-workspace';
 import {type CheckReport, GameplayChecks, GameplayRunner} from '../playtest/gameplay-checks';
 
-export interface PlanRequest {setup: BuilderDraft | null; world: 'forest' | 'village' | null; manual?: 'animation'}
+export interface PlanRequest {setup: BuilderDraft | null; world: WorldStarter | null; manual?: 'animation'}
 interface DesignSource {id: string; title: string; hash: string; shared: boolean}
 interface PlanTask extends DesignTask {
     missing: string[];
@@ -151,11 +152,7 @@ export class ProjectPlan {
             const updated = await this.editor.gameBuilder<DesignDocument>('design', {
                 action: 'complete_task', id: source.id, expected_hash: source.hash, task_id: task.id,
             });
-            if (generation === this.editor.workspaceGeneration() && this.draft.saved()?.id === source.id
-                && this.draft.saved()?.hash === source.hash && !this.draft.dirty()) {
-                this.draft.saved.set(updated);
-                this.draft.document.set(updated);
-            }
+            if (generation === this.editor.workspaceGeneration()) this.draft.taskCompleted(updated, source.hash);
             if (valid()) await this.refresh();
         } catch (error) {
             if (valid()) this.error.set(String(error));
@@ -188,7 +185,7 @@ export class ProjectPlan {
 
     protected async proceed(): Promise<void> {
         const reviewed = this.plan();
-        if (!reviewed) return;
+        if (!reviewed || this.pending()) return;
         // Re-read document revisions and scene state before transferring a suggestion.
         const current = await this.refresh();
         if (!current || this.destroy.destroyed || !this.expanded() || current !== this.plan()) return;

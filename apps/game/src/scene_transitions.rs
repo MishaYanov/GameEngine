@@ -89,7 +89,8 @@ impl GameApp {
 			.as_ref()
 			.ok_or("Scene loading worker is unavailable")?;
 		let path = project.scene_path(attempt.scene_id())?;
-		if !worker.confirm(attempt.scene_id(), path) {
+		let pinned = self.expedition.pinned_source(project, attempt.scene_id());
+		if !worker.confirm(attempt.scene_id(), path, pinned) {
 			return Ok(None);
 		}
 		if self

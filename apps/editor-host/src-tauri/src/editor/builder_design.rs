@@ -211,6 +211,21 @@ impl EditorWorkspace {
 		self.design_with_evidence(data, external, &self.check_evidence(external)?)
 	}
 
+	// A pending document edit is tied to the existing grant. Sharing the same
+	// bytes again later must not revive that review or block a fresh proposal.
+	fn revoke_design(&self, id: &str) -> Result<(), String> {
+		self.design_sharing.grants()?.remove(id);
+		let mut queue = self.proposals()?;
+		if queue
+			.pending
+			.as_ref()
+			.is_some_and(|pending| pending.value["design"]["id"] == id)
+		{
+			queue.pending = None;
+		}
+		Ok(())
+	}
+
 	pub(super) fn design_with_evidence(
 		&self,
 		data: Value,
@@ -245,7 +260,7 @@ impl EditorWorkspace {
 				false,
 			)?;
 			let hash = store::write(&self.asset_root, "design", id, &text, Some(expected))?;
-			self.design_sharing.grants()?.remove(id);
+			self.revoke_design(id)?;
 			let (kind, markdown) = parse_doc(&text);
 			return Ok(
 				json!({"id":id,"kind":kind,"title":title(markdown,id),"markdown":markdown,"hash":hash,"shared":false}),
@@ -254,7 +269,6 @@ impl EditorWorkspace {
 		if action == "save" {
 			let markdown = request.markdown.as_deref().ok_or("Enter a document.")?;
 			let kind = request.kind.ok_or("Choose a document type.")?;
-			let text = serialize_doc(kind, markdown)?;
 			if request.proposal
 				&& request.expected_hash.as_deref() != Some(self.shared_design_hash(id)?.as_str())
 			{
@@ -262,7 +276,7 @@ impl EditorWorkspace {
 			}
 			// A submitted checkbox is a claim about live evidence. It may have
 			// expired during review even if the source file has not changed.
-			if request.proposal {
+			let text = if request.proposal {
 				let queue = self.proposals()?;
 				let pending = queue.pending.as_ref().ok_or("The proposal expired.")?;
 				if let Some(task) = pending.value["design"]["task_id"].as_str() {
@@ -275,8 +289,14 @@ impl EditorWorkspace {
 					if parse_doc(&source) != (kind, markdown) {
 						return Err("Review the current task before accepting.".into());
 					}
+					// Keep the original marker, line endings and unmarked imports intact.
+					source
+				} else {
+					serialize_doc(kind, markdown)?
 				}
-			}
+			} else {
+				serialize_doc(kind, markdown)?
+			};
 			let hash = store::write(
 				&self.asset_root,
 				"design",
@@ -285,7 +305,7 @@ impl EditorWorkspace {
 				request.expected_hash.as_deref(),
 			)?;
 			// A revision change never silently extends a grant.
-			self.design_sharing.grants()?.remove(id);
+			self.revoke_design(id)?;
 			return Ok(
 				json!({"id":id,"kind":kind,"title":title(markdown,id),"markdown":markdown,"hash":hash,"shared":false}),
 			);
@@ -305,7 +325,7 @@ impl EditorWorkspace {
 				}
 				grants.insert(id.to_owned(), hash);
 			} else {
-				self.design_sharing.grants()?.remove(id);
+				self.revoke_design(id)?;
 			}
 			return Ok(json!({"shared":shared}));
 		}

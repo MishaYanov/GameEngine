@@ -85,7 +85,11 @@ impl Settings {
 			("greeting", &self.greeting, 96),
 			("ending", &self.ending, 128),
 		] {
-			if value.trim().is_empty() || value.len() > limit || value.chars().any(char::is_control)
+			if value.trim().is_empty()
+				|| value.len() > limit
+				|| value
+					.chars()
+					.any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
 			{
 				return Err(format!(
 					"Expedition {name} must be a single line of 1..={limit} UTF-8 bytes"
@@ -181,7 +185,7 @@ impl GameModuleFactory for Factory {
 			return ConfiguredBehaviorFactory.create_prepared(config);
 		}
 		let cast = actors::Cast::bind(config.document())?;
-		let controls = status::Controls::new(config.project());
+		let controls = status::Controls::new(None, config.project().input_profile.as_ref());
 		Ok(Box::new(quest::Expedition {
 			base: ConfiguredBehaviorFactory.create_prepared(config)?,
 			cast,

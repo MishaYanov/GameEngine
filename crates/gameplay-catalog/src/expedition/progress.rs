@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use super::{ID, Settings};
 
 const SAVE_VERSION: u8 = 1;
-const SAVE_LIMIT: usize = 4096;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Stage {
@@ -119,6 +118,8 @@ pub struct ExpeditionProgress {
 	pub(super) herbs: bool,
 	herbs_used: u8,
 	pub(super) lit: bool,
+	#[serde(skip)]
+	pub(super) restoring_visuals: bool,
 	checkpoint_id: u32,
 	checkpoint: Option<[f32; 3]>,
 	#[serde(skip)]
@@ -130,6 +131,8 @@ pub struct ExpeditionProgress {
 }
 
 impl ExpeditionProgress {
+	pub const MAX_SAVE_BYTES: usize = 4096;
+
 	pub(super) fn new(project: &ProjectData, settings: &Settings) -> Result<Self, String> {
 		Ok(Self {
 			version: SAVE_VERSION,
@@ -145,6 +148,7 @@ impl ExpeditionProgress {
 			herbs: false,
 			herbs_used: 0,
 			lit: false,
+			restoring_visuals: false,
 			checkpoint_id: 0,
 			checkpoint: None,
 			inventory_open: false,
@@ -304,11 +308,18 @@ impl ExpeditionProgress {
 	}
 
 	pub fn from_bytes(bytes: &[u8], project: &ProjectData) -> Result<Self, String> {
-		if bytes.len() > SAVE_LIMIT {
-			return Err("Expedition checkpoint exceeds 4096 bytes".into());
+		if bytes.len() > Self::MAX_SAVE_BYTES {
+			return Err(format!(
+				"Expedition checkpoint exceeds {} bytes",
+				Self::MAX_SAVE_BYTES
+			));
 		}
 		let state: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
 		state.validate()?;
+		// Leave headroom for future updates before adopting an external save.
+		if state.tick > i64::MAX as u64 {
+			return Err("Invalid expedition checkpoint time".into());
+		}
 		if state.rules != Rules::new(project, &Settings::from_project(project)?)? {
 			return Err("Expedition checkpoint does not match the current project rules".into());
 		}
@@ -319,7 +330,12 @@ impl ExpeditionProgress {
 	/// restored before preparation using restored_document.
 	pub fn restore_action(&self) -> Result<ProgressAction, String> {
 		self.validate()?;
-		ProgressAction::new::<Self>(Advance(*self))
+		// Unlike a fresh scene load, applying an old checkpoint in place can
+		// leave a later state’s hidden pickups and lit beacon in the world.
+		ProgressAction::new::<Self>(Advance(Self {
+			restoring_visuals: true,
+			..*self
+		}))
 	}
 
 	/// Rebuild the Play copy from authored data without persisting runtime edits.

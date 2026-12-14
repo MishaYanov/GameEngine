@@ -112,9 +112,13 @@ fn confirmed_requests_report_failure_then_read_a_large_scene_on_retry() {
 	let worker = ScenePrefetch::new().unwrap();
 	let request = key(&dir.canonicalize().unwrap(), "scene", 1);
 
-	let read = || {
+	let read = |pinned: Option<[u8; 32]>| {
 		let deadline = std::time::Instant::now() + WAIT;
-		while !worker.confirm(request.clone(), PathBuf::from("scene.json")) {
+		let submit = || match pinned {
+			Some(expected) => worker.confirm_pinned(request.clone(), "scene.json".into(), expected),
+			None => worker.confirm(request.clone(), "scene.json".into()),
+		};
+		while !submit() {
 			assert!(std::time::Instant::now() < deadline);
 			std::thread::yield_now();
 		}
@@ -133,13 +137,25 @@ fn confirmed_requests_report_failure_then_read_a_large_scene_on_retry() {
 		}
 	};
 
-	assert!(read().is_err());
+	assert!(read(None).is_err());
 	let mut bytes = SCENE.to_vec();
 	bytes.resize(MAX_PREFETCH_SOURCE_BYTES + 1, b' ');
-	fs::write(&path, bytes).unwrap();
-	let scene = read().unwrap();
+	fs::write(&path, &bytes).unwrap();
+	let scene = read(None).unwrap();
 	assert_eq!(scene.outcome, PrefetchOutcome::Miss);
 	assert!(!scene.document.data.entities.is_empty());
+	assert!(read(Some(digest(SCENE))).is_err());
+	assert!(read(Some(digest(&bytes))).is_ok());
+	fs::write(&path, SCENE).unwrap();
+	let warmed = fixture(&dir, SCENE);
+	let hit = load_pinned_scene(
+		&request.asset_root,
+		Path::new("scene.json"),
+		digest(SCENE),
+		Some(warmed),
+	)
+	.unwrap();
+	assert_eq!(hit.outcome, PrefetchOutcome::Hit);
 	assert!(worker.take_confirmed(&request).is_none());
 	fs::remove_dir_all(dir).unwrap();
 }

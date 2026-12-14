@@ -63,6 +63,9 @@ test('Plan a survival village, review the generated world and player, run gamepl
             };
             await openPlan();
             await choose(view,plan+' select',0,'survival');
+            await choose(view,plan+' select',1,'crossroads');
+            await view.waitFor('Array.from(document.querySelectorAll("editor-project-plan button:enabled")).some(b=>b.textContent.trim()==="Open crossroads in World Builder")','distinct Crossroads map');
+            assert.equal((await view.invoke('editor_snapshot')).revision,initial.revision);
             await choose(view,plan+' select',1,'village');
             await view.click(plan+' button:enabled',{label:'Open village in World Builder'});
             await view.waitFor('document.querySelector(\'editor-world-builder .layer button[title="Village houses"]\')','village');

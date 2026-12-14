@@ -52,6 +52,32 @@ fn crossroads_keeps_routes_open_and_carves_a_seamless_river() {
 }
 
 #[test]
+fn distant_eraser_does_not_resample_a_curved_river() {
+	let mut recipe = crossroads();
+	recipe
+		.drawings
+		.retain(|d| d.road == "river" || d.layer == "ground");
+	let before = plan(&recipe);
+	recipe.drawings.push(Drawing {
+		kind: "erase".into(),
+		layer: "paths".into(),
+		id: "clear".into(),
+		width: 4.,
+		points: vec![ControlPoint {
+			id: "p".into(),
+			..Default::default()
+		}],
+		..Default::default()
+	});
+	let after = plan(&recipe);
+	assert_eq!(after.rivers.len(), 1);
+	assert_eq!(after.rivers[0].water, before.rivers[0].water);
+	recipe.drawings.last_mut().unwrap().points[0].z = 26.;
+	let cut = plan(&recipe);
+	assert_eq!(cut.rivers.len(), 2);
+}
+
+#[test]
 fn transition_is_reproducible_and_thins_only_the_biome_edges() {
 	let mut recipe = crossroads();
 	recipe
@@ -119,6 +145,43 @@ fn river_building_and_road_rules_fail_before_generation() {
 #[test]
 fn default_recipe_is_valid() {
 	forest().validate().unwrap();
+}
+
+#[test]
+fn curved_streets_require_clear_level_sidewalks_and_forward_facing_joins() {
+	let mut recipe = forest();
+	recipe.terrain = false;
+	recipe.drawings.retain(|d| d.layer == "paths");
+	recipe.pins.clear();
+	let road = &mut recipe.drawings[0];
+	road.road = "street".into();
+	road.width = 2.;
+	road.points = [[-2., 0.], [0., 0.], [1.5, 1.5]]
+		.into_iter()
+		.enumerate()
+		.map(|(i, [x, z])| ControlPoint {
+			id: format!("bend-{i}"),
+			x,
+			z,
+			..Default::default()
+		})
+		.collect();
+	let mut data = input();
+	data.floors.push([-6., -6., 6., 6., 0.]);
+	let cancel = AtomicBool::new(false);
+	let plan = generate(&recipe, &data, &cancel).unwrap();
+	let section = plan.trails[0].section.as_ref().unwrap();
+	let [x, _, z] = section.sidewalks[1][0];
+	// A raised slab touching only the outer tip of the join.
+	data.floors
+		.push([x - 0.05, z - 0.05, x + 0.05, z + 0.05, 1.]);
+	assert!(generate(&recipe, &data, &cancel).is_err());
+	data.floors.pop();
+	let end = &mut recipe.drawings[0].points[2];
+	end.x = 0.;
+	end.z = 2.;
+	// A right angle on a two-metre approach folds the inner sidewalk back on itself.
+	assert!(generate(&recipe, &data, &cancel).is_err());
 }
 
 #[test]

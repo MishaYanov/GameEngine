@@ -31,11 +31,60 @@ eligible static scene objects as a layout. Export a saved `.gameblueprint.json` 
 the same tab in another project. Reconnect missing assets, inspect the draft and review changes
 before applying. Save the scene separately with **Save All**.
 
+## Configure an Expedition
+
+Start with [Crossroads](windows-editor-quickstart.md#play-crossroads) to edit a working example.
+For another project, open the startup scene in Edit mode and set up a local player, camera, spawn
+and walkable map first. In **Game Builder → Expedition**, review **Scene settings** if a different
+gameplay module is active.
+
+1. In **World and survival**, choose a day length of 20–3,600 seconds, maximum health of 10–1,000
+   and whether the beacon needs both supplies or either one. Toggle rain, schedules and wildlife
+   independently. Edit **Story** to change the keeper's name, greeting and ending.
+2. Set up controls for the local player. If you see **Project controls**, assign distinct keys for
+   **Interact**, **Inventory** and **Heal**. For a player with an Input Actions asset, open
+   **Player controls → Edit Input Actions** and bind `interact`, `inventory` and `heal` in that asset.
+   The project input profile stays unchanged in this case.
+
+   Choose **Enable expedition** or **Apply settings** before testing. **Reset to project** discards
+   draft settings. If settings changed elsewhere, copy your edits, reset and reapply them.
+3. In **Startup scene objects**, choose a separate active root for each role. Avoid terrain, water,
+   Character Controllers and enabled Player Controllers. Each assignment takes effect immediately
+   and supports Undo. Use collision-free roots for actors and pickups. The beacon and camp can have
+   colliders.
+
+   | Role | Placement |
+   | --- | --- |
+   | Keeper | Required. Place within speaking distance of the spawn with a clear sight line. |
+   | Timber, oil | Both roles are required even with the single-supply rule. Use visible meshes. |
+   | Beacon | Required. Bind the visible lantern mesh that turns gold on completion. |
+   | Camp, herbs | Optional. Camp restores health. Bind herbs to a visible mesh for healing. |
+   | Ranger, deer | Optional. Put the ranger inside a reachable house and leave the deer room to move along Z. |
+
+4. Choose **Play Test**. Speak to the keeper, collect the selected fuel and light the beacon.
+   Stop Play and **Save All** to preserve scene bindings and project settings together.
+
+### Weather and character behavior
+
+Expedition starts at 10:00. To see a storm quickly, set a 20-second day and enable **Rain and
+exposure**. Rain builds after 14:00 and clears by 20:00. Watch the HUD for weather, health and trust.
+Standing under a solid roof or close to camp or the ranger offers shelter. Rain can reduce health
+to one. Use herbs or rest at camp. An authored environment profile on the startup scene takes over
+lighting and weather, disabling Expedition storms and their exposure damage.
+
+The keeper and ranger change positions with their schedules and turn toward nearby visible players.
+Meet the keeper to earn village trust, then visit the ranger for a one-time gift. With ranger trust,
+you can approach deer more closely before they flee. Open the pack to see the two standings.
+
 ## Draw a world
 
-To try a complete route, start a blank project without setup. Open **Agent → Project plan**, choose
-**Survival** and **Crossroads village**, then **Open village in World Builder**. To work on the map
-alone, use **World → World Builder** and start with **Empty**, **Forest Clearing** or **Village**.
+Start a blank project without setup and open **Agent → Project plan**. Choose **Survival** as the
+profile. Under **Starting map**, choose **Village** for a settlement or **Crossroads** for a larger
+map with woodland, a river and inns. Open the suggested map in World Builder.
+
+You can also open **World → World Builder** directly and start with **Empty**, **Forest Clearing**,
+**Village** or **Crossroads**. For the complete quest, actors, controls and design
+documents, choose [Crossroads in New Project](windows-editor-quickstart.md#play-crossroads).
 
 1. In **Buckets**, choose entries for the ground, plants or structures and adjust their weights.
    Pick a layer and draw on the map. Assign a bucket to the drawing, override a segment, or choose a
@@ -43,6 +92,8 @@ alone, use **World → World Builder** and start with **Empty**, **Forest Cleari
    bounds and make the grid spacing divide each tile evenly.
 2. Enable **Live preview** to refresh placements after completed edits. In **Inspector**, **Reroll layer**
    varies choices on that layer. **Blend layer edges** adjusts the falloff for ground drawings.
+   On a ground, grass, tree or rock **Area**, set **Biome transition (m)** to fade the material or
+   thin placements near edges and holes. Zero keeps the original coverage. The maximum is 128 m.
    Neighbouring placements can change when clearance or terrain changes.
 3. Open **Review** after a live refresh, or choose **Generate World** for a manual preview.
    Check added, moved, removed and preserved objects. Choose **3D Preview** when available, then
@@ -58,12 +109,19 @@ alone, use **World → World Builder** and start with **Empty**, **Forest Cleari
 
 The Village starter lays out eight buildings. For one walkable building, draw a level rectangular
 **Area** with four corners, no holes and sides of 4–16 m. The first edge faces the entrance.
-Choose **Inspector → Build on this area → Cottage** or **Workshop**. **Fill with village** scatters
-buildings across a larger area. Draw paths to guide their entrances.
+In **Inspector → Build on this area**, set **Floors** and choose **Cottage** or **Workshop**.
+Two floors require an entrance edge at least 6 m wide and a depth of at least 8 m for stairs.
+For a settlement, outline a larger level area and draw paths to orient entrances. Set **Spacing**
+to 6–128 m, **Workshops (%)** to the desired mix and **Candidate lots per 1,000 m²** to 1–200.
+Choose **Fill with village**. Clearance and slope checks can reduce the final count.
 
-For a road, use a Paths bucket on a straight two-point line 2–8 m wide. Under **Road preset**, choose
-**Street with sidewalks** for a level 2–128 m stretch, or **Short bridge** for a 2–24 m span.
-Keep the bridge banks within 12 cm of each other in height and the span clear.
+Use a Paths bucket on a line 2–8 m wide. Set **Inspector → Path type** for the whole line.
+
+| Path type | How to draw it |
+| --- | --- |
+| Street with sidewalks | Add three or more points for a curve. Leave level ground for 1.2 m sidewalks on each side. If the inside edge folds, widen the turn or narrow the road. |
+| River with carved banks | Use terrain and a width of at least two grid cells. Set depth to 0.2–4 m and flow to 0–30 m/s. Curves follow the drawing. The water surface stays at Y = −0.01 m, so check bank heights in 3D Preview. |
+| Short bridge | Use two points 2–24 m apart. Keep the banks within 12 cm of each other in height and the span clear. |
 
 ### Save a world blueprint
 
@@ -80,14 +138,23 @@ to insert links or **Markdown** to edit the text. Save the document, then use **
 to check references and prerequisites. For example, put these lines in the core loop of a game design.
 
 ```markdown
-- [ ] Place the supplies [[task:pack]] [[setup:supplies]] | Walk through the pack in Play
-- [ ] Add the gate [[after:pack]] [[setup:objective]] | The key opens the gate
+- [ ] Place the supplies [[task:pack]] [[setup:supplies]] [[check:supply-pickup]] | Walk through the pack in Play
+- [ ] Add the gate [[task:gate]] [[after:pack]] [[setup:objective]] | The key opens the gate
 ```
 
-Open **Agent → Project plan** and choose the saved document. The plan combines the profile with
-explicit setup links. It keeps existing terrain and player tuning. The gate task waits for the first
-task. Verify the pickup, mark its task `[x]`, save, then refresh the plan. Resolve broken links and
-unmet prerequisites before retrying. The plan opens the character chooser for movement animation.
+Open **Agent → Project plan** and choose the saved document. Expand **Design tasks**. For the
+example, choose **Review linked setup** on the supply task, review and apply the setup and
+**Run gameplay checks**. Read the evidence and verify the acceptance text after the vertical bar.
+Choose **Mark complete** to save the checkbox and unlock the gate task. Passing checks alone leaves
+the checkbox unchanged. Resolve validation issues and save or discard unsaved text before accepting.
+
+If a task was completed while you were editing, copy your changes before choosing **Discard…**.
+Confirm **Discard** to load the updated document, then reapply your edits and save.
+
+In Crossroads, choose the game or story document to see the same workflow with an existing quest.
+`[[binding:keeper]]` checks a scene role and `[[check:expedition]]` requires a passing route.
+The plan uses explicit setup links and dependencies. A checked task can need fresh evidence after
+an edit. Use **Refresh plan** and rerun missing checks before reviewing dependent tasks.
 
 You can plan locally with a private document. **Share with AI** grants access to the saved revision
 for this session. Saving again ends that grant. Review and share the new text if needed.
@@ -101,9 +168,15 @@ The check runs project gameplay on a copy of the active scene. Use the persisten
 streamed world. Check again after scene edits, scene switches or asset changes.
 
 The report checks player and camera setup, ground at spawn, forward movement, falls, restart and
-jumping where enabled. It also reports applicable NPC, key and supply interactions. A failed pickup
-can mean the pack lies off the forward route. For a turn, a detour or a gamepad-only layout, test
-in Play and [record the intended route](#record-and-replay-a-playtest).
+jumping where enabled. It also reports applicable NPC, key and supply interactions. A failed check
+shows a suggested fix. Review and retest changes before accepting a design task.
+
+In the Expedition startup scene, the automatic route follows the template's straight trail toward
+negative Z. It uses the player's keyboard bindings for `move` and `interact` to meet the keeper,
+collect timber and oil in either order and light the beacon. With the single-supply rule, either
+pickup is enough. After the first pickup, the check restores a checkpoint in memory and verifies
+the player's position and inventory. For turns, detours or a gamepad-only layout, test in Play and
+[record the intended route](#record-and-replay-a-playtest).
 
 For responsiveness, the performance panel's **UI frame interval · p95** shows the 95th percentile
 of visible WebView frame intervals. Read **GPU time** separately for native rendering.

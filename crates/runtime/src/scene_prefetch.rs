@@ -95,11 +95,18 @@ pub struct ConfirmedScene {
 	pub(crate) region_animations: PreparedAnimationBindings,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Confirmation {
+	Scene,
+	Region,
+	Pinned([u8; 32]),
+}
+
 enum Work {
 	Speculate,
 	Confirm {
 		warmed: Option<PrefetchedScene>,
-		prepare_region_animations: bool,
+		mode: Confirmation,
 	},
 }
 
@@ -118,7 +125,7 @@ enum Ready {
 #[derive(Default)]
 struct State {
 	last: Option<PrefetchKey>,
-	confirmed: bool,
+	confirmation: Option<Confirmation>,
 	pending: Option<Job>,
 	active: Option<Arc<AtomicBool>>,
 	ready: Option<(PrefetchKey, Ready)>,
@@ -131,7 +138,7 @@ impl State {
 			active.store(true, Ordering::Relaxed);
 		}
 		self.last = None;
-		self.confirmed = false;
+		self.confirmation = None;
 		self.pending = None;
 		self.ready = None;
 	}
@@ -165,25 +172,29 @@ impl ScenePrefetch {
 
 	/// Queue just the latest authored successor. The render caller never waits for the worker.
 	pub fn queue(&self, key: PrefetchKey, path: PathBuf) -> bool {
-		self.queue_work(key, path, false, false)
+		self.queue_work(key, path, None)
 	}
 
 	/// Promote a ready speculative document or read the destination under the
 	/// normal scene size limit. The source check runs on the worker in both cases.
 	pub fn confirm(&self, key: PrefetchKey, path: PathBuf) -> bool {
-		self.queue_work(key, path, true, false)
+		self.queue_work(key, path, Some(Confirmation::Scene))
+	}
+
+	/// Return to an existing run only if the loaded bytes still match its SHA-256.
+	pub fn confirm_pinned(&self, key: PrefetchKey, path: PathBuf, expected: [u8; 32]) -> bool {
+		self.queue_work(key, path, Some(Confirmation::Pinned(expected)))
 	}
 
 	pub(crate) fn confirm_region(&self, key: PrefetchKey, path: PathBuf) -> bool {
-		self.queue_work(key, path, true, true)
+		self.queue_work(key, path, Some(Confirmation::Region))
 	}
 
 	fn queue_work(
 		&self,
 		key: PrefetchKey,
 		path: PathBuf,
-		confirmed: bool,
-		prepare_region_animations: bool,
+		confirmation: Option<Confirmation>,
 	) -> bool {
 		let Ok(mut state) = self.mailbox.state.try_lock() else {
 			return false;
@@ -196,28 +207,25 @@ impl ScenePrefetch {
 			return false;
 		}
 		let same = state.last.as_ref() == Some(&key);
-		if same && state.confirmed == confirmed {
+		if same && state.confirmation == confirmation {
 			return true;
 		}
-		if state.confirmed && !confirmed {
+		if state.confirmation.is_some() && confirmation.is_none() {
 			return false;
 		}
-		let work = if confirmed {
+		let work = if let Some(mode) = confirmation {
 			let warmed = match state.ready.take() {
 				Some((candidate, Ready::Speculative(scene))) if candidate == key => Some(scene),
 				_ => None,
 			};
-			Work::Confirm {
-				warmed,
-				prepare_region_animations,
-			}
+			Work::Confirm { warmed, mode }
 		} else {
 			Work::Speculate
 		};
 		state.cancel();
 		let cancelled = Arc::new(AtomicBool::new(false));
 		state.last = Some(key.clone());
-		state.confirmed = confirmed;
+		state.confirmation = confirmation;
 		state.pending = Some(Job {
 			key,
 			path,
@@ -231,7 +239,7 @@ impl ScenePrefetch {
 	/// Claim one matching result and retire all speculative work before foreground preparation.
 	pub fn take(&self, key: &PrefetchKey) -> Option<PrefetchedScene> {
 		let mut state = self.mailbox.state.lock().ok()?;
-		if state.confirmed {
+		if state.confirmation.is_some() {
 			return None;
 		}
 		let ready = state.ready.take().filter(|(candidate, _)| candidate == key);
@@ -297,14 +305,9 @@ fn run_worker(mailbox: &Mailbox, loader: impl Fn(&Job) -> Option<PrefetchedScene
 		let work = std::mem::replace(&mut job.work, Work::Speculate);
 		let prepared = match work {
 			Work::Speculate => loader(&job).map(Ready::Speculative),
-			Work::Confirm {
-				warmed,
-				prepare_region_animations,
-			} => Some(Ready::Confirmed(prepare_confirmed(
-				&job,
-				warmed,
-				prepare_region_animations,
-			))),
+			Work::Confirm { warmed, mode } => {
+				Some(Ready::Confirmed(prepare_confirmed(&job, warmed, mode)))
+			}
 		};
 
 		let Ok(mut state) = mailbox.state.lock() else {
@@ -325,24 +328,59 @@ fn run_worker(mailbox: &Mailbox, loader: impl Fn(&Job) -> Option<PrefetchedScene
 fn prepare_confirmed(
 	job: &Job,
 	warmed: Option<PrefetchedScene>,
-	prepare_region_animations: bool,
+	mode: Confirmation,
 ) -> Result<ConfirmedScene, String> {
+	if let Confirmation::Pinned(expected) = mode {
+		return load_pinned_scene(&job.key.asset_root, &job.path, expected, warmed);
+	}
 	let (path, file) = open_confined_scene(&job.key.asset_root, &job.path)?;
 	let (document, outcome, retained_estimate_bytes) = match warmed {
 		Some(warmed) => warmed.refresh_from_file(&path, file)?,
 		None => (load_opened_data(&path, file)?, PrefetchOutcome::Miss, 0),
 	};
-	let region_animations = if prepare_region_animations && !job.cancelled.load(Ordering::Relaxed) {
-		bridge::animation_asset::prepare_scene(&job.key.asset_root, &document.data)?
-	} else {
-		PreparedAnimationBindings::new()
-	};
+	let region_animations =
+		if mode == Confirmation::Region && !job.cancelled.load(Ordering::Relaxed) {
+			bridge::animation_asset::prepare_scene(&job.key.asset_root, &document.data)?
+		} else {
+			PreparedAnimationBindings::new()
+		};
 	Ok(ConfirmedScene {
 		path,
 		document,
 		outcome,
 		retained_estimate_bytes,
 		region_animations,
+	})
+}
+
+/// Verify and parse one bounded read, including when the scene was too large to prefetch.
+pub fn load_pinned_scene(
+	root: &Path,
+	relative: &Path,
+	expected: [u8; 32],
+	warmed: Option<PrefetchedScene>,
+) -> Result<ConfirmedScene, String> {
+	let (path, source) = crate::scene_io::read_confined_scene_source(root, relative)?;
+	if digest(source.as_bytes()) != expected {
+		return Err("The startup scene changed. Restart before returning.".into());
+	}
+	let (document, outcome, retained_estimate_bytes) = match warmed {
+		Some(scene) if scene.digest == expected => {
+			(scene.parsed, PrefetchOutcome::Hit, scene.estimated_bytes)
+		}
+		Some(scene) => (
+			parse_json(&source)?,
+			PrefetchOutcome::Stale,
+			scene.estimated_bytes,
+		),
+		None => (parse_json(&source)?, PrefetchOutcome::Miss, 0),
+	};
+	Ok(ConfirmedScene {
+		path,
+		document,
+		outcome,
+		retained_estimate_bytes,
+		region_animations: PreparedAnimationBindings::new(),
 	})
 }
 

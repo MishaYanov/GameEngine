@@ -7,7 +7,7 @@ import {WorldInspector} from './world-inspector';
 import {WorldBuckets} from './world-buckets';
 import {WorldLibrary} from './world-library';
 import {WorldReviewPanel} from './world-review';
-import {type Bounds, type Drawing, type Layer, tools, title, palette} from './world-builder.models';
+import {type WorldStarter, type Bounds, type Drawing, type Layer, tools, title, palette} from './world-builder.models';
 
 @Component({
     selector: 'editor-world-builder',
@@ -20,7 +20,7 @@ import {type Bounds, type Drawing, type Layer, tools, title, palette} from './wo
 export class WorldBuilder {
     readonly sketch = input<BuilderDraft | null>(null);
     readonly proposal = input(false);
-    readonly starter = input<'forest' | 'village' | 'crossroads'>();
+    readonly starter = input<WorldStarter>();
     readonly closed = output<void>();
     readonly playRequested = output<void>();
     readonly gameRequested = output<BuilderDraft['spawn']>();

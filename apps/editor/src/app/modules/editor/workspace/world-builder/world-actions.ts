@@ -2,6 +2,7 @@ import {computed, DestroyRef, effect, inject, Injectable, linkedSignal, signal, 
 import type {Blueprint, BlueprintSummary, BuilderDraft} from '../game-builder/game-builder.models';
 import type {EditorSnapshot} from '../../../../core/editor/editor.models';
 import {
+    type WorldStarter,
     type BucketFile, type Library, type WorldFile, type WorldProposal, type WorldReview,
     type WorldStatus, blank, fromSketch, uid,
 } from './world-builder.models';
@@ -87,7 +88,7 @@ export class WorldActions {
         });
     }
 
-    async refresh(sketch?: BuilderDraft | null, proposal = false, starter?: 'forest' | 'village' | 'crossroads'): Promise<void> {
+    async refresh(sketch?: BuilderDraft | null, proposal = false, starter?: WorldStarter): Promise<void> {
         await this.run(async current => {
             const revision = this.state.revision();
             const status = await this.editor.worldBuilder<WorldStatus>('status', {});

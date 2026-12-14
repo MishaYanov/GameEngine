@@ -6,10 +6,17 @@ schema 3, shared behavior settings and multi-scene authoring.
 
 ## CLI and library
 
-The release-install CLI takes a project name and an existing absolute destination parent:
+To export an existing Crossroads project, supply its saved manifest and an existing output parent.
+The compiler creates a new folder named after the project.
 
 ```powershell
-cargo run -p compiler -- 'My Game' 'D:\Projects'
+cargo run -p compiler -- --export 'D:\Projects\Crossroads\project.json' 'D:\Exports'
+```
+
+For a copy of the bundled Cinder Oath sample, enable the examples feature and supply a new name.
+
+```powershell
+cargo run -p compiler --features native-examples -- 'My Game' 'D:\Projects'
 ```
 
 An additive stage-only form accepts an authored manifest instead of the bundled starter:
@@ -26,7 +33,9 @@ retained on failure. This snapshot can be opened or tested with the CPU runner; 
 the existing finish/install API or editor export flow. [Headless replay](../testing.md#headless-replay).
 
 The name-and-destination form installs Cinder Oath without launching it. The Editor's New Project dialog
-offers **Blank project** and **First Playable · Key and Door**. The demo build also offers **Cinder Oath demo**.
+offers **Blank project**, **First Playable · Key and Door** and
+[Crossroads](../windows-editor-quickstart.md#play-crossroads). The desktop host generates the Crossroads
+project through the builders. Export it like any saved project. The demo build also offers **Cinder Oath demo**.
 To build an existing project with the CLI, use
 `--export` with its manifest and destination parent. The CLI exits with 0 on success, 1 on a build
 or install error, and 2 for an unsupported argument form.

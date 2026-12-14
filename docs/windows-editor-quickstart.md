@@ -2,8 +2,8 @@
 
 Build the Windows installer, install the Editor, then make and play your own copy of **Cinder Oath**. The exercise
 changes the arena lighting and exports a standalone game you can share.
-If you already have the standard Editor, [start with a game profile](#start-with-a-game-profile).
-The profiles work without the demo.
+For a playable game in the standard Editor, [try Crossroads](#play-crossroads). To choose individual
+setup steps, [start with a game profile](#start-with-a-game-profile). Both options work without the demo.
 
 ## 1. Build the installer
 
@@ -38,8 +38,9 @@ $out = "D:\Builds\Game Engine\$(Get-Date -Format 'yyyyMMdd-HHmmss')"
 ```
 
 The script prints the installer path and the portable Editor folder. It builds the Editor and Player from the same
-checkout. `-IncludeDemoProject` includes the editable Cinder Oath sample used below. The optional Admin Dashboard
-is inside the installer.
+checkout. `-IncludeDemoProject` includes the editable Cinder Oath sample used below. For the standard
+**Game Engine** installer, omit that switch and [start with Crossroads](#play-crossroads) after
+installation. The optional Admin Dashboard is inside both installers.
 
 The example puts installer output, Cargo targets, Cargo's dependency cache, npm's cache, and temporary build
 files on `D:`. Changing `CARGO_HOME` selects a separate dependency cache, so populate it before using `-Offline`.
@@ -104,6 +105,26 @@ introduction in this sample. To reopen the editable version later, choose **File
 
 The export contains the saved project and the same Windows Player that ships with the Editor. Use the project under
 `D:\Projects` for further edits. [Export behavior](project-lifecycle.md#build-and-playerheadless-behavior)
+
+## Play Crossroads
+
+1. On the startup screen or in **File → New Project…**, select **Crossroads · Survival adventure**
+   under **Start with**.
+   Choose a name and destination, then **Create project**. This template creates an editable village,
+   woodland, river, player and quest. No extra setup or demo assets are required.
+2. Press **Play**, click inside **Game** and press **E** near Mira. Use **W/A/S/D** and mouse look.
+   Follow the gold bands along the trail. Press **E** beside the timber on the left, then beside the
+   oil on the right. Press **I** to check the pack. Reach the lantern and press **E** to light it.
+3. For a detour, visit the ranger in the west cottage after speaking to Mira. Take shelter during
+   rain, collect herbs and press **H** to heal. Use **E** at camp to rest.
+4. Stop Play. Open [Game Builder → Expedition](editor-workspace.md#configure-an-expedition)
+   to edit the rules or **Agent → Project plan** to check the included game and story tasks.
+   [Export the game](#4-export-and-play-the-standalone-game) using your chosen project name.
+   In the exported game, press **F5** to save, quit, reopen `game.exe` and press **F9** to
+   [resume](apps/game/README.md#save-and-resume-an-expedition). **F10** starts a new run.
+
+Keep the original project folder to edit the quest and reuse the world blueprint. The exported
+game contains the playable assets. The editable drawings and design documents stay in `authoring`.
 
 ## Start with a game profile
 

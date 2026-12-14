@@ -24,12 +24,18 @@ async function setup(initial: ProjectData = project) {
             {name: 'Log', key: 'log', renderable: true},
             {name: 'Child', key: 'child', renderable: true, parent: 'log'},
             {name: 'Rock', key: 'rock', renderable: true, collider: {}},
+            {name: 'Water', key: 'water', renderable: true, water_surface: {}},
+            {name: 'Hill', key: 'hill', renderable: true, terrain_tile: {}},
+            {name: 'Player', key: 'player', renderable: true, player_controller: {
+                enabled: true, settings: {local: false, input: {kind: 'project_default'}},
+            }},
         ]},
     });
     const execute = vi.fn(async (command: EditorCommand, _generation: number, _revision: number) => {
         if (command.type === 'set_project') {
             snapshot.update(previous => ({...previous, project: command.project, revision: previous.revision + 1}));
         }
+        return snapshot();
     });
     TestBed.configureTestingModule({providers: [
         {provide: EditorService, useValue: {snapshot, execute, workspaceGeneration: generation}},
@@ -81,6 +87,72 @@ describe('Expedition authoring', () => {
         await fixture.whenStable();
         expect(button('Enable expedition').disabled).toBe(false);
         expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('rejects Unicode line and paragraph separators and respects the exact UTF-8 limits', async () => {
+        const {button, enter} = await setup();
+        for (const separator of ['\u2028', '\u2029']) {
+            await enter('Keeper name', 'River' + separator + 'Ward');
+            expect(button('Enable expedition').disabled).toBe(true);
+        }
+        await enter('Keeper name', '빛'.repeat(8));
+        expect(button('Enable expedition').disabled).toBe(false);
+    });
+
+    it('opens the active input asset and leaves the project profile intact even if its keys conflict', async () => {
+        const initial = {...project, input_profile: {...DEFAULT_GAME_INPUT, actions: [{id: 'jump', key: 'e'}]}};
+        const {fixture, root, snapshot, execute, button, enter} = await setup(initial);
+        fixture.componentRef.setInput('inputActionsAvailable', true);
+        const open = vi.fn();
+        fixture.componentInstance.inputActionsRequested.subscribe(open);
+        snapshot.update(before => ({...before, document: {...before.document, entities: [{
+            key: 'player', name: 'Player', renderable: true,
+            player_controller: {enabled: true, settings: {local: true, input: {kind: 'asset', asset_id: 'actions'}}},
+        }]}}));
+        await fixture.whenStable();
+        expect(root.querySelectorAll('select')).toHaveLength(1);
+        button('Edit Input Actions').click();
+        expect(open).toHaveBeenCalledWith({assetId: 'actions', workspaceGeneration: 2});
+        button('Enable expedition').click();
+        await fixture.whenStable();
+        expect(execute).toHaveBeenCalledOnce();
+        expect(snapshot().project.input_profile).toEqual(initial.input_profile);
+        await enter('Keeper name', 'Lena');
+        snapshot.update(before => ({...before, document: {...before.document, entities: []}}));
+        await fixture.whenStable();
+        expect(root.textContent).toContain('changed elsewhere');
+        expect(button('Apply settings').disabled).toBe(true);
+        expect(execute).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a conflicting draft until reset and never overwrites the newer settings', async () => {
+        const {fixture, snapshot, root, button, enter, execute} = await setup();
+        await enter('Keeper name', 'River');
+        snapshot.update(before => ({...before, project: {...project, gameplay_settings: {keeper_name: 'Birch'}}}));
+        await fixture.whenStable();
+        expect(root.textContent).toContain('changed elsewhere');
+        expect(button('Enable expedition').disabled).toBe(true);
+        expect(fixture.componentInstance.canLeaveProject()).toBe(false);
+        button('Reset to project').click();
+        await fixture.whenStable();
+        expect(fixture.componentInstance.canLeaveProject()).toBe(true);
+        expect(button('Enable expedition').disabled).toBe(false);
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('releases pending state on workspace changes and ignores late errors', async () => {
+        const {fixture, root, button, generation, execute} = await setup();
+        let reject!: (error: Error) => void;
+        execute.mockReturnValueOnce(new Promise<never>((_, fail) => reject = fail));
+        button('Enable expedition').click();
+        await fixture.whenStable();
+        expect(fixture.componentInstance.canLeaveProject()).toBe(false);
+        generation.set(4);
+        await fixture.whenStable();
+        expect(fixture.componentInstance.canLeaveProject()).toBe(true);
+        reject(new Error('Old project'));
+        await fixture.whenStable();
+        expect(root.textContent).not.toContain('Old project');
     });
 
     it('only offers compatible unassigned scene roots and sends a scoped binding command', async () => {
