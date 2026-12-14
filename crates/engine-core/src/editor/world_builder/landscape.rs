@@ -343,11 +343,9 @@ fn paint(
 		if kind == "paths" && layers.is_empty() {
 			continue;
 		}
-		for &job in ctx
-			.jobs
-			.iter()
-			.filter(|j| j.bucket.kind == kind && !j.bucket.entries.is_empty())
-		{
+		for &job in ctx.jobs.iter().filter(|j| {
+			j.bucket.kind == kind && !j.bucket.entries.is_empty() && j.d.road != "bridge"
+		}) {
 			let mut indices = HashMap::new();
 			for entry in &job.bucket.entries {
 				if !job.asset.is_empty() && job.asset != entry.id {
@@ -400,23 +398,49 @@ fn paint(
 				if !sample.permits(d, ctx.input) {
 					return;
 				}
-				let seed = if kind == "ground" {
-					let [x, z] = (p / d.cluster.max(0.1)).floor().as_ivec2().to_array();
-					job.seed.cell(x, z)
-				} else {
-					job.seed
-				};
-				let channel = indices[job.choice(seed).unwrap().asset.as_str()];
 				let gain = (distance / d.falloff).clamp(0., 1.);
 				let retain = 1. - gain * gain * (3. - 2. * gain);
+				let mut mix = weights[i].map(|w| f32::from(w) * retain);
+				let remainder = if kind == "ground"
+					&& job.asset.is_empty()
+					&& indices.len() > 1
+					&& d.cluster > 0.
+				{
+					// Blend the same weighted corners on both sides of a tile edge.
+					// A small warp breaks the square patches of the placement lattice.
+					let q = p / d.cluster.max(0.1);
+					let warp = Vec2::new(job.seed.stream(6).noise(q), job.seed.stream(7).noise(q))
+						- Vec2::splat(0.5);
+					let q = q + warp * 0.6;
+					let [x, z] = q.floor().as_ivec2().to_array();
+					let t = q - q.floor();
+					let t = t * t * (Vec2::splat(3.) - 2. * t);
+					for (dx, wx) in [(0, 1. - t.x), (1, t.x)] {
+						for (dz, wz) in [(0, 1. - t.y), (1, t.y)] {
+							let sample = job.choice(job.seed.cell(x + dx, z + dz)).unwrap();
+							mix[indices[sample.asset.as_str()]] += 255. * wx * wz * (1. - retain);
+						}
+					}
+					(0..4).max_by(|&a, &b| mix[a].total_cmp(&mix[b])).unwrap()
+				} else {
+					let seed = if kind == "ground" {
+						let [x, z] = (p / d.cluster.max(0.1)).floor().as_ivec2().to_array();
+						job.seed.cell(x, z)
+					} else {
+						job.seed
+					};
+					indices[job.choice(seed).unwrap().asset.as_str()]
+				};
+				// Assign rounding to the painted channel (strongest for blends)
+				// so every texel sums to exactly 255.
 				let mut left = 255;
 				for (k, value) in weights[i].iter_mut().enumerate() {
-					if k != channel {
-						*value = (f32::from(*value) * retain).round() as u8;
+					if k != remainder {
+						*value = mix[k].round() as u8;
 						left -= *value;
 					}
 				}
-				weights[i][channel] = left;
+				weights[i][remainder] = left;
 			})?;
 		}
 	}

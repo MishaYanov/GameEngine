@@ -13,7 +13,7 @@ mod support;
 mod validate;
 pub use routes::check_navigation;
 mod random;
-pub use forest::forest;
+pub use forest::{forest, village};
 pub use generate::generate;
 #[cfg(test)]
 mod tests;
@@ -92,6 +92,8 @@ pub struct BucketEntry {
 	pub radius: f32,
 	pub role: String,
 	pub length: f32,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub depth: Option<f32>,
 }
 
 impl Default for BucketEntry {
@@ -106,7 +108,22 @@ impl Default for BucketEntry {
 			radius: 0.5,
 			role: "body".into(),
 			length: 2.,
+			depth: None,
 		}
+	}
+}
+
+impl BucketEntry {
+	/// The wall footprint, excluding the roof overhang. Older recipes have no depth.
+	pub fn building(&self) -> Option<[f32; 2]> {
+		matches!(self.asset.as_str(), "starter:cottage" | "starter:workshop")
+			.then_some([self.length, self.depth.unwrap_or(4.)])
+	}
+
+	fn footprint_radius(&self) -> f32 {
+		self.building().map_or(self.radius, |[w, d]| {
+			self.radius.max((w * 0.5 + 0.32).hypot(d * 0.5 + 0.32))
+		})
 	}
 }
 
@@ -142,6 +159,8 @@ pub struct Drawing {
 	pub asset: String,
 	pub width: f32,
 	pub shoulder: f32,
+	#[serde(skip_serializing_if = "String::is_empty")]
+	pub road: String,
 	pub density: f32,
 	pub spacing: f32,
 	pub height: f32,
@@ -167,6 +186,7 @@ impl Default for Drawing {
 			asset: String::new(),
 			width: 2.,
 			shoulder: 0.5,
+			road: String::new(),
 			density: 0.1,
 			spacing: 1.,
 			height: 6.,
@@ -284,4 +304,24 @@ pub struct ProjectedTrail {
 	pub drawing: String,
 	pub asset: String,
 	pub glb: Vec<u8>,
+	pub section: Option<RoadSection>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RoadSection {
+	pub bridge: bool,
+	pub center: [f32; 3],
+	pub yaw: f32,
+	pub length: f32,
+	pub width: f32,
+}
+
+impl Drawing {
+	pub fn road_margin(&self) -> f32 {
+		match self.road.as_str() {
+			"street" => 1.2,
+			"bridge" => 0.22,
+			_ => 0.,
+		}
+	}
 }

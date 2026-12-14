@@ -15,7 +15,13 @@
         <p>Sets the local controller for movement, collision and jumping.</p>
     }
     @case ('camera') {
-        <p>Follow the local player at eye height. Angles and offsets apply to the game camera.</p>
+        @if (externalCamera()) {
+            @switch (config.profile) {
+                @case ('adventure') { <p>Orbit around the player. The camera retracts near obstacles.</p> }
+                @case ('top_down') { <p>Follow from above. Distance controls the height of the orthographic view.</p> }
+                @default { <p>Follow jumps from a fixed angle behind the player.</p> }
+            }
+        } @else { <p>Follow the local player at eye height.</p> }
     }
     @case ('input') {
         <label>Input source
@@ -57,13 +63,47 @@
         <p>Choose a point on the ground. With Map included, coordinates are relative to its origin. A painted spawn takes priority.</p>
     }
     @case ('npc') {
-        <p>Add a character and destination. Use the current navigation bake or generate one from axis-aligned map floors.
-            With Map included, the first NPC and goal cells override these positions.</p>
+        <label>Behavior<select #behavior (change)="chooseBehavior(behavior.value)">
+            <option value="goal" [selected]="!config.npc_companion && !config.npc_patrol">Walk to destination</option>
+            <option value="follow" [selected]="config.npc_companion">Follow player</option>
+            <option value="patrol" [selected]="!!config.npc_patrol">Patrol between points</option>
+        </select></label>
+        @if (config.npc_patrol; as patrol) {
+            <label>Wait at each end (s)<input type="number" #wait min="0" max="60" step=".1" [value]="patrol.wait_seconds"
+                (change)="changed.emit({npc_patrol:{wait_seconds:+wait.value,pause_distance:patrol.pause_distance}})"/></label>
+            <label>Pause near player (m)<input type="number" #distance min="0" max="50" step=".1" [value]="patrol.pause_distance"
+                (change)="changed.emit({npc_patrol:{wait_seconds:patrol.wait_seconds,pause_distance:+distance.value}})"/></label>
+            <p>Set distance to zero to ignore the player. Proximity uses distance through walls.</p>
+        }
+        <p>Use the current navigation bake or generate one from map floors. The NPC starts at the first painted NPC marker when present.</p>
         <button type="button" [disabled]="!canOpen()('scene')" (click)="toolRequested.emit('scene')">Navigation settings…</button>
     }
     @case ('objective') {
         <p>Give the local player a key to collect and a door to unlock. Set both points at ground level.
             With Map included, positions are relative to the map origin.</p>
+    }
+    @case ('supplies') {
+        <p>Place a green pack on solid ground. Walk into it in Play to collect it. Use map-local coordinates when including Map.</p>
+    }
+    @case ('animation') {
+        <label>Character
+            <select #target (change)="changed.emit({animation_target:target.value || null,animation_clips:[0,0,0]})">
+                <option value="">Choose a character</option>
+                @for (entity of characters(); track entity.key) {
+                    <option [value]="entity.key" [selected]="entity.key === config.animation_target">{{entity.name}}</option>
+                }
+            </select>
+        </label>
+        @if (clipNames().length) {
+            @for (role of clipRoles; track role; let i = $index) {
+                <label>{{role}}<select #clip (change)="setClip(i,+clip.value)">
+                    @for (name of clipNames(); track $index) {
+                        <option [value]="$index" [selected]="config.animation_clips[i] === $index">{{name}}</option>
+                    }
+                </select></label>
+            }
+        } @else { <p>Select an active Character with Animation and a Character Controller.</p> }
+        <button type="button" [disabled]="!canOpen()('animation-workspace')" (click)="toolRequested.emit('animation-workspace')">Animation tools</button>
     }
     @case ('map') {
         <label>Layout
@@ -89,7 +129,7 @@
         <button type="button" [disabled]="!canOpen()('lighting')" (click)="toolRequested.emit('lighting')">Lighting settings…</button>
     }
 }
-@if (step() === 'npc' || step() === 'objective') {
+@if (step() === 'npc' || step() === 'objective' || step() === 'supplies') {
     @for (point of locations(); track point) {
         <fieldset>
             <legend>{{positions[point]}} (m)</legend>

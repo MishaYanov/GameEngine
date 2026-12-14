@@ -79,10 +79,18 @@ export class EditorSearchPicker {
         }
 
         if (this.rankLabels()) {
-            const score = (label: string) => label === query ? 0 : label.startsWith(query) ? 1 : 2;
-            const matches = this.searchable().filter(({text}) => terms.every(term => text.includes(term)))
-                .sort((a, b) => score(a.label) - score(b.label));
-            return {options: matches.slice(0, limit).map(({option}) => option), limited: matches.length > limit};
+            // A large hierarchy can yield thousands of matches. Only retain the first
+            // visible page per rank, preserving source order within each rank.
+            const exact: SearchPickerOption[] = [], prefix: SearchPickerOption[] = [], other: SearchPickerOption[] = [];
+            let count = 0;
+            for (const {text, option, label} of this.searchable()) {
+                if (!terms.every(term => text.includes(term))) continue;
+                count++;
+                const group = label === query ? exact : label.startsWith(query) ? prefix : other;
+                if (group.length < limit) group.push(option);
+                if (exact.length >= limit && count > limit) break;
+            }
+            return {options: exact.concat(prefix, other).slice(0, limit), limited: count > limit};
         }
 
         const options: SearchPickerOption[] = [];

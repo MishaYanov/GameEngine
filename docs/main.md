@@ -6,6 +6,10 @@ checkout, follow [setup and usage](usage.md).
 
 ## Work in the Editor
 
+- [Build a playable project](windows-editor-quickstart.md#start-with-a-game-profile) from a game profile,
+  [draw a world](editor-workspace.md#draw-a-world) and [check the player route](editor-workspace.md#run-gameplay-checks).
+- [Plan from design tasks](editor-workspace.md#plan-from-a-design-document) or ask an
+  [MCP client](editor-mcp-clients.md#plan-and-propose-builder-changes) to prepare changes for review.
 - [Editor workspace](editor-workspace.md) explains where to edit objects, assets, controls, and scene settings.
 - [Game HUD, pause menus, and object IDs](game-ui-and-object-ids.md) shows how to author screens, bind values, and
   attach widget scripts.

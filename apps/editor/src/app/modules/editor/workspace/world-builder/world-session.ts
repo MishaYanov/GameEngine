@@ -119,10 +119,12 @@ export class WorldSession {
         this.page.set('World');
     }
 
-    preset(forest: boolean): void {
+    preset(starter: 'empty' | 'forest' | 'village'): void {
         const status = this.status();
         if (!status) return;
-        this.load(forest ? {...status.forest, id: uid()} : blank(status.forest));
+        const template = starter === 'village' ? status.village : status.forest;
+        if (!template) return;
+        this.load(starter === 'empty' ? blank(status.forest) : {...template, id: uid()});
         this.notice.set('Draft loaded. Preview to see how it changes the active scene.');
     }
 
@@ -181,6 +183,13 @@ export class WorldSession {
 
     patchLayer(patch: Partial<Layer>): void {
         this.change({layers: remapMembership(this.recipe().layers, this.layer().id, patch)});
+    }
+
+    rerollLayer(): void {
+        const layer = this.layer();
+        if (!layer?.enabled) return;
+        this.change({drawings: this.recipe().drawings.map(d => d.layer === layer.id && d.kind !== 'erase'
+            ? {...d, reroll: (d.reroll + 1) >>> 0} : d)});
     }
 
     moveLayer(layer: Layer, offset: number): void {

@@ -64,7 +64,7 @@ describe('Game Builder panel', () => {
         generation.set(1);
         assets.set(1);
         status = {player: false, camera: false, input: false, spawn: false, map: false, lighting: true, npc: false, objective: false,
-            player_key: null, allow_proposals: false, pending: null, current: defaultDraft()};
+            supplies:false, animation:false, player_key: null, allow_proposals: false, pending: null, current: defaultDraft()};
         await TestBed.configureTestingModule({
             imports: [GameBuilder],
             providers: [{provide: EditorService, useValue: {
@@ -96,6 +96,19 @@ describe('Game Builder panel', () => {
         await click('Apply Changes');
         expect(call).toHaveBeenCalledWith('apply', {draft, preview_hash: 'approved'});
         expect(root.textContent).toContain('Save All');
+    });
+
+    it('drops an in-flight preview after the drawer is hidden', async () => {
+        let finish!: (value: unknown) => void;
+        call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        button('Build Essentials').click();
+        fixture.componentRef.setInput('active', false);
+        fixture.detectChanges();
+        finish({changes: [], warnings: [], created: 0, updated: 0, removed: 0, preview_hash: 'old', status});
+        await fixture.whenStable();
+        fixture.componentRef.setInput('active', true);
+        await fixture.whenStable();
+        expect(button('Apply Changes')).toBeUndefined();
     });
 
     it('captures just the layout and supports keyboard painting and undo', async () => {
@@ -154,6 +167,111 @@ describe('Game Builder panel', () => {
         expect(root.querySelector('.review')?.textContent).toContain('Start (-2, 0, -2)');
         expect(root.querySelector('.review')?.textContent).toContain('Door (0, 0, -5)');
         expect(root.querySelector('.review')?.textContent).toContain('New local player');
+    });
+
+    it('loads the requested preset and keeps terrain while adding its nearby pickup', async () => {
+        status = {...status, profiles:[{...defaultDraft(),profile:'survival',walk_speed:3.5,preset:'platform',supply_position:[0,0,-2],
+            steps:['player','input','map','camera','spawn','supplies','lighting']}]};
+        await click('Refresh');
+        fixture.componentRef.setInput('initialProfile','survival');
+        await fixture.whenStable();
+        expect(root.querySelector<HTMLSelectElement>('[aria-label="Game profile"]')?.value).toBe('survival');
+        await click('Review setup');
+        expect(call).toHaveBeenCalledWith('preview',{draft:expect.objectContaining({walk_speed:3.5,profile:'survival'})});
+        fixture.componentRef.setInput('initialProfile',null);
+        fixture.componentRef.setInput('worldSpawn',[-8,0,0]);
+        await fixture.whenStable();
+        await click('Review changes (5)');
+        expect(call).toHaveBeenCalledWith('preview',{draft:expect.objectContaining({
+            spawn:[-8,0,0], supply_position:[-8,0,-2], steps:['player','camera','input','spawn','supplies'],
+        })});
+    });
+
+    it('keeps the chosen companion relative to the world start and does not rebuild the map', async () => {
+        status = {...status, profiles: [{...defaultDraft(), profile: 'top_down', npc_companion: true,
+            steps: ['player', 'input', 'map', 'camera', 'spawn', 'npc', 'lighting']}]};
+        await click('Refresh');
+        fixture.componentRef.setInput('initialProfile', 'top_down');
+        await fixture.whenStable();
+        fixture.componentRef.setInput('initialProfile', null);
+        fixture.componentRef.setInput('worldSpawn', [18, 0, 9]);
+        await fixture.whenStable();
+        await click('Review changes (5)');
+        expect(call).toHaveBeenCalledWith('preview', {draft: expect.objectContaining({
+            steps: ['player', 'camera', 'input', 'spawn', 'npc'], spawn: [18, 0, 9],
+            npc_start: [16, 0, 7], npc_destination: [20, 0, 7], npc_companion: true,
+        })});
+    });
+
+    it('opens manual animation settings from the planner without previewing an incomplete draft', async () => {
+        await click('Blueprints');
+        const consume = vi.fn();
+        fixture.componentInstance.planConsumed.subscribe(consume);
+        fixture.componentRef.setInput('plannedDraft', 'animation');
+        await fixture.whenStable();
+        expect(root.querySelector('editor-builder-step')?.textContent).toContain('Choose a character');
+        expect(root.querySelector<HTMLInputElement>('[aria-label="Include Movement animation"]')?.checked).toBe(true);
+        expect(consume).toHaveBeenCalledOnce();
+        expect(call).not.toHaveBeenCalledWith('preview', expect.anything());
+        expect(call).not.toHaveBeenCalledWith('apply', expect.anything());
+    });
+
+    it('opens a local plan in review and waits for approval', async () => {
+        const plan = {...defaultDraft(), profile:'adventure', steps:['player','map','spawn','camera']};
+        const consume = vi.fn();
+        fixture.componentInstance.planConsumed.subscribe(consume);
+        fixture.componentRef.setInput('plannedDraft', plan);
+        await fixture.whenStable();
+        expect(call).toHaveBeenCalledWith('preview',{draft:plan});
+        expect(consume).toHaveBeenCalledOnce();
+        expect(call).not.toHaveBeenCalledWith('apply',expect.anything());
+        await click('Apply Changes');
+        expect(call).toHaveBeenCalledWith('apply',{draft:plan,preview_hash:'approved'});
+    });
+
+    it('finds a supply module and includes missing scene dependencies', async () => {
+        await click('Modules');
+        const query = root.querySelector<HTMLInputElement>('input[type=search]')!;
+        query.value='supply';
+        query.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        expect(button('NPC follower')).toBeUndefined();
+        await click('Supply pickup');
+        await click('Review changes (4)');
+        expect(call).toHaveBeenCalledWith('preview',{draft:expect.objectContaining({
+            steps:['player','spawn','map','supplies'],
+        })});
+    });
+
+    it('includes a missing player and spawn when switching to Follow player', async () => {
+        await click('Modules');
+        await click('NPC follower');
+        const behavior = root.querySelector<HTMLSelectElement>('editor-builder-step select')!;
+        behavior.value = 'follow';
+        behavior.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        await click('Review changes (4)');
+        expect(call).toHaveBeenCalledWith('preview', {draft: expect.objectContaining({
+            steps: ['player', 'spawn', 'map', 'npc'], npc_companion: true, npc_patrol: null,
+        })});
+    });
+
+    it('reviews an optional NPC patrol with editable wait and proximity', async () => {
+        await click('Modules');
+        await click('NPC follower');
+        const behavior = root.querySelector<HTMLSelectElement>('editor-builder-step select')!;
+        behavior.value = 'patrol';
+        behavior.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        const distance = root.querySelector<HTMLInputElement>('editor-builder-step input[max="50"]')!;
+        distance.value = '2';
+        distance.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        await click('Review changes (4)');
+        expect(call).toHaveBeenCalledWith('preview', {draft: expect.objectContaining({
+            steps: ['player', 'spawn', 'map', 'npc'],
+            npc_patrol: {wait_seconds: 1, pause_distance: 2},
+        })});
     });
 
     it('exposes labelled setup controls without accessibility violations', async () => {

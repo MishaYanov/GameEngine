@@ -9,6 +9,8 @@ pub(crate) mod agent_proposals;
 pub(crate) mod game_builder;
 #[path = "editor/builder_design.rs"]
 pub(crate) mod builder_design;
+#[path = "editor/project_plan.rs"]
+mod project_plan;
 #[path = "editor/asset_sources.rs"]
 pub(crate) mod asset_sources;
 #[path = "editor/assets.rs"]
@@ -112,6 +114,7 @@ pub struct EditorWorkspace {
 	pub(crate) design_sharing: builder_design::DesignSharing,
 	pub(crate) builder_proposals: std::sync::Mutex<game_builder::Proposals>,
 	pub(crate) world_jobs: world_builder::Jobs,
+	plan_checks: Option<project_plan::CheckJob>,
 	project_object_index: Arc<std::sync::Mutex<project_object_index::ProjectObjectIndex>>,
 	pub(crate) animation_preview: Option<crate::animation_preview::AnimationPreview>,
 	pub(crate) animation_preview_request: u64,
@@ -642,6 +645,7 @@ impl EditorWorkspace {
 			design_sharing: Default::default(),
 			builder_proposals: Default::default(),
 			world_jobs: Default::default(),
+			plan_checks: None,
 			project_object_index: Default::default(),
 			generation: NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed),
 			scene_verification_gate: Default::default(),

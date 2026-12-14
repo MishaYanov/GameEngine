@@ -80,6 +80,14 @@ fn typed_action_samples_survive_short_taps_and_use_the_committed_camera_basis() 
 			key: Some(actor.clone()),
 		},
 	);
+	let checks = engine.session().capture_gameplay_checks().unwrap()(&false.into()).unwrap();
+	let jump = checks
+		.checks
+		.iter()
+		.find(|item| item.name == "Jump")
+		.unwrap();
+	assert!(jump.passed && jump.detail.contains("KeyJ"), "{jump:?}");
+	assert!(!engine.session().is_playing());
 	run(&mut engine, Command::StartPlay);
 	for _ in 0..4 {
 		engine.tick(STEP).unwrap();

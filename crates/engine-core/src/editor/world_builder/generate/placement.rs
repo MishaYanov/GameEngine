@@ -28,6 +28,35 @@ impl Candidate<'_> {
 			_ => 1,
 		}
 	}
+
+	/// Front doors face local +Z. An explicit angle range or pin takes precedence.
+	fn yaw(&self, ctx: &Context<'_>, paths: &[&Assignment<'_>]) -> Result<f32, String> {
+		if let Some(angle) = self
+			.heading
+			.or_else(|| self.pin.filter(|p| p.fixed).and_then(|p| p.yaw))
+		{
+			return Ok(angle);
+		}
+		if self.entry.building().is_some() && self.entry.yaw == [0., 360.] {
+			let mut best = f32::INFINITY;
+			let mut facing = 0.;
+			for trail in paths {
+				ctx.spend(trail.cost())?;
+				for edge in trail.stroke().windows(2) {
+					let v = edge[1] - edge[0];
+					let t = (self.point - edge[0]).dot(v) / v.length_squared().max(1e-8);
+					let nearest = edge[0] + t.clamp(0., 1.) * v;
+					let delta = nearest - self.point;
+					if delta.length_squared() < best && !ctx.erased(trail.d, nearest)? {
+						best = delta.length_squared();
+						facing = delta.x.atan2(delta.y).to_degrees();
+					}
+				}
+			}
+			return Ok(facing);
+		}
+		Ok(self.seed.between(4, self.entry.yaw))
+	}
 }
 
 struct Footprint<'a> {
@@ -237,8 +266,11 @@ impl<'a> Candidates<'a> {
 		let position = pin.and_then(|p| p.position);
 		let point = position.map_or(point, |[x, _, z]| vec2(x, z));
 		if pin.is_some_and(|p| p.detached) {
-			self.detached
-				.push((point, selected.radius * selected.scale[1]));
+			self.detached.push((
+				point,
+				selected.footprint_radius()
+					* pin.and_then(|p| p.scale).unwrap_or(selected.scale[1]),
+			));
 			return Ok(());
 		}
 		self.pending.push(Candidate {
@@ -394,10 +426,7 @@ impl<'a> Candidates<'a> {
 			let wall = c.job.bucket.kind == "walls";
 			let gate = wall && c.entry.role == "gate";
 			let fixed = c.pin.filter(|p| p.fixed);
-			let yaw = c
-				.heading
-				.or_else(|| fixed.and_then(|p| p.yaw))
-				.unwrap_or_else(|| c.seed.between(4, c.entry.yaw));
+			let yaw = c.yaw(ctx, &paths)?;
 			let scale = if c.heading.is_some() {
 				1.
 			} else {
@@ -405,7 +434,7 @@ impl<'a> Candidates<'a> {
 					.and_then(|p| p.scale)
 					.unwrap_or_else(|| c.seed.between(5, c.entry.scale))
 			};
-			let radius = (c.entry.radius * scale).max(0.005);
+			let radius = (c.entry.footprint_radius() * scale).max(0.005);
 			let axis = if wall && matches!(c.entry.role.as_str(), "body" | "gate") {
 				Vec2::from_angle(-yaw.to_radians()) * (c.entry.length / 2.)
 			} else {
@@ -438,6 +467,28 @@ impl<'a> Candidates<'a> {
 			if !surface.permits(d, ctx.input) {
 				skip("outside surface filters");
 				continue;
+			}
+			if let Some([width, depth]) = c.entry.building() {
+				// Keep the floor grounded along all four walls. The small foundation
+				// extends down 20 cm and the threshold sits 10 cm above grade.
+				let x = Vec2::from_angle(-yaw.to_radians()) * (width * scale * 0.5);
+				let z = x.perp() * (depth / width);
+				let mut supported = (0.9..=2.).contains(&scale);
+				for offset in [x + z, x - z, -x + z, -x - z, x, -x, z, -z] {
+					let p = c.point + offset;
+					if (d.kind == "area" && !c.job.border && c.job.coverage(p) < 0.)
+						|| ctx.erased(d, p)?
+						|| !land.surface(ctx, p)?.is_some_and(|s| {
+							(s.y - c.pinned_y.unwrap_or(surface.y)).abs() <= 0.08 * scale
+						}) {
+						supported = false;
+						break;
+					}
+				}
+				if !supported {
+					skip("building needs a level footprint inside the lot and scale from 0.9 to 2");
+					continue;
+				}
 			}
 			if axis != Vec2::ZERO {
 				let from = land.surface(ctx, c.point - axis)?;
@@ -480,14 +531,15 @@ impl<'a> Candidates<'a> {
 				continue;
 			}
 			let mut path = false;
-			if !gate {
-				for trail in &paths {
-					ctx.spend(trail.cost())?;
-					let clear = trail.d.shoulder + radius;
-					if shape.hits_path(**trail, clear) && !ctx.erased(trail.d, c.point)? {
-						path = true;
-						break;
-					}
+			for trail in &paths {
+				if gate && trail.d.road.is_empty() {
+					continue;
+				}
+				ctx.spend(trail.cost())?;
+				let clear = trail.d.shoulder + trail.d.road_margin() + radius;
+				if shape.hits_path(**trail, clear) && !ctx.erased(trail.d, c.point)? {
+					path = true;
+					break;
 				}
 			}
 			if path {

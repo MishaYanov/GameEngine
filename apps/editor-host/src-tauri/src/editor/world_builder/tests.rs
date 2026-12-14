@@ -40,6 +40,89 @@ pub(super) fn preview(w: &mut EditorWorkspace, recipe: &WorldRecipe) -> Value {
 }
 
 #[test]
+fn sidewalk_street_and_short_bridge_have_physical_geometry_and_route() {
+	let root = tempfile::tempdir().unwrap();
+	let dir = compiler::create_blank_project("Roads", root.path().to_str().unwrap()).unwrap();
+	let mut w = open(&dir);
+	let mut r = generator::forest();
+	r.pins.clear();
+	r.drawings
+		.retain(|d| matches!(d.layer.as_str(), "paths" | "ground"));
+	for (preset, name) in [("street", "Sidewalk"), ("bridge", "Bridge rail")] {
+		let path = r.drawings.iter_mut().find(|d| d.layer == "paths").unwrap();
+		path.width = 3.;
+		path.road = preset.into();
+		let review = preview(&mut w, &r);
+		call(&mut w, "apply", review).unwrap();
+		let scene = w.backend.session().authored_document();
+		assert_eq!(
+			scene
+				.entities
+				.iter()
+				.filter(|e| e.name == name && e.collider.is_some())
+				.count(),
+			2
+		);
+		assert!(scene.navigation.is_some());
+	}
+}
+
+#[test]
+fn village_roads_and_walkable_buildings_apply_in_one_edit() {
+	let root = tempfile::tempdir().unwrap();
+	let dir = compiler::create_blank_project("Village", root.path().to_str().unwrap()).unwrap();
+	let mut w = open(&dir);
+	let r = generator::village();
+	let before = w.backend.session().authored_document();
+	let initial = preview(&mut w, &r);
+	call(&mut w, "apply", initial).unwrap();
+	let after = w.backend.session().authored_document();
+	assert!(after.navigation.is_some());
+	let homes: Vec<_> = after
+		.entities
+		.iter()
+		.filter(|e| matches!(e.name.as_str(), "cottage" | "workshop"))
+		.collect();
+	assert_eq!(homes.len(), 8);
+	let nav = after.navigation.as_ref().unwrap();
+	let agent = runtime::npc_navigation::NavigationAgent {
+		radius: 0.3,
+		height: 1.8,
+		max_step: 0.35,
+		max_snap_distance: 0.6,
+	};
+	for home in homes {
+		assert!(home.has_mesh_component() && home.collider.is_some());
+		let [x, _, z] = home.transform.position;
+		assert!(
+			nav.mesh()
+				.find_path([0., 0., 0.], [x, 0.1, z], agent, &HashSet::new())
+				.unwrap()
+				.is_some(),
+			"No walkable entrance to {}, {}",
+			x,
+			z
+		);
+		let children: Vec<_> = after
+			.entities
+			.iter()
+			.filter(|e| e.parent.as_ref() == Some(&home.key))
+			.collect();
+		assert_eq!(children.len(), 7);
+		assert_eq!(
+			children.iter().filter(|e| e.name == "Front wall").count(),
+			2
+		);
+		assert!(children.iter().all(|e| e.collider.is_some()));
+	}
+	let repeat = preview(&mut w, &r);
+	assert_eq!(repeat["added"], 0);
+	assert_eq!(repeat["moved"], 0);
+	command(&mut w, Command::Undo);
+	assert_eq!(w.backend.session().authored_document(), before);
+}
+
+#[test]
 fn forest_review_history_reopen_and_regeneration() {
 	let root = tempfile::tempdir().unwrap();
 	let dir = compiler::create_blank_project("Grove", root.path().to_str().unwrap()).unwrap();

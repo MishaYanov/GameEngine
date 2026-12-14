@@ -1,4 +1,4 @@
-import {computed, DestroyRef, effect, inject, Injectable, signal, untracked} from '@angular/core';
+import {computed, DestroyRef, effect, inject, Injectable, linkedSignal, signal, untracked} from '@angular/core';
 import type {Blueprint, BlueprintSummary, BuilderDraft} from '../game-builder/game-builder.models';
 import type {EditorSnapshot} from '../../../../core/editor/editor.models';
 import {
@@ -11,8 +11,8 @@ import {WorldSession} from './world-session';
 export class WorldActions {
     private readonly state = inject(WorldSession);
     private readonly editor = this.state.editor;
-    readonly library = signal<Library>({worlds: [], buckets: []});
-    readonly adoption = signal<BucketFile | null>(null);
+    readonly library = linkedSignal({source: this.editor.workspaceGeneration, computation: (): Library => ({worlds: [], buckets: []})});
+    readonly adoption = linkedSignal({source: this.state.scene, computation: (): BucketFile | null => null});
     readonly differences = computed(() => {
         const update = this.adoption()?.bucket;
         const current = update && this.state.byId(update.id);
@@ -24,7 +24,7 @@ export class WorldActions {
             if (!next) changes.push('Remove ' + previous.asset);
             else {
                 if (previous.asset !== next.asset || previous.mesh !== next.mesh) changes.push(previous.asset + ' → ' + next.asset);
-                for (const key of ['weight','radius','scale','yaw','role','length'] as const) {
+                for (const key of ['weight','radius','scale','yaw','role','length','depth'] as const) {
                     if (String(previous[key]) !== String(next[key])) changes.push(next.asset + ' · ' + key + ' ' + previous[key] + ' → ' + next[key]);
                 }
             }
@@ -34,11 +34,13 @@ export class WorldActions {
         }
         return changes;
     });
-    readonly layouts = signal<BlueprintSummary[]>([]);
+    readonly layouts = linkedSignal({source: this.editor.workspaceGeneration, computation: (): BlueprintSummary[] => []});
     readonly review = signal<WorldReview | null>(null);
     readonly viewing = signal(false);
     readonly busy = signal(false);
     readonly generating = signal(false);
+    readonly live = linkedSignal({source: this.editor.workspaceGeneration, computation: () => false});
+    readonly refreshing = signal(false);
     private readonly stamp = signal('');
     private readonly reviewed = signal<ReturnType<WorldSession['draft']>>(null);
     readonly stale = computed(() => !this.review() || this.reviewed()?.recipe !== this.state.draft()?.recipe ||
@@ -46,9 +48,25 @@ export class WorldActions {
     private serial = 0;
     private job = '';
     private dead = false;
-    private readonly knownBuckets = new Map<string, string>();
+    private readonly knownBuckets = linkedSignal({source: this.editor.workspaceGeneration, computation: () => new Map<string, string>()});
 
     constructor() {
+        // A completed stroke or control edit creates a new immutable recipe.
+        // Keep the last result visible and discard superseded jobs, even during IPC.
+        effect(onCleanup => {
+            if (!this.live() || !this.state.status() || this.busy() || this.viewing() || this.state.isProposal()) return;
+            const recipe = this.state.draft()?.recipe;
+            const scope = this.state.scope();
+            if (!recipe || !untracked(this.stale)) return;
+            const timer = setTimeout(() => {
+                if (this.live() && recipe === this.state.draft()?.recipe && scope === this.state.scope() &&
+                    !this.busy() && !this.viewing() && this.stale()) void this.preview(true);
+            }, 240);
+            onCleanup(() => {
+                clearTimeout(timer);
+                if (untracked(this.refreshing)) this.cancel();
+            });
+        });
         let lastAttempt: string | null | undefined;
         effect(() => {
             const revision = this.state.revision();
@@ -69,7 +87,7 @@ export class WorldActions {
         });
     }
 
-    async refresh(sketch?: BuilderDraft | null, proposal = false): Promise<void> {
+    async refresh(sketch?: BuilderDraft | null, proposal = false, starter?: 'forest' | 'village'): Promise<void> {
         await this.run(async current => {
             const revision = this.state.revision();
             const status = await this.editor.worldBuilder<WorldStatus>('status', {});
@@ -87,6 +105,10 @@ export class WorldActions {
                 }
             }
             history.applied = revision;
+            if (starter && !proposal && !sketch) {
+                if (history.dirty()) this.state.notice.set('Your unsaved draft is still open. Choose a starter in World to replace it.');
+                else this.state.preset(starter);
+            }
             if (sketch) this.state.load(fromSketch(status.forest, sketch));
             if (proposal && status.pending) this.loadProposal(status.pending);
             const results = await Promise.allSettled([
@@ -132,6 +154,8 @@ export class WorldActions {
             });
             if (!current()) return;
             if (this.state.draft() === draft) {
+                // Saving changes the recipe digest used by the host's approval check.
+                this.resetReview();
                 const saved = {...draft, recipe, source: {...file, recipe}, tags: file.tags.join(', ')};
                 this.state.history().draft.set(saved);
                 this.state.history().clean.set(saved);
@@ -163,7 +187,7 @@ export class WorldActions {
         const file = this.adoption();
         if (!file) return;
         this.adoption.set(null);
-        this.knownBuckets.set(file.bucket.id, file.hash);
+        this.knownBuckets.update(hashes => new Map(hashes).set(file.bucket.id, file.hash));
         this.state.putBucket(file.bucket);
         this.state.notice.set(file.missing.length ? 'Reconnect missing sources before preview.' : 'Bucket loaded. Changes stay in this draft until you save.');
     }
@@ -171,11 +195,11 @@ export class WorldActions {
     async saveBucket(): Promise<void> {
         const bucket = this.state.bucket();
         if (!bucket || this.state.isProposal()) return;
-        const hash = this.knownBuckets.get(bucket.id);
+        const hash = this.knownBuckets().get(bucket.id);
         await this.run(async current => {
             const saved = await this.editor.worldBuilder<BucketFile>('save_bucket', {bucket, ...(hash ? {expected_hash: hash} : {})});
             if (!current()) return;
-            this.knownBuckets.set(bucket.id, saved.hash);
+            this.knownBuckets.update(hashes => new Map(hashes).set(bucket.id, saved.hash));
             this.state.notice.set('Saved ' + bucket.name + ' for reuse in other worlds.');
             await this.reloadLibrary(current);
         });
@@ -212,17 +236,20 @@ export class WorldActions {
         this.state.history().future.set([]);
     }
 
-    async preview(): Promise<void> {
+    async preview(background = false): Promise<void> {
         if (this.busy()) return;
         const draft = this.state.draft();
-        if (!draft) return;
+        if (!draft || background && (draft.proposal || this.viewing())) return;
+        if (this.refreshing()) this.cancel();
         const scope = this.state.scope();
-        this.state.page.set('Review');
+        if (!background) this.state.page.set('Review');
         this.stamp.set('');
-        this.generating.set(true);
+        this.generating.set(!background);
         const request = this.serial + 1;
         try {
-            await this.run(async current => {
+            await this.run(async valid => {
+                const current = () => valid() && (!background || this.live() &&
+                    this.state.draft()?.recipe === draft.recipe && this.state.scope() === scope);
                 await this.closeView();
                 if (!current()) return;
                 const {job_id} = await this.editor.worldBuilder<{job_id: string}>('preview', {
@@ -245,9 +272,9 @@ export class WorldActions {
                         if (selected) this.state.selected.set(report.placements.find(item => item.id === selected.id) ?? null);
                         return;
                     }
-                    await new Promise(resolve => setTimeout(resolve, 150));
+                    await new Promise(resolve => setTimeout(resolve, 60));
                 }
-            });
+            }, background);
         } finally {
             if (this.serial === request) this.generating.set(false);
         }
@@ -291,6 +318,7 @@ export class WorldActions {
     cancel(): void {
         this.serial++;
         this.generating.set(false);
+        this.refreshing.set(false);
         this.busy.set(false);
         if (this.viewing()) void this.closeView().catch(() => undefined);
         if (this.job) this.release(this.job);
@@ -321,14 +349,16 @@ export class WorldActions {
         if (current()) this.library.set(list);
     }
 
-    private async run(work: (current: () => boolean) => Promise<void>): Promise<void> {
+    private async run(work: (current: () => boolean) => Promise<void>, background = false): Promise<void> {
         if (this.busy() || this.dead) return;
+        if (this.refreshing()) this.cancel();
         const serial = ++this.serial;
         const scene = this.state.scene();
         const current = () => !this.dead && serial === this.serial && scene === this.state.scene();
-        this.busy.set(true);
+        const indicator = background ? this.refreshing : this.busy;
+        indicator.set(true);
         this.state.error.set('');
-        this.state.notice.set('');
+        if (!background) this.state.notice.set('');
         try {
             await work(current);
         } catch (error) {
@@ -336,10 +366,10 @@ export class WorldActions {
                 const message = error instanceof Error ? error.message : String(error);
                 this.state.error.set(message);
                 const drawing = this.state.draft()?.recipe.drawings.find(item => message.includes(item.id));
-                if (drawing) this.state.selectDrawing(drawing, drawing.points.find(p => message.includes(p.id))?.id);
+                if (drawing && !background) this.state.selectDrawing(drawing, drawing.points.find(p => message.includes(p.id))?.id);
             }
         } finally {
-            if (serial === this.serial) this.busy.set(false);
+            if (serial === this.serial) indicator.set(false);
         }
     }
 }

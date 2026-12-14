@@ -3,6 +3,10 @@ export const coreCases = {
     'release-profile.test.mjs': [
         'The installed profile creates, plays, and exports a project using its bundled Player',
     ],
+    'project-plan.test.mjs': [
+        'New project opens the chosen top-down setup for review and plays with a companion',
+        'Plan a survival village, review the generated world and player, run gameplay checks and export',
+    ],
     'authoring.test.mjs': [
         'New Scene creates, opens and saves a blank scene',
         'A detached Assets window keeps Angular state and docks on close',

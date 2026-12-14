@@ -14,10 +14,26 @@
     @if (page() === 'Setup') {
         <section>
             <label>Profile
-                <select aria-label="Game profile">
-                    <option>First-Person (FPS)</option>
+                <select aria-label="Game profile" #choice [disabled]="!status()?.profiles?.length" (change)="chooseProfile(choice.value)">
+                    @for (item of profiles; track item.id) {
+                        <option [value]="item.id" [selected]="draft().profile === item.id">{{item.name}}</option>
+                    }
                 </select>
             </label>
+            <p>{{profile()?.hint}}</p>
+            @if (status(); as state) {
+                <div class="actions">
+                    @if (draft().profile !== 'fps') {
+                        <button type="button" class="primary" [disabled]="!draft().steps.length" (click)="review()">Review setup</button>
+                    }
+                    @if (state.map) {
+                        <button type="button" [disabled]="!canOpen()('world-map')" (click)="worldRequested.emit({})">Edit world</button>
+                    } @else {
+                        <button type="button" [disabled]="!canOpen()('world-map')" (click)="worldRequested.emit({starter:'forest'})">Draw a forest</button>
+                        <button type="button" [disabled]="!canOpen()('world-map')" (click)="worldRequested.emit({starter:'village'})">Build a village</button>
+                    }
+                </div>
+            }
             <div class="actions">
                 <button type="button" class="primary" [disabled]="!status() || ready() === steps.length"
                         title="Review only the missing steps" (click)="essentials()">Build Essentials</button>
@@ -43,7 +59,11 @@
                                     Acceleration {{config.acceleration}} m/s² · Gravity {{config.gravity}} m/s²
                                 }
                                 @case ('camera') {
-                                    {{config.fov_degrees}}° · Eyes {{config.eye_height}} m · Smoothing {{config.smoothing}} s · Bob {{config.bob}} m
+                                    @if (config.profile === 'fps' || config.profile === 'survival') {
+                                        {{config.fov_degrees}}° · Eyes {{config.eye_height}} m · Smoothing {{config.smoothing}} s · Bob {{config.bob}} m
+                                    } @else {
+                                        {{config.camera_distance}} m · {{config.camera_pitch}}° down · Smoothing {{config.smoothing}} s
+                                    }
                                 }
                                 @case ('input') {
                                     @if (config.input_asset) { Input Actions · {{config.input_asset}} }
@@ -70,12 +90,18 @@
                                 }
                                 @case ('lighting') { Keep existing lighting or add directional daylight }
                                 @case ('npc') {
-                                    Start ({{config.npc_start.join(', ')}}) · Destination ({{config.npc_destination.join(', ')}}) · {{config.npc_speed}} m/s
+                                    Start ({{config.npc_start.join(', ')}}) ·
+                                    @if (config.npc_companion) { Follow player }
+                                    @else if (config.npc_patrol) { Patrol to ({{config.npc_destination.join(', ')}}) and back }
+                                    @else { Destination ({{config.npc_destination.join(', ')}}) }
+                                    · {{config.npc_speed}} m/s · Stop at {{config.npc_arrival}} m
                                     @if (config.steps.includes('map') && config.preset === 'sketch') { · Painted markers take priority }
                                 }
                                 @case ('objective') {
                                     Key ({{config.key_position.join(', ')}}) · Door ({{config.door_position.join(', ')}}) m
                                 }
+                                @case ('supplies') { Pickup ({{config.supply_position.join(', ')}}) m }
+                                @case ('animation') { Idle / Walk / Air · {{config.animation_clips.join(' / ')}} }
                             }
                         </dd>
                     }
@@ -99,12 +125,13 @@
                 </div>
                 <progress [value]="ready()" [max]="steps.length" aria-label="Ready steps"></progress>
                 <div class="actions">
-                    <button type="button" (click)="change({steps: allSteps.slice()})">Select all</button>
+                    <button type="button" title="Select essentials, NPC and key objective" (click)="change({steps: standardSteps.slice()})">Select all</button>
                     <button type="button" (click)="change({steps: []})">None</button>
                     <button type="button" (click)="reset(state)">Reset to scene</button>
                 </div>
                 @for (step of allSteps; track step) {
                     @if (step === 'npc') { <h3 class="extras">Optional steps</h3> }
+                    @if (step === 'supplies') { <h3 class="extras">Additional modules</h3> }
                     <div class="row">
                         <input type="checkbox" #include [attr.aria-label]="'Include ' + labels[step]" [checked]="draft().steps.includes(step)"
                                (change)="toggle(step, include.checked)"/>
@@ -136,19 +163,8 @@
                 </div>
             </section>
             <section>
-                <h3>Optional tools</h3>
-                @for (group of options; track group.label) {
-                    <details>
-                        <summary>{{group.label}}</summary>
-                        <p>{{group.hint}}</p>
-                        <div class="actions">
-                            @for (action of group.actions; track action[0]) {
-                                <button type="button" [disabled]="!canOpen()(action[0])" (click)="toolRequested.emit(action[0])">{{action[1]}}</button>
-                            }
-                        </div>
-                    </details>
-                }
                 <div class="actions">
+                    <button type="button" (click)="navigate('Modules')">Module library</button>
                     <button type="button" (click)="navigate('Design')">Design, story & tasks</button>
                     <button type="button" (click)="toolRequested.emit('validate')">Problems</button>
                 </div>
@@ -169,6 +185,32 @@
                         <button type="button" (click)="dismiss()">Decline</button>
                     </div>
                 }
+            </section>
+        }
+    }
+    @if (page() === 'Modules') {
+        <section>
+            <label>Search modules<input type="search" #query [value]="moduleFilter()" (input)="moduleFilter.set(query.value)" placeholder="Camera, NPC, animation…"/></label>
+            <p>Configure one module and its missing dependencies. Review all changes before applying.</p>
+            @if (status(); as state) {
+                @for (step of matchingSteps(); track step) {
+                    <div class="row">
+                        <button type="button" (click)="configureModule(step)">{{labels[step]}}</button>
+                        <small [class.ready]="state[step]">{{stateLabel(step,state)}}</small>
+                    </div>
+                }
+            }
+            @if (!matchingSteps().length && !matchingTools().length) { <p role="status">No matching modules.</p> }
+        </section>
+        @for (group of matchingTools(); track group.label) {
+            <section>
+                <h3>{{group.label}}</h3>
+                <p>{{group.hint}}</p>
+                <div class="actions">
+                    @for (action of group.actions; track action[0]) {
+                        <button type="button" [disabled]="!canOpen()(action[0])" (click)="toolRequested.emit(action[0])">{{action[1]}}</button>
+                    }
+                </div>
             </section>
         }
     }

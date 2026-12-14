@@ -39,6 +39,170 @@ fn apply(editor: &mut EditorSession, draft: &GameBuilderDraft, cube: &AssetId) {
 }
 
 #[test]
+fn survival_pickup_only_disappears_in_play_and_resets_on_restart() {
+	let mut editor = session();
+	let draft = GameBuilderDraft::for_profile("survival").unwrap();
+	apply(&mut editor, &draft, &AssetId::generate());
+	let saved = editor.authored_document();
+	let supply = &saved.bindings["game_builder_supply"];
+	let collides = |s: &SceneData| {
+		s.entities
+			.iter()
+			.find(|e| e.key == *supply)
+			.unwrap()
+			.collision_enabled
+	};
+	for _ in 0..2 {
+		command(&mut editor, Command::StartPlay);
+		assert!(collides(editor.play_simulation().unwrap().world().data()));
+		editor
+			.set_game_keyboard_input_from_codes(&["KeyW".to_owned()].into())
+			.unwrap();
+		for _ in 0..60 {
+			editor.tick(1. / 60.).unwrap();
+		}
+		assert!(!collides(editor.play_simulation().unwrap().world().data()));
+		command(&mut editor, Command::StopPlay);
+		assert_eq!(saved, editor.authored_document());
+	}
+}
+
+#[test]
+fn locomotion_mapping_requires_named_character_clips_and_preserves_the_source() {
+	use crate::animation::{
+		AnimationCharacterIdentity, AnimationComponent, AnimationPlayback, AnimationSettings,
+		AnimationSourceRef,
+	};
+	let mut editor = session();
+	apply(
+		&mut editor,
+		&GameBuilderDraft::default(),
+		&AssetId::generate(),
+	);
+	let mut scene = (*editor.authored_document()).clone();
+	let target = scene
+		.entities
+		.iter_mut()
+		.find(|e| e.is_local_player())
+		.unwrap();
+	let source = AnimationSourceRef {
+		asset_id: AssetId::generate(),
+		expected_sha256: "e".repeat(64),
+		mesh_node: 0,
+		skin_index: 0,
+		scene_index: 0,
+		character: Some(AnimationCharacterIdentity {
+			clips: vec!["stand".into(), "jump".into(), "run".into()],
+			joints: [(0, "root".into())].into(),
+			root_node: Some(0),
+		}),
+	};
+	target.animation = Some(AnimationComponent {
+		id: crate::components::ComponentId::new("animation").unwrap(),
+		enabled: true,
+		settings: AnimationSettings {
+			source: source.clone(),
+			playback: AnimationPlayback::SingleClip {
+				clip_index: 0,
+				looping: true,
+			},
+			speed_numerator: 1,
+			speed_denominator: 1,
+		},
+	});
+	let mut draft = GameBuilderDraft {
+		animation_target: Some(target.key.clone()),
+		animation_clips: [0, 2, 3],
+		..Default::default()
+	};
+	let mut review = GameBuilderReview::default();
+	assert!(draft.configure_animation(&mut scene, &mut review).is_err());
+	draft.animation_clips = [0, 2, 1];
+	draft.configure_animation(&mut scene, &mut review).unwrap();
+	let attachment = &scene
+		.local_player()
+		.unwrap()
+		.animation
+		.as_ref()
+		.unwrap()
+		.settings;
+	assert_eq!(attachment.source, source);
+	assert_eq!(
+		attachment.playback,
+		AnimationPlayback::Locomotion3 {
+			idle: 0,
+			walk: 2,
+			air: 1
+		}
+	);
+	assert!(review.changes[0].contains("airborne jump"));
+	draft.animation_target = None;
+	assert!(draft.configure_animation(&mut scene, &mut review).is_err());
+}
+
+#[test]
+fn every_profile_builds_a_playable_repeatable_scene() {
+	for profile in GAME_BUILDER_PROFILES {
+		let mut editor = session();
+		let draft = GameBuilderDraft::for_profile(profile).unwrap();
+		let cube = AssetId::generate();
+		let review = editor
+			.preview_game_builder(0, &draft)
+			.unwrap_or_else(|e| panic!("{profile}: {e}"));
+		assert!(
+			review.status.spawn && review.status.camera && review.status.map && review.status.input
+		);
+		apply(&mut editor, &draft, &cube);
+		assert_eq!(editor.game_builder_current().profile, profile);
+		let doc = editor.authored_document();
+		assert_eq!(doc.camera.orbit.is_some(), profile == "adventure");
+		assert_eq!(
+			doc.camera.follow.is_some(),
+			matches!(profile, "platformer" | "top_down")
+		);
+		assert_eq!(
+			doc.camera.projection.is_perspective(),
+			profile != "top_down"
+		);
+		assert_eq!(review.status.supplies, draft.includes("supplies"));
+		let again = editor
+			.preview_game_builder(editor.revision(), &draft)
+			.unwrap_or_else(|e| panic!("{profile}: {e}"));
+		assert_eq!(
+			(again.created, again.updated, again.removed),
+			(0, 0, 0),
+			"{profile}"
+		);
+		command(&mut editor, Command::StartPlay);
+		let before = doc.local_player().unwrap().transform.position[2];
+		editor
+			.set_game_keyboard_input_from_codes(&["KeyW".to_owned()].into())
+			.unwrap();
+		for _ in 0..12 {
+			editor.tick(1. / 60.).unwrap();
+		}
+		let live = editor.play_simulation().unwrap().world().data();
+		assert!(
+			live.local_player().unwrap().transform.position[2] < before,
+			"{profile}"
+		);
+		if draft.npc_companion {
+			let npc = &doc.bindings["game_builder_npc"];
+			let position = |s: &SceneData| {
+				s.entities
+					.iter()
+					.find(|e| e.key == *npc)
+					.unwrap()
+					.transform
+					.position
+			};
+			assert_ne!(position(&doc), position(live));
+		}
+	}
+	assert!(GameBuilderDraft::for_profile("unsupported").is_err());
+}
+
+#[test]
 fn essentials_are_reviewable_undoable_repeatable_and_playable() {
 	let mut editor = session();
 	let original = editor.project_document();
@@ -104,6 +268,41 @@ fn essentials_are_reviewable_undoable_repeatable_and_playable() {
 	assert_eq!(
 		editor.data.local_player().unwrap().transform.position[2],
 		0.
+	);
+}
+
+#[test]
+fn camera_only_edits_preserve_spawn_heading_and_respect_replacement_models() {
+	let mut editor = session();
+	let cube = AssetId::generate();
+	let mut adventure = GameBuilderDraft::for_profile("adventure").unwrap();
+	adventure.yaw_degrees = 37.;
+	apply(&mut editor, &adventure, &cube);
+	// Reframing the view or changing the rig must leave the existing start heading intact.
+	for profile in ["adventure", "fps", "adventure"] {
+		let mut camera = GameBuilderDraft::for_profile(profile).unwrap();
+		camera.steps = vec!["camera".into()];
+		camera.camera_distance = 7.;
+		apply(&mut editor, &camera, &cube);
+		assert!((editor.game_builder_current().yaw_degrees - 37.).abs() < 0.01);
+	}
+	let mut doc = (*editor.authored_document()).clone();
+	let key = doc.local_player().unwrap().key.clone();
+	let custom = EntityData::new(EntityKey::generate(), "Artist model", "models/hero.glb")
+		.with_parent(Some(key));
+	doc.entities.push(custom.clone());
+	let avatar = doc.bindings["game_builder_avatar"].clone();
+	let mut review = GameBuilderReview::default();
+	adventure
+		.configure_avatar(&mut doc, Some(cube), &mut review)
+		.unwrap();
+	assert!(doc.entities.contains(&custom));
+	assert!(
+		!doc.entities
+			.iter()
+			.find(|e| e.key == avatar)
+			.unwrap()
+			.active
 	);
 }
 
@@ -306,6 +505,8 @@ fn rejects_unknown_steps_invalid_grids_input_conflicts_and_active_transactions()
 		serde_json::json!({"profile":"unknown"}),
 		serde_json::json!({"steps":["invalid"]}),
 		serde_json::json!({"steps":["input","input"]}),
+		serde_json::json!({"npc_arrival":0.01}),
+		serde_json::json!({"npc_arrival":2.01}),
 		serde_json::json!({"preset":"sketch","grid":["ss"]}),
 		serde_json::json!({"preset":"sketch","grid":["?"]}),
 		serde_json::json!({"preset":"sketch","grid":["f","ff"]}),
@@ -398,6 +599,72 @@ fn optional_npc_bakes_navigation_walks_and_survives_undo() {
 	assert!(walker.transform.position[0] > 1.7);
 	command(&mut editor, Command::StopPlay);
 	assert_eq!(editor.game_builder_current().npc_start[0], -2.);
+}
+
+fn patrol_x(editor: &EditorSession) -> f32 {
+	let scene = editor.play_simulation().unwrap().world().data();
+	let key = &scene.bindings["game_builder_npc"];
+	scene
+		.entities
+		.iter()
+		.find(|entity| &entity.key == key)
+		.unwrap()
+		.transform
+		.position[0]
+}
+
+#[test]
+fn patrol_waits_then_reverses_direction_and_repeats() {
+	let mut editor = session();
+	let mut draft = GameBuilderDraft::default();
+	draft.steps.push("npc".into());
+	draft.npc_patrol = Some(crate::npc_navigation::NavigationPatrol {
+		wait_seconds: 0.5,
+		pause_distance: 0.,
+	});
+	apply(&mut editor, &draft, &AssetId::generate());
+	assert_eq!(draft.npc_patrol, editor.game_builder_current().npc_patrol);
+	command(&mut editor, Command::StartPlay);
+	let positions: Vec<_> = (0..450)
+		.map(|_| {
+			editor.tick(1. / 60.).unwrap();
+			patrol_x(&editor)
+		})
+		.collect();
+	assert!(
+		positions
+			.windows(25)
+			.any(|window| window[0] > 1.8 && window.iter().all(|x| *x == window[0]))
+	);
+	assert!(positions[220..335].iter().any(|x| *x < -1.8));
+	assert!(positions[375..].iter().any(|x| *x > 1.8));
+	command(&mut editor, Command::StopPlay);
+	command(&mut editor, Command::Undo);
+	assert_eq!(*editor.data, empty());
+}
+
+#[test]
+fn patrol_pauses_near_local_player_then_resumes() {
+	let mut editor = session();
+	let mut draft = GameBuilderDraft::default();
+	draft.steps.push("npc".into());
+	draft.npc_patrol = Some(crate::npc_navigation::NavigationPatrol {
+		wait_seconds: 0.,
+		pause_distance: 3.1,
+	});
+	apply(&mut editor, &draft, &AssetId::generate());
+	command(&mut editor, Command::StartPlay);
+	for _ in 0..60 {
+		editor.tick(1. / 60.).unwrap();
+	}
+	assert_eq!(patrol_x(&editor), -2.);
+	editor
+		.set_game_keyboard_input_from_codes(&["KeyS".to_owned()].into())
+		.unwrap();
+	for _ in 0..60 {
+		editor.tick(1. / 60.).unwrap();
+	}
+	assert!(patrol_x(&editor) > -1.5);
 }
 
 #[test]

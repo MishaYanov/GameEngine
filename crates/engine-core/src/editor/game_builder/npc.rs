@@ -34,9 +34,20 @@ pub(super) fn restore(scene: &SceneData, draft: &mut GameBuilderDraft) {
 	{
 		draft.npc_start = actor::feet(actor).to_array();
 		draft.npc_speed = controller.settings.walk_speed;
+		if let Some(follower) = scene
+			.navigation
+			.as_ref()
+			.and_then(|n| n.source().followers.iter().find(|f| f.actor == actor.key))
+		{
+			draft.npc_arrival = follower.arrival_radius;
+			draft.npc_patrol = follower.patrol;
+		}
 	}
 	if let Some(goal) = bound(scene, GOAL) {
-		draft.npc_destination = goal.transform.position;
+		draft.npc_companion = goal.parent.is_some();
+		if !draft.npc_companion {
+			draft.npc_destination = goal.transform.position;
+		}
 	}
 }
 
@@ -88,13 +99,28 @@ impl GameBuilderDraft {
 		review: &mut GameBuilderReview,
 	) -> Result<(), String> {
 		let start = self.npc_point(scene, self.npc_start, "NPC marker")?;
-		let goal = self.npc_point(scene, self.npc_destination, "Objective marker")?;
+		let owner = scene.local_player().filter(|player| player.active);
+		let companion = if self.npc_companion {
+			let player = owner.ok_or("A companion needs an active local player")?;
+			Some((
+				player.key.clone(),
+				actor::feet(player).to_array(),
+				-actor::foot_offset(player),
+			))
+		} else {
+			None
+		};
+		let goal = match &companion {
+			Some((_, point, _)) => *point,
+			None => self.npc_point(scene, self.npc_destination, "Objective marker")?,
+		};
 		let (actor_key, goal_key) =
 			match (bound(scene, NPC), bound(scene, GOAL)) {
 				(Some(actor), Some(destination))
 					if actor.key.as_str().starts_with("gbnpc-")
 						&& destination.key.as_str() == format!("{}-goal", actor.key.as_str())
-						&& destination.parent.is_none()
+						&& (destination.parent.is_none()
+							|| destination.parent.as_ref() == owner.map(|p| &p.key))
 						&& actor.player_controller.is_none()
 						&& actor.active && destination.active =>
 				{
@@ -126,17 +152,20 @@ impl GameBuilderDraft {
 			self.includes("map") && self.replace_map,
 			review,
 		)?;
-		if let Some(follower) = source.followers.iter().find(|f| f.actor == actor_key) {
+		if let Some(follower) = source.followers.iter_mut().find(|f| f.actor == actor_key) {
 			if follower.destination != goal_key {
 				return Err(
 					"The NPC follows a different destination. Review it in NPC Navigation".into(),
 				);
 			}
+			follower.arrival_radius = self.npc_arrival;
+			follower.patrol = self.npc_patrol;
 		} else {
 			source.followers.push(NavigationFollower {
 				actor: actor_key.clone(),
 				destination: goal_key.clone(),
-				arrival_radius: 0.15,
+				arrival_radius: self.npc_arrival,
+				patrol: self.npc_patrol,
 			});
 		}
 		let navigation = SceneNavigation::new(source)?;
@@ -196,10 +225,30 @@ impl GameBuilderDraft {
 					(Vec3::from_array(origin) - Vec3::from_array(offset)).to_array();
 			}
 			if e.key == goal_key {
-				e.transform.position = target;
+				e.parent = companion.as_ref().map(|(key, _, _)| key.clone());
+				e.transform.position = companion.as_ref().map_or(target, |(_, _, y)| [0., *y, 0.]);
 			}
 		}
 		scene.navigation = Some(navigation);
+		if let Some(patrol) = self.npc_patrol {
+			if Vec3::from_array(origin).distance(Vec3::from_array(target)) <= self.npc_arrival * 2.
+			{
+				return Err(
+					"Move the patrol endpoints farther apart than twice the stopping distance"
+						.into(),
+				);
+			}
+			review.changes.push(format!(
+				"Patrol both directions · wait {:.1} s at each end · pause within {:.1} m of player",
+				patrol.wait_seconds, patrol.pause_distance
+			));
+		}
+		if self.npc_companion {
+			review.changes.push(format!(
+				"Guide follows the player with {:.2} m arrival distance",
+				self.npc_arrival
+			));
+		}
 		review.changes.push(format!(
 			"Guide the NPC from {origin:?} to {target:?} at {:.2} m/s",
 			self.npc_speed

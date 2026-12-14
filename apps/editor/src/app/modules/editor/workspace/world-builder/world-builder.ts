@@ -20,6 +20,7 @@ import {type Bounds, type Drawing, type Layer, tools, title, palette} from './wo
 export class WorldBuilder {
     readonly sketch = input<BuilderDraft | null>(null);
     readonly proposal = input(false);
+    readonly starter = input<'forest' | 'village'>();
     readonly closed = output<void>();
     readonly playRequested = output<void>();
     readonly gameRequested = output<BuilderDraft['spawn']>();
@@ -50,16 +51,21 @@ export class WorldBuilder {
     });
 
     constructor() {
-        let first = true;
+        let previous: string | undefined;
         effect(() => {
-            this.state.scene();
+            const scene = this.state.scene();
+            const starter = this.starter();
+            const sketch = this.sketch();
+            const proposal = this.proposal();
             untracked(() => {
                 this.actions.cancel();
                 this.actions.resetReview();
                 this.state.status.set(null);
                 this.state.resetSelection();
-                void this.actions.refresh(first ? this.sketch() : null, first && this.proposal());
-                first = false;
+                // A scene change should not replay a starter intended for the previous scene.
+                if (previous !== undefined && previous !== scene) void this.actions.refresh();
+                else void this.actions.refresh(sketch, proposal, starter);
+                previous = scene;
             });
         });
     }

@@ -6,6 +6,31 @@ Builds the portable Windows Editor and optionally its installer.
 Builds the Editor and Player with example gameplay support and includes the
 Cinder Oath template in the New Project picker.
 
+.PARAMETER AutoVersion
+Add the Git commit count to the configured patch version. Use ReleaseVersion
+instead when a CI system supplies a monotonically increasing version.
+
+.PARAMETER UpdateChannel
+Absolute local folder or HTTPS directory holding latest.json and objects/.
+Pair with UpdateCertificateThumbprint to sign metadata and embed a public
+RSA key. Copy the contents of the generated channel folder separately.
+The build never publishes. Leave these unset to disable network updates.
+
+.PARAMETER TemplateDirectory
+Optional directory of .worldblueprint.json or .gameblueprint.json files
+to publish as downloads in the signed channel.
+
+.PARAMETER AssetPackDirectory
+Optional, curated directory of .glb, .png and .wav files offered separately
+from the core update. Only direct children are considered.
+
+.PARAMETER CodeSigningThumbprint
+Optional Authenticode certificate in CurrentUser\My. The update channel
+can use a separate RSA certificate in the same store.
+
+.PARAMETER ReleaseNotes
+Plain text shown in the launcher and carried by the signed metadata.
+
 .EXAMPLE
 .\apps\editor-host\build-windows-release.ps1 -PortableOnly -Offline
 
@@ -19,7 +44,15 @@ param(
     [string]$CargoTargetDirectory,
     [switch]$PortableOnly,
     [switch]$Offline,
-    [switch]$IncludeDemoProject
+    [switch]$IncludeDemoProject,
+    [switch]$AutoVersion,
+    [string]$ReleaseVersion,
+    [string]$ReleaseNotes,
+    [string]$UpdateChannel,
+    [string]$UpdateCertificateThumbprint,
+    [string]$CodeSigningThumbprint,
+    [string]$TemplateDirectory,
+    [string]$AssetPackDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -118,10 +151,22 @@ function Add-TauriResource
 }
 
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+. (Join-Path $PSScriptRoot 'updates/release.ps1')
 $targetTriple = 'x86_64-pc-windows-msvc'
 $editorName = 'game-engine-editor'
 $editorConfigPath = Join-Path $PSScriptRoot 'src-tauri\tauri.conf.json'
 $editorConfig = Get-Content -Raw -LiteralPath $editorConfigPath | ConvertFrom-Json
+$editorConfig.version = Get-EngineReleaseVersion $root $editorConfig.version $ReleaseVersion -Auto:$AutoVersion
+$channelProfile = if ($IncludeDemoProject) { 'demo-x64' } else { 'standard-x64' }
+if (!$ReleaseNotes) { $ReleaseNotes = "Game Engine $($editorConfig.version) · $channelProfile" }
+if ([bool]$UpdateChannel -ne [bool]$UpdateCertificateThumbprint -or (($TemplateDirectory -or $AssetPackDirectory) -and !$UpdateChannel))
+{
+    throw 'Configure UpdateChannel and UpdateCertificateThumbprint together to stage a signed update.'
+}
+if ($TemplateDirectory) { $TemplateDirectory = (Resolve-Path -LiteralPath $TemplateDirectory).Path }
+if ($AssetPackDirectory) { $AssetPackDirectory = (Resolve-Path -LiteralPath $AssetPackDirectory).Path }
+$signer = if ($CodeSigningThumbprint) { Get-EngineReleaseCertificate $CodeSigningThumbprint }
+$updateKey = $null
 $productName = $editorConfig.productName
 $engineHelpFiles = Read-EngineHelpFiles $root
 if (!$OutputDirectory)
@@ -172,6 +217,12 @@ if ($Offline)
 Push-Location -LiteralPath $root
 try
 {
+    if ($UpdateCertificateThumbprint)
+    {
+        $certificate = Get-EngineReleaseCertificate $UpdateCertificateThumbprint
+        $updateKey = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($certificate)
+        if (!$updateKey -or $updateKey.KeySize -lt 2048) { throw 'Use an RSA update certificate with at least 2048 bits.' }
+    }
     $cargoArguments = @('build', '--locked', '--release', '--target', $targetTriple, '-p', 'game', '-p', 'compiler', '-p', 'authoring-agent-worker')
     if ($IncludeDemoProject)
     {
@@ -180,8 +231,17 @@ try
     Invoke-Checked 'cargo' $cargoArguments
     $buildDirectory = Join-Path $cargoTarget "$targetTriple\release"
     $player = Join-Path $buildDirectory 'game.exe'
+    $worker = Join-Path $buildDirectory 'authoring-agent-worker.exe'
+    if ($signer)
+    {
+        # Preserve Cargo's cache, including hard-linked build products.
+        $player = (Copy-Item -LiteralPath $player -Destination $output -PassThru).FullName
+        $worker = (Copy-Item -LiteralPath $worker -Destination $output -PassThru).FullName
+        Set-EngineFileSignature $player $signer
+        Set-EngineFileSignature $worker $signer
+    }
     $agentFiles = [ordered]@{
-        'authoring-agent-worker.exe' = Join-Path $buildDirectory 'authoring-agent-worker.exe'
+        'authoring-agent-worker.exe' = $worker
         'bundle.json' = Join-Path $root 'crates/authoring-agent/profiles/game-development-support.json'
     }
     foreach ($relative in $engineHelpFiles.Keys)
@@ -225,9 +285,24 @@ try
         }
         Add-TauriResource $resources $agentFile "release/agent/$relative" $resourceStaging $repositoryDrive
     }
+    $launcherOptions = @{
+        Version = $editorConfig.version; Profile = $channelProfile; Notes = $ReleaseNotes
+        Channel = $UpdateChannel; Key = $updateKey; TemplateDirectory = $TemplateDirectory
+        AssetPackDirectory = $AssetPackDirectory
+    }
+    $portableResources = $resources.Clone()
+    if (!$PortableOnly)
+    {
+        # Tauri prepares resources before building the NSIS-specific editor image.
+        $null = New-EngineLauncher -Output $output -Resources $resources @launcherOptions
+        $launcher = Join-Path $output 'game-engine-launcher.exe'
+        if ($signer) { Set-EngineFileSignature $launcher $signer }
+        Add-TauriResource $resources $launcher 'game-engine-launcher.exe' $resourceStaging $repositoryDrive
+    }
     $overlay = Join-Path $output 'tauri-release.json'
     $config = @{
         mainBinaryName = $editorName
+        version = $editorConfig.version
         build = @{
             beforeBuildCommand = $null
             # A single Windows drive path can be parsed as a URL. The list embeds local assets.
@@ -281,11 +356,22 @@ try
             throw 'The Admin Dashboard release executable was not built.'
         }
         Assert-EmbeddedFrontend (Join-Path $dashboardFrontend 'browser') $dashboardExe
+        if ($signer)
+        {
+            $dashboardExe = (Copy-Item -LiteralPath $dashboardExe -Destination $output -PassThru).FullName
+            Set-EngineFileSignature $dashboardExe $signer
+        }
         $env:GAME_ENGINE_ADMIN_BUNDLE_EXE = $dashboardExe
         $config.bundle.windows = @{
             nsis = @{ installerHooks = (Join-Path $PSScriptRoot 'installer-hooks.nsh').Replace('\', '/') }
         }
         $bundleArguments += @('--bundles', 'nsis')
+    }
+    if ($signer)
+    {
+        if (!$config.bundle.windows) { $config.bundle.windows = @{} }
+        $config.bundle.windows.certificateThumbprint = $signer.Thumbprint
+        $config.bundle.windows.digestAlgorithm = 'sha256'
     }
     $bundleArguments += @('--', '--locked')
     [IO.File]::WriteAllText($overlay, ($config | ConvertTo-Json -Depth 7),[Text.UTF8Encoding]::new($false))
@@ -302,6 +388,7 @@ try
     $editorExe = Join-Path $buildDirectory "$editorName.exe"
     Assert-EmbeddedFrontend (Join-Path $frontendOutput 'browser') $editorExe
     $builtResources = Join-Path $buildDirectory 'release'
+    if (!$PortableOnly) { Assert-CopiedFile $launcher (Join-Path $buildDirectory 'game-engine-launcher.exe') }
     Assert-CopiedFile $player (Join-Path $builtResources 'player\game.exe')
     foreach ($relative in $agentFiles.Keys)
     {
@@ -320,6 +407,24 @@ try
     $portablePlayer = Join-Path $portable 'release/player'
     [IO.Directory]::CreateDirectory($portablePlayer) | Out-Null
     Copy-Item -LiteralPath $editorExe -Destination $portable
+    $portableEditor = Join-Path $portable "$editorName.exe"
+    if ($signer)
+    {
+        $signature = Get-AuthenticodeSignature -LiteralPath $portableEditor
+        if ($signature.Status -eq 'NotSigned') { Set-EngineFileSignature $portableEditor $signer }
+        elseif ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $signer.Thumbprint)
+        {
+            throw 'Editor Authenticode verification failed.'
+        }
+    }
+    # Bind the portable launcher and signed feed to the exact, final editor bytes.
+    $portableResources[$portableEditor] = 'game-engine-editor.exe'
+    $portableStage = Join-Path $output 'portable-launcher'
+    [IO.Directory]::CreateDirectory($portableStage) | Out-Null
+    $manifest = New-EngineLauncher -Output $portableStage -Resources $portableResources @launcherOptions
+    $portableLauncher = Join-Path $portableStage 'game-engine-launcher.exe'
+    if ($signer) { Set-EngineFileSignature $portableLauncher $signer }
+    Copy-Item -LiteralPath $portableLauncher -Destination $portable
     Copy-Item -LiteralPath $player -Destination $portablePlayer
     foreach ($relative in $agentFiles.Keys)
     {
@@ -344,6 +449,8 @@ try
     }
     Write-Output "Windows Editor profile: $profile"
     Write-Output "Windows Editor: $portable"
+    Write-Output "Windows Launcher: $(Join-Path $portable 'game-engine-launcher.exe')"
+    if ($updateKey) { New-EngineUpdateFeed $portable $output $manifest $updateKey $TemplateDirectory $AssetPackDirectory }
 
     if (!$PortableOnly)
     {
@@ -356,12 +463,21 @@ try
         }
         $installer = Join-Path $output $installerName
         Copy-Item -LiteralPath $bundledInstaller -Destination $installer
+        if ($signer)
+        {
+            $signature = Get-AuthenticodeSignature -LiteralPath $installer
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $signer.Thumbprint)
+            {
+                throw 'Installer Authenticode verification failed.'
+            }
+        }
         Write-Output "Windows Editor installer: $installer"
     }
 }
 finally
 {
     Pop-Location
+    if ($updateKey) { $updateKey.Dispose() }
     $env:CARGO_TARGET_DIR = $previousTarget
     $env:CARGO_NET_OFFLINE = $previousOffline
     $env:GAME_ENGINE_ADMIN_BUNDLE_EXE = $previousDashboardExe

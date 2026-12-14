@@ -3,8 +3,9 @@ import type {ModelMesh} from '../../../../core/editor/editor.models';
 import {AssetThumbnail, AssetThumbnails} from '../assets-panel/asset-thumbnail';
 import {WorldActions} from './world-actions';
 import {WorldRange} from './world-range';
+import {StarterThumb} from './starter-thumb';
 import {WorldSession} from './world-session';
-import {type BucketEntry, type Kind, bucketKinds, entry, remapMembership, title, uid} from './world-builder.models';
+import {type BucketEntry, type Kind, bucketKinds, entry, isBuilding, remapMembership, title, uid} from './world-builder.models';
 
 const starters = {
     grass: 'grass', trees: 'oak', ground: 'meadow', paths: 'dirt', walls: 'wall',
@@ -23,7 +24,7 @@ interface Choice {
 
 @Component({
     selector: 'editor-world-buckets',
-    imports: [AssetThumbnail, WorldRange],
+    imports: [AssetThumbnail, WorldRange, StarterThumb],
     providers: [AssetThumbnails],
     templateUrl: './world-buckets.html',
     styleUrls: ['./world-controls.scss', './world-buckets.scss'],
@@ -33,10 +34,12 @@ export class WorldBuckets {
     protected readonly actions = inject(WorldActions);
     protected readonly kinds = bucketKinds;
     protected readonly title = title;
+    protected readonly isBuilding = isBuilding;
     protected readonly query = signal('');
     protected readonly isTexture = computed(() => ['ground', 'paths'].includes(this.state.bucket()?.kind));
     protected readonly choices = computed<Choice[]>(() => {
-        const basic = (this.isTexture() ? starterTextures : starterModels)
+        const modelsToShow = this.state.bucket()?.kind === 'structures' ? ['cottage','workshop', ...starterModels] : starterModels;
+        const basic = (this.isTexture() ? starterTextures : modelsToShow)
             .map(asset => ({id: 'starter:' + asset, name: title(asset) + ' · Starter'}));
         const editor = this.state.editor;
         if (this.isTexture()) return [...basic, ...editor.catalogueFiles().filter(file => file.kind === 'texture' && file.asset_id)
@@ -88,7 +91,12 @@ export class WorldBuckets {
         const choice = this.kindsById().get(asset);
         if (!choice) return;
         const mesh = choice.meshes?.[0]?.id ?? null;
-        if (target) this.update(target, {asset, mesh});
+        if (target) {
+            const building = isBuilding(asset);
+            this.update(target, {asset, mesh,
+                ...(building && !isBuilding(target.asset) ? {length: 6, scale: [1,1] as [number, number]} : {}),
+                ...(!building && isBuilding(target.asset) ? {depth: undefined} : {})});
+        }
         else if (bucket.entries.length < 8) this.state.patchBucket({entries: [...bucket.entries, {...entry(asset, bucket.kind), mesh}]});
         this.replace.set('');
     }

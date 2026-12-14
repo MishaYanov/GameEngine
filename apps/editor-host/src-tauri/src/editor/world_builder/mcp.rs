@@ -41,7 +41,7 @@ pub(crate) fn descriptor(name: &str) -> Value {
 			&["world_id", "current", "id", "offset", "ring"], &["id"]
 		),
 		"world.preview" => (
-			"Preview changes using a saved world_id, current=true, starter 'forest' or a small schema-1 recipe. Poll world.preview.status with job_id.",
+			"Preview changes using a saved world_id, current=true, starter 'forest' or 'village', or a small schema-1 recipe. Structures accept starter:cottage and starter:workshop. Poll world.preview.status with job_id.",
 			&["world_id", "current", "expected_hash", "starter", "recipe", "edits", "citations"], &[]
 		),
 		"world.preview.status" => (
@@ -61,7 +61,7 @@ pub(crate) fn descriptor(name: &str) -> Value {
 			"current" => {
 				json!({"type":"boolean","description":"Use the active scene's applied world snapshot instead of a saved world_id."})
 			}
-			"starter" => json!({"type":"string","enum":["forest"]}),
+			"starter" => json!({"type":"string","enum":["forest","village"]}),
 			"recipe" => {
 				json!({"type":"object","description":"WorldRecipe with schema_version=1, id, name, bounds [minX,minZ,maxX,maxZ], grid in metres, optional terrain, tile_size, erosion, seed, buckets, layers, drawings and pins."})
 			}
@@ -139,7 +139,9 @@ fn paged(mut items: Vec<Value>, offset: usize, key: &str) -> Value {
 	result
 }
 
-fn applied(w: &EditorWorkspace) -> Result<Option<(WorldRecipe, String)>, String> {
+pub(in crate::editor) fn applied(
+	w: &EditorWorkspace,
+) -> Result<Option<(WorldRecipe, String)>, String> {
 	let scene = w.backend.session().authored_document();
 	let Some(hash) = &scene.organization.world_revision else {
 		return Ok(None);
@@ -298,8 +300,12 @@ fn start(w: &EditorWorkspace, args: Value, grant: GrantCheck) -> Result<Value, S
 				serde_json::from_value(file["recipe"].take()).map_err(|e| e.to_string())?;
 			(recipe, Some(string(&file, "hash")?.to_owned()))
 		}
-		(None, Some(starter), None, false) if starter == "forest" => {
-			let recipe = forest();
+		(None, Some(starter), None, false) if matches!(starter.as_str(), "forest" | "village") => {
+			let recipe = if starter == "village" {
+				runtime::editor::world_builder::village()
+			} else {
+				forest()
+			};
 			let hash = w.world_recipe_hash(&recipe.id)?;
 			(recipe, hash)
 		}
@@ -307,11 +313,10 @@ fn start(w: &EditorWorkspace, args: Value, grant: GrantCheck) -> Result<Value, S
 			let hash = w.world_recipe_hash(&recipe.id)?;
 			(recipe, hash)
 		}
-		_ => {
-			return Err(
-				"Supply a saved world_id, current=true, starter 'forest', or a recipe.".into(),
-			)
-		}
+		_ => return Err(
+			"Supply a saved world_id, current=true, starter 'forest' or 'village', or a recipe."
+				.into(),
+		),
 	};
 	if request.expected_hash.is_some() && request.expected_hash != hash {
 		return Err("The saved world changed. Inspect it again.".into());

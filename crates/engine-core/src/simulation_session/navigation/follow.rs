@@ -33,6 +33,16 @@ struct FollowerState {
 	best_distance: Option<f32>,
 	last_progress_tick: u64,
 	next_search_tick: u64,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	patrol: Option<PatrolState>,
+}
+
+#[derive(Clone, Serialize)]
+struct PatrolState {
+	home: [f32; 3],
+	returning: bool,
+	departure_tick: Option<u64>,
+	paused: bool,
 }
 
 struct Position<'a> {
@@ -112,13 +122,27 @@ impl NavigationFollowers {
 				state.suspend(step.tick);
 				continue;
 			}
-			let position = match live_position(step.world, follower) {
+			let mut position = match live_position(step.world, follower) {
 				Ok(position) => position,
 				Err(status) => {
 					state.invalidate(status, step.tick);
 					continue;
 				}
 			};
+			if let Some(patrol) = follower.patrol {
+				let near = patrol.pause_distance > 0.
+					&& step
+						.local_owner
+						.and_then(|key| step.world.entity_world_position(key))
+						.is_some_and(|point| {
+							let center = position.feet + Vec3::Y * (0.5 * position.agent.height);
+							center.distance_squared(Vec3::from_array(point))
+								<= patrol.pause_distance.powi(2)
+						});
+				if !state.advance_patrol(&mut position, patrol, near, step.tick, step.fixed_hz) {
+					continue;
+				}
+			}
 			state.observe_destination(&position, step.tick);
 			if !searched && state.needs_route(step.tick) {
 				state.plan(
@@ -144,10 +168,55 @@ impl NavigationFollowers {
 }
 
 impl FollowerState {
+	/// Keep route direction and the original home across replans and gate changes.
+	/// A wait never consumes the shared per-tick pathfinding budget.
+	fn advance_patrol(
+		&mut self,
+		position: &mut Position<'_>,
+		settings: crate::npc_navigation::NavigationPatrol,
+		near: bool,
+		tick: u64,
+		hz: u32,
+	) -> bool {
+		let route = self.patrol.get_or_insert_with(|| PatrolState {
+			home: position.feet.to_array(),
+			returning: false,
+			departure_tick: None,
+			paused: false,
+		});
+		if self.status == Status::Arrived && route.departure_tick.is_none() {
+			let delay = (settings.wait_seconds * hz as f32).ceil() as u64;
+			route.departure_tick = Some(tick.saturating_add(delay));
+		}
+		if near {
+			route.paused = true;
+			self.status = Status::Waiting;
+			return false;
+		}
+		let mut restart = std::mem::take(&mut route.paused);
+		if let Some(departure) = route.departure_tick {
+			if tick < departure {
+				self.status = Status::Arrived;
+				return false;
+			}
+			route.departure_tick = None;
+			route.returning = !route.returning;
+			restart = true;
+		}
+		if route.returning {
+			position.destination = Vec3::from_array(route.home);
+		}
+		if restart {
+			self.invalidate(Status::Waiting, tick);
+		}
+		true
+	}
+
 	fn invalidate(&mut self, status: Status, next_search_tick: u64) {
 		*self = Self {
 			status,
 			next_search_tick,
+			patrol: self.patrol.take(),
 			..Self::default()
 		};
 	}

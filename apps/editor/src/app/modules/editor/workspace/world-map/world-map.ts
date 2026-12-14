@@ -87,7 +87,7 @@ export class WorldMap {
     protected readonly builder = linkedSignal(() => {
         this.playing();
         this.activeSceneId();
-        return null as {sketch: BuilderDraft | null; proposal: boolean} | null;
+        return null as {sketch: BuilderDraft | null; proposal: boolean; starter?: 'forest' | 'village'} | null;
     });
     private readonly builderView = viewChild(WorldBuilder);
     readonly showingPreview = computed(() => this.builderView()?.viewing() ?? false);
@@ -191,7 +191,7 @@ export class WorldMap {
     protected readonly marker = computed(() => this.markerPosition(this.startPoint()?.position));
     private pan: MapPan | null = null;
 
-    showBuilder(sketch: BuilderDraft | null = null, proposal = false): void {
+    showBuilder(sketch: BuilderDraft | null = null, proposal = false, starter?: 'forest' | 'village'): void {
         if (this.playing()) return;
         const owner = this.terrainOwner();
         if (owner) {
@@ -202,7 +202,7 @@ export class WorldMap {
         this.trailOpen.set(false);
         this.searchOpen.set(false);
         this.foliagePreview.set(null);
-        this.builder.set({sketch, proposal});
+        this.builder.set({sketch, proposal, starter});
     }
 
     showSearch(): void {

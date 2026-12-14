@@ -312,6 +312,11 @@ impl EditorWorkspace {
 				.collect::<Vec<_>>());
 		}
 		if action == "tasks" || !external {
+			// Select modules before pagination so every evidence page yields the same plan.
+			result["planned_steps"] = json!(report.tasks.iter()
+				.filter(|task| task.can_plan_setup)
+				.flat_map(|task| task.setup_steps.iter().copied())
+				.collect::<BTreeSet<_>>());
 			result["tasks"] = json!(report
 				.tasks
 				.iter()
@@ -472,6 +477,7 @@ struct Task {
 	priority: String,
 	checked: bool,
 	suggested: bool,
+	can_plan_setup: bool,
 	setup_steps: Vec<&'static str>,
 	links: Vec<String>,
 	status: &'static str,
@@ -522,6 +528,7 @@ impl Report {
 			};
 			if let Some(message) = reason {
 				task.status = "blocked";
+				task.can_plan_setup = false;
 				self.issues.push(Issue {
 					line: task.line,
 					message,
@@ -647,6 +654,7 @@ fn design_report(
 		let mut priority = "normal".to_owned();
 		let mut refs = Vec::new();
 		let issues_before = report.issues.len();
+		let mut missing_steps = 0;
 		while let Some((before, link)) = rest.split_once("[[") {
 			links += 1;
 			if links > MAX_LINKS {
@@ -677,6 +685,9 @@ fn design_report(
 					_,
 				)) => {
 					if !resolve(target) {
+						if target.strip_prefix("setup:").is_some_and(|step| runtime::editor::game_builder::GAME_BUILDER_STEPS.contains(&step)) {
+							missing_steps += 1;
+						}
 						report.issue(line, format!("Missing or incomplete link [[{target}]]."));
 					}
 					refs.push(target.to_owned());
@@ -734,6 +745,9 @@ fn design_report(
 			priority,
 			checked,
 			suggested,
+			// An absent setup module is precisely what a plan can offer to add.
+			// Broken references and unmet prerequisites must still block that plan.
+			can_plan_setup: !suggested && missing_steps > 0 && report.issues.len() == issues_before + missing_steps,
 			setup_steps: setup_suggestions(title, &refs),
 			links: refs,
 			status,
@@ -792,16 +806,14 @@ impl EditorWorkspace {
 						"character" => scene.entities.iter().any(|e| {
 							e.active && e.character_controller.as_ref().is_some_and(|c| c.enabled)
 						}),
-						"animation" => scene
-							.entities
-							.iter()
-							.any(|e| e.active && e.animation.as_ref().is_some_and(|c| c.enabled)),
+						"animation" => setup.animation,
 						"animator" => scene
 							.entities
 							.iter()
 							.any(|e| e.active && e.animator.as_ref().is_some_and(|c| c.enabled)),
 						"npc" => setup.npc,
 						"objective" => setup.objective,
+						"supplies" => setup.supplies,
 						"navigation" => scene
 							.navigation
 							.as_ref()

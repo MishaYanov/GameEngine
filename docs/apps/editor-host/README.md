@@ -47,6 +47,9 @@ continuous cyan blocking outlines and dashed pink sensor outlines remain Scene-o
 | editor_create_prefab_variant / editor_prop_draft_edit / editor_prop_draft_save | Create a derived Prop, resolve overrides and save its independent source |
 | editor_get_additive_scenes / editor_set_additive_scene | Inspect and change the session's visible scenes |
 | editor_navigation_floor_cells | Derive navigation cells for review before a scene edit |
+| editor_game_builder | Validate setup, preview and apply reviewed modules, manage blueprints and design tasks, plan and check gameplay |
+| editor_world_builder | Manage world drafts and buckets, preview generation and apply reviewed batches |
+| editor_mcp_grant / editor_mcp_revoke | Start and stop a temporary local [MCP connection](../../editor-mcp-clients.md) |
 | editor_choose_external_glb_pack / editor_review_external_glb_pack / editor_import_external_glb_pack | Choose and review external static GLB sources before import |
 | editor_review_glb_reimports / editor_apply_glb_reimports | Validate asset assignments and reviewed sources, then report each result |
 | editor_collisions                                                                                 | Validated collision snapshot                                                         |
@@ -162,3 +165,45 @@ Pass `-Offline` to use the local Cargo cache. See the
 [Windows quickstart](../../windows-editor-quickstart.md) for the clean-machine checks.
 
 Use [Desktop and release acceptance](../../testing.md#desktop-and-release-acceptance) to check the visible child viewport and installed Player.
+
+## Windows launcher and updates
+
+Start `game-engine-launcher.exe` beside the Editor or use the installed Launcher shortcut.
+**Verify files** checks bundled resources. The portable launcher checks the Editor hash too.
+For an initial NSIS installation, the launcher checks that the Editor exists because Tauri changes
+its executable during bundling. Signed updates include the exact Editor hash.
+
+A build without a channel stays local. For a configured release, choose **Check for updates**, review
+the notes, then **Apply update → Open Editor**. The launcher reuses matching files, verifies the
+replacement and selects a separate version under `%LOCALAPPDATA%\GameEngine\Updates`. Launching the
+original Editor executable directly still opens the original build. **Switch to previous version**
+verifies the previous copy and disables automatic updates. Switching versions does not restore
+earlier project files. Keep project backups separately.
+
+**Automatically update when this launcher opens** is opt-in. **Get templates and assets** opens a
+download folder when the release offers optional content. Import blueprints from the appropriate
+builder, and models, images or audio through Assets.
+
+### Prepare a release channel
+
+Use the [Windows build prerequisites](../../windows-editor-quickstart.md#1-build-the-installer).
+Provide a trusted RSA signing certificate with a private key in `CurrentUser\My`. In the example,
+set `ENGINE_UPDATE_CERT` in the build shell to that certificate's thumbprint. Use a separate, new
+output folder for each release.
+
+```powershell
+.\apps\editor-host\build-windows-release.ps1 -ReleaseVersion '1.2.0' -ReleaseNotes 'Adds village blueprints.' -UpdateChannel 'D:\EngineUpdates\standard' -UpdateCertificateThumbprint $env:ENGINE_UPDATE_CERT -OutputDirectory 'D:\Builds\Engine-1.2.0'
+```
+
+Keep the signing key, channel path and release profile consistent between releases. Use a higher
+three-part version for each release. Alternatively, `-AutoVersion` adds the current Git commit count
+to the configured patch number. Rebuilding the same commit leaves that number unchanged.
+`-CodeSigningThumbprint` configures Authenticode separately from channel signing.
+When supplied, the portable build requires the exact requested signer. The update cache and local
+feed must use ordinary directories and files. Linked paths such as junctions are rejected.
+
+The script stages a `channel` directory locally. Publish its `objects` before replacing `latest.json`
+at the configured absolute local folder or HTTPS directory. Keep the demo and standard feeds separate.
+Use `-TemplateDirectory` for `.gameblueprint.json` and `.worldblueprint.json` files and
+`-AssetPackDirectory` for `.glb`, `.png` and `.wav` files. Put the files directly in those directories.
+[Check a local update channel](../../testing.md#builder-and-launcher-checks).

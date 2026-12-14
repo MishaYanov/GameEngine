@@ -62,10 +62,12 @@ import {SceneIsolation} from './scene-entities-panel/scene-isolation-status';
 import {InspectorPanel} from './inspector-panel/inspector-panel';
 import {AgentDrawer} from './agent-drawer/agent-drawer';
 import {GameBuilder} from './game-builder/game-builder';
+import {ProjectStart, type GameProfile} from './game-builder/project-start';
 import type {BuilderDraft, BuilderTool, Point} from './game-builder/game-builder.models';
 import {WorldDrafts} from './world-builder/world-session';
 import {AgentAnswerActions} from './agent-drawer/agent-answer-actions';
 import {AgentDrawerService} from './agent-drawer/agent-drawer.service';
+import {McpAccessSession} from './agent-drawer/mcp-access-session';
 import {AgentSelectionContextService} from './agent-drawer/agent-selection-context';
 import {AUTHORING_DRAWER_CONFIG, type RightDrawerMode} from './agent-drawer/authoring-drawer';
 import {WorkspaceToolbar} from './workspace-toolbar/workspace-toolbar';
@@ -87,6 +89,7 @@ import {ScopedPaneRequests} from './scoped-pane-request';
 import {SceneActions} from './scene-actions/scene-actions';
 import {EnvironmentPreview} from './environment-profiles/environment-preview';
 import {PlaytestTools} from './playtest/playtest-tools';
+import type {PlanRequest} from './agent-drawer/project-plan';
 import {SceneFlow} from './scene-flow/scene-flow';
 import {SceneSwitchService} from './scene-actions/scene-switch.service';
 import {sceneSwitchProgress} from './scene-actions/scene-switch-progress';
@@ -166,7 +169,7 @@ function scenePoint(value: unknown): value is Vec3 {
         SceneEditingService, WorkspaceDraftReview, ScopedPaneRequests, ViewportEditorService, ViewportAssetDragService,
         WORKSPACE_LAYOUT_SCOPE_PROVIDER, WorkspaceLayoutPreferences, DrawerLayout, PanelDocking, EditorComponentService,
         SceneSwitchService, WorkspaceViewService, WorkspaceNavigation, PropAssetSelection, PropWorkspaceService, PropPreviewService, AnimationWorkspaceService,
-        SelectedCameraPreviewService, InputActionsCatalog, ComponentWorkspaceSession, AgentSelectionContextService, AgentDrawerService, AgentAnswerActions,
+        SelectedCameraPreviewService, InputActionsCatalog, ComponentWorkspaceSession, AgentSelectionContextService, AgentDrawerService, AgentAnswerActions, McpAccessSession,
         AnimatorAssets, AnimatorWorkspaceService, ControlGraphWorkspaceService, ParticleDesignerSession, UiEditorService,
     ],
     imports: [
@@ -421,9 +424,13 @@ export class EditorWorkspace {
     private readonly authoringDrawer = viewChild<Drawer>('authoringDrawer');
     private readonly agentDrawer = viewChild(AgentDrawer);
     private readonly builder = viewChild(GameBuilder);
+    private readonly projectStart = inject(ProjectStart);
+    protected readonly plannedDraft = signal<BuilderDraft | 'animation' | null>(null);
+    protected readonly initialProfile = signal<GameProfile | null>(null);
     protected readonly builderOpened = signal(false);
     private readonly runtimeInspector = viewChild(RuntimeInspector);
     protected readonly agentSession = inject(AgentDrawerService);
+    protected readonly mcp = inject(McpAccessSession);
     protected readonly playObservationTarget = computed(() =>
         this.runtimeInspector()?.observationTarget() ?? this.editorService.selection()[0] ?? null);
     protected readonly playObservationRequested = signal(false);
@@ -744,12 +751,24 @@ export class EditorWorkspace {
         await this.requestRightDrawer('builder');
     }
 
-    protected async openWorldBuilder(request: {sketch?: BuilderDraft; proposal?: boolean}): Promise<void> {
+    protected async followPlan(request: PlanRequest): Promise<void> {
+        if (request.world) {
+            await this.openWorldBuilder({starter: request.world});
+            return;
+        }
+        const context = this.sceneContext();
+        await this.openGameBuilder();
+        if (this.rightDrawerMode() === 'builder' && this.sceneContext() === context) {
+            this.plannedDraft.set(request.manual ?? request.setup);
+        }
+    }
+
+    protected async openWorldBuilder(request: {sketch?: BuilderDraft; proposal?: boolean; starter?: 'forest' | 'village'}): Promise<void> {
         if (!await this.requestWorkspaceView('world-map')) return;
         this.rightDrawerMode.set('inspector');
         const context = this.sceneContext();
         const open = () => {
-            if (context === this.sceneContext()) this.worldMap()?.showBuilder(request.sketch, request.proposal);
+            if (context === this.sceneContext()) this.worldMap()?.showBuilder(request.sketch, request.proposal, request.starter);
         };
         if (this.worldMap()) open();
         else afterNextRender(open, {injector: this.injector});
@@ -949,6 +968,14 @@ export class EditorWorkspace {
 
     constructor() {
         const lifetime = this.destroyRef;
+        effect(() => {
+            const request = this.projectStart.pending();
+            if (!request || this.rightDrawerSwitchDisabled()) return;
+            this.projectStart.pending.set(null);
+            if (request.generation !== this.editorService.workspaceGeneration()) return;
+            this.initialProfile.set(request.profile);
+            untracked(() => void this.openGameBuilder());
+        });
         lifetime.onDestroy(() => this.panels.closeAll());
         effect(() => {
             this.workspaceView.activeViewKind();
@@ -977,6 +1004,13 @@ export class EditorWorkspace {
         lifetime.onDestroy(() => layoutObserver?.disconnect());
 
         this.listenForViewportContextMenu();
+        // A proposal remains tied to its original grant while either builder reviews it.
+        effect(() => {
+            if (!this.mcp.active()) return;
+            const reviewing = this.rightDrawerView() === 'agent' || this.rightDrawerView() === 'builder'
+                || this.workspaceView.worldView();
+            if (this.editorService.playing() || !reviewing) untracked(() => void this.mcp.stop());
+        });
         effect(() => {
             if (!this.sceneMenuScope()) this.sceneMeasurement.set(null);
         });
@@ -1364,6 +1398,10 @@ export class EditorWorkspace {
                     case 'layout': this.layoutElement()?.nativeElement.querySelector<HTMLButtonElement>('.layout-trigger')?.click(); break;
                     case 'physics': this.openPhysicsLayers(); break;
                     case 'builder': await this.openGameBuilder(); break;
+                    case 'worldBuilder': await this.openWorldBuilder({}); break;
+                    case 'projectPlan':
+                        if (this.canAskAgent() && await this.requestRightDrawer('agent')) this.withAgentDrawer(drawer => drawer.openPlan());
+                        break;
                     case 'lights': this.lights()?.show(); break;
                     case 'camera': this.cameraSettings()?.show(); break;
                     case 'history': case 'performance': case 'inspectors': case 'quad':

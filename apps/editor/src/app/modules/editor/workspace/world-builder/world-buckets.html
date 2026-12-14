@@ -33,10 +33,14 @@
         @for (item of b.entries; track item.id; let i = $index) {
             @let source = kindsById().get(item.asset);
             <details>
-                <summary [class.warning]="!source">{{source?.name || 'Missing · ' + item.asset}} · {{(100 * item.weight / (total() || 1)).toFixed(0)}}%</summary>
-                @if (source?.path) {
-                    <editor-asset-thumbnail [path]="source!.path!" icon="cube"/>
-                }
+                <summary [class.warning]="!source">
+                    @if (source?.path) { <editor-asset-thumbnail [path]="source!.path!" icon="cube"/> }
+                    @else { <editor-starter-thumb [asset]="item.asset"/> }
+                    <span class="grow">{{source?.name || 'Missing · ' + item.asset}}
+                        <span class="track"><span [style.width.%]="100 * item.weight / (total() || 1)"></span></span>
+                    </span>
+                    <span>{{(100 * item.weight / (total() || 1)).toFixed(0)}}%</span>
+                </summary>
                 <div class="row">
                     <button type="button" [attr.aria-pressed]="replace() === item.id" (click)="replace.set(replace() === item.id ? '' : item.id)">Replace source</button>
                     <button type="button" (click)="removeEntry(item)">Remove entry</button>
@@ -50,7 +54,14 @@
                     </select></label>
                 }
                 @if (!isTexture()) {
-                    <editor-world-range label="Scale" [min]=".001" [max]="100" [values]="item.scale" (changed)="update(item,{scale:$event})"/>
+                    @if (isBuilding(item.asset)) {
+                        <div class="range">
+                            <label>Width (m)<input #width type="number" min="4" max="16" step=".25" [value]="item.length" (change)="update(item,{length:+width.value})"/></label>
+                            <label>Depth (m)<input #depth type="number" min="4" max="16" step=".25" [value]="item.depth ?? 4" (change)="update(item,{depth:+depth.value})"/></label>
+                        </div>
+                        <p>Front doors face the nearest path when yaw spans 0–360°. Each house reserves its roof footprint.</p>
+                    }
+                    <editor-world-range label="Scale" [min]="isBuilding(item.asset) ? .9 : .001" [max]="isBuilding(item.asset) ? 2 : 100" [values]="item.scale" (changed)="update(item,{scale:$event})"/>
                     <editor-world-range label="Yaw °" [values]="item.yaw" (changed)="update(item,{yaw:$event})"/>
                     <label>Radius (m)<input type="number" min="0" step=".1" #radius [value]="item.radius" (change)="update(item,{radius:+radius.value})"/></label>
                 }
@@ -73,6 +84,7 @@
                 <button type="button" class="list" draggable="true" (dragstart)="drag($event, item.id)"
                         [disabled]="b.entries.length >= 8 && !replace()" [title]="item.path ?? item.name" (click)="add(item.id)">
                     @if (item.path) { <editor-asset-thumbnail [path]="item.path" icon="cube"/> }
+                    @else { <editor-starter-thumb [asset]="item.id"/> }
                     {{item.name}}
                 </button>
             } @empty { <small>No compatible sources.</small> }

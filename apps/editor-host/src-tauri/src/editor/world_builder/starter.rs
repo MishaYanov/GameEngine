@@ -147,6 +147,54 @@ pub fn mesh(name: &str) -> Result<Vec<u8>, String> {
 }
 
 type Color = [f32; 3];
+
+pub(super) fn road(section: &super::generator::RoadSection) -> Result<Vec<u8>, String> {
+	let mut m = Model::default();
+	let span = section.length;
+	let width = section.width;
+	if section.bridge {
+		m.block(WOOD, vec3(0., -0.11, 0.), vec3(span, 0.22, width + 0.44));
+		for side in [-1., 1.] {
+			let z = side * (width * 0.5 + 0.1);
+			let n = (span / 1.8).ceil() as usize;
+			for i in 0..=n {
+				let x = (i as f32 / n as f32 - 0.5) * (span - 0.16);
+				m.block(BARK, vec3(x, 0.4, z), vec3(0.16, 1.35, 0.16));
+			}
+			for y in [0.46, 1.] {
+				m.block(WOOD, vec3(0., y, z), vec3(span, 0.1, 0.13));
+			}
+			m.block(
+				BARK,
+				vec3(0., -0.32, side * width * 0.39),
+				vec3(span, 0.28, 0.22),
+			);
+		}
+	} else {
+		for side in [-1., 1.] {
+			let z = side * (width * 0.5 + 0.6);
+			let n = span.ceil() as usize;
+			let slab = span / n as f32;
+			m.block(STONE, vec3(0., -0.18, z), vec3(span, 0.30, 1.2));
+			for i in 0..n {
+				let x = (i as f32 + 0.5) * slab - span * 0.5;
+				m.block(
+					[0.48, 0.46, 0.42],
+					vec3(x, -0.02, z),
+					vec3(slab - 0.017, 0.04, 1.2),
+				);
+			}
+		}
+	}
+	m.glb(if section.bridge {
+		"Bridge"
+	} else {
+		"Sidewalks"
+	})
+}
+#[path = "house.rs"]
+mod buildings;
+pub(super) use buildings::house;
 #[derive(Default)]
 struct Model(Vec<(Color, Vec<[Vec3; 3]>)>);
 impl Model {

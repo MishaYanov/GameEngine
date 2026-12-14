@@ -3,8 +3,11 @@
 mod actor;
 mod capture;
 mod layout;
+mod modules;
 mod npc;
 mod objective;
+mod profiles;
+pub use profiles::GAME_BUILDER_PROFILES;
 #[cfg(test)]
 mod tests;
 
@@ -23,7 +26,7 @@ use std::{collections::HashMap, sync::Arc};
 
 pub const GAME_BUILDER_ESSENTIALS: [&str; 6] =
 	["player", "camera", "input", "spawn", "map", "lighting"];
-pub const GAME_BUILDER_STEPS: [&str; 8] = [
+pub const GAME_BUILDER_STEPS: [&str; 10] = [
 	"player",
 	"camera",
 	"input",
@@ -32,6 +35,8 @@ pub const GAME_BUILDER_STEPS: [&str; 8] = [
 	"lighting",
 	"npc",
 	"objective",
+	"supplies",
+	"animation",
 ];
 pub const BUILDER_CUBE_PATH: &str = "models/primitives/v1/cube.glb";
 
@@ -49,6 +54,8 @@ pub struct GameBuilderDraft {
 	pub eye_height: f32,
 	pub smoothing: f32,
 	pub bob: f32,
+	pub camera_distance: f32,
+	pub camera_pitch: f32,
 	pub jump_key: Key,
 	pub movement: Option<MovementBindings>,
 	pub input_asset: Option<AssetId>,
@@ -68,6 +75,12 @@ pub struct GameBuilderDraft {
 	pub npc_start: [f32; 3],
 	pub npc_destination: [f32; 3],
 	pub npc_speed: f32,
+	pub npc_arrival: f32,
+	pub npc_companion: bool,
+	pub npc_patrol: Option<crate::npc_navigation::NavigationPatrol>,
+	pub supply_position: [f32; 3],
+	pub animation_target: Option<EntityKey>,
+	pub animation_clips: [u32; 3],
 	pub key_position: [f32; 3],
 	pub door_position: [f32; 3],
 }
@@ -87,6 +100,8 @@ impl Default for GameBuilderDraft {
 			eye_height: 1.62,
 			smoothing: 0.08,
 			bob: 0.025,
+			camera_distance: 5.,
+			camera_pitch: 18.,
 			jump_key: Key::Space,
 			movement: None,
 			input_asset: None,
@@ -106,6 +121,12 @@ impl Default for GameBuilderDraft {
 			npc_start: [-2., 0., -2.],
 			npc_destination: [2., 0., -2.],
 			npc_speed: 2.,
+			npc_arrival: 0.15,
+			npc_companion: false,
+			npc_patrol: None,
+			supply_position: [2., 0., 1.],
+			animation_target: None,
+			animation_clips: [0, 1, 2],
 			key_position: [0., 0., -2.],
 			door_position: [0., 0., -5.],
 		}
@@ -119,6 +140,8 @@ impl GameBuilderDraft {
 
 	pub fn needs_cube(&self) -> bool {
 		self.includes("npc")
+			|| self.includes("supplies")
+			|| self.includes("camera") && self.external_camera()
 			|| self.includes("objective")
 			|| self.includes("map")
 				&& (self.preset != "selection"
@@ -130,13 +153,15 @@ impl GameBuilderDraft {
 
 	/// Check an imported recipe before resolving project-specific references.
 	pub fn validate(&self) -> Result<(), String> {
-		if self.profile != "fps"
+		if !GAME_BUILDER_PROFILES.contains(&self.profile.as_str())
 			|| self.steps.is_empty()
 			|| self.steps.len() > GAME_BUILDER_STEPS.len()
 			|| self.steps.iter().enumerate().any(|(i, step)| {
 				!GAME_BUILDER_STEPS.contains(&step.as_str()) || self.steps[..i].contains(step)
 			}) {
-			return Err("Choose at least one supported FPS setup step without duplicates".into());
+			return Err(
+				"Choose a supported profile and at least one setup step without duplicates".into(),
+			);
 		}
 		if let Some(key) = &self.player_key {
 			key.validate()?;
@@ -150,6 +175,7 @@ impl GameBuilderDraft {
 			.chain(&self.origin)
 			.chain(&self.npc_start)
 			.chain(&self.npc_destination)
+			.chain(&self.supply_position)
 			.chain(&self.key_position)
 			.chain(&self.door_position)
 			.any(|v| !v.is_finite() || v.abs() > 1_000_000.)
@@ -160,6 +186,14 @@ impl GameBuilderDraft {
 		}
 		if !(0.1..=20.).contains(&self.npc_speed) {
 			return Err("NPC speed must be between 0.1 and 20 metres per second".into());
+		}
+		self.validate_modules()?;
+		crate::npc_navigation::NavigationFollower::validate_arrival(self.npc_arrival)?;
+		if let Some(patrol) = self.npc_patrol {
+			patrol.validate()?;
+			if self.npc_companion {
+				return Err("Choose either patrol or follow player".into());
+			}
 		}
 		self.validate_actor()?;
 		self.validate_layout()
@@ -176,6 +210,8 @@ pub struct GameBuilderStatus {
 	pub lighting: bool,
 	pub npc: bool,
 	pub objective: bool,
+	pub supplies: bool,
+	pub animation: bool,
 	pub player_key: Option<EntityKey>,
 }
 
@@ -208,6 +244,7 @@ impl EditorSession {
 	) -> GameBuilderStatus {
 		let actor = scene.local_player().filter(|player| player.active);
 		let npc = npc::ready(scene);
+		let animation = modules::animation_ready(scene);
 		let activation =
 			crate::scene_data::ValidatedScene::from_validated(scene).effective_activation();
 		let is_active = |i: usize| activation.as_ref().is_none_or(|flags| flags[i]);
@@ -226,6 +263,7 @@ impl EditorSession {
 			return GameBuilderStatus {
 				map,
 				npc,
+				animation,
 				input: project
 					.input_profile
 					.as_ref()
@@ -246,13 +284,25 @@ impl EditorSession {
 		GameBuilderStatus {
 			player: true,
 			npc,
+			animation,
+			supplies: modules::supply_ready(scene, player),
 			objective: objective::ready(scene, player),
 			player_key: Some(player.key.clone()),
-			camera: scene
+			camera: (scene
 				.camera
 				.first_person
 				.as_ref()
 				.is_some_and(|rig| rig.target == player.key)
+				|| scene
+					.camera
+					.follow
+					.as_ref()
+					.is_some_and(|rig| rig.target == player.key)
+				|| scene
+					.camera
+					.orbit
+					.as_ref()
+					.is_some_and(|rig| rig.target == player.key))
 				&& scene
 					.default_game_camera
 					.as_ref()
@@ -328,6 +378,12 @@ impl EditorSession {
 			}
 		}
 		draft.configure_actor(&mut scene, &mut project, &mut review)?;
+		if draft.includes("camera") {
+			draft.configure_avatar(&mut scene, cube.clone(), &mut review)?;
+		}
+		if draft.includes("animation") {
+			draft.configure_animation(&mut scene, &mut review)?;
+		}
 		if draft.includes("input") && scene.local_player().is_some() {
 			self.check_builder_input(&scene, &project)?;
 		}
@@ -335,6 +391,10 @@ impl EditorSession {
 		scene.refresh_game_camera_projection()?;
 		self.validate_project_documents(&project, &self.active_scene_id, &scene)?;
 		let mut document = Arc::new(scene);
+		if draft.includes("supplies") {
+			self.configure_supply(&mut document, draft, cube.clone(), &mut review)?;
+			self.validate_project_documents(&project, &self.active_scene_id, &document)?;
+		}
 		if draft.includes("objective") {
 			self.configure_objective(&mut document, draft, cube.clone(), &mut review)?;
 			self.validate_project_documents(&project, &self.active_scene_id, &document)?;

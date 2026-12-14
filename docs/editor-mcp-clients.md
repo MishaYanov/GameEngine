@@ -1,9 +1,10 @@
 # Connect Codex, Claude, Cursor, or Gemini to the Editor
 
 Connect a local AI client to the Windows Game Engine Editor using the Model Context Protocol (MCP).
-The client can read the current authored selection, list scenes, find objects, look up asset metadata,
-and search bundled Editor guides. The connection is read-only. Run the client and the Editor on the
-same Windows PC.
+Run the client and Editor on the same Windows PC. Read access includes the current selection and
+eligible layouts, scene and asset metadata, project blueprints, shared document revisions, gameplay
+check results and bundled help. You can also [enable proposals](#plan-and-propose-builder-changes).
+Only the desktop user can apply a proposal or run gameplay checks.
 
 ## Get the connection from the Editor
 
@@ -14,8 +15,7 @@ same Windows PC.
 
 The copied JSON contains the packaged worker's `command` path, `args` with `--mcp`, and two values
 under `env`, `GAME_ENGINE_MCP_PORT` and `GAME_ENGINE_MCP_TOKEN`. Keep the token in your personal
-client settings, out of chat and source control. Keep the Editor's **Agent** drawer open while using
-the connection. You can change the selection from **Hierarchy**.
+client settings, out of chat and source control. You can change the selection from **Hierarchy**.
 
 ## Codex
 
@@ -106,6 +106,39 @@ provides for the Windows path.
 }
 ```
 
+## Plan and propose builder changes
+
+1. For a document-driven plan, open **Game Builder → Design**, validate and save a
+   [design or story document](editor-workspace.md#plan-from-a-design-document). Use **Share with AI**
+   to share its saved revision. To allow submissions, choose **Game Builder → Setup → MCP proposals →
+   Allow proposals**. Leave it disabled if you only need a plan or a preview.
+2. Connect the client. Ask for `setup.profiles` and `project.readiness` first. For a survival village,
+   call `project.plan` with the following arguments.
+
+   ```json
+   {"profile":"survival","starter":"village"}
+   ```
+
+   The starter can be `map`, `forest` or `village`. For a shared document, add its `id` and
+   `expected_hash` from `design.list`. Use `tasks.list` or `tasks.verify` for evidence. The plan
+   considers eligible links across all task pages, even when `offset` changes the returned page.
+3. Follow the returned next step. Preview the world before preparing the player when starting
+   from empty terrain. Stop after each proposal and wait for the user's decision.
+
+   | Requested change | Preview and submit |
+   | --- | --- |
+   | World | Send the suggested starter to `world.preview`. Poll `world.preview.status` with the returned `job_id`. Pass that ID, the completed `preview_hash` and a brief `summary` to `world.propose`. |
+   | Game setup | Send the returned `setup` object as `draft` to `setup.preview`. Repeat the same arguments with the `preview_hash` and a `summary` in `setup.propose`. |
+   | Design text | Read the current shared version with `design.read`. Send the `id`, `expected_hash`, replacement `markdown` and a `summary` to `design.propose`. |
+
+4. In **Game Builder → Setup → MCP proposals**, choose **Refresh → Review proposal**. For a world,
+   **World Builder → Review → Refresh proposals** also works. Check the preview and either accept the
+   change or choose **Decline**. The Editor accepts one pending proposal at a time. Request a fresh
+   plan after each applied change. Reconnect if the grant expired and share any revised text again.
+5. Use **Run gameplay checks** in the Editor. The client can call `project.checks` to read the
+   [latest evidence](editor-workspace.md#run-gameplay-checks). If the results are missing or stale,
+   rerun the checks in the Editor.
+
 ## Verify and renew
 
 1. Select an object in **Hierarchy**. Ask your client, “Use the Game Engine MCP server to tell me
@@ -115,7 +148,9 @@ provides for the Windows path.
    retrieve cited help. The built-in Agent's optional `agent-knowledge.md` stays outside the
    external MCP search.
 
-Access lasts **ten minutes**. Closing the Agent drawer, switching it to **Inspector**, or changing
-projects ends it early. Use **Revoke access** to end it manually. If a call fails after access ends,
+Access lasts **ten minutes**. Switching to Game Builder or World Builder for review keeps the grant
+active. Starting Play, returning to the Scene Inspector or leaving the workspace ends it early.
+Use **Revoke MCP access** in the toolbar or **Revoke access** in the Agent drawer to disconnect
+immediately. Ending the grant also invalidates any pending proposal. If a call fails after access ends,
 grant access again, update both the port and token in the same server entry, and restart or reload
 that server. Confirm the executable path still points to the worker from your current Editor build.

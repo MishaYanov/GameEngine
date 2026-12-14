@@ -1,4 +1,5 @@
 import {TestBed} from '@angular/core/testing';
+import {ProjectStart} from '../editor/workspace/game-builder/project-start';
 import {signal} from '@angular/core';
 import {ActivatedRoute, convertToParamMap, provideRouter, Router} from '@angular/router';
 import {vi} from 'vitest';
@@ -235,6 +236,25 @@ describe('Project setup', () => {
         expect(openProject).toHaveBeenCalledWith(created.manifestPath, {
             expectedGeneration: 7, expectedRevision: null, discardUnsaved: false,
         });
+    });
+
+    it('hands a chosen profile to the new blank workspace and leaves existing projects alone', async () => {
+        vi.mocked(invoke).mockResolvedValue(created);
+        const fixture = TestBed.createComponent(ProjectSetup);
+        await fixture.whenStable();
+        const root = fixture.nativeElement as HTMLElement;
+        const profile = root.querySelector<HTMLSelectElement>('#game-profile')!;
+        expect([...profile.options].map(item => item.value)).toEqual(['','fps','adventure','survival','platformer','top_down']);
+        profile.value = 'survival';
+        profile.dispatchEvent(new Event('change'));
+        openProject.mockImplementationOnce(async () => workspaceGeneration.set(8));
+        fill(root);
+        submit(root);
+        await fixture.whenStable();
+        expect(invoke).toHaveBeenCalledWith('create_project', {
+            name: 'Demo', destination: 'D:\\Projects', template: 'blank',
+        });
+        expect(TestBed.inject(ProjectStart).pending()).toEqual({generation:8,profile:'survival'});
     });
 
     it('validates inputs before creating a project', async () => {

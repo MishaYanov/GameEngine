@@ -5,6 +5,7 @@ import axe from 'axe-core';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {McpAccess} from './mcp-access';
+import {McpAccessSession} from './mcp-access-session';
 
 vi.mock('@tauri-apps/api/core', () => ({invoke: vi.fn()}));
 
@@ -24,6 +25,7 @@ describe('McpAccess', () => {
         TestBed.configureTestingModule({
             imports: [McpAccess],
             providers: [
+                McpAccessSession,
                 {provide: EditorService, useValue: {nativeAvailable: true}},
                 {provide: ViewportEditorService, useValue: {state}},
             ],
@@ -59,6 +61,19 @@ describe('McpAccess', () => {
         expect(invoke).toHaveBeenCalledWith('editor_mcp_revoke', {workspaceGeneration: 21, token: connection.token});
         expect(view.querySelector('textarea')).toBeNull();
         expect(view.querySelector('[aria-live]')?.textContent).toBe('MCP read access revoked.');
+    });
+
+    it('discards an approval that arrives after leaving the requesting drawer', async () => {
+        const fixture = TestBed.createComponent(McpAccess);
+        fixture.detectChanges();
+        let approve: (result: unknown) => void = () => {};
+        vi.mocked(invoke).mockReturnValueOnce(new Promise(resolve => { approve = resolve; })).mockResolvedValueOnce(true);
+        (fixture.nativeElement as HTMLElement).querySelector('button')!.click();
+        fixture.destroy();
+        approve(connection);
+        await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('editor_mcp_revoke',
+            {workspaceGeneration: 21, token: connection.token}));
+        expect(TestBed.inject(McpAccessSession).active()).toBe(false);
     });
 
     it('revokes an approval that arrives after the project switched', async () => {

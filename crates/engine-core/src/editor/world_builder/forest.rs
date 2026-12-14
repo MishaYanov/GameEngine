@@ -45,6 +45,72 @@ fn shape(id: &str, layer: &str, kind: &str, points: &[[f32; 2]]) -> Drawing {
 	}
 }
 
+/// A pair of streets with an open crossroads and eight editable lots.
+/// All houses share one bucket, so replacing a style updates every unpinned lot.
+pub fn village() -> WorldRecipe {
+	let mut recipe = forest();
+	recipe.id = "village".into();
+	recipe.name = "Crossroads Village".into();
+	recipe.pins.clear();
+	recipe
+		.drawings
+		.retain(|d| matches!(d.layer.as_str(), "ground" | "grass" | "trees"));
+	let houses = AssetBucket {
+		id: "homes".into(),
+		..bucket(
+			"structures",
+			"Village houses",
+			vec![
+				BucketEntry {
+					length: 6.,
+					depth: Some(5.),
+					..entry("cottage", 3., 0., [1., 1.])
+				},
+				BucketEntry {
+					length: 7.,
+					depth: Some(5.),
+					..entry("workshop", 2., 0., [1., 1.])
+				},
+			],
+		)
+	};
+	recipe.layers.insert(
+		1,
+		Layer {
+			id: houses.id.clone(),
+			name: houses.name.clone(),
+			bucket: houses.id.clone(),
+			enabled: true,
+		},
+	);
+	recipe.buckets.push(houses);
+	recipe
+		.layers
+		.retain(|l| !matches!(l.id.as_str(), "mountains" | "rocks" | "walls"));
+	for (id, ends) in [
+		("main-road", [[-30., 0.], [30., 0.]]),
+		("north-lane", [[0., -14.], [0., -1.5]]),
+		("south-lane", [[0., 1.5], [0., 14.]]),
+	] {
+		recipe.drawings.push(Drawing {
+			width: 3.,
+			shoulder: 0.6,
+			..shape(id, "paths", "line", &ends)
+		});
+	}
+	for (side, z) in [("north", -7.5), ("south", 7.5)] {
+		for (i, x) in [-21., -10., 10., 21.].into_iter().enumerate() {
+			recipe.drawings.push(shape(
+				&format!("{side}-{}", i + 1),
+				"homes",
+				"point",
+				&[[x, z]],
+			));
+		}
+	}
+	recipe
+}
+
 pub fn forest() -> WorldRecipe {
 	let buckets = vec![
 		bucket("ground", "Meadow", vec![entry("meadow", 1., 0., [1., 1.])]),

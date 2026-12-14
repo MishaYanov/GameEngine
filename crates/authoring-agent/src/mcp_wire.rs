@@ -31,6 +31,8 @@ pub const BUILDER_READS: &[&str] = &[
 	"tasks.list",
 	"tasks.verify",
 	"project.readiness",
+	"project.plan",
+	"project.checks",
 	"world.inspect",
 	"world.buckets.list",
 	"world.buckets.read",

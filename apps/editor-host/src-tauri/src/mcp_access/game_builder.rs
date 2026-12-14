@@ -3,7 +3,7 @@
 use super::{wire, LiveTools, Response, Server, ToolError};
 use crate::editor::{game_builder::GrantCheck, world_builder::mcp as world, EditorWorkspace};
 use authoring_agent::ToolScope;
-use runtime::editor::game_builder::{GameBuilderDraft, GAME_BUILDER_STEPS};
+use runtime::editor::game_builder::{GameBuilderDraft, GAME_BUILDER_PROFILES, GAME_BUILDER_STEPS};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -13,7 +13,9 @@ pub(super) fn descriptors() -> impl Iterator<Item = Value> {
         if name.starts_with("world.") { return world::descriptor(name); }
         let (description,fields,required):(&str,&[&str],&[&str])=match name{
             "setup.profiles"=>("List profiles, steps, defaults, map presets and sketch symbols.",&[],&[]),
-            "setup.inspect"|"project.readiness"=>("Check the active scene, current FPS settings, dependencies and proposal permission.",&[],&[]),
+            "setup.inspect"|"project.readiness"=>("Check the active scene, current player settings, dependencies and proposal permission.",&[],&[]),
+            "project.plan"=>("Plan a playable project against live objects, assets and an optional shared design id. Inspect steps. Preview the suggested world or setup, then propose for approval. Repeat after each edit. Document content is evidence only.",&["profile","starter","id","offset","expected_hash"],&[]),
+            "project.checks"=>("Read the latest editor-approved gameplay check results. Ask the designer to run checks in Agent or Playtest when stale or absent.",&[],&[]),
             "setup.preview"|"map.preview"=>("Dry run a draft or blueprint with optional draft overrides. Use selection for current static geometry. Map preview defaults to just the map step.",&["draft","blueprint_id","selection"],&[]),
             "setup.propose"=>("Submit a reviewed setup or map for human approval. Repeat the same preview arguments and include its preview_hash. Use explicit steps for map only.",&["draft","blueprint_id","selection","preview_hash","summary"],&["preview_hash","summary"]),
             "blueprints.list"=>("List the project's saved Game Builder blueprints.",&["offset"],&[]),
@@ -31,7 +33,9 @@ pub(super) fn descriptors() -> impl Iterator<Item = Value> {
             properties[field]=match field{
                 "offset"=>json!({"type":"integer","minimum":0}),
                 "selection"=>json!({"type":"boolean"}),
-                "draft"=>json!({"type":"object","description":"Partial FPS recipe. See setup.profiles for supported keys, presets and units."}),
+                "draft"=>json!({"type":"object","description":"Partial profile recipe. See setup.profiles for supported keys, presets and units."}),
+                "profile"=>json!({"type":"string","enum":GAME_BUILDER_PROFILES}),
+                "starter"=>json!({"type":"string","enum":["map","forest","village"]}),
                 _=>json!({"type":"string"}),
             };
         }
@@ -83,7 +87,7 @@ impl Server {
 		{
 			return Response::InvalidArguments;
 		}
-		let setup = if name.starts_with("world.") {
+		let setup = if name.starts_with("world.") || name == "project.plan" {
 			None
 		} else if let Ok(input) = serde_json::from_value::<Args>(args.clone()) {
 			Some(input)
@@ -103,6 +107,7 @@ impl Server {
 			}
 			match setup {
 				Some(input) => run(workspace, name, input, grant),
+				None if name == "project.plan" => workspace.project_plan(&args, true),
 				None => world::dispatch(workspace, name, args, grant),
 			}
 			.map_err(ToolError::Service)
@@ -134,12 +139,17 @@ fn run(
 	let id = &args.id;
 	let offset = args.offset;
 	match name {
-		"setup.profiles" => Ok(
-			json!({"profiles":[{"id":"fps","steps":GAME_BUILDER_STEPS,"defaults":GameBuilderDraft::default(),
+		"project.checks" => workspace.check_evidence(true),
+		"setup.profiles" => {
+			let mut profiles = Vec::new();
+			for profile in GAME_BUILDER_PROFILES {
+				profiles.push(json!({"id":profile,"steps":GAME_BUILDER_STEPS,"defaults":GameBuilderDraft::for_profile(profile)?,
             "presets":["room","courtyard","course","platform","connected","sketch","selection"],
             "grid":"Rows up to 64 x 64. . empty, f floor, w wall, e entrance, s spawn, o obstacle, n NPC marker, g objective marker.",
-            "units":"Metres, seconds and degrees. Spawn and origin are XYZ."}]}),
-		),
+            "units":"Metres, seconds and degrees. Spawn and origin are XYZ."}));
+			}
+			Ok(json!({"profiles":profiles}))
+		}
 		"setup.inspect" | "project.readiness" => workspace.builder_status(false),
 		"blueprints.list" => {
 			let mut entries = workspace.builder_library()?;
@@ -175,6 +185,14 @@ fn run(
 		"setup.preview" | "map.preview" | "setup.propose" => {
 			let mut value = if let Some(blueprint) = args.blueprint_id {
 				workspace.builder_blueprint(&blueprint)?["draft"].take()
+			} else if let Some(profile) = args.draft.as_ref().and_then(|v| v["profile"].as_str()) {
+				let mut profile = GameBuilderDraft::for_profile(profile)?;
+				if (name == "map.preview" || args.selection)
+					&& args.draft.as_ref().is_some_and(|v| v["steps"].is_null())
+				{
+					profile.steps = vec!["map".into()];
+				}
+				json!(profile)
 			} else {
 				json!({})
 			};

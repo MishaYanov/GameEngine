@@ -301,6 +301,7 @@ impl EditorWorkspace {
 				let session = self.backend.session();
 				status["scene"] = json!(session.active_scene_id());
 				status["forest"] = json!(generator::forest());
+				status["village"] = json!(generator::village());
 				status["current"] = json!(plan::load_record(
 					&self.asset_root,
 					&session.authored_document()

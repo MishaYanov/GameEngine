@@ -41,6 +41,8 @@
             <button type="button" [disabled]="!layerIndex()" (click)="state.moveLayer(layer,-1)">Raise</button>
             <button type="button" [disabled]="layerIndex() === world.layers.length-1" (click)="state.moveLayer(layer,1)">Lower</button>
             <button type="button" [disabled]="!!layerDrawings().length || world.layers.length < 2" (click)="removeLayer()">Remove layer</button>
+            <button type="button" [disabled]="!layer.enabled || !canReroll()" title="Reroll unpinned items on this layer in a live preview"
+                    (click)="rerollLayer()">Reroll layer</button>
         </div>
         <label>Drawing<select #drawing [value]="state.drawingId()" (change)="select(drawing.value)">
             <option value="">Choose a drawing</option>
@@ -48,6 +50,12 @@
                 <option [value]="d.id" [selected]="d.id === state.drawingId()">{{title(d.kind)}} · {{d.id}}</option>
             }
         </select></label>
+        @if (groundDrawings().length) {
+            <div class="row">
+                <label>Blend (m)<input type="number" #blendWidth min=".01" max="128" step=".1" [value]="groundDrawings()[0].falloff"/></label>
+                <button type="button" (click)="blend(+blendWidth.value)" title="Set the edge falloff for the ground drawings on this layer">Blend layer edges</button>
+            </div>
+        }
         <details class="reference">
             <summary>Layer reference for design docs</summary>
             <small>[[layer:{{world.id}}/{{layer.id}}]]</small>
@@ -62,11 +70,19 @@
         </select></label>
         @if (d.kind !== 'erase') {
             <label>{{d.kind === 'area' ? 'Fill' : 'Bucket'}}
-                <select #fill [value]="d.bucket" (change)="state.patchDrawing({bucket:fill.value,asset:''})">
+                <select #fill [value]="d.bucket" (change)="state.patchDrawing({bucket:fill.value,asset:'',road:''})">
                     <option value="">Inherit · {{state.byId(state.layer().bucket)?.name ?? 'None'}}</option>
                     @for (b of world.buckets; track b.id) { <option [value]="b.id" [selected]="b.id === d.bucket">{{b.name}}</option> }
                 </select>
             </label>
+            @if (d.kind === 'line' && (state.fill()?.kind === 'paths' || d.road)) {
+                <label>Road preset<select #preset [value]="d.road ?? ''" (change)="road(preset.value)">
+                    <option value="">Ground path</option>
+                    <option value="street" [disabled]="d.points.length !== 2">Street with sidewalks</option>
+                    <option value="bridge" [disabled]="d.points.length !== 2">Short bridge</option>
+                </select></label>
+                <p>Draw a straight, two-point path 2–8 m wide. Streets need level ground for 1.2 m sidewalks. Bridges span 2–24 m between level banks.</p>
+            }
             <label>Fixed asset<select #asset [value]="d.asset" (change)="state.patchDrawing({asset:asset.value})">
                 <option value="">Weighted choice</option>
                 @for (e of state.fill()?.entries; track e.id) { <option [value]="e.id" [selected]="e.id === d.asset">{{name(e.asset)}}</option> }
@@ -77,6 +93,16 @@
                     @for (b of world.buckets; track b.id) { <option [value]="b.id" [selected]="b.id === d.border">{{b.name}}</option> }
                 </select></label>
                 <button type="button" (click)="beginHole()" [disabled]="d.holes.length >= 16">Draw hole</button>
+                <details>
+                    <summary>Build on this area</summary>
+                    <p>Replace this drawing with one building or a village. Draw a 4–16 m rectangle for one building, starting with the entrance side.</p>
+                    <div class="row">
+                        <button type="button" (click)="develop(d,'cottage')">Cottage</button>
+                        <button type="button" (click)="develop(d,'workshop')">Workshop</button>
+                    </div>
+                    <p>For a village, outline a larger level area. Draw roads on the Paths layer to orient the entrances.</p>
+                    <button type="button" (click)="develop(d,'village')">Fill with village</button>
+                </details>
             }
         } @else {
             <p>{{d.bucket || state.layer().bucket ? 'Erases this layer.' : 'Reserves space across layers.'}}</p>

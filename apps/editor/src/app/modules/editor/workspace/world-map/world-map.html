@@ -1,5 +1,5 @@
 @if (builder(); as mode) {
-    <editor-world-builder [sketch]="mode.sketch" [proposal]="mode.proposal" (closed)="builder.set(null)"
+    <editor-world-builder [sketch]="mode.sketch" [proposal]="mode.proposal" [starter]="mode.starter" (closed)="builder.set(null)"
                           (playRequested)="builderPlayRequested.emit()" (gameRequested)="gameSetupRequested.emit($event)"/>
 } @else {
 <div class="world-tools">

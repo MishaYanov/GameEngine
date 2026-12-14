@@ -76,12 +76,18 @@ pub(super) fn path(
 		return Err(format!("{} needs at least two trail points", d.id));
 	}
 	let asset = job.choice(job.seed).ok_or("Choose a path surface")?;
+	let road = if d.road.is_empty() {
+		None
+	} else {
+		Some(road_section(ctx, land, d, stroke[0], stroke[1])?)
+	};
 	let mut sections = Vec::new();
 	let mut current = vec![];
-	if !ctx
-		.erasers
-		.iter()
-		.any(|(mask, all)| *all || mask.layer == d.layer)
+	if road.is_some()
+		|| !ctx
+			.erasers
+			.iter()
+			.any(|(mask, all)| *all || mask.layer == d.layer)
 	{
 		sections.push(stroke);
 	} else {
@@ -135,10 +141,16 @@ pub(super) fn path(
 			name: format!("Trail {}", d.id),
 			points: section.iter().map(|p| [p.x, 0., p.y]).collect(),
 			width_metres: d.width,
-			foliage_clearance_metres: d.shoulder,
+			foliage_clearance_metres: (d.shoulder + d.road_margin()).min(100.),
 		};
 		draft.validate()?;
 		let mut height = |p: Vec2| {
+			if let Some(road) = &road {
+				// The textured surface sits just above the rigid bridge deck.
+				if road.bridge {
+					return Ok(road.center[1]);
+				}
+			}
 			land.surface(ctx, p)?.map(|s| s.y).ok_or_else(|| {
 				format!(
 					"No supporting ground for {} near {:.2}, {:.2}",
@@ -155,9 +167,76 @@ pub(super) fn path(
 			drawing: d.id.clone(),
 			asset: asset.asset.clone(),
 			glb: ribbon.glb(&draft)?,
+			section: road.clone(),
 		});
 	}
 	Ok(())
+}
+
+fn road_section(
+	ctx: &Context<'_>,
+	land: &Landscape,
+	d: &Drawing,
+	a: Vec2,
+	b: Vec2,
+) -> Result<RoadSection, String> {
+	let bridge = d.road == "bridge";
+	let edge = b - a;
+	let length = edge.length();
+	let max = if bridge { 24. } else { 128. };
+	if !(2.0..=max).contains(&length) {
+		return Err(format!(
+			"{} needs a straight section from 2 to {max} m",
+			d.id
+		));
+	}
+	let side = edge.normalize().perp();
+	let half = d.width * 0.5 + d.road_margin();
+	let steps = (length * 2.).ceil() as usize;
+	let mut low = f32::INFINITY;
+	let mut high = f32::NEG_INFINITY;
+	let mut peak = f32::NEG_INFINITY;
+	for i in 0..=steps {
+		let mid = a.lerp(b, i as f32 / steps as f32);
+		for offset in [-half, -d.width * 0.5, 0., d.width * 0.5, half] {
+			let p = mid + side * offset;
+			if ctx.erased(d, p)? {
+				return Err(format!(
+					"{} intersects an erase mask. Shorten the road or move the mask",
+					d.id
+				));
+			}
+			let support = !bridge || i == 0 || i == steps;
+			let Some(surface) = land.surface(ctx, p)? else {
+				if support {
+					return Err(format!(
+						"{} needs solid ground beneath both ends and the full sidewalk width",
+						d.id
+					));
+				}
+				continue;
+			};
+			peak = peak.max(surface.y);
+			if support {
+				low = low.min(surface.y);
+				high = high.max(surface.y);
+			}
+		}
+	}
+	if high - low > 0.12 || peak > high + 0.08 {
+		return Err(format!(
+			"{} needs level sidewalks or bridge banks within 12 cm and a clear span",
+			d.id
+		));
+	}
+	let center = (a + b) * 0.5;
+	Ok(RoadSection {
+		bridge,
+		center: [center.x, high + if bridge { 0.13 } else { 0.10 }, center.y],
+		yaw: -edge.y.atan2(edge.x),
+		length,
+		width: d.width,
+	})
 }
 
 pub(super) fn wall<'a>(

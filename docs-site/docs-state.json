@@ -1,39 +1,27 @@
 {
-  "last_checked_commit": "0d3ffc157fdd2ec5d54d84b12c9bc83b59874196",
+  "last_checked_commit": "543daf47f525aedec09fc240bfb87d559fc22941",
   "last_checked_date": "2026-12-14",
-  "last_documentation_update_commit": "390ebe6f65975b7f697f96b29142442aaec943ed",
+  "last_documentation_update_commit": "543daf47f525aedec09fc240bfb87d559fc22941",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared 50fca83c39357ecebfc17b7be5c31e6053e9fe73 through 0d3ffc157fdd2ec5d54d84b12c9bc83b59874196 and inspected the index, worktree and untracked files. The prior pending guides are in 390ebe6. This update includes local changes to additive region scheduling and GLB source handling. The pending list covers the source guides at inspection time.",
-  "documentation_scope": "Update Engine Developer authoring, input, asset, simulation and verification guides for the Core 3D changes. Explain Prop variant recovery, cross-scene edits, controlled region streaming, rigid bodies, hinges, mesh and terrain navigation, sprite sheets and GLB pack retries. Reconcile document schemas, Settings, camera probes and Vulkan data layouts with the implementation.",
+  "baseline_note": "Compared 0d3ffc157fdd2ec5d54d84b12c9bc83b59874196 through 543daf47f525aedec09fc240bfb87d559fc22941 and inspected the empty index, unstaged changes and untracked files. The previous pending guides are in 543daf4. The new guide edits below describe local P0–P3 changes and remain uncommitted.",
+  "documentation_scope": "Explain the five startup profiles, Game Builder modules, World Builder drawing and village workflows, portable blueprints, private and shared design tasks, reviewed MCP proposals, gameplay checks and the Windows launcher. Include build, update, rollback and acceptance guidance in the Engine Developer space.",
   "pending_documentation_changes": [
     "update docs/apps/editor-host/README.md",
-    "update docs/apps/editor/README.md",
-    "update docs/apps/game/README.md",
-    "update docs/authoring-objects.md",
-    "update docs/compiler/README.md",
-    "update docs/crates/bridge/README.md",
-    "update docs/crates/renderer/README.md",
-    "update docs/crates/runtime/README.md",
+    "update docs/editor-mcp-clients.md",
     "update docs/editor-workspace.md",
-    "update docs/graphics-and-assets.md",
     "update docs/main.md",
-    "update docs/project-lifecycle.md",
-    "update docs/scene-editing.md",
-    "update docs/scene-persistence.md",
     "update docs/testing.md",
-    "update docs/timing-input-camera.md",
-    "update docs/viewport-implementation.md",
     "update docs/windows-editor-quickstart.md"
   ],
   "verification": [
-    "npm.cmd test --prefix docs-site rebuilt and link-checked 30 pages. All eight tests passed, including section anchors, search, diagram checks and the empty Game App Developer space.",
-    "Checked twelve workflow labels in the generated search index and verified all ten packaged help source files stay within the 64 KiB source limit.",
-    "Parsed both PowerShell examples under Core 3D authoring checks and verified the five Rust test targets and eight native test file paths exist.",
+    "npm.cmd test --prefix docs-site built and link-checked 30 pages. All eight tests passed, including anchor checks, search, diagrams and the empty Game App Developer space.",
+    "Verified 16 workflow labels in the generated search index. All ten packaged help sources stay within 64 KiB.",
+    "Parsed the new JSON example and three PowerShell examples. Checked the four desktop test paths and compared the guide labels, MCP tool names and release options against source.",
     "git diff --check passed for the guides and documentation checkpoint."
   ],
   "verification_limits": [
-    "These guides describe the inspected local checkout. The site checks cover generated pages and DOM behavior. They do not exercise native authoring, exported games, installer acceptance or visual rendering in a browser.",
-    "No site was published."
+    "The site tests exercise generated pages and DOM behavior. They do not measure real browser rendering or execute the desktop workflows, third-party MCP clients, production signing or an installed update. The checks in docs/testing.md describe those separate steps.",
+    "No site or release feed was published."
   ],
   "world_design_engine": {
     "baseline": "4c87fa9ef8030f01c4520c92b900ef839b4b8e5b",

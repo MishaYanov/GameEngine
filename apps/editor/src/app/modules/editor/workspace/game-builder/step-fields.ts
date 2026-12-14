@@ -16,7 +16,7 @@ const fields: Partial<Record<Step, Field[]>> = {
         ['smoothing', 'Step smoothing (s)', .01], ['bob', 'Head bob (m)', .005],
     ],
     spawn: [['yaw_degrees', 'Facing (°)', 5]],
-    npc: [['npc_speed', 'Walk speed (m/s)', .1]],
+    npc: [['npc_speed', 'Walk speed (m/s)', .1],['npc_arrival','Stopping distance (m)',.05]],
 };
 
 @Component({
@@ -38,12 +38,32 @@ export class StepFields {
     protected readonly movementAxes = MOVEMENT_AXES;
     protected readonly axes = ['X', 'Y', 'Z'];
     protected readonly positions = {npc_start: 'NPC start', npc_destination: 'Destination',
-        key_position: 'Key position', door_position: 'Door position'};
-    protected readonly locations = computed(() => this.step() === 'npc'
-        ? ['npc_start', 'npc_destination'] as const : ['key_position', 'door_position'] as const);
+        key_position: 'Key position', door_position: 'Door position', supply_position: 'Supply position'};
+    protected readonly locations = computed<(keyof typeof this.positions)[]>(() => {
+        if (this.step() === 'supplies') return ['supply_position'];
+        if (this.step() !== 'npc') return ['key_position', 'door_position'];
+        return this.draft().npc_companion ? ['npc_start'] : ['npc_start', 'npc_destination'];
+    });
+    protected readonly characters = computed(() => this.editor.document()?.entities.filter(e =>
+        e.active && e.character_controller?.enabled && e.animation?.settings.source.character) ?? []);
+    protected readonly clipNames = computed(() => this.characters()
+        .find(e => e.key === this.draft().animation_target)?.animation?.settings.source.character?.clips ?? []);
+    protected readonly clipRoles = ['Idle','Walk','Air'];
+    protected readonly externalCamera = computed(() => !['fps','survival'].includes(this.draft().profile));
+    protected setClip(index:number, clip:number):void {
+        const clips: [number,number,number] = [...this.draft().animation_clips];
+        clips[index]=clip;
+        this.changed.emit({animation_clips:clips});
+    }
     protected readonly movement = computed(() => this.draft().movement ?? DEFAULT_GAME_INPUT.movement);
     protected readonly inputs = computed(() => this.editor.catalogueFiles().filter(item => item.kind === 'input_actions' && item.asset_id));
     protected readonly numeric = computed<Field[]>(() => {
+        if (this.step() === 'camera' && this.externalCamera()) {
+            const result: Field[] = [['camera_distance','Camera distance (m)',.5],
+                ['camera_pitch','Downward pitch (°)',1],['smoothing','Follow smoothing (s)',.01]];
+            if (this.draft().profile !== 'top_down') result.push(['fov_degrees','Field of view (°)',1]);
+            return result;
+        }
         if (this.step() !== 'map') return fields[this.step()] ?? [];
         const preset = this.draft().preset;
         const sizes: Field[] = preset === 'selection' ? [] : preset === 'sketch' ? [['cell_size', 'Cell size (m)', .5]]
@@ -51,6 +71,14 @@ export class StepFields {
         if (preset !== 'selection' && preset !== 'platform') sizes.push(['wall_height', 'Wall height (m)', .5]);
         return [...sizes, ['rotation_degrees', 'Rotation (°)', 5], ['scale', 'Scale', .1]];
     });
+
+    protected chooseBehavior(value: string): void {
+        this.changed.emit({
+            npc_companion: value === 'follow',
+            npc_arrival: value === 'follow' ? 1.4 : .15,
+            npc_patrol: value === 'patrol' ? {wait_seconds: 1, pause_distance: 0} : null,
+        });
+    }
 
     protected chooseLayout(value: string): void {
         const preset = value as Preset;

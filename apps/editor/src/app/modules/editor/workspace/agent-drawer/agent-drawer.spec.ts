@@ -8,6 +8,7 @@ import {AgentAnswerActions} from './agent-answer-actions';
 import {EditorAgentConversation} from './agent-conversation';
 import {AgentDrawer} from './agent-drawer';
 import {AgentDrawerService} from './agent-drawer.service';
+import {McpAccessSession} from './mcp-access-session';
 import {AgentSelectionContextService, type AgentSelectionContext} from './agent-selection-context';
 
 vi.mock('@tauri-apps/api/core', () => ({invoke: vi.fn()}));
@@ -23,7 +24,7 @@ describe('Agent drawer', () => {
             address: {kind: 'scene', scene: 'main', object: 'lamp'}, contentRevision: 1, access: 'scene-edit', scope,
         }, label: 'Lamp', breadcrumb: 'Hall / Lamp'};
 
-        TestBed.configureTestingModule({imports: [AgentDrawer], providers: [AgentDrawerService,
+        TestBed.configureTestingModule({imports: [AgentDrawer], providers: [AgentDrawerService, McpAccessSession,
             {provide: EditorService, useValue: {nativeAvailable: true, workspaceGeneration: () => 5,
                 snapshot: () => ({mode: 'edit', active_scene_id: 'main', revision: 2})}},
             {provide: ViewportEditorService, useValue: {state: () => ({workspace_generation: 12})}},

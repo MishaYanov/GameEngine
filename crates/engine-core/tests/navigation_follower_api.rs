@@ -90,6 +90,7 @@ fn fixture(has_bypass: bool, gate_closed: bool) -> (ProjectData, SceneData) {
 				actor: key("npc"),
 				destination: key("goal"),
 				arrival_radius: 0.1,
+				patrol: None,
 			}],
 		})
 		.unwrap(),

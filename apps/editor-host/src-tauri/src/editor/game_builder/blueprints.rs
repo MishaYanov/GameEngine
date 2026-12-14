@@ -284,6 +284,7 @@ impl EditorWorkspace {
 		let catalog = load_catalog(&self.asset_root)?;
 		if id.is_empty() {
 			recipe.draft.player_key = None;
+			recipe.draft.animation_target = None;
 			recipe.draft.replace_map = false;
 		}
 		recipe.dependencies = resolve(
@@ -302,6 +303,7 @@ impl EditorWorkspace {
 	pub(crate) fn blueprint_export(&self, id: &str) -> Result<String, String> {
 		let mut recipe = decode(&store::read(&self.asset_root, KIND, id)?)?;
 		recipe.draft.player_key = None;
+		recipe.draft.animation_target = None;
 		serde_json::to_string_pretty(&recipe).map_err(|e| e.to_string())
 	}
 

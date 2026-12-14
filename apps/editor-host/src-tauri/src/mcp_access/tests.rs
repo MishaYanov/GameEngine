@@ -446,6 +446,13 @@ fn world_builder_live_agent_preview_and_cited_approval_are_scoped() {
 	let exit = Arc::new(EditorExitState::default());
 	let grant = issue(&access, &shared, &exit);
 
+	let profiles=tool(&grant,"setup.profiles",json!({}));
+	assert_eq!(profiles["profiles"].as_array().unwrap().len(),5);
+	assert_eq!(profiles["profiles"][2]["defaults"]["profile"],"survival");
+	let plan = tool(&grant,"project.plan",json!({"id":"trail","profile":"survival","starter":"village"}));
+	assert_eq!(plan["source"]["hash"],doc["hash"]);
+	assert_eq!(plan["profile"],"survival");
+	assert_eq!(tool(&grant,"project.checks",json!({}))["state"],"not_run");
 	assert_eq!(
 		tool(&grant, "world.inspect", json!({}))["worlds"][0]["id"],
 		recipe.id

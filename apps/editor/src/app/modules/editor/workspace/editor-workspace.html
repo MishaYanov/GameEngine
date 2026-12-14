@@ -40,6 +40,13 @@
                 </button>
             </div>
         }
+        @if (mcp.active()) {
+            <button type="button" class="workspace-action" [disabled]="mcp.pending()"
+                    title="Disconnect external MCP clients and discard pending proposals" (click)="mcp.stop()">Revoke MCP access</button>
+            @if (mcp.failure() && rightDrawerView() !== 'agent') {
+                <span role="alert">{{mcp.failure()}}</span>
+            }
+        }
         <button class="workspace-action layout-trigger" type="button" aria-label="Workspace layout"
                 title="Workspace layout and visible panels" popovertarget="editor-workspace-docks">
             <editor-icon name="layers"/> <span>Layout</span>
@@ -414,10 +421,12 @@
                         (editCancelled)="sceneEditing.cancel()"
                 />
                 @if (rightDrawerView() === 'agent') {
-                    <editor-agent-drawer data-editor-shortcut-scope="workspace"/>
+                    <editor-agent-drawer data-editor-shortcut-scope="workspace" (planRequested)="followPlan($event)"/>
                 }
                 @if (builderOpened()) {
                     <editor-game-builder data-editor-shortcut-scope="workspace"
+                                         [initialProfile]="initialProfile()" (profileConsumed)="initialProfile.set(null)"
+                                         [plannedDraft]="plannedDraft()" (planConsumed)="plannedDraft.set(null)"
                                          (worldRequested)="openWorldBuilder($event)"
                                          [worldSpawn]="worldSpawn()" (worldConfigured)="worldSpawn.set(null)"
                                          [hidden]="rightDrawerView() !== 'builder'"

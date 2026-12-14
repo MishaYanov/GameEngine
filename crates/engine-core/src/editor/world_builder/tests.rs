@@ -21,6 +21,76 @@ fn default_recipe_is_valid() {
 }
 
 #[test]
+fn only_bridges_cross_gaps_and_both_banks_must_support_the_deck() {
+	let mut r = forest();
+	r.terrain = false;
+	r.drawings.retain(|d| d.layer == "paths");
+	r.pins.clear();
+	r.drawings[0].road = "bridge".into();
+	r.drawings[0].width = 3.;
+	let mut data = input();
+	data.floors = vec![[-15., -5., -9., 5., 0.], [9., -5., 15., 5., 0.]];
+	let cancel = AtomicBool::new(false);
+	let plan = generate(&r, &data, &cancel).unwrap();
+	assert!(plan.trails[0].section.as_ref().unwrap().bridge);
+	r.drawings[0].road = "street".into();
+	assert!(generate(&r, &data, &cancel).is_err());
+	r.drawings[0].road = "bridge".into();
+	data.floors.pop();
+	assert!(generate(&r, &data, &cancel).is_err());
+}
+
+#[test]
+fn weighted_meadow_paint_blends_deterministically_across_tile_edges() {
+	let mut recipe = forest();
+	recipe.pins.clear();
+	recipe.drawings.retain(|d| d.layer == "ground");
+	recipe.buckets[0].entries.push(BucketEntry {
+		id: "dirt".into(),
+		asset: "starter:dirt".into(),
+		..Default::default()
+	});
+	let p = plan(&recipe);
+	let again = plan(&recipe);
+	let left = &p.tiles[0].tile;
+	let right = &p.tiles[1].tile;
+	assert_eq!(left.weights, again.tiles[0].tile.weights);
+	assert!(left.weights.iter().any(|w| w[0] > 24 && w[1] > 24));
+	assert!(
+		left.weights
+			.iter()
+			.all(|w| w.iter().copied().map(u16::from).sum::<u16>() == 255)
+	);
+	for row in 0..left.rows as usize {
+		assert_eq!(
+			left.weights[(row + 1) * left.columns as usize - 1],
+			right.weights[row * right.columns as usize]
+		);
+	}
+}
+
+#[test]
+fn village_lots_face_their_street_and_keep_the_crossroads_clear() {
+	let mut r = village();
+	let p = plan(&r);
+	assert!(p.blocked.is_empty(), "{:?}", p.blocked);
+	assert_eq!(p.trails.len(), 3);
+	let homes: Vec<_> = p
+		.placements
+		.iter()
+		.filter(|p| p.bucket == "homes")
+		.collect();
+	assert_eq!(homes.len(), 8);
+	for house in homes {
+		assert!(house.position[0].abs() >= 10.);
+		let facing = house.yaw.to_radians().cos();
+		assert!(house.position[2] * facing < -7.);
+	}
+	r.buckets.last_mut().unwrap().entries[0].depth = Some(22.);
+	assert!(r.validate().unwrap_err().contains("depth"));
+}
+
+#[test]
 fn forest_has_one_walkable_gate_and_seamless_terrain() {
 	let p = plan(&forest());
 	assert_eq!(p.tiles.len(), 2);

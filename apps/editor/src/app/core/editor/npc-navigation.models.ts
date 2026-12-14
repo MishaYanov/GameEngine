@@ -32,6 +32,7 @@ export interface SceneNavigationFollower {
     readonly actor: EntityKey;
     readonly destination: EntityKey;
     readonly arrival_radius?: number;
+    readonly patrol?: {readonly wait_seconds: number; readonly pause_distance: number} | null;
 }
 
 export function validSceneNavigation(value: unknown): value is SceneNavigation {
@@ -52,6 +53,13 @@ function validFollowers(value: unknown): boolean {
         const actor = follower['actor'];
         const destination = follower['destination'];
         const radius = follower['arrival_radius'];
+        const patrol = follower['patrol'];
+        if (patrol != null) {
+            if (!record(patrol)) return false;
+            const wait = patrol['wait_seconds'];
+            const pause = patrol['pause_distance'];
+            if (!coordinate(wait) || wait < 0 || wait > 60 || !coordinate(pause) || pause < 0 || pause > 50) return false;
+        }
         if (!validId(actor) || !validId(destination) || actor === destination || actors.has(actor) ||
             (radius !== undefined && (typeof radius !== 'number' || !Number.isFinite(radius) || radius < 0.03 || radius > 2))) return false;
         actors.add(actor);

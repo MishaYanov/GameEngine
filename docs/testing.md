@@ -71,6 +71,37 @@ This adds native initialization, prepared project compilation, hidden Vulkan ren
 machine. Exercise New, Open, Edit, Save, Play, Stop and Export Game…. Launch the exported Player from a
 separate working directory and check focus, physical input, displayed frames, audio and termination.
 
+## Builder and launcher checks
+
+Run the offline update checks from the repository root on Windows. The suite creates a temporary
+signing key and local fixture releases under the chosen output directory. It checks version rules,
+damaged files, signature validation, incremental downloads and rollback.
+
+```powershell
+.\apps\editor-host\updates\tests\check.ps1 -OutputDirectory 'D:\Builds\update-checks'
+```
+
+For desktop coverage, use the [Windows package](windows-editor-quickstart.md#1-build-the-installer),
+a Vulkan driver and Node.js with WebSocket support. Set the demo flag to `1` for a demo package,
+or `0` for a standard build. Choose a new disposable fixture folder.
+
+```powershell
+$env:GAME_ENGINE_EDITOR_E2E_PACKAGE = 'D:\Builds\editor\Editor'
+$env:GAME_ENGINE_EDITOR_E2E_ROOT = 'D:\Builds\builder-checks'
+$env:GAME_ENGINE_EDITOR_E2E_DEMO = '0'
+$cases = @(
+    'apps/editor-e2e/project-plan.test.mjs'
+    'apps/editor-e2e/game-builder.test.mjs'
+    'apps/editor-e2e/world-builder.test.mjs'
+    'apps/editor-e2e/release-profile.test.mjs'
+)
+node.exe --test --test-concurrency=1 @cases
+```
+
+Check that preview leaves the scene unchanged, a reviewed change applies, a village can run gameplay
+checks and an exported Player starts with the source offline. Separately exercise installation, upgrade,
+rollback and uninstall on a clean Windows test profile with the intended [release channel](apps/editor-host/README.md#windows-launcher-and-updates).
+
 ## Core 3D authoring checks
 
 Check inherited Prop changes, cross-scene references, solver bindings, surface navigation and path following

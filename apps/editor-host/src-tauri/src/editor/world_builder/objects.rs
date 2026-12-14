@@ -89,6 +89,33 @@ fn single(
 	Ok(result)
 }
 
+fn building(
+	entry: &BucketEntry,
+	size: [f32; 2],
+	assets: &mut WorldAssets,
+) -> Result<Vec<EntityData>, String> {
+	let workshop = entry.asset == "starter:workshop";
+	let (model_bytes, solids) = starter::house(size, workshop)?;
+	let asset = assets.model(model_bytes, false)?;
+	let mut root = model(&asset, None, &entry.id)?;
+	let mut children = Vec::with_capacity(solids.len());
+	for (i, (name, center, dimensions)) in solids.into_iter().enumerate() {
+		let collision = collider(dimensions.to_array(), center.to_array());
+		if i == 0 {
+			root.collider = Some(collision);
+		} else {
+			children.push(
+				EntityData::new(key(&entry.id, i)?, name, NO_MESH_PATH)
+					.with_renderable(false)
+					.with_parent(Some(root.key.clone()))
+					.with_collider(Some(collision)),
+			);
+		}
+	}
+	children.insert(0, root);
+	Ok(children)
+}
+
 fn layout(root: &Path, id: &str, assets: &mut WorldAssets) -> Result<Vec<EntityData>, String> {
 	let draft = library::load_layout(root, id)?;
 	let parts = draft.world_layout()?;
@@ -179,7 +206,9 @@ impl Templates {
 					}
 					continue;
 				}
-				let parts = if let Some(id) = e.asset.strip_prefix("layout:") {
+				let parts = if let Some(size) = e.building() {
+					building(e, size, assets)?
+				} else if let Some(id) = e.asset.strip_prefix("layout:") {
 					layout(root, id, assets)?
 				} else {
 					let asset = if let Some(name) = e.asset.strip_prefix("starter:") {
@@ -268,8 +297,54 @@ pub fn terrain(id: &str, origin: [f32; 3], asset: AssetId) -> Result<EntityData,
 	}));
 	Ok(e)
 }
-pub fn trail(id: &str, asset: &PersistentAsset) -> Result<EntityData, String> {
+pub fn trail(
+	id: &str,
+	asset: &PersistentAsset,
+	section: Option<&generator::RoadSection>,
+	assets: &mut WorldAssets,
+) -> Result<Vec<EntityData>, String> {
 	let mut e = model(asset, None, "World trail")?;
 	e.key = key(id, 0)?;
-	Ok(e)
+	let mut parts = vec![e];
+	let Some(section) = section else {
+		return Ok(parts);
+	};
+	let mesh = assets.model(starter::road(section)?, false)?;
+	let mut road = model(
+		&mesh,
+		None,
+		if section.bridge {
+			"Bridge deck"
+		} else {
+			"Sidewalks"
+		},
+	)?;
+	road.key = key(id, 1)?;
+	road.parent = Some(parts[0].key.clone());
+	road.transform = TransformData::from_matrix(Mat4::from_rotation_translation(
+		Quat::from_rotation_y(section.yaw),
+		section.center.into(),
+	))?;
+	if section.bridge {
+		road.collider = Some(collider(
+			[section.length, 0.22, section.width + 0.44],
+			[0., -0.11, 0.],
+		));
+	}
+	parts.push(road);
+	for side in [-1., 1.] {
+		let (name, height, depth, y) = if section.bridge {
+			("Bridge rail", 1.05, 0.20, 0.525)
+		} else {
+			("Sidewalk", 0.33, 1.2, -0.165)
+		};
+		let z = side * (section.width + depth) * 0.5;
+		parts.push(
+			EntityData::new(key(id, parts.len())?, name, NO_MESH_PATH)
+				.with_renderable(false)
+				.with_parent(Some(parts[1].key.clone()))
+				.with_collider(Some(collider([section.length, height, depth], [0., y, z]))),
+		);
+	}
+	Ok(parts)
 }

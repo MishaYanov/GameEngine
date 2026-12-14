@@ -1,0 +1,14 @@
+:host {
+  display: grid; min-width: 0; gap: 6px; padding-block: 6px;
+  color: var(--color-text); border-block-end: 1px solid var(--color-border);
+}
+.toggle { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+fieldset, label { display: grid; min-width: 0; gap: 4px; padding: 0; margin: 0; border: 0; }
+button, select { min-height: 26px; font: inherit; min-width: 0; }
+.steps { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.done { color: var(--color-action); }
+label, small, p { color: var(--color-text-secondary); }
+p { margin: 2px 0; overflow-wrap: anywhere; }
+[role=alert] { color: var(--color-warning); }
+details { max-height: 180px; overflow: auto; }
+summary { cursor: pointer; }

@@ -296,6 +296,11 @@ describe('Workspace live editing flow', () => {
         });
         vi.mocked(isTauri).mockReturnValue(true);
         vi.mocked(invoke).mockReset().mockImplementation(async (operation, args) => {
+            if (operation === 'editor_mcp_grant') return {
+                workspace_generation: viewportEditorState.workspace_generation, port: 51352, worker_path: null,
+                token: 'review-fixture', expires_in_seconds: 600,
+            };
+            if (operation === 'editor_mcp_revoke') return true;
             if (operation === 'editor_capabilities') return {
                 protocol_version: 2,
                 scene_schema_version: 3,
@@ -2073,6 +2078,40 @@ describe('Workspace live editing flow', () => {
         action('Stop').click();
         await vi.waitFor(() => expect(builder.hidden).toBe(false));
         expect(root.querySelector('editor-game-builder')).toBe(builder);
+    });
+
+    it.each(['Inspector', 'Play', 'World Builder toolbar'])('keeps MCP active for builder review until revocation via %s', async exit => {
+        const viewport = fixture.debugElement.injector.get(ViewportEditorService);
+        await viewport.start();
+        const root: HTMLElement = fixture.nativeElement;
+        const drawer = (label: string) => root.querySelector<HTMLButtonElement>(`.drawer-mode-switch [aria-label="${label}"]`)!;
+        drawer('Agent').click();
+        await vi.waitFor(() => expect(root.querySelector('editor-mcp-access button')).not.toBeNull());
+        root.querySelector<HTMLButtonElement>('editor-mcp-access button')!.click();
+        await vi.waitFor(() => expect(root.textContent).toContain('Revoke MCP access'));
+        drawer('Game Builder').click();
+        await vi.waitFor(() => expect(root.querySelector('editor-game-builder')).not.toBeNull());
+        expect(root.querySelector('editor-mcp-access')).toBeNull();
+        expect(root.textContent).toContain('Revoke MCP access');
+        expect(invoke).not.toHaveBeenCalledWith('editor_mcp_revoke', expect.anything());
+        if (exit === 'World Builder toolbar') {
+            const find = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('button:enabled')]
+                .find(button => button.textContent?.trim() === label);
+            await vi.waitFor(() => expect(find('Draw a forest')).toBeDefined());
+            find('Draw a forest')!.click();
+            await vi.waitFor(() => expect(root.querySelector('editor-world-builder')).not.toBeNull());
+            await fixture.whenStable();
+            expect(invoke).not.toHaveBeenCalledWith('editor_mcp_revoke', expect.anything());
+            find('Revoke MCP access')!.click();
+        } else if (exit === 'Play') {
+            action('Play').click();
+        } else {
+            drawer('Inspector').click();
+        }
+        await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('editor_mcp_revoke', {
+            workspaceGeneration: viewport.state()?.workspace_generation, token: 'review-fixture',
+        }));
+        await vi.waitFor(() => expect(root.textContent).not.toContain('Revoke MCP access'));
     });
 
     it('shares the Inspector size and viewport with Agent and restores Agent after Play', async () => {

@@ -3,6 +3,8 @@ import {WorldSession} from './world-session';
 import {WorldRange} from './world-range';
 import {type ControlPoint, type Drawing, type Position, point, title} from './world-builder.models';
 import {starterTextures} from './world-buckets';
+import {buildLot} from './settlement';
+import {WorldActions} from './world-actions';
 
 @Component({
     selector: 'editor-world-inspector',
@@ -11,10 +13,33 @@ import {starterTextures} from './world-buckets';
     styleUrl: './world-controls.scss',
 })
 export class WorldInspector {
+    private readonly actions = inject(WorldActions);
     protected readonly state = inject(WorldSession);
     protected readonly title = title;
     protected readonly axes = ['X', 'Y', 'Z'];
     protected readonly layerDrawings = computed(() => this.state.recipe().drawings.filter(d => d.layer === this.state.layer()?.id));
+    protected readonly canReroll = computed(() => this.layerDrawings().some(d => d.kind !== 'erase'));
+    protected readonly groundDrawings = computed(() => {
+        const layer = this.state.layer();
+        return this.layerDrawings().filter(d => d.kind !== 'erase' &&
+            this.state.byId(d.bucket || layer.bucket)?.kind === 'ground');
+    });
+    protected blend(value: number): void {
+        if (!(value >= .01 && value <= 128)) {
+            this.state.error.set('Choose a blend distance from 0.01 to 128 metres.');
+            return;
+        }
+        const ground = new Set(this.groundDrawings());
+        this.state.change({drawings:this.state.recipe().drawings.map(d => ground.has(d) ? {...d,falloff:value} : d)});
+        this.actions.live.set(true);
+    }
+    protected road(value: string): void {
+        const drawing = this.state.drawing();
+        if (!drawing || !['','bridge','street'].includes(value)) return;
+        const width = value ? Math.max(2,Math.min(8,drawing.width)) : drawing.width;
+        this.state.patchDrawing({road: value as Drawing['road'], width});
+        this.actions.live.set(true);
+    }
     protected readonly layerIndex = computed(() => this.state.recipe().layers.indexOf(this.state.layer()));
     protected readonly segmentBucket = computed(() => this.state.byId(this.state.segment()?.bucket || this.state.drawing()?.border || this.state.fill()?.id || ''));
     protected readonly sources = computed(() => [
@@ -68,6 +93,23 @@ export class WorldInspector {
         this.state.resetSelection();
     }
     protected beginHole(): void { this.state.useTool('area'); this.state.hole.set(true); }
+    protected rerollLayer(): void {
+        this.state.rerollLayer();
+        this.actions.live.set(true);
+    }
+    protected develop(area: Drawing, style: 'cottage' | 'workshop' | 'village'): void {
+        try {
+            const change = buildLot(this.state.recipe(), area, style);
+            this.state.change(change);
+            this.state.useTool('select');
+            this.state.selectDrawing(this.state.drawing());
+            this.actions.live.set(true);
+            this.state.notice.set('Live preview enabled. Edit the new bucket in Buckets or undo the conversion.');
+            this.state.bucketId.set(this.state.drawing()?.bucket ?? '');
+        } catch (error) {
+            this.state.error.set(error instanceof Error ? error.message : String(error));
+        }
+    }
     protected segment(p: ControlPoint): void {
         this.state.selected.set(null);
         this.state.segmentId.set(p.id === this.state.segmentId() ? '' : p.id);

@@ -1,6 +1,6 @@
 import {Component, computed, ElementRef, inject, input, linkedSignal, signal, viewChild} from '@angular/core';
 import {projectWorldMap} from '../world-map/world-map-projection';
-import {type ControlPoint, type Pair, type WorldReview, assignedBucket, palette, point} from './world-builder.models';
+import {type ControlPoint, type Pair, type WorldReview, assignedBucket, isBuilding, palette, point} from './world-builder.models';
 import {WorldSession} from './world-session';
 
 interface Gesture {
@@ -79,14 +79,19 @@ export class DrawingCanvas {
     protected readonly items = computed(() => {
         const pins = new Map(this.world().pins.map(pin => [pin.id, pin]));
         const buckets = new Map(this.world().buckets.map(b => [b.id, b]));
-        const active = new Set(this.world().drawings.map(d => d.id));
+        const layers = new Set(this.world().layers.filter(l => l.enabled).map(l => l.id));
+        const active = new Set(this.world().drawings.filter(d => layers.has(d.layer)).map(d => d.id));
         return this.review()?.placements.filter(item => active.has(item.drawing)).map(item => {
             const pin = pins.get(item.id);
             const bucket = buckets.get(item.bucket);
             const source = bucket?.entries.find(entry => entry.id === item.entry);
             const [x, , z] = pin?.position ?? item.position;
+            const lot = source && isBuilding(source.asset) ? {
+                transform: 'translate(' + x + ' ' + z + ') rotate(' + (-item.yaw) + ') scale(' + item.scale + ')',
+                w: source.length, d: source.depth ?? 4, tint: source.asset === 'starter:workshop' ? '#92aaca' : '#ce916f',
+            } : undefined;
             return {item, x, z, color: palette[bucket?.kind ?? 'custom'], pinned: pin?.fixed,
-                radius: Math.max((source?.radius ?? .35) * item.scale, .32 * this.unit())};
+                lot, radius: Math.max((source?.radius ?? .35) * item.scale, .32 * this.unit())};
         }) ?? [];
     });
     private readonly plane = viewChild.required<ElementRef<SVGSVGElement>>('plane');

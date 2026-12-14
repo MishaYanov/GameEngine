@@ -4,6 +4,7 @@ import type {PlaytestComparison, PlaytestRouteSummary, PlaytestStatus} from '../
 import {SceneEditingService} from '../scene-editing.service';
 import {WorkspaceDraftReview} from '../workspace-draft-review';
 import {PlaytestRoute, playtestSeconds} from './playtest-route';
+import {GameplayChecks} from './gameplay-checks';
 
 type Action = 'arm' | 'export' | 'replay' | 'compare' | 'cancel';
 type StatusScope = Pick<WorkspaceAssetScope, 'nativeGeneration' | 'workspaceGeneration'>;
@@ -16,7 +17,7 @@ const statusLabels: Readonly<Record<PlaytestStatus['recording'], string>> = {
 
 @Component({
     selector: 'editor-playtest-tools',
-    imports: [PlaytestRoute],
+    imports: [PlaytestRoute, GameplayChecks],
     templateUrl: './playtest-tools.html',
     styleUrl: './playtest-tools.scss',
 })

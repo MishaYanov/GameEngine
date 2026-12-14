@@ -1,0 +1,299 @@
+//! A shared, non-mutating plan for the desktop and MCP. Only a desktop action
+//! may run project gameplay. The external client gets bounded evidence, never
+//! the ability to run scripts or accept a proposed edit.
+use super::{
+	game_builder::{string, BuilderRequest},
+	EditorWorkspace,
+};
+use runtime::{
+	asset_catalog::AssetId,
+	editor::game_builder::{GameBuilderDraft, GAME_BUILDER_STEPS},
+};
+use serde_json::{json, Value};
+#[cfg(test)]
+#[path = "project_plan_tests.rs"]
+mod tests;
+use std::sync::{
+	atomic::{AtomicBool, Ordering},
+	Arc, Mutex,
+};
+
+pub(super) struct CheckJob {
+	id: String,
+	revision: u64,
+	asset_generation: u64,
+	scene: String,
+	cancel: Arc<AtomicBool>,
+	result: Arc<Mutex<Option<Result<Value, String>>>>,
+}
+impl Drop for CheckJob {
+	fn drop(&mut self) {
+		self.cancel.store(true, Ordering::Release);
+	}
+}
+
+impl EditorWorkspace {
+	pub(crate) fn plan_action(&mut self, req: BuilderRequest) -> Result<Value, String> {
+		self.check_builder(req.expected_generation, req.expected_revision)?;
+		match req.action.as_str() {
+			"project_plan" => self.project_plan(&req.data, false),
+			"run_checks" => self.begin_checks(),
+			"poll_checks" | "cancel_checks" => {
+				let id = string(&req.data, "id")?;
+				let job = self
+					.plan_checks
+					.as_ref()
+					.filter(|j| j.id == id)
+					.ok_or("This gameplay check has expired.")?;
+				if req.action == "cancel_checks" {
+					job.cancel.store(true, Ordering::Release);
+				}
+				self.check_evidence(false)
+			}
+			_ => Err("Unknown project action".into()),
+		}
+	}
+
+	fn begin_checks(&mut self) -> Result<Value, String> {
+		if let Some(job) = &self.plan_checks {
+			if job
+				.result
+				.lock()
+				.map_err(|_| "Gameplay result unavailable")?
+				.is_none()
+			{
+				if job.revision == self.backend.session().revision()
+					&& job.asset_generation == self.scene_warming.asset_generation()
+					&& !job.cancel.load(Ordering::Acquire)
+				{
+					return self.check_evidence(false);
+				}
+				job.cancel.store(true, Ordering::Release);
+				return Err("The previous check is stopping. Run again shortly.".into());
+			}
+		}
+		let session = self.backend.session();
+		let run = session.capture_gameplay_checks()?;
+		let cancel = Arc::new(AtomicBool::new(false));
+		let result = Arc::new(Mutex::new(None));
+		let job = CheckJob {
+			id: AssetId::generate().as_str().to_owned(),
+			revision: session.revision(),
+			scene: session.active_scene_id().as_str().to_owned(),
+			asset_generation: self.scene_warming.asset_generation(),
+			cancel: cancel.clone(),
+			result: result.clone(),
+		};
+		std::thread::Builder::new()
+			.name("gameplay-check".into())
+			.stack_size(8 * 1024 * 1024)
+			.spawn(move || {
+				let output = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+					run(&cancel).map(|report| json!(report))
+				}))
+				.unwrap_or_else(|_| Err("Gameplay worker stopped unexpectedly".into()));
+				if let Ok(mut target) = result.lock() {
+					*target = Some(output);
+				}
+			})
+			.map_err(|e| e.to_string())?;
+		self.plan_checks = Some(job);
+		self.check_evidence(false)
+	}
+
+	pub(crate) fn check_evidence(&self, external: bool) -> Result<Value, String> {
+		let session = self.backend.session();
+		let Some(job) = &self.plan_checks else {
+			return Ok(json!({"state":"not_run"}));
+		};
+		if session.revision() != job.revision
+			|| job.scene != session.active_scene_id().as_str()
+			|| self.scene_warming.asset_generation() != job.asset_generation
+		{
+			job.cancel.store(true, Ordering::Release);
+			return Ok(json!({"state":"stale"}));
+		}
+		let mut report = json!({"scene":job.scene,"revision":job.revision});
+		if !external {
+			report["id"] = json!(job.id);
+		}
+		if job.cancel.load(Ordering::Acquire) {
+			report["state"] = json!("cancelled");
+			return Ok(report);
+		}
+		let result = job
+			.result
+			.lock()
+			.map_err(|_| "Gameplay result unavailable")?;
+		report["state"] = match result.as_ref() {
+			None => json!("running"),
+			Some(Err(error)) => {
+				report["error"] = if external {
+					json!("Gameplay could not start. Inspect the desktop editor for details.")
+				} else {
+					json!(error)
+				};
+				json!("error")
+			}
+			Some(Ok(evidence)) => {
+				report["evidence"] = evidence.clone();
+				let passed = evidence["checks"].as_array().is_some_and(|items| {
+					!items.is_empty() && items.iter().all(|c| c["passed"] == true)
+				});
+				if passed {
+					json!("passed")
+				} else {
+					json!("failed")
+				}
+			}
+		};
+		Ok(report)
+	}
+
+	pub(crate) fn project_plan(&self, args: &Value, external: bool) -> Result<Value, String> {
+		let session = self.backend.session();
+		let ready = session.game_builder_status();
+		let current = session.game_builder_current();
+		let profile = args
+			.get("profile")
+			.map(|_| string(args, "profile"))
+			.transpose()?
+			.unwrap_or(&current.profile)
+			.to_owned();
+		let mut draft = GameBuilderDraft::for_profile(&profile)?;
+		let starter = args
+			.get("starter")
+			.map(|_| string(args, "starter"))
+			.transpose()?
+			.unwrap_or("map");
+		if !matches!(starter, "map" | "forest" | "village") {
+			return Err("Choose map, forest or village.".into());
+		}
+		let mut source = Value::Null;
+		let mut requested = draft.steps.clone();
+		if let Some(id) = args.get("id") {
+			let id = id.as_str().ok_or("Expected a document identifier")?;
+			let offset = args
+				.get("offset")
+				.map(|v| v.as_u64().ok_or("Expected a task offset"))
+				.transpose()?
+				.unwrap_or(0);
+			source =
+				self.builder_design(json!({"action":"tasks","id":id,"offset":offset}), external)?;
+			if args
+				.get("expected_hash")
+				.is_some_and(|hash| hash != &source["hash"])
+			{
+				return Err("The source document changed. Review the latest revision.".into());
+			}
+			requested.extend(
+				source["planned_steps"]
+					.as_array()
+					.into_iter()
+					.flatten()
+					.filter_map(Value::as_str)
+					.map(str::to_owned),
+			);
+		}
+		let ready_json = json!(ready);
+		let world = !ready.map && starter != "map";
+		let mut steps = vec![];
+		let mut missing = vec![];
+		for step in GAME_BUILDER_STEPS {
+			if !requested.iter().any(|s| s == step) {
+				continue;
+			}
+			let complete = ready_json[step] == true;
+			let manual = step == "animation";
+			if !complete && !manual && !(world && step == "map") {
+				missing.push(step.to_owned());
+			}
+			steps.push(json!({"id":step,"complete":complete,"tool":if world&&step=="map"{"world.preview"}else if manual{"inspector"}else{"setup.preview"}}));
+		}
+		let mut target = draft.spawn;
+		if ready.player {
+			// Keep authored settings but use the selected profile for missing modules.
+			draft.player_key = current.player_key;
+			target = current.spawn;
+			draft.walk_speed = current.walk_speed;
+			draft.jump_speed = current.jump_speed;
+			draft.acceleration = current.acceleration;
+			draft.gravity = current.gravity;
+			draft.movement = current.movement;
+			draft.jump_key = current.jump_key;
+			draft.input_asset = current.input_asset;
+			draft.yaw_degrees = current.yaw_degrees;
+		} else if ready.map {
+			if let Some((recipe, _)) = super::world_builder::mcp::applied(self)? {
+				let [a, b, c, d] = recipe.bounds;
+				let (x, z) = recipe
+					.drawings
+					.iter()
+					.find(|p| p.id.starts_with("spawn-"))
+					.and_then(|p| p.points.first())
+					.map(|p| (p.x, p.z))
+					.unwrap_or_else(|| {
+						if recipe.drawings.iter().any(|p| p.id == "perimeter") {
+							(-8., 0.)
+						} else {
+							((a + c) / 2., (b + d) / 2.)
+						}
+					});
+				target = [x, 0., z];
+			}
+		}
+		draft.steps = missing;
+		align_setup(&mut draft, target);
+		let checks = self.check_evidence(external)?;
+		let next = if world {
+			"world.preview"
+		} else if !draft.steps.is_empty() {
+			"setup.preview"
+		} else if steps.iter().any(|s| s["complete"] != true) {
+			"inspector"
+		} else if checks["state"] == "passed" {
+			"review"
+		} else {
+			"project.checks"
+		};
+		let catalog = runtime::assets::project_assets::load_catalog(&self.asset_root)?;
+		let mut assets = std::collections::BTreeMap::<String, usize>::new();
+		for item in &catalog.assets {
+			*assets.entry(format!("{:?}", item.kind)).or_default() += 1;
+		}
+		// Never expose a scene capture here. Selection transfers require an explicit blueprint request.
+		draft.objects.clear();
+		let setup = if world || draft.steps.is_empty() {
+			Value::Null
+		} else {
+			json!(draft)
+		};
+		Ok(json!({
+			"scene":session.active_scene_id(), "revision":session.revision(), "profile":profile,
+			"assets":assets, "objects":session.authored_document().entities.len(),
+			"steps":steps, "source":source, "checks":checks, "next":next,
+			"setup":setup, "world":world.then_some(starter),
+			"approval":"Preview first. Submit the preview hash for editor approval, refresh after each apply and run gameplay checks from the editor."
+		}))
+	}
+}
+
+fn align_setup(draft: &mut GameBuilderDraft, target: [f32; 3]) {
+	// A new map transforms the local spawn and every module together. On existing
+	// terrain the same points are world coordinates and must be translated individually.
+	let offset = glam::Vec3::from_array(target) - glam::Vec3::from_array(draft.spawn);
+	if draft.includes("map") {
+		draft.origin = offset.to_array();
+		return;
+	}
+	draft.spawn = target;
+	for point in [
+		&mut draft.supply_position,
+		&mut draft.key_position,
+		&mut draft.door_position,
+		&mut draft.npc_start,
+		&mut draft.npc_destination,
+	] {
+		*point = (glam::Vec3::from_array(*point) + offset).to_array();
+	}
+}

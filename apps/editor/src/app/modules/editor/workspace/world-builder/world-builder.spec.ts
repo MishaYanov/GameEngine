@@ -6,6 +6,7 @@ import {defaultDraft} from '../game-builder/game-builder.models';
 import {WorldBuilder} from './world-builder';
 import {WorldSession} from './world-session';
 import {WorldActions} from './world-actions';
+import {buildLot} from './settlement';
 import {type WorldRecipe, type WorldReview, entry, fromSketch, point, shape} from './world-builder.models';
 
 function forest(): WorldRecipe {
@@ -19,6 +20,19 @@ function forest(): WorldRecipe {
 }
 
 describe('World Builder recipes', () => {
+    it('turns four drawn corners into a measured floor with a door along the first side', () => {
+        const world = forest();
+        const lot = shape('area', world.layers[0], [point(0,0),point(8,0),point(8,5),point(0,5)]);
+        world.drawings = [lot];
+        const change = buildLot(world, lot, 'cottage');
+        expect(change.drawings?.[0]).toMatchObject({id: lot.id, kind:'point', points:[{x:4,z:2.5}]});
+        expect(change.buckets?.at(-1)?.entries[0]).toMatchObject({asset:'starter:cottage',length:8,depth:5,yaw:[180,180]});
+        expect(world.drawings[0].points.length).toBe(4);
+        const village = buildLot(world, lot, 'village');
+        expect(village.drawings?.[0].kind).toBe('area');
+        expect(village.buckets?.at(-1)?.entries).toHaveLength(2);
+        expect(() => buildLot(world, {...lot,points:lot.points.slice(0,3)}, 'workshop')).toThrow(/four corners/);
+    });
     it('transforms sketch origin, rotation and scale, leaves entrances clear and keeps gameplay in Game Builder', () => {
         const sketch = {...defaultDraft(), grid: ['sw', 'oe'], scale: 2, cell_size: 2, rotation_degrees: 90};
         sketch.origin = [3, 0, -5];
@@ -49,7 +63,8 @@ describe('World Builder workspace', () => {
     let applied: WorldRecipe | null;
     const request = vi.fn(async (action: string, data: unknown): Promise<unknown> => {
         switch (action) {
-            case 'status': return {forest: source, current: applied, scene: 'main', allow_proposals: false, pending: null};
+            case 'status': return {forest: source, village: {...source, name: 'Crossroads Village'}, current: applied,
+                scene: 'main', allow_proposals: false, pending: null};
             case 'library': return {buckets: [], worlds: []};
             case 'preview': return {job_id: 'job'};
             case 'poll': return review;
@@ -92,6 +107,52 @@ describe('World Builder workspace', () => {
         await vi.waitFor(() => expect(root.textContent).toContain('Generate World'));
     });
 
+    it('opens the requested village starter without replacing a dirty draft or changing the scene', async () => {
+        fixture.componentRef.setInput('starter','village');
+        await vi.waitFor(() => expect(state.recipe().name).toBe('Crossroads Village'));
+        state.change({seed: 275});
+        fixture.componentRef.setInput('starter','forest');
+        await vi.waitFor(() => expect(state.notice()).toContain('unsaved draft'));
+        expect(state.recipe().seed).toBe(275);
+        expect(request).not.toHaveBeenCalledWith('apply',expect.anything());
+    });
+
+    it('selects and undoes a bridge, then adjusts the active ground layer in one edit', async () => {
+        const layer = source.layers[0];
+        const line = {...shape('line',layer,[point(0,0),point(9,0)]), width:1};
+        state.change({drawings:[line], buckets:[{...source.buckets[0],kind:'paths'}]});
+        state.selectDrawing(line);
+        state.page.set('Inspector');
+        await fixture.whenStable();
+        const select = root.querySelector<HTMLOptionElement>('option[value="bridge"]')!.closest('select')!;
+        select.value = 'bridge';
+        select.dispatchEvent(new Event('change'));
+        expect(state.drawing()).toMatchObject({road:'bridge',width:2});
+        expect(actions.live()).toBe(true);
+        state.historyStep(false);
+        expect(state.recipe().drawings[0]).toEqual(line);
+        state.change({drawings:source.drawings, buckets:[{...source.buckets[0],kind:'ground'}]});
+        await fixture.whenStable();
+        const blend = button('Blend layer edges');
+        blend.parentElement!.querySelector('input')!.value = '4';
+        blend.click();
+        expect(state.recipe().drawings[0].falloff).toBe(4);
+        expect(request).not.toHaveBeenCalledWith('apply',expect.anything());
+    });
+
+    it('rerolls one layer as a reversible edit, preserving other layers and fixed pins', () => {
+        const layer = {...source.layers[0], id: 'second'};
+        const other = {...source.drawings[0], layer: layer.id, id: 'other'};
+        const pins = [{id: 'other:point', drawing: 'other', entry: '', position: null, fixed: true, detached:false, reroll:0}];
+        state.change({layers: [...source.layers,layer],drawings: [...source.drawings,other], pins});
+        state.rerollLayer();
+        expect(state.recipe().drawings[0].reroll).toBe(1);
+        expect(state.recipe().drawings[1]).toBe(other);
+        expect(state.recipe().pins).toBe(pins);
+        state.historyStep(false);
+        expect(state.recipe().drawings[0].reroll).toBe(0);
+    });
+
     it('edits a segment, rolls a single area and preserves its identity through draft Undo and Redo', async () => {
         const drawing = source.drawings[0];
         state.selectDrawing(drawing, drawing.points[0].id);
@@ -120,6 +181,26 @@ describe('World Builder workspace', () => {
         expect(state.drawing()?.kind).toBe('line');
         expect(state.drawing()?.points.map(p => p.x)).toEqual([1, 2]);
         expect(source.drawings.length).toBe(1);
+    });
+
+    it('refreshes only the latest live draft and keeps editing available while a preview is running', async () => {
+        let finish!: (report: WorldReview) => void;
+        state.page.set('Inspector');
+        request.mockResolvedValueOnce({job_id: 'old'}).mockImplementationOnce(() => new Promise(resolve => finish = resolve));
+        actions.live.set(true);
+        state.change({seed: 45});
+        state.change({seed: 46});
+        await vi.waitFor(() => expect(request).toHaveBeenCalledWith('poll', {job_id: 'old'}), {timeout:3000});
+        expect(actions.busy()).toBe(false);
+        expect(actions.refreshing()).toBe(true);
+        state.change({seed: 47});
+        await vi.waitFor(() => expect(request).toHaveBeenCalledWith('cancel', {job_id: 'old'}));
+        finish({...review,preview_hash:'superseded'});
+        await vi.waitFor(() => expect(actions.review()?.preview_hash).toBe('digest'), {timeout:3000});
+        expect(request.mock.calls.filter(([method]) => method === 'preview')).toHaveLength(2);
+        expect(actions.stale()).toBe(false);
+        expect(state.page()).toBe('Inspector');
+        expect(request).not.toHaveBeenCalledWith('apply',expect.anything());
     });
 
     it('rejects changed input and allows only a fresh reviewed batch', async () => {
@@ -215,6 +296,21 @@ describe('World Builder workspace', () => {
         expect(request).not.toHaveBeenCalledWith('apply', expect.anything());
         actions.leaveProposal();
         expect(state.recipe()).toBe(source);
+    });
+
+    it('isolates pending bucket changes and saved hashes when the workspace changes', async () => {
+        const bucket = source.buckets[0];
+        actions.adoption.set({bucket, hash: 'previous-project', missing: []});
+        actions.adoptBucket();
+        actions.adoption.set({bucket, hash: 'pending-update', missing: []});
+        actions.live.set(true);
+        generation.set(2);
+        expect(actions.adoption()).toBeNull();
+        expect(actions.live()).toBe(false);
+        await fixture.whenStable();
+        await vi.waitFor(() => expect(state.status()).toBeTruthy());
+        await actions.saveBucket();
+        expect(request).toHaveBeenCalledWith('save_bucket', {bucket});
     });
 
     it('keeps weights when reconnecting sources and binds export to the saved revision', async () => {

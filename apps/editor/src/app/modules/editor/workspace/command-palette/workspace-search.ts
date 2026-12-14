@@ -5,7 +5,9 @@ import type {SceneEntitiesModel} from '../scene-entities-panel/scene-entities.mo
 export const settings = {
     appearance: 'Editor settings · Theme and interface density',
     layout: 'Workspace layout and panels',
-    builder: 'Game Builder · FPS setup, map blueprints and design documents',
+    builder: 'Game Builder · Player profiles, map blueprints and design documents',
+    worldBuilder: 'World Builder · Live terrain, roads, villages and asset buckets',
+    projectPlan: 'Agent · Project plan and automated gameplay checks',
     physics: 'Physics layers and collision settings',
     lights: 'Scene lighting and environment settings',
     camera: 'Game camera settings',

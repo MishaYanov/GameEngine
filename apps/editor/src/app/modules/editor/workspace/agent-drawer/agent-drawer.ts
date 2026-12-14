@@ -1,4 +1,5 @@
-import {Component, ElementRef, inject, viewChild} from '@angular/core';
+import {Component, ElementRef, inject, output, viewChild} from '@angular/core';
+import {ProjectPlan, type PlanRequest} from './project-plan';
 import {EditorPane} from '../../../../shared/components/pane/pane';
 import {EditorAgentConversation} from './agent-conversation';
 import {McpAccess} from './mcp-access';
@@ -10,11 +11,14 @@ import type {FoliageReview} from '../../../../core/editor/world-authoring.models
 
 @Component({
     selector: 'editor-agent-drawer',
-    imports: [EditorPane, EditorAgentConversation, McpAccess],
+    imports: [EditorPane, EditorAgentConversation, McpAccess, ProjectPlan],
     templateUrl: './agent-drawer.html',
     styleUrl: './agent-drawer.scss',
 })
 export class AgentDrawer {
+    readonly planRequested = output<PlanRequest>();
+    private readonly plan = viewChild(ProjectPlan);
+    openPlan(): void { this.plan()?.open(); }
     protected readonly session = inject(AgentDrawerService);
     protected readonly selection = inject(AgentSelectionContextService);
     private readonly content = viewChild<ElementRef<HTMLElement>>('content');

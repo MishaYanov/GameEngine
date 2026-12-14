@@ -52,6 +52,33 @@ fn apply(workspace: &mut EditorWorkspace, draft: Value) {
 }
 
 #[test]
+fn desktop_profiles_roundtrip_to_playable_projects() {
+	let scratch = Scratch::create();
+	let mut workspace = scratch.project("Profiles");
+	let status = run(&mut workspace, "status", json!({})).unwrap();
+	let profiles = status["profiles"].as_array().unwrap();
+	assert_eq!(profiles.len(), 5);
+	for profile in profiles {
+		let label = profile["profile"].as_str().unwrap();
+		let mut target = scratch.project(label);
+		apply(&mut target, profile.clone());
+		let status = run(&mut target, "status", json!({})).unwrap();
+		assert_eq!(status["current"]["profile"], label);
+		assert_eq!(status["camera"], true);
+		target
+			.save_all(target.backend.session().revision())
+			.unwrap();
+		drop(target);
+		let mut reopened = open(&scratch.0.join(label));
+		let state = run(&mut reopened, "status", json!({})).unwrap();
+		assert_eq!(state["current"]["profile"], label);
+		command(&mut reopened, Command::StartPlay);
+		assert!(reopened.backend.session().is_playing());
+		command(&mut reopened, Command::StopPlay);
+	}
+}
+
+#[test]
 fn blank_to_play_blueprint_reopen_and_standalone_stage() {
 	let scratch = Scratch::create();
 	let mut source = scratch.project("From");

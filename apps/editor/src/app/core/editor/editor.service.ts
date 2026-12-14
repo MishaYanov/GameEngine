@@ -221,6 +221,8 @@ export class EditorService {
     readonly snapshot = this.snapshotState.asReadonly();
     private readonly workspaceGenerationState = signal(0);
     readonly workspaceGeneration = this.workspaceGenerationState.asReadonly();
+    private readonly builderAppliedState = signal(0);
+    readonly builderApplied = this.builderAppliedState.asReadonly();
     private readonly savedFilesState = signal<{generation: number; files: readonly SaveFileReport[]} | null>(null);
     readonly savedFiles = computed(() => {
         const report = this.savedFilesState();
@@ -523,7 +525,7 @@ export class EditorService {
         const generation = this.workspaceGeneration();
         // Background readiness checks are fenced by the same revision and generation as edits.
         // They must not switch toolbar controls to busy between pointer down and click.
-        const background = action === 'status' || action === 'poll';
+        const background = ['status', 'poll', 'project_plan', 'run_checks', 'poll_checks', 'cancel_checks'].includes(action);
         const scope = await (background ? this.readAuthoringScope(generation) : this.authoringScope(generation));
         const execute = async () => {
             this.requireGeneration(scope.workspaceGeneration);
@@ -538,6 +540,7 @@ export class EditorService {
             if (action === 'apply') {
                 this.invalidateAssetCatalog();
                 this.accept(result as EditorSnapshot);
+                this.builderAppliedState.update(value => value + 1);
             }
             return result;
         };

@@ -12,6 +12,7 @@ import {RecentProjectsService} from '../../core/project/recent-projects.service'
 import {EditorIcon} from '../../shared/icons/editor-icon';
 import {EditorMark} from '../../shared/icons/editor-mark';
 import {EditorThemePicker} from '../editor-settings/editor-theme-picker';
+import {ProjectStart, profiles, type GameProfile} from '../editor/workspace/game-builder/project-start';
 
 @Component({
     selector: 'app-project-setup',
@@ -24,6 +25,9 @@ export class ProjectSetup {
     protected readonly recent = inject(RecentProjectsService);
     protected readonly version = signal('');
     private readonly editor = inject(EditorService);
+    private readonly start = inject(ProjectStart);
+    protected readonly profiles = profiles;
+    protected readonly profile = new FormControl<GameProfile | ''>('', {nonNullable:true});
     private readonly router = inject(Router);
     private readonly creating = signal(false);
     private readonly opening = signal(false);
@@ -208,7 +212,10 @@ export class ProjectSetup {
                 expectedRevision: reviewed?.revision ?? null,
                 discardUnsaved,
             });
-            if (!this.destroyed && !await this.router.navigateByUrl('/editor', {replaceUrl: this.desktop})) {
+            if (this.destroyed) return;
+            const profile = created && this.form.controls.template.value === 'blank' && this.profile.value;
+            this.start.pending.set(profile ? {generation:this.editor.workspaceGeneration(), profile} : null);
+            if (!await this.router.navigateByUrl('/editor', {replaceUrl: this.desktop})) {
                 throw new Error(created
                     ? 'Your project is open. Select Open in Editor to return to it.'
                     : 'Your project is open. Try opening it again to show the Editor.');

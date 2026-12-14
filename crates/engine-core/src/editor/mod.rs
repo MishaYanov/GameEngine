@@ -1,5 +1,7 @@
 //! CPU document application service. Transport/UI and GPU ownership stay outside.
 mod play;
+mod gameplay_checks;
+pub use gameplay_checks::GameplayEvidence;
 pub mod biome;
 mod play_review;
 mod play_spawn;

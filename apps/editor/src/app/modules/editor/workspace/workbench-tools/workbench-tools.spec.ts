@@ -3,12 +3,16 @@ import {TestBed} from '@angular/core/testing';
 import {invoke} from '@tauri-apps/api/core';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
-import {graphPath} from './performance-panel';
+import {framePercentile, graphPath} from './performance-panel';
 import {OrthographicViews, panFrame} from './orthographic-views';
 
 vi.mock('@tauri-apps/api/core', () => ({invoke: vi.fn()}));
 
 describe('Workspace tools', () => {
+    it('measures UI frame gaps separately and preserves missing samples', () => {
+        expect(framePercentile([])).toBeNull();
+        expect(framePercentile([102, 35, ...Array(18).fill(16)])).toBe(35);
+    });
     it('keeps missing GPU samples as gaps and bounds the graph to the last minute', () => {
         expect(graphPath([0, 10, null, 5])).toBe('M56,29.00 L57,1.00  M59,15.00');
         expect(graphPath([])).toBe('');

@@ -1,12 +1,13 @@
 import {DEFAULT_GAME_INPUT, type GameInputProfile} from '../../../../core/game-input/game-input.models';
 import type {ModelAsset} from '../../../../core/editor/editor.models';
+import type {GameProfile} from './project-start';
 
 export const steps = ['player', 'camera', 'input', 'spawn', 'map', 'lighting'] as const;
-export type Step = typeof steps[number] | 'npc' | 'objective';
+export type Step = typeof steps[number] | 'npc' | 'objective' | 'supplies' | 'animation';
 export const labels: Record<Step, string> = {
     player: 'Player', camera: 'Player Camera', input: 'Input Maps',
     spawn: 'Spawning', map: 'Map', lighting: 'Lighting', npc: 'NPC follower',
-    objective: 'Key & door',
+    objective: 'Key & door', supplies:'Supply pickup', animation:'Movement animation',
 };
 
 export const presets = {
@@ -25,7 +26,7 @@ export interface CapturedObject {
 }
 
 export interface BuilderDraft {
-    profile: 'fps';
+    profile: GameProfile;
     steps: Step[];
     player_key: string | null;
     walk_speed: number;
@@ -36,6 +37,8 @@ export interface BuilderDraft {
     eye_height: number;
     smoothing: number;
     bob: number;
+    camera_distance: number;
+    camera_pitch: number;
     movement: GameInputProfile['movement'] | null;
     jump_key: string;
     input_asset: string | null;
@@ -55,6 +58,12 @@ export interface BuilderDraft {
     npc_start: Point;
     npc_destination: Point;
     npc_speed: number;
+    npc_arrival: number;
+    npc_companion: boolean;
+    npc_patrol: {wait_seconds: number; pause_distance: number} | null;
+    supply_position: Point;
+    animation_target: string | null;
+    animation_clips: [number, number, number];
     key_position: Point;
     door_position: Point;
 }
@@ -63,11 +72,30 @@ export function defaultDraft(): BuilderDraft {
     return {
         profile: 'fps', steps: [...steps], player_key: null, walk_speed: 4, acceleration: 30,
         gravity: 20, jump_speed: 7, fov_degrees: 70, eye_height: 1.62, smoothing: .08, bob: .025,
+        camera_distance: 5, camera_pitch: 18, npc_arrival: .15, npc_companion: false, npc_patrol: null,
+        supply_position: [2,0,1], animation_target:null, animation_clips:[0,1,2],
         movement: DEFAULT_GAME_INPUT.movement, jump_key: 'space', input_asset: null,
         spawn: [0, 0, 0], yaw_degrees: 0, preset: 'room', width: 16, depth: 16,
         wall_height: 3, cell_size: 2, grid: [], origin: [0, 0, 0], rotation_degrees: 0, scale: 1,
         objects: [], replace_map: false, npc_start: [-2, 0, -2], npc_destination: [2, 0, -2], npc_speed: 2,
         key_position: [0, 0, -2], door_position: [0, 0, -5],
+    };
+}
+
+/** Position profile objects relative to the player when a World Builder map already supplies the ground. */
+export function placeOnWorld(draft: BuilderDraft, spawn: Point): BuilderDraft {
+    const move = (point: Point): Point => [
+        spawn[0] + (point[0] - draft.spawn[0]),
+        spawn[1] + (point[1] - draft.spawn[1]),
+        spawn[2] + (point[2] - draft.spawn[2]),
+    ];
+    return {
+        ...draft, spawn,
+        supply_position: move(draft.supply_position),
+        key_position: move(draft.key_position),
+        door_position: move(draft.door_position),
+        npc_start: move(draft.npc_start),
+        npc_destination: move(draft.npc_destination),
     };
 }
 
@@ -86,7 +114,7 @@ export interface Proposal {
 }
 
 export type Readiness = Record<Step, boolean> & {player_key: string | null};
-export type Status = Readiness & {allow_proposals: boolean; pending: Proposal | null; current: BuilderDraft};
+export type Status = Readiness & {allow_proposals: boolean; pending: Proposal | null; current: BuilderDraft; profiles?: BuilderDraft[]};
 export interface Review {
     changes: string[];
     warnings: string[];
@@ -126,6 +154,7 @@ export function recipe(draft: BuilderDraft, selected = draft.steps): BuilderDraf
     return {
         ...draft, steps: selected,
         player_key: selected.includes('player') ? draft.player_key : null,
+        animation_target: selected.includes('animation') ? draft.animation_target : null,
         input_asset: selected.includes('input') ? draft.input_asset : null,
         grid: layout && draft.preset === 'sketch' ? draft.grid : [],
         objects: layout && draft.preset === 'selection' ? draft.objects : [],

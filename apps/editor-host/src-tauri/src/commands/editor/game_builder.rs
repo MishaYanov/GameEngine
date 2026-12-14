@@ -11,6 +11,15 @@ pub async fn editor_game_builder(
 	request: BuilderRequest,
 ) -> Result<Value, String> {
 	trusted_window(&window)?;
+	if matches!(
+		request.action.as_str(),
+		"project_plan" | "run_checks" | "poll_checks" | "cancel_checks"
+	) {
+		return workspace(state, false, None, move |active| {
+			active.plan_action(request)
+		})
+		.await;
+	}
 	let (suffix, label, basename, limit) = match request.action.as_str() {
 		"import_blueprint" | "export_blueprint" => (
 			".gameblueprint.json",

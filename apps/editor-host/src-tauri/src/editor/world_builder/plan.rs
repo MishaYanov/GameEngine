@@ -441,13 +441,13 @@ pub(super) fn prepare(snapshot: Snapshot, stop: &AtomicBool) -> Result<Prepared,
 		}
 		let model = trail_material::bake(&trail.glb, &road_surfaces[&trail.asset])?;
 		let asset = assets.model(model, true)?;
-		let entity = objects::trail(&id, &asset)?;
+		let entities = objects::trail(&id, &asset, trail.section.as_ref(), &mut assets)?;
 		add(
 			&mut stamps,
 			id,
 			input.world.clone(),
 			layers[trail.drawing.as_str()].into(),
-			vec![entity],
+			entities,
 			None,
 		)?;
 	}

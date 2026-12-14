@@ -17,6 +17,7 @@ export interface BucketEntry {
     radius: number;
     role: string;
     length: number;
+    depth?: number;
 }
 export interface AssetBucket {
     id: string;
@@ -41,6 +42,7 @@ export interface Drawing extends Assignment {
     border: string;
     width: number;
     shoulder: number;
+    road?: 'street' | 'bridge' | '';
     density: number;
     spacing: number;
     height: number;
@@ -112,6 +114,7 @@ export interface WorldProposal {
 }
 export interface WorldStatus {
     forest: WorldRecipe;
+    village?: WorldRecipe;
     current: WorldRecipe | null;
     scene: string;
     allow_proposals: boolean;
@@ -147,7 +150,10 @@ export function point(x: number, z: number): ControlPoint {
 export function entry(asset: string, kind: Kind): BucketEntry {
     const role = asset === 'starter:gate' ? 'gate' : asset === 'starter:post' ? 'corner' : 'body';
     return {id: uid(), asset, mesh: null, weight: 1, role, scale: [1, 1], yaw: [0, 360],
-        length: role === 'gate' ? 3 : 2, radius: kind === 'grass' ? .12 : kind === 'walls' ? .15 : .5};
+        length: isBuilding(asset) ? 6 : role === 'gate' ? 3 : 2, radius: kind === 'grass' ? .12 : kind === 'walls' ? .15 : .5};
+}
+export function isBuilding(asset: string): boolean {
+    return asset === 'starter:cottage' || asset === 'starter:workshop';
 }
 export function shape(kind: Drawing['kind'], layer: Layer, points: ControlPoint[], bucket?: AssetBucket): Drawing {
     const grass = bucket?.kind === 'grass';

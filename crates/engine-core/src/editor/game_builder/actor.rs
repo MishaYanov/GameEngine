@@ -1,4 +1,4 @@
-//! FPS setup uses normal controllers, Input Actions and game camera objects.
+//! Setup uses normal controllers, Input Actions and game camera objects.
 use super::*;
 use crate::{
 	CameraProjection,
@@ -34,6 +34,7 @@ impl EditorSession {
 		if let Some(player) = player {
 			draft.player_key = Some(player.key.clone());
 			draft.spawn = feet(player).to_array();
+			draft.restore_profile(&self.data, player);
 			if let Some(motor) = &player.character_controller {
 				let settings = &motor.settings;
 				jump = &settings.jump_action;
@@ -354,9 +355,7 @@ impl GameBuilderDraft {
 		scene: &mut SceneData,
 		review: &mut GameBuilderReview,
 	) -> Result<(), String> {
-		let player = scene
-			.local_player()
-			.ok_or("A first-person camera needs a player")?;
+		let player = scene.local_player().ok_or("A game camera needs a player")?;
 		let target = player.key.clone();
 		let offset = self.eye_height - foot_offset(player);
 		let key = match &scene.default_game_camera {
@@ -373,8 +372,26 @@ impl GameBuilderDraft {
 			.as_mut()
 			.ok_or("Camera component missing")?
 			.settings;
+		if self.external_camera() {
+			settings.lens.vertical_fov = self.fov_degrees.to_radians();
+			self.external_rig(settings, target)?;
+			let label = match self.profile.as_str() {
+				"adventure" => "orbit",
+				"top_down" => "orthographic follow",
+				_ => "follow",
+			};
+			review.changes.push(format!(
+				"Attach {label} camera · {:.1} m · {:.1}° down",
+				self.camera_distance, self.camera_pitch
+			));
+			return Ok(());
+		}
 		let mut rig = match &settings.rig {
 			CameraRig::FirstPerson(existing) => existing.clone(),
+			CameraRig::Orbit(existing) if existing.target == target => FirstPersonCameraSettings {
+				initial_yaw: existing.initial_yaw,
+				..FirstPersonCameraSettings::for_target(target.clone())
+			},
 			_ => FirstPersonCameraSettings::for_target(target.clone()),
 		};
 		rig.target = target;

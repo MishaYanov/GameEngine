@@ -152,6 +152,13 @@ impl EditorWorkspace {
 		let session = self.backend.session();
 		let mut value = json!(session.game_builder_status());
 		value["current"] = json!(session.game_builder_current());
+		if local {
+			let profiles = runtime::editor::game_builder::GAME_BUILDER_PROFILES
+				.into_iter()
+				.map(GameBuilderDraft::for_profile)
+				.collect::<Result<Vec<_>, _>>()?;
+			value["profiles"] = json!(profiles);
+		}
 		value["revision"] = json!(session.revision());
 		value["scene"] = json!(session.active_scene_id());
 		let queue = self.proposals()?;

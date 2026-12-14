@@ -4,6 +4,10 @@
     <span class="muted grow">{{sceneTitle()}}</span>
     @if (state.draft() && state.status()) {
         @if (!viewing() && !actions.generating()) {
+            <label title="Refresh placements after each edit. Changes still need your approval.">
+                <input type="checkbox" #live [checked]="actions.live()" [disabled]="locked()"
+                       (change)="actions.live.set(live.checked)"/>Live preview
+            </label>
             <button type="button" [disabled]="locked() || !state.history().past().length" title="Undo drawing changes" (click)="state.historyStep(false)">Undo</button>
             <button type="button" [disabled]="locked() || !state.history().future().length" title="Redo drawing changes" (click)="state.historyStep(true)">Redo</button>
             <button type="button" [disabled]="actions.busy()" (click)="actions.preview()" class="primary">Generate World</button>
@@ -17,7 +21,7 @@
 @if (state.notice()) { <p role="status">{{state.notice()}}</p> }
 @if (actions.generating()) {
     <div role="status" class="row progress"><progress aria-label="Generating preview"></progress> Preparing preview…
-        <button type="button" (click)="actions.cancel()">Cancel preview</button>
+        <button type="button" (click)="actions.live.set(false); actions.cancel()">Cancel preview</button>
     </div>
 }
 @if (state.draft() && state.status(); as status) {
@@ -87,13 +91,17 @@
                         <section>
                             <h3>Start a draft</h3>
                             <div class="row">
-                                <button type="button" (click)="state.preset(false); actions.resetReview()">Empty</button>
-                                <button type="button" (click)="state.preset(true); actions.resetReview()">Forest Clearing</button>
+                                <button type="button" (click)="state.preset('empty'); actions.resetReview()">Empty</button>
+                                <button type="button" (click)="state.preset('forest'); actions.resetReview()">Forest Clearing</button>
+                                @if (status.village) {
+                                    <button type="button" (click)="state.preset('village'); actions.resetReview()">Village</button>
+                                }
                             </div>
                             @if (status.current) {
                                 <button type="button" class="list" (click)="state.load(status.current); actions.resetReview()">Reload applied world</button>
                             }
                             <p>Choose a bucket, draw on the map and generate a preview. Apply updates the generated content in {{sceneTitle()}}.</p>
+                            <p>For houses, draw an Area and open Build on this area in the Inspector.</p>
                         </section>
                         <section>
                             <label>Name<input #name maxlength="120" [value]="world.name" (change)="state.change({name: name.value})"/></label>
@@ -128,7 +136,15 @@
         <span class="grow">{{world.drawings.length}} {{world.drawings.length === 1 ? 'drawing' : 'drawings'}} · {{world.pins.length}}
             {{world.pins.length === 1 ? 'override' : 'overrides'}} {{state.history().dirty() ? '· Unsaved draft' : ''}}</span>
         @if (status.pending) { <button type="button" (click)="state.page.set('Review')">MCP proposal</button> }
-        @if (actions.review() && actions.stale()) { <span class="warning">Preview out of date</span> }
+        @if (actions.refreshing()) {
+            <span role="status">Updating placements…</span>
+        } @else if (actions.review() && actions.stale()) {
+            <span class="warning">Preview out of date</span>
+        } @else if (actions.live() && actions.review(); as result) {
+            <button type="button" [class.warning]="result.blocked.length > 0" (click)="state.page.set('Review')">
+                {{result.placements.length}} placements · {{result.blocked.length}} blocked
+            </button>
+        }
         <button type="button" [disabled]="actions.busy() || viewing()" (click)="actions.preview()">Preview</button>
         <button type="button" (click)="state.page.set('Library')">Blueprints</button>
     </footer>

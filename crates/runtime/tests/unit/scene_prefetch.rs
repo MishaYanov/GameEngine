@@ -119,9 +119,18 @@ fn confirmed_requests_report_failure_then_read_a_large_scene_on_retry() {
 			std::thread::yield_now();
 		}
 		wait_ready(&worker);
-		worker
-			.take_confirmed(&request)
-			.expect("confirmed terminal outcome")
+		// The owner polls once per frame. The worker can still hold the mailbox
+		// briefly after publishing its result, so a single nonblocking poll may miss.
+		loop {
+			if let Some(result) = worker.take_confirmed(&request) {
+				break result;
+			}
+			assert!(
+				std::time::Instant::now() < deadline,
+				"confirmed terminal outcome"
+			);
+			std::thread::yield_now();
+		}
 	};
 
 	assert!(read().is_err());

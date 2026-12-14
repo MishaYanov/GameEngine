@@ -41,6 +41,19 @@ describe('EditorSearchPicker', () => {
         return {fixture, host, input, picked, type, key};
     }
 
+    it('finds late exact matches before prefixes without losing source order in a large list', async () => {
+        const {fixture, host, type} = await setup(null);
+        fixture.componentRef.setInput('options', [
+            ...Array.from({length: 5000}, (_,i) => ({id:String(i),label:'Ground gate ' + i})),
+            {id:'east',label:'Gate East'}, {id:'west',label:'Gate West'}, {id:'exact',label:'Gate'},
+        ]);
+        fixture.componentRef.setInput('resultLimit', 3);
+        fixture.componentRef.setInput('rankLabels', true);
+        await type('gate');
+        const rows = Array.from(host.querySelectorAll('[role="option"]'), row => row.textContent?.trim());
+        expect(rows).toEqual(['Gate','Gate East','Gate West']);
+    });
+
     it('resolves duplicate labels by searching hierarchy details and selects the stable ID', async () => {
         const {host, input, picked, type, key} = await setup('upper');
         await type('basement gate');

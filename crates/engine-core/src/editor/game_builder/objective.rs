@@ -3,7 +3,6 @@
 use super::*;
 use crate::{
 	collider::ColliderInteraction,
-	collision::InteractionMatrix,
 	components::{ComponentId, NO_MESH_PATH, NativeBehaviorComponent, NativeBehaviorSpec},
 	scene_data::{MaterialOverrideData, TransformData},
 };
@@ -47,19 +46,7 @@ impl EditorSession {
 			.filter(|actor| actor.active)
 			.ok_or("A Key & Door objective needs an enabled local player")?;
 		let actor_key = actor.key.clone();
-		let body = actor
-			.collider
-			.as_ref()
-			.ok_or("The player needs a collider")?
-			.interaction();
-		let matrix = InteractionMatrix::compile(self.project.physics_layers.as_ref())?;
-		let interaction = (0..32)
-			.map(|i| ColliderInteraction {
-				layers: 1 << i,
-				..Default::default()
-			})
-			.find(|candidate| matrix.allows_pair(body, *candidate))
-			.ok_or("Choose a player collision layer that accepts sensors and walls")?;
+		let interaction = self.player_interaction(actor)?;
 		let (trigger, door, create) = match (
 			document.bindings.get(PICKUP),
 			document.bindings.get(GATE),

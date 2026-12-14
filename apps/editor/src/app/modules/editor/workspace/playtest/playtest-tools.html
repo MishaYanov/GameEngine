@@ -2,6 +2,9 @@
     <details [hidden]="!visible()" [open]="expanded()" (toggle)="toggle(panel.open)" #panel>
         <summary>Playtest@if (hint()) { <span class="summary-state"> · {{ hint() }}</span> }</summary>
         <div class="playtest-panel">
+            @if (expanded() && !live()) {
+                <editor-gameplay-checks [blocked]="!available() || !idle()"/>
+            }
             <div class="actions" role="group" aria-label="Playtest actions">
                 <button type="button" [disabled]="!canStart()" (click)="arm()">Record Next Play</button>
                 <button type="button" [disabled]="!canExport()" (click)="exportTrace()">Export Playtest</button>

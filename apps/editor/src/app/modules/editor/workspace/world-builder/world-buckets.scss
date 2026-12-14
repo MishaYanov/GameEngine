@@ -2,5 +2,11 @@
 .drop details { padding-inline: 0; }
 .choices { max-height: 15rem; overflow: auto; }
 .choices button { display: flex; align-items: center; gap: 6px; white-space: normal; }
-editor-asset-thumbnail { width: 4rem; height: 4rem; }
-.choices editor-asset-thumbnail { width: 1.6rem; height: 1.6rem; flex-shrink: 0; }
+summary { display: flex; gap: 7px; align-items: center; overflow-wrap: anywhere; }
+summary::before { content: '▸'; }
+details[open] > summary::before { content: '▾'; }
+editor-asset-thumbnail, editor-starter-thumb { width: 2.25rem; height: 2.25rem; flex-shrink: 0; }
+.track, .track span { display: block; height: 3px; border-radius: 2px; }
+.track { margin-top: 5px; background: var(--color-border); overflow: hidden; }
+.track span { background: var(--color-selection-edge); }
+.choices :is(editor-asset-thumbnail, editor-starter-thumb) { width: 1.65rem; height: 1.65rem; }

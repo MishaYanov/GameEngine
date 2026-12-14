@@ -36,6 +36,10 @@
                         [attr.r]="item.thick ? d.width/2 : unit()*1.2" [attr.fill]="item.color" [attr.stroke]="selected ? 'white' : 'none'"
                         vector-effect="non-scaling-stroke"/>
             } @else {
+                @if (d.road) {
+                    <path [attr.d]="item.path" stroke="#aab8bf" fill="none" pointer-events="none"
+                          [attr.stroke-width]="d.width + (d.road === 'street' ? 2.4 : .44)"/>
+                }
                 <path [attr.data-target]="d.id" [attr.d]="item.path" [attr.fill]="item.closed ? item.color : 'none'" fill-rule="evenodd"
                       [attr.fill-opacity]="selected ? .34 : .14" [attr.stroke]="selected ? 'white' : item.border"
                       [attr.stroke-width]="item.thick ? d.width : unit()*(selected ? .58 : .36)" stroke-linecap="round"
@@ -43,10 +47,20 @@
             }
         }
         @for (node of items(); track node.item.id) {
+            @if (node.lot; as lot) {
+                <g [attr.data-target]="node.item.id" data-kind="item" [attr.transform]="lot.transform">
+                    <rect [attr.x]="-lot.w/2" [attr.y]="-lot.d/2" [attr.width]="lot.w" [attr.height]="lot.d"
+                          [attr.fill]="lot.tint" vector-effect="non-scaling-stroke" stroke-width="2"
+                          [attr.stroke]="node.item.id === state.selected()?.id ? 'white' : node.pinned ? '#ffd266' : '#473833'"/>
+                    <path [attr.d]="'M0 '+(-lot.d/2)+'V'+lot.d/2" stroke="#473833" stroke-width=".12"/>
+                    <rect x="-.75" [attr.y]="lot.d/2-.45" width="1.5" height=".5" fill="#282321"/>
+                </g>
+            } @else {
             <circle [attr.data-target]="node.item.id" data-kind="item" [attr.cx]="node.x" [attr.cy]="node.z"
                     [attr.r]="node.radius" [attr.fill]="node.color" fill-opacity=".8"
                     [attr.stroke]="node.item.id === state.selected()?.id ? 'white' : node.pinned ? '#ffd266' : 'none'"
                     vector-effect="non-scaling-stroke" stroke-width="2"/>
+            }
         }
         @for (s of segments(); track s.p.id) {
             @if (s.to && mode() === 'select') {

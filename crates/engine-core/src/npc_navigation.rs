@@ -100,6 +100,38 @@ pub struct NavigationFollower {
 	pub destination: EntityKey,
 	#[serde(default = "arrival_radius")]
 	pub arrival_radius: f32,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub patrol: Option<NavigationPatrol>,
+}
+
+impl NavigationFollower {
+	pub(crate) fn validate_arrival(radius: f32) -> Result<(), String> {
+		if !(0.03..=2.0).contains(&radius) {
+			return Err("Navigation arrival radius must be between 0.03 and 2 metres".into());
+		}
+		Ok(())
+	}
+}
+
+/// Shuttle between the initial ground position and a live destination.
+/// A positive proximity radius pauses the patrol while a player is near.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NavigationPatrol {
+	pub wait_seconds: f32,
+	pub pause_distance: f32,
+}
+
+impl NavigationPatrol {
+	pub fn validate(self) -> Result<(), String> {
+		if !(0.0..=60.).contains(&self.wait_seconds) || !(0.0..=50.).contains(&self.pause_distance)
+		{
+			return Err(
+				"Use a patrol wait of 0–60 seconds and a proximity distance of 0–50 m".into(),
+			);
+		}
+		Ok(())
+	}
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -670,8 +702,9 @@ fn validate_followers(source: &NavigationBake) -> Result<(), String> {
 		if follower.actor == follower.destination || !actors.insert(&follower.actor) {
 			return Err("Each navigation follower needs a distinct actor and a different destination object".into());
 		}
-		if !(0.03..=2.0).contains(&follower.arrival_radius) {
-			return Err("Navigation arrival radius must be between 0.03 and 2 metres".into());
+		NavigationFollower::validate_arrival(follower.arrival_radius)?;
+		if let Some(patrol) = follower.patrol {
+			patrol.validate()?;
 		}
 	}
 	Ok(())

@@ -2,12 +2,16 @@
 
 Build the Windows installer, install the Editor, then make and play your own copy of **Cinder Oath**. The exercise
 changes the arena lighting and exports a standalone game you can share.
+If you already have the standard Editor, [start with a game profile](#start-with-a-game-profile).
+The profiles work without the demo.
 
 ## 1. Build the installer
 
 On the build PC you need x64 Windows, Rust and Cargo with the `x86_64-pc-windows-msvc` toolchain, Microsoft C++ Build
 Tools and the Windows SDK, Node.js and npm, and the Vulkan SDK with `glslc.exe`. The renderer finds `glslc.exe` under
 `$env:VULKAN_SDK\Bin` or on `PATH`. [First-time setup](usage.md#1-first-time-setup)
+The launcher build uses the .NET Framework compiler at
+`$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe`.
 
 Run these commands in PowerShell from the engine checkout. Change the paths if your checkout or build folder lives
 elsewhere.
@@ -46,6 +50,7 @@ target directory, so cleaning that target directory leaves the packaged files av
 |-------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
 | `Game Engine with Demo Projects_0.1.0_x64-setup.exe` | Install the Editor with Cinder Oath. The filename follows the version in `apps/editor-host/src-tauri/tauri.conf.json`. |
 | `Editor\game-engine-editor.exe`                       | Run the portable Editor. Keep the entire `Editor` folder, including its `release` subfolder.          |
+| `Editor\game-engine-launcher.exe`                     | Verify files or [manage updates](apps/editor-host/README.md#windows-launcher-and-updates) for a configured release channel. |
 
 For just the portable folder, add `-PortableOnly` to the build command and install only the Editor’s npm
 dependencies. [Release packaging details](apps/editor-host/README.md#development-and-packaging)
@@ -57,7 +62,8 @@ dependencies. [Release packaging details](apps/editor-host/README.md#development
 2. Follow the setup prompts. On a fresh interactive install, choose **Yes** at the Admin Dashboard prompt to add logs,
    performance metrics, and a task board. Choose **No** to install the Editor only.
 3. Open **Game Engine with Demo Projects** from the Start menu. If you installed the optional Dashboard, use its
-   separate **Game Engine Admin Dashboard** shortcut.
+   separate **Game Engine with Demo Projects Admin Dashboard** shortcut. To verify files or use a
+   configured update channel, open **Game Engine with Demo Projects Launcher**.
 
 The installed Editor needs WebView2 and a Vulkan-capable graphics driver. Setup can download WebView2 if it is missing.
 Creating and exporting a project from the installed Editor works without Rust, Node.js, or the source
@@ -99,9 +105,31 @@ introduction in this sample. To reopen the editable version later, choose **File
 The export contains the saved project and the same Windows Player that ships with the Editor. Use the project under
 `D:\Projects` for further edits. [Export behavior](project-lifecycle.md#build-and-playerheadless-behavior)
 
+## Start with a game profile
+
+1. In **File → New Project…**, choose **Blank project** under **Start with**. Set **Game profile** to
+   **Third-person adventure**, choose a name and destination, then click **Create project**.
+2. Game Builder opens with a draft. Choose **Review setup** and check the player, orbit camera,
+   courtyard, key and door. Click **Apply Changes** to add them together.
+3. Choose **Play Test**, click inside **Game** and walk through the key to open the door.
+   Stop Play and click **Save All**. Follow [the export steps](#4-export-and-play-the-standalone-game)
+   using your own project name and startup scene.
+
+| Game profile | What to try |
+| --- | --- |
+| First-person (FPS) | Choose **Build Essentials** and test the eye-level camera in a room. |
+| Third-person adventure | Collect the key and watch the gate open in the courtyard. |
+| Survival | Collect a supply pack, or [build a village first](editor-workspace.md#draw-a-world). |
+| 3D platformer | Jump over raised obstacles and collect the finish pickup. |
+| Top-down RPG | Move around the courtyard and watch the companion follow under an orthographic camera. |
+
+Reopening a project leaves its current setup in place. Open [Game Builder](editor-workspace.md#configure-game-modules)
+to add individual modules later.
+
 ## Start from a blank project
 
-1. Choose **File → New Project…** and leave **Start with** on **Blank project**. The new project opens its Main scene
+1. Choose **File → New Project…** and leave **Start with** on **Blank project**.
+   Choose **Blank · start without setup** for **Game profile**. The new project opens its Main scene
    with a Game Camera and a directional light.
 2. Choose **Objects → Plane**. Select it in **Hierarchy**, open **Inspector → Add Component**, and choose
    **Collider**. A Plane starts with a thin Box collider. Resize the Plane from **Transform** to make a floor.

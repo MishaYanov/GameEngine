@@ -2,6 +2,7 @@ import {Component, computed, DestroyRef, inject, signal} from '@angular/core';
 import {invoke} from '@tauri-apps/api/core';
 
 const metrics = [
+    {label: 'UI frame interval · p95', unit: 'ms', digits: 1},
     {label: 'GPU time', unit: 'ms', digits: 2},
     {label: 'Draw calls', unit: '', digits: 0},
     {label: 'Triangles', unit: '', digits: 0},
@@ -9,6 +10,11 @@ const metrics = [
     {label: 'Editor working set', unit: 'MiB', digits: 1},
 ] as const;
 type Sample = readonly (number | null)[];
+
+export function framePercentile(intervals: readonly number[]): number | null {
+    if (!intervals.length) return null;
+    return [...intervals].sort((a,b) => a-b)[Math.ceil(intervals.length * .95)-1];
+}
 
 export function graphPath(values: readonly (number | null)[]): string {
     const max = Math.max(1, ...values.map((v) => v ?? 0));
@@ -51,7 +57,7 @@ export function graphPath(values: readonly (number | null)[]): string {
                 <small>Peak {{ metric.peak }}</small>
             </section>
         }
-        <p>Memory covers the native editor process. Gaps indicate unavailable measurements.</p>
+        <p>UI timing shows the 95th percentile of visible WebView frame intervals. Memory covers the native editor process. Gaps indicate unavailable measurements.</p>
     `,
     styles: [
         `
@@ -104,10 +110,30 @@ export class PerformancePanel {
 
     constructor() {
         const destroy = inject(DestroyRef);
+        let frames: number[] = [];
+        let last: number | null = null;
+        let frame = 0;
+        const reset = () => { last = null; frames = []; };
+        const measure = (now: number) => {
+            if (this.paused() || document.hidden) reset();
+            else {
+                if (last !== null && now > last && frames.length < 512) frames.push(now - last);
+                last = now;
+            }
+            frame = requestAnimationFrame(measure);
+        };
+        if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(measure);
+        document.addEventListener('visibilitychange', reset);
+        destroy.onDestroy(() => {
+            if (frame) cancelAnimationFrame(frame);
+            document.removeEventListener('visibilitychange', reset);
+        });
         let pending = false;
         const sample = async () => {
             if (this.paused() || pending) return;
             pending = true;
+            const p95 = framePercentile(frames);
+            frames = [];
             const [view, bytes] = await Promise.all([
                 invoke<import('../../../../core/editor/editor.models').ViewportStatus>(
                     'editor_viewport_status',
@@ -121,7 +147,7 @@ export class PerformancePanel {
                 : [null, null, null, null];
             this.samples.update((samples) => [
                 ...samples.slice(-59),
-                [...row, bytes === null ? null : bytes / 1048576],
+                [p95, ...row, bytes === null ? null : bytes / 1048576],
             ]);
         };
         void sample();

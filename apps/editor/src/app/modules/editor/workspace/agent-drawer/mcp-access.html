@@ -1,19 +1,20 @@
-@if (enabled()) {
+@if (session.enabled()) {
     <details>
         <summary>External MCP access</summary>
         <p>A local MCP client can read the selection, selected object layouts, scene and asset metadata,
-            project blueprints and their details, explicitly shared document revisions and bundled engine help.
-            Enable proposals separately in Game Builder to review changes before applying them.</p>
+            project blueprints, gameplay check results, explicitly shared document revisions and bundled help.
+            Enable proposals separately in Game Builder to review changes before applying them.
+            Access stays active during builder review. Use Revoke MCP access in the toolbar to end it.</p>
         <div class="controls">
-            <button type="button" [attr.aria-disabled]="pending()" (click)="toggle()">
-                {{ configuration() ? 'Revoke access' : 'Allow read access' }}
+            <button type="button" [attr.aria-disabled]="session.pending()" (click)="session.toggle(requester)">
+                {{ session.configuration() ? 'Revoke access' : 'Allow read access' }}
             </button>
-            @if (configuration()) {
-                <button type="button" [disabled]="pending()" (click)="copyConfiguration()">Copy Configuration</button>
+            @if (session.configuration()) {
+                <button type="button" [disabled]="session.pending()" (click)="session.copyConfiguration()">Copy Configuration</button>
             }
         </div>
-        <p aria-live="polite">{{ status() || 'MCP read access is off.' }}</p>
-        @if (configuration(); as current) {
+        <p aria-live="polite">{{ session.status() || 'MCP read access is off.' }}</p>
+        @if (session.configuration(); as current) {
             <p>Paste the configuration into your local MCP client. Keep the token private.</p>
             <details>
                 <summary>View configuration</summary>
@@ -23,7 +24,7 @@
                 </label>
             </details>
         }
-        @if (failure(); as message) {
+        @if (session.failure(); as message) {
             <p role="alert">{{ message }}</p>
         }
     </details>

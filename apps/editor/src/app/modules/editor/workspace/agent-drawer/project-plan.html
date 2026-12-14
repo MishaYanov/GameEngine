@@ -1,0 +1,61 @@
+<button class="toggle" type="button" [attr.aria-expanded]="expanded()" (click)="toggle()">
+    <span>Project plan</span><span aria-hidden="true">{{ expanded() ? '−' : '+' }}</span>
+</button>
+@if (expanded()) {
+    @if (editing()) {
+        <fieldset [disabled]="pending()">
+            <label>Profile
+                <select #profile (change)="options.profile.set(profile.value); refresh()">
+                    <option value="">Current player or FPS</option>
+                    @for (p of profiles; track p.id) {
+                        <option [value]="p.id" [selected]="options.profile() === p.id">{{ p.name }}</option>
+                    }
+                </select>
+            </label>
+            <label>Starting map
+                <select #world (change)="options.starter.set(world.value); refresh()">
+                    <option value="map">Profile default</option>
+                    <option value="forest" [selected]="options.starter() === 'forest'">Forest clearing</option>
+                    <option value="village" [selected]="options.starter() === 'village'">Crossroads village</option>
+                </select>
+            </label>
+            <label>Design document
+                <select #doc (change)="options.document.set(doc.value); refresh()">
+                    <option value="">Use scene only</option>
+                    @for (item of documents(); track item.id) {
+                        <option [value]="item.id" [selected]="options.document() === item.id">{{item.title}} · {{item.shared ? 'Shared' : 'Private'}}</option>
+                    }
+                </select>
+            </label>
+            <button type="button" (click)="refresh()">{{pending() ? 'Checking…' : 'Refresh plan'}}</button>
+        </fieldset>
+        @if (error()) { <p role="alert">{{error()}}</p> }
+        @if (plan(); as value) {
+            <p>{{value.objects}} scene objects · {{assets() || 'No catalogued assets'}}</p>
+            <div class="steps">
+                @for (step of value.steps; track step.id) {
+                    <span [class.done]="step.complete">{{step.complete ? '✓' : '○'}} {{labels[step.id]}}</span>
+                }
+            </div>
+            @if (value.source; as source) {
+                <details open>
+                    <summary>Design tasks · {{source.tasks.length}}</summary>
+                    @for (task of source.tasks; track $index) {
+                        <p>{{task.title}}<br/><small>Line {{task.line}} · {{task.status}}</small></p>
+                    }
+                </details>
+            }
+            @if (value.world) {
+                <button type="button" (click)="proceed()">Open {{value.world}} in World Builder</button>
+            } @else if (value.setup) {
+                <button type="button" (click)="proceed()">Review {{value.setup.steps.length}} setup steps</button>
+            } @else if (value.next === 'inspector') {
+                <button type="button" (click)="proceed()">Configure animation in Game Builder</button>
+            } @else {
+                <p>Setup complete. Check the route, then review any remaining design tasks.</p>
+            }
+            <small>Existing terrain and player settings are kept. Only explicitly linked setup steps are added from documents.</small>
+        }
+        <editor-gameplay-checks/>
+    } @else { <p>Stop Play to plan changes.</p> }
+}

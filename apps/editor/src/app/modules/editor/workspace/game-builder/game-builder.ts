@@ -1,5 +1,5 @@
 import {
-    afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, linkedSignal,
+    afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, linkedSignal,
     output, signal, untracked, viewChild,
 } from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
@@ -8,11 +8,12 @@ import {BlueprintLibrary} from './blueprint-library';
 import {DesignWorkspace} from './design/design-workspace';
 import {
     type BuilderDraft, type BuilderTool, type CapturedObject, type Proposal, type Review, type Status,
-    type Step, defaultDraft, labels, optionalTools, presets, recipe, steps,
+    type Step, defaultDraft, labels, optionalTools, placeOnWorld, presets, recipe, steps,
 } from './game-builder.models';
 import {StepFields} from './step-fields';
+import {profiles, type GameProfile} from './project-start';
 
-type Page = 'Setup' | 'Blueprints' | 'Design';
+type Page = 'Setup' | 'Modules' | 'Blueprints' | 'Design';
 interface Preview {
     request: {draft: BuilderDraft; proposal_id?: string};
     review: Review;
@@ -30,12 +31,20 @@ export class GameBuilder {
     readonly blocked = input(false);
     readonly canOpen = input<(tool: BuilderTool) => boolean>(() => true);
     readonly toolRequested = output<BuilderTool>();
-    readonly worldRequested = output<{sketch?: BuilderDraft; proposal?: boolean}>();
+    readonly worldRequested = output<{sketch?: BuilderDraft; proposal?: boolean; starter?: 'forest' | 'village'}>();
+    readonly plannedDraft = input<BuilderDraft | 'animation' | null>(null);
+    readonly planConsumed = output<void>();
+    readonly initialProfile = input<GameProfile | null>(null);
+    readonly profileConsumed = output<void>();
+    private readonly pendingProfile = linkedSignal(() => this.initialProfile());
+    private readonly pendingPlan = linkedSignal(() => this.plannedDraft());
     readonly worldSpawn = input<BuilderDraft['spawn'] | null>(null);
     readonly worldConfigured = output<void>();
     private readonly injector = inject(Injector);
+    private readonly destroy = inject(DestroyRef);
     private readonly title = viewChild.required<ElementRef<HTMLElement>>('title');
     private readonly reviewTitle = viewChild<ElementRef<HTMLElement>>('reviewTitle');
+    private readonly stepFields = viewChild<StepFields, ElementRef<HTMLElement>>(StepFields, {read: ElementRef});
     private readonly documents = viewChild(DesignWorkspace);
     protected readonly editor = inject(EditorService);
     protected readonly sceneName = computed(() => {
@@ -44,11 +53,24 @@ export class GameBuilder {
         return path?.split('/').at(-1)?.replace(/\.json$/i, '') ?? 'Active scene';
     });
     protected readonly steps = steps;
-    protected readonly allSteps: Step[] = [...steps, 'npc', 'objective'];
+    protected readonly standardSteps: Step[] = [...steps, 'npc', 'objective'];
+    protected readonly allSteps: Step[] = [...this.standardSteps, 'supplies','animation'];
+    protected readonly profiles = profiles;
+    protected readonly profile = computed(() => profiles.find(item => item.id === this.draft().profile));
     protected readonly labels = labels;
     protected readonly presets = presets;
     protected readonly options = optionalTools;
-    protected readonly pages: Page[] = ['Setup', 'Blueprints', 'Design'];
+    protected readonly pages: Page[] = ['Setup', 'Modules', 'Blueprints', 'Design'];
+    protected readonly moduleFilter = signal('');
+    protected readonly matchingSteps = computed(() => {
+        const query = this.moduleFilter().trim().toLowerCase();
+        return this.allSteps.filter(step => (step + ' ' + labels[step]).toLowerCase().includes(query));
+    });
+    protected readonly matchingTools = computed(() => {
+        const query = this.moduleFilter().trim().toLowerCase();
+        return this.options.filter(group => [group.label, group.hint, ...group.actions.map(action => action[1])]
+            .some(text => text.toLowerCase().includes(query)));
+    });
     protected readonly page = linkedSignal({source: this.editor.workspaceGeneration, computation: (): Page => 'Setup'});
     protected readonly showDocs = signal(false);
     private readonly context = computed(() => this.editor.workspaceGeneration() + ':' + this.editor.snapshot()?.active_scene_id);
@@ -99,6 +121,35 @@ export class GameBuilder {
             }, untracked(this.status) ? 160 : 0);
             cleanup(() => clearTimeout(timer));
         });
+        effect(() => {
+            const profile = this.pendingProfile();
+            const plan = this.pendingPlan();
+            const status = this.status();
+            if ((!plan && !profile) || !status || this.unavailable() || this.busy() || this.refreshedScope() !== this.scope()) return;
+            untracked(() => {
+                if (profile) {
+                    this.pendingProfile.set(null);
+                    this.chooseProfile(profile);
+                    this.profileConsumed.emit();
+                }
+                if (plan) {
+                    this.pendingPlan.set(null);
+                    if (plan === 'animation') {
+                        this.configureModule(plan);
+                        afterNextRender(() => {
+                            if (this.active() && this.expanded() === plan) {
+                                this.stepFields()?.nativeElement.querySelector('select')?.focus();
+                            }
+                        }, {injector: this.injector});
+                    } else {
+                        this.change({...defaultDraft(), ...plan});
+                        this.page.set('Setup');
+                        this.review(recipe(this.draft()));
+                    }
+                    this.planConsumed.emit();
+                }
+            });
+        });
         // The drawer can be mounted before it becomes active. Consume this request only after
         // readiness has been checked against the applied terrain, never a previous scene.
         effect(() => {
@@ -107,7 +158,12 @@ export class GameBuilder {
             if (!spawn || !status || this.unavailable() || this.refreshedScope() !== this.scope()) return;
             untracked(() => {
                 this.page.set('Setup');
-                this.change({spawn, steps: steps.filter(step => step !== 'map' && !status[step])});
+                const selected: Step[] = steps.filter(step => step !== 'map' && (!status[step] || step === 'spawn'));
+                const draft = this.draft();
+                for (const step of ['npc', 'objective', 'supplies'] as const) {
+                    if (draft.steps.includes(step) && !status[step]) selected.push(step);
+                }
+                this.change({...placeOnWorld(draft, spawn), steps: selected});
                 this.expanded.set('spawn');
                 this.notice.set('Review the start position on the generated terrain. Select Review changes to keep the current map.');
                 this.worldConfigured.emit();
@@ -135,7 +191,7 @@ export class GameBuilder {
         if (this.unavailable()) return;
         const scope = this.scope();
         const serial = ++this.serial;
-        const current = () => serial === this.serial && scope === this.scope() && !this.unavailable();
+        const current = () => !this.destroy.destroyed && serial === this.serial && scope === this.scope() && !this.unavailable();
         try {
             const status = await this.editor.gameBuilder<Status>('status', {});
             if (!current()) return;
@@ -162,6 +218,19 @@ export class GameBuilder {
         this.notice.set('');
     }
 
+    protected chooseProfile(id: string): void {
+        const state = this.status();
+        const preset = state?.profiles?.find(item => item.profile === id);
+        if (!state || !preset || this.busy()) return;
+        const selected = preset.steps.filter(step => !state[step] || step === 'camera' || step === 'player');
+        const draft = state.map ? placeOnWorld(preset, state.player ? state.current.spawn : this.draft().spawn) : preset;
+        this.change({...draft, steps: selected, player_key:state.player_key,
+            input_asset: state.input ? state.current.input_asset : preset.input_asset});
+        this.expanded.set(null);
+        this.page.set('Setup');
+        this.notice.set('Review the selected steps to use this profile. You can adjust any step first.');
+    }
+
     protected toggle(step: Step, include: boolean): void {
         const selected = new Set(this.draft().steps);
         if (include) selected.add(step);
@@ -176,12 +245,52 @@ export class GameBuilder {
         this.navigate('Setup');
     }
 
+    private npcUsesPlayer(draft: BuilderDraft): boolean {
+        return draft.npc_companion || (draft.npc_patrol?.pause_distance ?? 0) > 0;
+    }
+
+    private moduleSteps(step: Step, status: Status, draft: BuilderDraft): Set<Step> {
+        const selected = new Set<Step>([step]);
+        const needsActor = step === 'npc' && this.npcUsesPlayer(draft);
+        if (['camera','spawn','objective','supplies'].includes(step) || needsActor) {
+            if (!status.player) selected.add('player');
+        }
+        if (['npc','spawn','objective','supplies'].includes(step) && !status.map) selected.add('map');
+        if (!status.spawn && (needsActor || selected.has('player') && (selected.has('map') || status.map))) selected.add('spawn');
+        return selected;
+    }
+
+    protected configureModule(step: Step): void {
+        const status = this.status();
+        if (!status) return;
+        const selected = this.moduleSteps(step, status, this.draft());
+        this.change({steps: this.allSteps.filter(item => selected.has(item))});
+        this.expanded.set(step);
+        this.navigate('Setup');
+        if (selected.size > 1) {
+            this.notice.set('Also included ' + this.draft().steps.filter(key => key !== step).map(key => labels[key]).join(', ') + '.');
+        }
+    }
+
     protected change(patch: Partial<BuilderDraft>, step?: Step): void {
-        const next = {...this.draft(), ...patch};
+        const previous = this.draft();
+        const next = {...previous, ...patch};
         if (step && !next.steps.includes(step)) next.steps = [...next.steps, step];
+        // Add prerequisites only when enabling the behavior. Subsequent edits must
+        // respect manual selections and any other steps already in the review.
+        const status = this.status();
+        let message = '';
+        if (step === 'npc' && status && this.npcUsesPlayer(next) && !this.npcUsesPlayer(previous)) {
+            const needed = this.moduleSteps(step, status, next);
+            const added = this.allSteps.filter(item => needed.has(item) && !next.steps.includes(item));
+            if (added.length) {
+                next.steps = this.allSteps.filter(item => needed.has(item) || next.steps.includes(item));
+                message = 'Also included ' + added.map(item => labels[item]).join(', ') + '.';
+            }
+        }
         this.draft.set(next);
         this.preview.set(null);
-        this.notice.set('');
+        this.notice.set(message);
         this.error.set('');
     }
 
@@ -205,7 +314,7 @@ export class GameBuilder {
     protected stateLabel(step: Step, status: Status): string {
         if (step === 'player' && this.missingObject()) return 'Conflict';
         if (step === 'input' && this.missingInput()) return 'Missing asset';
-        return status[step] ? 'Ready' : step === 'npc' || step === 'objective' ? 'Optional' : 'Incomplete';
+        return status[step] ? 'Ready' : (steps as readonly Step[]).includes(step) ? 'Incomplete' : 'Optional';
     }
 
     protected configureProposals(allow: boolean): void {
@@ -244,10 +353,14 @@ export class GameBuilder {
         void this.run(async current => {
             const scope = this.scope();
             const review = await this.editor.gameBuilder<Review>('preview', request);
-            if (!current()) return;
+            if (!current() || this.unavailable() || scope !== this.scope()) return;
             this.preview.set({scope, request, review});
             this.page.set('Setup');
-            afterNextRender(() => this.reviewTitle()?.nativeElement.focus(), {injector: this.injector});
+            afterNextRender(() => {
+                if (!this.unavailable() && this.preview()?.review === review && !this.stale()) {
+                    this.reviewTitle()?.nativeElement.focus();
+                }
+            }, {injector: this.injector});
         });
     }
 
@@ -266,7 +379,7 @@ export class GameBuilder {
     private async run(task: (current: () => boolean) => Promise<void>): Promise<void> {
         if (this.unavailable() || this.busy()) return;
         const context = this.context();
-        const current = () => context === this.context();
+        const current = () => !this.destroy.destroyed && context === this.context();
         this.busy.set(true);
         this.error.set('');
         this.notice.set('');

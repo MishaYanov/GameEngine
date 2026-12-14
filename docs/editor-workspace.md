@@ -6,6 +6,108 @@ between scene authoring, game preview and specialized tools. [Objects, component
 walks through object creation, editing, reuse and Play. [Scene viewport](viewport-implementation.md) lists viewport
 controls and native ownership.
 
+## Configure game modules
+
+Open a project in Edit mode. Choose **Game Builder → Setup → Validate** to check Player, Player Camera,
+Input Maps, Spawning, Map and Lighting. **Build Essentials** prepares missing essentials for review.
+For a new project, [choose a game profile](windows-editor-quickstart.md#start-with-a-game-profile)
+to get a matching camera, map and optional gameplay.
+
+Open **Modules** and search for a step to configure it in **Setup**. Check the selected dependencies
+before choosing **Review changes**. The preview lists creations, updates and removals. Choose **Cancel**
+to revise the draft or **Apply Changes** to commit the reviewed setup as one edit.
+
+| Module | Decision to make |
+| --- | --- |
+| Input Maps | Keep the project movement keys, choose another keyboard layout, or select an Input Actions asset. Check the jump binding too. |
+| Map | Choose a preset, paint a **Sketch grid**, or capture static geometry. **Copy sketch to World Builder** turns the grid into a drawing for further changes. |
+| NPC follower | Choose **Walk to destination**, **Follow player** or **Patrol between points**. For a patrol, set the wait at each end. **Pause near player** uses distance even through walls. Set it to zero to ignore proximity. |
+| Key & door | Place a reachable key and the gate it opens. Check the route in Play. |
+| Supply pickup | Place the pack on solid ground. Walk through it to collect it. |
+| Movement animation | Choose an active character with Animation, a Character Controller and named clips. Map **Idle**, **Walk** and **Air** to the intended clips. |
+
+Use **Blueprints → Save as new** to keep the selected steps for reuse. **Capture selection** can use
+eligible static scene objects as a layout. Export a saved `.gameblueprint.json` and import it from
+the same tab in another project. Reconnect missing assets, inspect the draft and review changes
+before applying. Save the scene separately with **Save All**.
+
+## Draw a world
+
+To try a complete route, start a blank project without setup. Open **Agent → Project plan**, choose
+**Survival** and **Crossroads village**, then **Open village in World Builder**. To work on the map
+alone, use **World → World Builder** and start with **Empty**, **Forest Clearing** or **Village**.
+
+1. In **Buckets**, choose entries for the ground, plants or structures and adjust their weights.
+   Pick a layer and draw on the map. Assign a bucket to the drawing, override a segment, or choose a
+   specific entry to keep the asset choice fixed. For generated terrain, fit whole tiles inside the
+   bounds and make the grid spacing divide each tile evenly.
+2. Enable **Live preview** to refresh placements after completed edits. In **Inspector**, **Reroll layer**
+   varies choices on that layer. **Blend layer edges** adjusts the falloff for ground drawings.
+   Neighbouring placements can change when clearance or terrain changes.
+3. Open **Review** after a live refresh, or choose **Generate World** for a manual preview.
+   Check added, moved, removed and preserved objects. Choose **3D Preview** when available, then
+   **Close 3D**. To retain a particular item, use **Inspect placement** and choose **Pin** or
+   **Keep as scene object**. Regenerate after changing the draft.
+4. Use **Apply Changes** to edit the scene. If the review spans several batches, choose
+   **Apply first batch** and preview again after each batch. Drawing **Undo** revises a draft.
+   Scene **Undo** reverses an applied edit.
+5. For the survival example, return to **Scene → Agent → Project plan**. Review the remaining setup
+   steps and apply them. [Run gameplay checks](#run-gameplay-checks), then save and play the scene.
+
+### Buildings, streets and bridges
+
+The Village starter lays out eight buildings. For one walkable building, draw a level rectangular
+**Area** with four corners, no holes and sides of 4–16 m. The first edge faces the entrance.
+Choose **Inspector → Build on this area → Cottage** or **Workshop**. **Fill with village** scatters
+buildings across a larger area. Draw paths to guide their entrances.
+
+For a road, use a Paths bucket on a straight two-point line 2–8 m wide. Under **Road preset**, choose
+**Street with sidewalks** for a level 2–128 m stretch, or **Short bridge** for a 2–24 m span.
+Keep the bridge banks within 12 cm of each other in height and the span clear.
+
+### Save a world blueprint
+
+Use **Library → Save blueprint** to retain the drawing, buckets, seed and placement rules before
+exporting a `.worldblueprint.json`. Use **Library → Import** at the destination and import custom
+assets and layouts separately. For shared buckets, choose **Adopt changes** or **Keep current**.
+Preserve the project's `authoring` folder, including `world-revisions`, for future edits.
+The standalone game uses the applied, saved content.
+
+## Plan from a design document
+
+In **Game Builder → Design**, choose a template and click **New** or **Import .md**. Use **Guided**
+to insert links or **Markdown** to edit the text. Save the document, then use **Validate & tasks**
+to check references and prerequisites. For example, put these lines in the core loop of a game design.
+
+```markdown
+- [ ] Place the supplies [[task:pack]] [[setup:supplies]] | Walk through the pack in Play
+- [ ] Add the gate [[after:pack]] [[setup:objective]] | The key opens the gate
+```
+
+Open **Agent → Project plan** and choose the saved document. The plan combines the profile with
+explicit setup links. It keeps existing terrain and player tuning. The gate task waits for the first
+task. Verify the pickup, mark its task `[x]`, save, then refresh the plan. Resolve broken links and
+unmet prerequisites before retrying. The plan opens the character chooser for movement animation.
+
+You can plan locally with a private document. **Share with AI** grants access to the saved revision
+for this session. Saving again ends that grant. Review and share the new text if needed.
+[Use a connected MCP client](editor-mcp-clients.md#plan-and-propose-builder-changes).
+
+## Run gameplay checks
+
+In Edit mode, open **Playtest** or **Agent → Project plan**, then click **Run gameplay checks**.
+Enable **Check after each builder edit** to run again after an apply in the current workspace.
+The check runs project gameplay on a copy of the active scene. Use the persistent scene for a
+streamed world. Check again after scene edits, scene switches or asset changes.
+
+The report checks player and camera setup, ground at spawn, forward movement, falls, restart and
+jumping where enabled. It also reports applicable NPC, key and supply interactions. A failed pickup
+can mean the pack lies off the forward route. For a turn, a detour or a gamepad-only layout, test
+in Play and [record the intended route](#record-and-replay-a-playtest).
+
+For responsiveness, the performance panel's **UI frame interval · p95** shows the 95th percentile
+of visible WebView frame intervals. Read **GPU time** separately for native rendering.
+
 ## Scene acoustics
 
 Open **Scene Information → Scene Acoustics** to author axis-aligned rooms. The listener uses the highest-priority
@@ -210,8 +312,9 @@ launch environment. The worker accepts a loopback port through `ENGINE_AGENT_OLL
 ### Let a local MCP client inspect the Editor
 
 In Edit mode, open **Ask Agent → External MCP access**, allow read access, and copy the configuration.
-Keep the Agent drawer open while the client is connected. The client can read the selection or search
-bundled Editor guides when nothing is selected. Access expires after ten minutes.
+The client can inspect the selection, search bundled guides and plan from shared design tasks.
+Access expires after ten minutes. Enable proposal submission separately in Game Builder when you
+want to [review a proposed change](editor-mcp-clients.md#plan-and-propose-builder-changes).
 [Connect Codex, Claude, Cursor, or Gemini](editor-mcp-clients.md)
 
 ## One native surface, two views

@@ -62,6 +62,19 @@ impl AssetBucket {
 				));
 			}
 			let catalog = AssetId::new(e.asset.as_str()).is_ok();
+			if let Some(size) = e.building() {
+				if self.kind != "structures"
+					|| !size.iter().all(|v| (4.0..=16.).contains(v))
+					|| !range(e.scale, 0.9, 2.)
+				{
+					return Err(format!(
+						"{} needs a Structures bucket, width and depth from 4 to 16 m and scale from 0.9 to 2",
+						e.id
+					));
+				}
+			} else if e.depth.is_some() {
+				return Err(format!("{} supports a depth only for a building", e.id));
+			}
 			let starter =
 				matches!(
 					e.asset.as_str(),
@@ -71,7 +84,8 @@ impl AssetBucket {
 						| "starter:rock" | "starter:boulder"
 						| "starter:wall" | "starter:fence"
 						| "starter:gate" | "starter:post"
-						| "starter:crate"
+						| "starter:crate" | "starter:cottage"
+						| "starter:workshop"
 				);
 			let valid = if surface {
 				texture(&e.asset)
@@ -186,6 +200,21 @@ impl WorldRecipe {
 			};
 			self.assignment(fill, &d.asset)?;
 			self.assignment(&d.border, "")?;
+			if !d.road.is_empty()
+				&& (!matches!(d.road.as_str(), "bridge" | "street")
+					|| d.kind != "line"
+					|| d.points.len() != 2
+					|| !(2.0..=8.).contains(&d.width)
+					|| !self.bucket(fill).is_some_and(|b| b.kind == "paths")
+					|| d.points
+						.iter()
+						.any(|p| !p.bucket.is_empty() && p.bucket != fill))
+			{
+				return Err(format!(
+					"{} needs one straight two-point path with a width from 2 to 8 m for this road preset",
+					d.id
+				));
+			}
 			if !(0.25..=40.).contains(&d.width)
 				|| !(0.0..=100.).contains(&d.shoulder)
 				|| !(0.0..=16.).contains(&d.density)
