@@ -41,7 +41,7 @@ pub(crate) fn descriptor(name: &str) -> Value {
 			&["world_id", "current", "id", "offset", "ring"], &["id"]
 		),
 		"world.preview" => (
-			"Preview changes using a saved world_id, current=true, starter 'forest' or 'village', or a small schema-1 recipe. Structures accept starter:cottage and starter:workshop. Poll world.preview.status with job_id.",
+			"Preview changes using a saved world_id, current=true, starter 'forest', 'village' or 'crossroads', or a small schema-1 recipe. Structures accept starter:cottage and starter:workshop with floors 1 or 2 (two floors need 6 x 8 m). Paths accept road street, bridge and river (terrain, height = depth, flow = metres per second). Set area transition in metres for soft biome edges. Poll world.preview.status with job_id.",
 			&["world_id", "current", "expected_hash", "starter", "recipe", "edits", "citations"], &[]
 		),
 		"world.preview.status" => (
@@ -61,7 +61,7 @@ pub(crate) fn descriptor(name: &str) -> Value {
 			"current" => {
 				json!({"type":"boolean","description":"Use the active scene's applied world snapshot instead of a saved world_id."})
 			}
-			"starter" => json!({"type":"string","enum":["forest","village"]}),
+			"starter" => json!({"type":"string","enum":["forest","village","crossroads"]}),
 			"recipe" => {
 				json!({"type":"object","description":"WorldRecipe with schema_version=1, id, name, bounds [minX,minZ,maxX,maxZ], grid in metres, optional terrain, tile_size, erosion, seed, buckets, layers, drawings and pins."})
 			}
@@ -300,8 +300,10 @@ fn start(w: &EditorWorkspace, args: Value, grant: GrantCheck) -> Result<Value, S
 				serde_json::from_value(file["recipe"].take()).map_err(|e| e.to_string())?;
 			(recipe, Some(string(&file, "hash")?.to_owned()))
 		}
-		(None, Some(starter), None, false) if matches!(starter.as_str(), "forest" | "village") => {
-			let recipe = if starter == "village" {
+		(None, Some(starter), None, false) if matches!(starter.as_str(), "forest" | "village" | "crossroads") => {
+			let recipe = if starter == "crossroads" {
+				super::crossroads()
+			} else if starter == "village" {
 				runtime::editor::world_builder::village()
 			} else {
 				forest()
@@ -314,7 +316,7 @@ fn start(w: &EditorWorkspace, args: Value, grant: GrantCheck) -> Result<Value, S
 			(recipe, hash)
 		}
 		_ => return Err(
-			"Supply a saved world_id, current=true, starter 'forest' or 'village', or a recipe."
+			"Supply a saved world_id, current=true, starter 'forest', 'village' or 'crossroads', or a recipe."
 				.into(),
 		),
 	};

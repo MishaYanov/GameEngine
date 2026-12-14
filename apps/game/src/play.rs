@@ -18,6 +18,9 @@ pub(super) fn is_linked_package_entry(metadata: &std::fs::Metadata) -> bool {
 
 impl GameApp {
 	pub(super) fn update_player(&mut self, delta_seconds: f32) {
+		if self.expedition_shortcuts() {
+			return;
+		}
 		let completed = self.game_completed();
 		// The completion message promises F10 even when gameplay normally owns it.
 		if !self.recording_gameplay()
@@ -38,6 +41,7 @@ impl GameApp {
 			&& self.editor.pending_scene_transition().is_none()
 			&& self.failed_scene_transition.is_none()
 		{
+			self.expedition_checkpoint();
 			return;
 		}
 		if !self.recording_gameplay()
@@ -58,6 +62,9 @@ impl GameApp {
 		}
 		self.update_keyboard_camera(delta_seconds);
 		let result = self.tick_play(delta_seconds);
+		if result.is_ok() {
+			self.expedition_checkpoint();
+		}
 		report_update_result(
 			"player_simulation",
 			result,
@@ -410,6 +417,7 @@ impl GameApp {
 			.startup_scene_id
 			.clone();
 		self.install_play_scene(startup, true)?;
+		self.expedition = Default::default();
 		self.feedback_audio.invalidate();
 		self.feedback_captions.clear();
 		Ok(())

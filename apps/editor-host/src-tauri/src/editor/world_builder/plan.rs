@@ -422,6 +422,23 @@ pub(super) fn prepare(snapshot: Snapshot, stop: &AtomicBool) -> Result<Prepared,
 	if plan.trails.len() > 128 {
 		return Err("The world supports at most 128 trails".into());
 	}
+	for river in &plan.rivers {
+		cancelled(stop)?;
+		let id = format!("river/{}", river.id);
+		if record.protected.contains(&id) {
+			continue;
+		}
+		let asset = assets.river(&river.water)?;
+		let entity = objects::river(&id, asset.id)?;
+		add(
+			&mut stamps,
+			id,
+			input.world.clone(),
+			layers[river.drawing.as_str()].into(),
+			vec![entity],
+			None,
+		)?;
+	}
 	let mut road_surfaces = HashMap::new();
 	for trail in &plan.trails {
 		cancelled(stop)?;

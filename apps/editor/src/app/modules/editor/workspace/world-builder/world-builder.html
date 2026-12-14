@@ -93,6 +93,10 @@
                             <div class="row">
                                 <button type="button" (click)="state.preset('empty'); actions.resetReview()">Empty</button>
                                 <button type="button" (click)="state.preset('forest'); actions.resetReview()">Forest Clearing</button>
+                                @if (status.crossroads) {
+                                    <button type="button" (click)="state.preset('crossroads'); actions.resetReview()"
+                                            title="Village, inns, woodland, riverside and a curved street">Crossroads</button>
+                                }
                                 @if (status.village) {
                                     <button type="button" (click)="state.preset('village'); actions.resetReview()">Village</button>
                                 }

@@ -19,6 +19,7 @@ mod game_ui;
 mod gizmo_overlay;
 mod input_preset_transfer;
 mod local_player_files;
+mod expedition;
 mod native_input;
 mod play;
 mod player_controls;
@@ -132,6 +133,7 @@ struct GameApp {
 	project: Option<ProjectData>,
 	input_profile_override: Option<InputProfile>,
 	player_controls: player_controls::PlayerControls,
+	expedition: expedition::Storage,
 	play_trace: Option<playtrace::PlayTrace>,
 	portable_playtest: Option<PortablePlaytest>,
 	feedback_audio: feedback_audio::FeedbackAudio,
@@ -979,6 +981,7 @@ impl ApplicationHandler for GameApp {
 						self.wait_for_gpu()?;
 						#[cfg(feature = "native-examples")]
 						self.exercise_visor()?;
+						self.exercise_expedition()?;
 						return self.exercise_scene_loads(self.smoke_scene_cycles);
 					}
 				}

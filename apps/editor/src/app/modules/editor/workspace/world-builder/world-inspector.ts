@@ -3,7 +3,7 @@ import {WorldSession} from './world-session';
 import {WorldRange} from './world-range';
 import {type ControlPoint, type Drawing, type Position, point, title} from './world-builder.models';
 import {starterTextures} from './world-buckets';
-import {buildLot} from './settlement';
+import {buildLot, type LotOptions} from './settlement';
 import {WorldActions} from './world-actions';
 
 @Component({
@@ -30,14 +30,20 @@ export class WorldInspector {
             return;
         }
         const ground = new Set(this.groundDrawings());
-        this.state.change({drawings:this.state.recipe().drawings.map(d => ground.has(d) ? {...d,falloff:value} : d)});
+        this.state.change({drawings:this.state.recipe().drawings.map(d => ground.has(d) ? {...d,falloff:value,transition:0} : d)});
         this.actions.live.set(true);
     }
     protected road(value: string): void {
         const drawing = this.state.drawing();
-        if (!drawing || !['','bridge','street'].includes(value)) return;
+        if (!drawing || !['','bridge','street','river'].includes(value)) return;
         const width = value ? Math.max(2,Math.min(8,drawing.width)) : drawing.width;
-        this.state.patchDrawing({road: value as Drawing['road'], width});
+        const recipe = this.state.recipe();
+        if (value === 'river' && (!recipe.terrain || recipe.grid > 4)) {
+            this.state.error.set('Enable terrain and set grid spacing to 4 m or less before drawing a river.');
+            return;
+        }
+        const channel = value === 'river' ? {width: Math.max(width, recipe.grid * 2), height: .8} : {};
+        this.state.patchDrawing({road: value as Drawing['road'], width, ...channel});
         this.actions.live.set(true);
     }
     protected readonly layerIndex = computed(() => this.state.recipe().layers.indexOf(this.state.layer()));
@@ -73,7 +79,7 @@ export class WorldInspector {
                 case 'width': return path || mountain || ['brush','line','point'].includes(drawing.kind);
                 case 'shoulder': return path;
                 case 'roughness': case 'height': return mountain;
-                case 'falloff': return mountain || kind === 'ground' || path;
+                case 'falloff': return mountain || (kind === 'ground' && !drawing.transition) || path;
                 case 'cluster': return mountain || kind === 'grass' || kind === 'ground';
                 case 'spacing': return kind !== 'ground' && kind !== 'paths';
                 case 'density': return !['ground','walls','paths'].includes(kind ?? '') && drawing.kind !== 'point';
@@ -97,9 +103,9 @@ export class WorldInspector {
         this.state.rerollLayer();
         this.actions.live.set(true);
     }
-    protected develop(area: Drawing, style: 'cottage' | 'workshop' | 'village'): void {
+    protected develop(area: Drawing, style: 'cottage' | 'workshop' | 'village', options: LotOptions): void {
         try {
-            const change = buildLot(this.state.recipe(), area, style);
+            const change = buildLot(this.state.recipe(), area, style, options);
             this.state.change(change);
             this.state.useTool('select');
             this.state.selectDrawing(this.state.drawing());

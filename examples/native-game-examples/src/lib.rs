@@ -6,9 +6,7 @@ pub use cinder_oath_gameplay::{self as cinder_oath, CINDER_OATH_ID};
 use engine_core::{
 	command::GameplayModuleDescriptorDto,
 	project::ProjectData,
-	simulation_session::{
-		GameModuleFactory, GameModuleResolver, ObjectScriptRegistration, resolve_default_gameplay,
-	},
+	simulation_session::{GameModuleFactory, GameModuleResolver, ObjectScriptRegistration},
 };
 pub use gameplay_catalog::project_scripts;
 
@@ -28,6 +26,7 @@ pub fn descriptors() -> Vec<GameplayModuleDescriptorDto> {
 		cinder_oath_gameplay::descriptor(),
 		maze::descriptor(),
 		castle_offense::descriptor(),
+		gameplay_catalog::expedition::descriptor(),
 	]
 }
 
@@ -56,6 +55,6 @@ fn resolve_example(project: &ProjectData) -> Result<Arc<dyn GameModuleFactory>, 
 		Some(CINDER_OATH_ID) => cinder_oath_gameplay::resolve(project),
 		Some(maze::ID) => maze::resolve(project),
 		Some(castle_offense::ID) => Ok(castle_offense::resolve(project)),
-		_ => resolve_default_gameplay(project),
+		_ => gameplay_catalog::resolve_module(project),
 	}
 }

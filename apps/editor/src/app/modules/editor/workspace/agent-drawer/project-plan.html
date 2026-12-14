@@ -38,12 +38,64 @@
                 }
             </div>
             @if (value.source; as source) {
-                <details open>
-                    <summary>Design tasks · {{source.tasks.length}}</summary>
-                    @for (task of source.tasks; track $index) {
-                        <p>{{task.title}}<br/><small>Line {{task.line}} · {{task.status}}</small></p>
+                <details class="tasks" open>
+                    <summary>Design tasks · {{source.progress.done}} of {{source.progress.total}} complete</summary>
+                    @if (source.progress.total) {
+                        <progress aria-label="Completed tasks" [max]="source.progress.total" [value]="source.progress.done"></progress>
+                        <small>{{source.progress.ready}} ready · {{source.progress.setup}} setup · {{source.progress.checks}} to test · {{source.progress.blocked}} blocked</small>
+                    } @else {
+                        <p>Add a checklist in Game Builder → Design to track progress.</p>
+                    }
+                    @if (dirty()) {
+                        <p class="warning">Showing the saved document. Save or discard your draft before marking tasks complete.</p>
+                    } @else if (shared()) {
+                        <p>Marking a task complete saves a private revision. Share it again from Design to restore agent access.</p>
+                    }
+                    @for (task of tasks(); track task.line) {
+                        <details class="task" [open]="$first && task.action !== 'done'">
+                            <summary>
+                                <span [class.done]="task.action === 'done'" [class.warning]="task.action === 'blocked'">{{taskStates[task.action]}}</span>
+                                {{task.title}}
+                            </summary>
+                            <small>{{task.section}} · Line {{task.line}} · {{task.priority}} priority</small>
+                            <p>{{task.acceptance}}</p>
+                            @for (dependency of task.after; track $index) {
+                                <p [class.warning]="task.waiting_for.includes(dependency)">
+                                    {{task.waiting_for.includes(dependency) ? 'Needs' : '✓ After'}} {{byId().get(dependency)?.title || dependency}}
+                                </p>
+                            }
+                            <div class="links">
+                                @for (link of task.links; track $index) {
+                                    <small [class.warning]="task.missing.includes(link)">{{task.missing.includes(link) ? '○' : '✓'}} {{link}}</small>
+                                }
+                            </div>
+                            @switch (task.action) {
+                                @case ('accept') {
+                                    <button type="button" [disabled]="pending() || runner.busy() || dirty()" (click)="complete(task)">Mark complete</button>
+                                }
+                                @case ('setup') {
+                                    <button type="button" [disabled]="pending()" (click)="reviewTask(task)">Review linked setup</button>
+                                }
+                                @case ('checks') {
+                                    @for (check of value.checks.evidence?.checks; track check.id) {
+                                        @if (check.fix && task.missing.includes('check:' + check.id)) { <p>{{check.fix}}</p> }
+                                    }
+                                    <button type="button" [disabled]="pending() || runner.busy()" (click)="runner.run()">Run gameplay checks</button>
+                                }
+                                @case ('suggestion') { <p>Convert this requirement to a checklist task in Design to track it.</p> }
+                                @case ('blocked') {
+                                    @if (!task.waiting_for.length) { <p>Review this line in Design and resolve the validation issues below.</p> }
+                                }
+                            }
+                        </details>
                     }
                 </details>
+                @if (source.issues.length) {
+                    <details class="issues">
+                        <summary>Validation issues · {{source.issues.length}}</summary>
+                        @for (issue of source.issues; track $index) { <p>Line {{issue.line}} · {{issue.message}}</p> }
+                    </details>
+                }
             }
             @if (value.world) {
                 <button type="button" (click)="proceed()">Open {{value.world}} in World Builder</button>
@@ -56,6 +108,6 @@
             }
             <small>Existing terrain and player settings are kept. Only explicitly linked setup steps are added from documents.</small>
         }
-        <editor-gameplay-checks/>
+        <editor-gameplay-checks [blocked]="pending()"/>
     } @else { <p>Stop Play to plan changes.</p> }
 }

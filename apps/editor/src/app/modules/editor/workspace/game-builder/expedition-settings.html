@@ -1,0 +1,77 @@
+<section>
+    <h3>Beacon quest</h3>
+    <p>{{module().description}}</p>
+    @if (blocked(); as reason) {
+        <p class="warning">{{reason}}</p>
+        <button type="button" [disabled]="!canOpen()('scene')" (click)="toolRequested.emit('scene')">Scene settings</button>
+    } @else if (!player()) {
+        <p>Set up a local player and a camera before play.</p>
+        <button type="button" (click)="setupRequested.emit()">Open Setup</button>
+    } @else if (enabled() && !missing().length) {
+        <button type="button" [disabled]="!canOpen()('play') || pending()" (click)="toolRequested.emit('play')">Play Test</button>
+    }
+    @if (error()) { <p role="alert">{{error()}}</p> }
+    @if (notice()) { <p role="status">{{notice()}}</p> }
+</section>
+@if (!blocked()) {
+    <fieldset [disabled]="inactive()">
+        <section>
+            <h3>World and survival</h3>
+            <label>Day length (seconds)<input inputmode="numeric" [formField]="fields.day_seconds"/></label>
+            <label>Maximum health<input inputmode="numeric" [formField]="fields.max_health"/></label>
+            <label>Beacon fuel
+                <select [formField]="fields.resource_target">
+                    <option value="2">Timber and oil</option>
+                    <option value="1">Timber or oil</option>
+                </select>
+            </label>
+            <label><input type="checkbox" [formField]="fields.weather"/>Rain and exposure</label>
+            <label><input type="checkbox" [formField]="fields.schedules"/>Villager schedules</label>
+            <label><input type="checkbox" [formField]="fields.wildlife"/>Roaming wildlife</label>
+        </section>
+        <section>
+            <h3>Story</h3>
+            <label>Keeper name<input [formField]="fields.keeper_name"/></label>
+            <label>Greeting<textarea rows="3" [formField]="fields.greeting"></textarea></label>
+            <label>Ending<textarea rows="3" [formField]="fields.ending"></textarea></label>
+        </section>
+        <section>
+            <h3>Project controls</h3>
+            @if (player()?.player_controller?.settings?.input?.kind === 'asset') {
+                <p class="warning">This player uses an input asset. Map interact, inventory and heal in that asset too.</p>
+            }
+            @for (action of actions; track action.id) {
+                <label>{{action.label}}
+                    <select [formField]="fields.keys[action.id]">
+                        @for (key of keys(); track key.key) { <option [value]="key.key">{{key.label}}</option> }
+                    </select>
+                </label>
+            }
+            <button type="button" [disabled]="!canOpen()('input')" (click)="toolRequested.emit('input')">Game Input</button>
+            @if (problem()) { <p role="alert">{{problem()}}</p> }
+            <div class="actions">
+                <button type="button" class="primary" [disabled]="!!problem()" (click)="apply()">
+                    {{enabled() ? 'Apply settings' : 'Enable expedition'}}
+                </button>
+                <button type="button" (click)="reset()">Reset to project</button>
+            </div>
+        </section>
+        <section>
+            <h3>Startup scene objects</h3>
+            <p>Pick a different root for each role. Each assignment updates the scene immediately and supports Undo.</p>
+            @if (missing().length) { <p class="warning">{{missing().length}} roles need attention before play.</p> }
+            @for (role of roles(); track role.name) {
+                <div class="role">
+                    <editor-search-picker [label]="role.label + (role.required ? ' (required)' : '')"
+                                          [attr.data-expedition-role]="role.name" [value]="role.current"
+                                          [options]="role.options" [disabled]="inactive()" [clearable]="true"
+                                          [resultLimit]="32" placeholder="Find an object…"
+                                          [describedBy]="'expedition-hint-' + role.name" (picked)="bind(role.name, $event)"/>
+                    <p [id]="'expedition-hint-' + role.name" [class.warning]="!role.valid && (role.required || !!role.current)">
+                        {{role.requirement_hint}}
+                    </p>
+                </div>
+            }
+        </section>
+    </fieldset>
+}

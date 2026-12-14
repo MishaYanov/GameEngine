@@ -25,7 +25,7 @@ pub struct GameplayCheck {
 }
 
 impl GameplayEvidence {
-	fn record(&mut self, name: &'static str, passed: bool, detail: impl Into<String>) {
+	pub fn record(&mut self, name: &'static str, passed: bool, detail: impl Into<String>) {
 		self.checks.push(GameplayCheck {
 			name,
 			passed,
@@ -42,6 +42,22 @@ impl EditorSession {
 		impl FnOnce(&AtomicBool) -> Result<GameplayEvidence, String> + Send + 'static + use<>,
 		String,
 	> {
+		self.capture_gameplay_checks_with(|_, _, _| Ok(()))
+	}
+
+	/// Run an optional game-specific route on the same detached documents.
+	pub fn capture_gameplay_checks_with<F>(
+		&self,
+		route: F,
+	) -> Result<
+		impl FnOnce(&AtomicBool) -> Result<GameplayEvidence, String> + Send + 'static + use<F>,
+		String,
+	>
+	where
+		F: FnOnce(&mut EditorSession, &AtomicBool, &mut GameplayEvidence) -> Result<(), String>
+			+ Send
+			+ 'static,
+	{
 		self.require_edit()?;
 		self.require_no_transaction()?;
 		if self
@@ -73,7 +89,9 @@ impl EditorSession {
 			sim.animator_resolver = animator;
 			sim.input_actions_resolver = inputs;
 			sim.control_graph_resolver = graphs;
-			sim.check_active_gameplay(cancelled)
+			let mut evidence = sim.check_active_gameplay(cancelled)?;
+			route(&mut sim, cancelled, &mut evidence)?;
+			Ok(evidence)
 		})
 	}
 

@@ -420,6 +420,81 @@ fn game_builder_external_approval_is_scoped_and_never_applies_directly() {
 }
 
 #[test]
+fn task_proposals_only_queue_one_reviewed_checkbox_in_a_shared_revision() {
+	let fixture = ProjectFixture::new("camera-room");
+	let editor = open(&fixture);
+	let markdown = "# River\n## Setting\nA trail.\n## Characters\n- [ ] Arrive [[task:start]]\n- [ ] Enter [[after:start]] [[task:enter]]";
+	let doc = editor
+		.builder_design(
+			json!({"action":"save","kind":"story","id":"story","markdown":markdown}),
+			false,
+		)
+		.unwrap();
+	let shared = Arc::new(Mutex::new(Some(editor)));
+	let access = Arc::new(Access::default());
+	let exit = Arc::new(EditorExitState::default());
+	let grant = issue(&access, &shared, &exit);
+	let send = |arguments: Value| {
+		call(
+			&grant,
+			Operation::Call {
+				name: "tasks.propose".into(),
+				arguments,
+			},
+		)
+	};
+	let input = json!({"id":"story","task_id":"start","expected_hash":doc["hash"],"summary":"Reviewed arrival in the scene"});
+	assert!(matches!(send(input.clone()), Some(Response::ToolError(_))));
+	{
+		let mut slot = shared.lock().unwrap();
+		let w = slot.as_mut().unwrap();
+		w.game_builder(crate::editor::game_builder::BuilderRequest {
+			expected_generation: w.generation,
+			expected_revision: w.backend.session().revision(),
+			action: "proposals".into(),
+			data: json!({"allow":true}),
+		})
+		.unwrap();
+	}
+	assert!(matches!(send(input.clone()), Some(Response::ToolError(_))));
+	shared
+		.lock()
+		.unwrap()
+		.as_ref()
+		.unwrap()
+		.builder_design(
+			json!({"action":"share","shared":true,"id":"story","expected_hash":doc["hash"]}),
+			false,
+		)
+		.unwrap();
+	let mut waiting = input.clone();
+	waiting["task_id"] = json!("enter");
+	assert!(matches!(send(waiting), Some(Response::ToolError(_))));
+	let progress = tool(&grant, "tasks.verify", json!({"id":"story"}));
+	assert_eq!(progress["progress"]["blocked"], 1);
+	assert_eq!(
+		tool(&grant, "tasks.propose", input)["state"],
+		"awaiting_editor_review"
+	);
+	assert_eq!(
+		tool(&grant, "design.read", json!({"id":"story"}))["markdown"],
+		markdown
+	);
+	let pending = shared
+		.lock()
+		.unwrap()
+		.as_ref()
+		.unwrap()
+		.builder_status(true)
+		.unwrap();
+	assert_eq!(
+		pending["pending"]["design"]["markdown"],
+		markdown.replacen("- [ ]", "- [x]", 1)
+	);
+	assert_eq!(pending["pending"]["design"]["task_id"], "start");
+}
+
+#[test]
 fn world_builder_live_agent_preview_and_cited_approval_are_scoped() {
 	use crate::editor::game_builder::BuilderRequest;
 	let fixture = ProjectFixture::new("camera-room");
@@ -446,13 +521,20 @@ fn world_builder_live_agent_preview_and_cited_approval_are_scoped() {
 	let exit = Arc::new(EditorExitState::default());
 	let grant = issue(&access, &shared, &exit);
 
-	let profiles=tool(&grant,"setup.profiles",json!({}));
-	assert_eq!(profiles["profiles"].as_array().unwrap().len(),5);
-	assert_eq!(profiles["profiles"][2]["defaults"]["profile"],"survival");
-	let plan = tool(&grant,"project.plan",json!({"id":"trail","profile":"survival","starter":"village"}));
-	assert_eq!(plan["source"]["hash"],doc["hash"]);
-	assert_eq!(plan["profile"],"survival");
-	assert_eq!(tool(&grant,"project.checks",json!({}))["state"],"not_run");
+	let profiles = tool(&grant, "setup.profiles", json!({}));
+	assert_eq!(profiles["profiles"].as_array().unwrap().len(), 5);
+	assert_eq!(profiles["profiles"][2]["defaults"]["profile"], "survival");
+	let plan = tool(
+		&grant,
+		"project.plan",
+		json!({"id":"trail","profile":"survival","starter":"village"}),
+	);
+	assert_eq!(plan["source"]["hash"], doc["hash"]);
+	assert_eq!(plan["profile"], "survival");
+	assert_eq!(
+		tool(&grant, "project.checks", json!({}))["state"],
+		"not_run"
+	);
 	assert_eq!(
 		tool(&grant, "world.inspect", json!({}))["worlds"][0]["id"],
 		recipe.id

@@ -333,6 +333,7 @@ pub enum ProjectTemplate {
 	#[default]
 	Blank,
 	FirstPlayable,
+	Crossroads,
 	CinderOath,
 }
 
@@ -349,6 +350,7 @@ pub async fn create_project(
 		let path = match template.unwrap_or_default() {
 			ProjectTemplate::Blank => compiler::create_blank_project(&name, &destination)?,
 			ProjectTemplate::FirstPlayable => compiler::create_first_playable_project(&name, &destination)?,
+			ProjectTemplate::Crossroads => crate::editor::crossroads::create(&name, &destination)?,
 			ProjectTemplate::CinderOath => resources.create_sample(&name, &destination)?,
 		};
 		Ok(ProjectResult {

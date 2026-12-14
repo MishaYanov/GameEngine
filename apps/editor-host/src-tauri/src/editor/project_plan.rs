@@ -73,7 +73,7 @@ impl EditorWorkspace {
 			}
 		}
 		let session = self.backend.session();
-		let run = session.capture_gameplay_checks()?;
+		let run = session.capture_gameplay_checks_with(super::crossroads::check_route)?;
 		let cancel = Arc::new(AtomicBool::new(false));
 		let result = Arc::new(Mutex::new(None));
 		let job = CheckJob {
@@ -137,6 +137,19 @@ impl EditorWorkspace {
 			}
 			Some(Ok(evidence)) => {
 				report["evidence"] = evidence.clone();
+				if let Some(rows) = report["evidence"]["checks"].as_array_mut() {
+					for row in rows {
+						let id = row["name"]
+							.as_str()
+							.unwrap_or_default()
+							.to_ascii_lowercase()
+							.replace(' ', "-");
+						if row["passed"] != true {
+							row["fix"] = json!(check_fix(&id));
+						}
+						row["id"] = json!(id);
+					}
+				}
 				let passed = evidence["checks"].as_array().is_some_and(|items| {
 					!items.is_empty() && items.iter().all(|c| c["passed"] == true)
 				});
@@ -170,7 +183,20 @@ impl EditorWorkspace {
 			return Err("Choose map, forest or village.".into());
 		}
 		let mut source = Value::Null;
+		// Use a single result even if the worker finishes while checking a document.
+		let checks = self.check_evidence(external)?;
 		let mut requested = draft.steps.clone();
+		let task = args
+			.get("task_id")
+			.map(|_| string(args, "task_id"))
+			.transpose()?;
+		if task.is_some() && (args.get("id").is_none() || args.get("expected_hash").is_none()) {
+			return Err("Select a document and its current hash before planning a task.".into());
+		}
+		if session.project().gameplay_module.as_deref() == Some("expedition") {
+			// Expedition uses its own actors, pickups and objectives.
+			requested.retain(|step| !matches!(step.as_str(), "npc" | "objective" | "supplies"));
+		}
 		if let Some(id) = args.get("id") {
 			let id = id.as_str().ok_or("Expected a document identifier")?;
 			let offset = args
@@ -178,13 +204,19 @@ impl EditorWorkspace {
 				.map(|v| v.as_u64().ok_or("Expected a task offset"))
 				.transpose()?
 				.unwrap_or(0);
-			source =
-				self.builder_design(json!({"action":"tasks","id":id,"offset":offset}), external)?;
+			source = self.design_with_evidence(
+				json!({"action":"tasks","id":id,"offset":offset,"task_id":task}),
+				external,
+				&checks,
+			)?;
 			if args
 				.get("expected_hash")
 				.is_some_and(|hash| hash != &source["hash"])
 			{
 				return Err("The source document changed. Review the latest revision.".into());
+			}
+			if task.is_some() {
+				requested.clear();
 			}
 			requested.extend(
 				source["planned_steps"]
@@ -194,9 +226,26 @@ impl EditorWorkspace {
 					.filter_map(Value::as_str)
 					.map(str::to_owned),
 			);
+			if task.is_some() {
+				// A focused review includes only the linked modules and essential dependencies.
+				if requested.iter().any(|s| {
+					matches!(
+						s.as_str(),
+						"camera" | "input" | "spawn" | "objective" | "supplies" | "npc"
+					)
+				}) {
+					requested.push("player".into());
+				}
+				if requested
+					.iter()
+					.any(|s| matches!(s.as_str(), "spawn" | "objective" | "supplies" | "npc"))
+				{
+					requested.push("map".into());
+				}
+			}
 		}
 		let ready_json = json!(ready);
-		let world = !ready.map && starter != "map";
+		let world = !ready.map && starter != "map" && requested.iter().any(|s| s == "map");
 		let mut steps = vec![];
 		let mut missing = vec![];
 		for step in GAME_BUILDER_STEPS {
@@ -244,7 +293,6 @@ impl EditorWorkspace {
 		}
 		draft.steps = missing;
 		align_setup(&mut draft, target);
-		let checks = self.check_evidence(external)?;
 		let next = if world {
 			"world.preview"
 		} else if !draft.steps.is_empty() {
@@ -273,9 +321,31 @@ impl EditorWorkspace {
 			"assets":assets, "objects":session.authored_document().entities.len(),
 			"steps":steps, "source":source, "checks":checks, "next":next,
 			"setup":setup, "world":world.then_some(starter),
+			"proposal_enabled":self.proposals_enabled(),
 			"approval":"Preview first. Submit the preview hash for editor approval, refresh after each apply and run gameplay checks from the editor."
 		}))
 	}
+}
+
+fn check_fix(id: &str) -> Option<&'static str> {
+	Some(match id {
+		"player" => "Set up one active local player in Game Builder. Confirm it owns local input.",
+		"camera" => "In Game Builder, attach Camera to the active player. Check the game camera and its parents are active.",
+		"spawn" => "Place the spawn on a collidable floor with headroom. Review Spawn in Game Builder.",
+		"movement" => "Bind a forward key in Input, check walk speed, then clear the path directly ahead of spawn.",
+		"ground" => "Check terrain seams, floor collision and the route ahead of spawn for gaps. Retest from the same start.",
+		"jump" => "Bind a keyboard Jump action and check the controller's jump speed, ground contact and clearance.",
+		"npc-movement" => "Place both NPC endpoints on connected walkable cells. Rebuild navigation if the terrain changed.",
+		"key-and-door" => "Check the key and gate bindings and place the key before the gate. Use Replay for a route with turns.",
+		"supply-pickup" => "Check the supply binding and pickup range. Use Replay if the pack is off the forward route.",
+		"restart" => "Reset gameplay state on scene start. Compare the player, interactions and inventory across two Play sessions.",
+		"expedition" => "Check the keeper, timber, oil, herbs, beacon and camp bindings. Walk the route in Play and inspect the first missing objective.",
+		_ => return None,
+	})
+}
+
+pub(super) fn known_check(id: &str) -> bool {
+	check_fix(id).is_some()
 }
 
 fn align_setup(draft: &mut GameBuilderDraft, target: [f32; 3]) {

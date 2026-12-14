@@ -13,7 +13,7 @@ mod support;
 mod validate;
 pub use routes::check_navigation;
 mod random;
-pub use forest::{forest, village};
+pub use forest::{crossroads, forest, village};
 pub use generate::generate;
 #[cfg(test)]
 mod tests;
@@ -94,8 +94,13 @@ pub struct BucketEntry {
 	pub length: f32,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub depth: Option<f32>,
+	#[serde(skip_serializing_if = "single_floor")]
+	pub floors: u8,
 }
 
+fn single_floor(floors: &u8) -> bool {
+	*floors == 1
+}
 impl Default for BucketEntry {
 	fn default() -> Self {
 		Self {
@@ -109,6 +114,7 @@ impl Default for BucketEntry {
 			role: "body".into(),
 			length: 2.,
 			depth: None,
+			floors: 1,
 		}
 	}
 }
@@ -161,10 +167,14 @@ pub struct Drawing {
 	pub shoulder: f32,
 	#[serde(skip_serializing_if = "String::is_empty")]
 	pub road: String,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub flow: Option<f32>,
 	pub density: f32,
 	pub spacing: f32,
 	pub height: f32,
 	pub falloff: f32,
+	#[serde(skip_serializing_if = "no_transition")]
+	pub transition: f32,
 	pub roughness: f32,
 	pub cluster: f32,
 	pub slope: [f32; 2],
@@ -172,6 +182,9 @@ pub struct Drawing {
 	pub moisture: [f32; 2],
 	pub surface: String,
 	pub reroll: u32,
+}
+fn no_transition(width: &f32) -> bool {
+	*width == 0.
 }
 impl Default for Drawing {
 	fn default() -> Self {
@@ -187,10 +200,12 @@ impl Default for Drawing {
 			width: 2.,
 			shoulder: 0.5,
 			road: String::new(),
+			flow: None,
 			density: 0.1,
 			spacing: 1.,
 			height: 6.,
 			falloff: 1.,
+			transition: 0.,
 			roughness: 0.1,
 			cluster: 3.,
 			slope: [0., 90.],
@@ -293,9 +308,17 @@ pub struct GenerationPlan {
 	pub placements: Vec<Placement>,
 	pub tiles: Vec<PlacedTile>,
 	pub trails: Vec<ProjectedTrail>,
+	pub rivers: Vec<ProjectedRiver>,
 	pub warnings: Vec<String>,
 	pub blocked: Vec<String>,
 	pub skipped: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProjectedRiver {
+	pub id: String,
+	pub drawing: String,
+	pub water: crate::water::WaterRecipe,
 }
 
 #[derive(Clone, Debug)]
@@ -314,6 +337,24 @@ pub struct RoadSection {
 	pub yaw: f32,
 	pub length: f32,
 	pub width: f32,
+	/// Mitered pavement edges in world space at each point of a curved street.
+	pub sidewalks: Vec<[[f32; 3]; 4]>,
+}
+
+impl RoadSection {
+	pub fn sidewalk_collider(&self) -> Result<crate::collider::ColliderData, String> {
+		use crate::collider::{ColliderData, StaticTriMeshData};
+		let vertices = self.sidewalks.iter().flatten().copied().collect();
+		let mut indices = Vec::new();
+		for i in 0..self.sidewalks.len().saturating_sub(1) as u32 {
+			for j in [4 * i, 4 * i + 2] {
+				indices.extend([j, j + 1, j + 5, j, j + 5, j + 4]);
+			}
+		}
+		Ok(ColliderData::StaticTriMesh(Box::new(
+			StaticTriMeshData::new(vertices, indices)?,
+		)))
+	}
 }
 
 impl Drawing {

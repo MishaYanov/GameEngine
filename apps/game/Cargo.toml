@@ -29,4 +29,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_A
 libc = "0.2"
 
 [dev-dependencies]
+tempfile = "3.27"
 image = { version = "0.25.10", default-features = false, features = ["pnm"] }

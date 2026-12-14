@@ -1,4 +1,5 @@
 import {Component, computed, DestroyRef, inject, signal} from '@angular/core';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {DatePipe} from '@angular/common';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {isTauri} from '@tauri-apps/api/core';
@@ -67,6 +68,12 @@ export class ProjectSetup {
 
     constructor() {
         inject(DestroyRef).onDestroy(() => this.destroyed = true);
+        const {template, name} = this.form.controls;
+        template.valueChanges.pipe(takeUntilDestroyed()).subscribe(value => {
+            if (name.dirty || this.form.disabled) return;
+            if (value === 'crossroads') name.setValue('Crossroads');
+            else if (name.value === 'Crossroads') name.setValue('');
+        });
         if (!this.desktop) return;
         // A full page navigation can leave the previous editor's custom frame in place.
         if (isTauri() && /Windows/i.test(navigator.userAgent) && getCurrentWindow().label === 'main') {
@@ -138,6 +145,7 @@ export class ProjectSetup {
         this.openMessage.set({
             blank: 'Creating a blank project…',
             first_playable: 'Building the Key and Door starter…',
+            crossroads: 'Growing the forest, building the village and setting up the quest…',
             cinder_oath: 'Creating an editable copy of Cinder Oath…',
         }[template]);
         this.form.disable();

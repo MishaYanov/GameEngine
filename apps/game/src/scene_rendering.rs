@@ -110,13 +110,28 @@ impl GameApp {
 			.play_progress::<VisorProgress>()
 			.map(VisorProgress::closed_amount);
 		let replaying_playtest = self.replaying_playtest();
+		let checkpoint_prompt = self.active_expedition().map(|_| {
+			self.expedition.prompt(
+				!self.editor.play_input_binds_key(Key::F5),
+				!self.editor.play_input_binds_key(Key::F9),
+			)
+		});
 		let Some(renderer) = self.renderer.as_mut() else {
 			return Ok(renderer::DrawStatus::Suspended);
 		};
 		let Some([width, height]) = renderer.prepare()? else {
 			return Ok(renderer::DrawStatus::Suspended);
 		};
-		let weather = self.editor.surface_weather();
+		let mut weather = self.editor.surface_weather();
+		let expedition = self.editor
+			.play_progress::<engine_gameplay_catalog::expedition::ExpeditionProgress>()
+			.filter(|_| {
+				self.editor.play_environment().is_none() && self.editor.play_scene_id()
+					== self.project.as_ref().map(|project| &project.startup_scene_id)
+			});
+		if let Some(progress) = expedition {
+			weather.rain_intensity = progress.environment().rain;
+		}
 		renderer.set_surface_weather(weather.elapsed_seconds, weather.rain_intensity);
 		let game_rect = if self.standalone_runtime || self.editor.is_playing() {
 			Some(
@@ -166,6 +181,9 @@ impl GameApp {
 					)
 					.unwrap_or_else(|| {
 						let mut rows = gameplay_hud_rows(self.editor.play_status().as_ref());
+						if let Some(prompt) = checkpoint_prompt.filter(|text| !text.is_empty()) {
+							rows.push(prompt);
+						}
 						if self.authored_ui.last_error().is_some() {
 							rows.insert(0, "Custom HUD could not load. See the Player log.".into());
 						}
@@ -255,7 +273,8 @@ impl GameApp {
 		let aspect = game_rect.map_or(width as f32 / height as f32, GameContentRect::aspect);
 		let camera_uniform = CameraUniform::from_view_projection(self.camera.view_projection(aspect)?);
 
-		let environment_profile = self.editor.play_environment();
+		let sky = expedition.map(engine_gameplay_catalog::expedition_environment::sky);
+		let environment_profile = self.editor.play_environment().or(sky.as_ref());
 		self.scene.apply_renderer_lights_at(renderer, environment_profile)?;
 		let exposure_key = {
 			use std::hash::{Hash, Hasher};
@@ -284,6 +303,11 @@ impl GameApp {
 		};
 		self.particle_samples.clear();
 		self.particle_samples.extend(self.editor.play_particles());
+		if let Some(progress) = expedition {
+			engine_gameplay_catalog::expedition_environment::rain(
+				progress, self.editor.play_world(), weather.elapsed_seconds, &mut self.particle_samples,
+			);
+		}
 		ParticleDraw::prepare(
 			&mut self.particle_draw,
 			renderer,

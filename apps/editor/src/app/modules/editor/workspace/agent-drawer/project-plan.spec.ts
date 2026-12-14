@@ -24,6 +24,67 @@ function setup() {
 }
 
 describe('Project plan and gameplay evidence', () => {
+    it('reviews a focused setup then saves a verified task against the displayed hash', async () => {
+        const {fixture, root, gameBuilder} = setup();
+        const reviewed = vi.fn();
+        fixture.componentInstance.requested.subscribe(reviewed);
+        let revision = 'first';
+        const source = () => ({
+            id: 'v', hash: revision, issues: [],
+            tasks: [
+                {id:'intro', title:'Meet the keeper', line:4, action:revision === 'first' ? 'accept' : 'done',
+                    section:'Characters', acceptance:'Check the dialogue.', priority:'high', after:[], links:[], missing:[], waiting_for:[]},
+                {id:'torch', title:'Add daylight', line:5, action: 'setup', section:'Setting',
+                    acceptance:'See the path.', priority:'normal', after:[], links:['setup:lighting'], missing:['setup:lighting'], waiting_for:[]},
+                {id:'camp', title:'Return to camp', line:6, action:'blocked', section:'Setting', after:['torch'],
+                    acceptance:'Find shelter.', priority:'low', links:[], missing:[], waiting_for:['torch']},
+            ],
+            progress: {done:revision === 'first' ? 0 : 1, total:3, ready:1, setup:1, checks:0, blocked:1},
+        });
+        gameBuilder.mockImplementation(async (action, input) => {
+            const args = input as Record<string, unknown>;
+            if (action === 'design' && args['action'] === 'complete_task') {
+                revision = 'second';
+                return {id:'v', hash: revision, shared:false};
+            }
+            if (action === 'design') return {documents:[{title:'Story',id:'v',hash:revision,shared:revision === 'first'}]};
+            return {world:null,setup:args['task_id'] ? {steps:['lighting']} : null,steps:[],objects:1,source:args['id'] ? source() : null};
+        });
+        fixture.componentInstance.open();
+        await fixture.whenStable();
+        const select = root.querySelectorAll('select')[2];
+        select.value = 'v';
+        select.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        const button = (text: string) => Array.from(root.querySelectorAll('button')).find(b => b.textContent.includes(text))!;
+        expect(root.textContent).toContain('Needs Add daylight');
+        expect(root.textContent).toContain('saves a private revision');
+        expect(root.textContent).toContain('Check the dialogue');
+        button('Review linked setup').click();
+        await fixture.whenStable();
+        expect(gameBuilder).toHaveBeenCalledWith('project_plan', expect.objectContaining({id:'v',task_id:'torch',expected_hash:'first'}));
+        expect(reviewed).toHaveBeenCalledWith({world:null,setup:{steps:['lighting']}});
+        button('Mark complete').click();
+        await fixture.whenStable();
+        expect(gameBuilder).toHaveBeenCalledWith('design',{action:'complete_task',id:'v',task_id:'intro',expected_hash:'first'});
+        expect(root.textContent).toContain('1 of 3 complete');
+        expect(root.textContent).not.toContain('Mark complete');
+    });
+
+    it('refreshes task evidence when gameplay finishes and displays a suggested fix without applying it', async () => {
+        const {fixture, root, gameBuilder, runner} = setup();
+        fixture.componentInstance.open();
+        await fixture.whenStable();
+        gameBuilder.mockClear();
+        runner.result.set({state:'failed',evidence:{ticks:30,fixed_hz:60,checks:[
+            {id:'ground',name:'Ground',detail:'The player fell.',passed:false,fix:'Inspect the trail for a gap.'},
+        ]}});
+        await fixture.whenStable();
+        expect(gameBuilder).toHaveBeenCalledWith('project_plan',{starter:'map'});
+        expect(root.textContent).toContain('Inspect the trail for a gap.');
+        expect(gameBuilder).not.toHaveBeenCalledWith('apply',expect.anything());
+    });
+
     it('reviews the same document before handing off and invalidates the plan after a scene edit', async () => {
         const {fixture,root,gameBuilder,snapshot} = setup();
         const accepted=vi.fn();

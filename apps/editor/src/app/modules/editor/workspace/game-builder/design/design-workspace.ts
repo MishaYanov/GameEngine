@@ -82,8 +82,13 @@ export class DesignWorkspace {
         const files = [...(this.editor.modelAssets() ?? []), ...this.editor.catalogueFiles()];
         return [
             {label: 'Quick setup', items: ['player', 'camera', 'input', 'spawn', 'map', 'lighting',
-                'character', 'animation', 'animator', 'npc', 'objective', 'navigation', 'terrain', 'environment', 'audio', 'ui', 'physics', 'gameplay']
+                'character', 'animation', 'animator', 'npc', 'objective', 'supplies', 'navigation', 'terrain', 'environment', 'audio', 'ui', 'physics', 'gameplay']
                 .map(step => ({label: step, value: 'setup:' + step}))},
+            {label: 'Gameplay checks', items: ['Player', 'Camera', 'Spawn', 'Movement', 'Ground', 'Jump',
+                'NPC movement', 'Key and door', 'Supply pickup', 'Restart', 'Expedition']
+                .map(label => ({label, value: 'check:' + label.toLowerCase().replaceAll(' ', '-')}))},
+            {label: 'Active scene bindings', items: Object.keys(snapshot?.document?.bindings ?? {}).sort()
+                .map(label => ({label, value: 'binding:' + label}))},
             {label: 'Scenes', items: (snapshot?.scenes ?? []).map(scene => ({label: scene.id, value: 'scene:' + scene.id}))},
             {label: 'Active scene · selection first', items: visible.map(item => ({
                 label: item.name + ' · ' + item.key, value: 'entity:' + snapshot?.active_scene_id + '/' + item.key,

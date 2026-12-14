@@ -5,7 +5,7 @@ export interface CheckReport {
     id?: string;
     state: 'not_run' | 'running' | 'passed' | 'failed' | 'stale' | 'cancelled' | 'error';
     error?: string;
-    evidence?: {fixed_hz: number; ticks: number; checks: {name: string; passed: boolean; detail: string}[]};
+    evidence?: {fixed_hz: number; ticks: number; checks: {id: string; name: string; passed: boolean; detail: string; fix?: string}[]};
 }
 
 /** Keep evidence across drawer switches, but never across project or scene edits. */
@@ -91,6 +91,7 @@ export class GameplayRunner {
                     <div class="check" [class.failed]="!item.passed">
                         <strong>{{item.passed ? 'Pass' : 'Review'}} · {{item.name}}</strong>
                         <span>{{item.detail}}</span>
+                        @if (!item.passed && item.fix) { <small>{{item.fix}}</small> }
                     </div>
                 }
                 <small>{{report.ticks}} ticks at {{report.fixed_hz}} Hz · active scene only</small>

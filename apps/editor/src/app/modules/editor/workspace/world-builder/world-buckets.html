@@ -56,9 +56,13 @@
                 @if (!isTexture()) {
                     @if (isBuilding(item.asset)) {
                         <div class="range">
-                            <label>Width (m)<input #width type="number" min="4" max="16" step=".25" [value]="item.length" (change)="update(item,{length:+width.value})"/></label>
-                            <label>Depth (m)<input #depth type="number" min="4" max="16" step=".25" [value]="item.depth ?? 4" (change)="update(item,{depth:+depth.value})"/></label>
+                            <label>Width (m)<input #width type="number" [min]="item.floors === 2 ? 6 : 4" max="16" step=".25" [value]="item.length" (change)="update(item,{length:+width.value})"/></label>
+                            <label>Depth (m)<input #depth type="number" [min]="item.floors === 2 ? 8 : 4" max="16" step=".25" [value]="item.depth ?? 4" (change)="update(item,{depth:+depth.value})"/></label>
                         </div>
+                        <label>Floors<select #levels [value]="item.floors ?? 1" (change)="floors(item,+levels.value)">
+                            <option value="1">One</option>
+                            <option value="2">Two with stairs · 6 × 8 m minimum</option>
+                        </select></label>
                         <p>Front doors face the nearest path when yaw spans 0–360°. Each house reserves its roof footprint.</p>
                     }
                     <editor-world-range label="Scale" [min]="isBuilding(item.asset) ? .9 : .001" [max]="isBuilding(item.asset) ? 2 : 100" [values]="item.scale" (changed)="update(item,{scale:$event})"/>

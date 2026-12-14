@@ -14,14 +14,16 @@ use engine_core::{
 	},
 };
 
+pub mod expedition;
+pub mod expedition_environment;
 pub mod project_scripts;
 mod rotation_routine;
 
 const BUILTIN_OBJECT_SCRIPTS: [ObjectScriptRegistration; 1] = [rotation_routine::registration()];
 
-/// The base engine does not register application gameplay modules.
+/// Gameplay available to both the standard and examples distributions.
 pub fn descriptors() -> Vec<GameplayModuleDescriptorDto> {
-	Vec::new()
+	vec![expedition::descriptor()]
 }
 
 pub fn script_descriptors() -> Vec<engine_core::components::ScriptDescriptor> {
@@ -39,15 +41,23 @@ pub fn script_descriptors_with(
 		.collect()
 }
 
-/// Resolve engine-configured behavior and built-in object scripts.
+/// Select a module before composing application and built-in script registrations.
+pub fn resolve_module(project: &ProjectData) -> Result<Arc<dyn GameModuleFactory>, String> {
+	match project.gameplay_module.as_deref() {
+		Some(expedition::ID) => expedition::resolve(project),
+		_ => resolve_default_gameplay(project),
+	}
+}
+
+/// Resolve gameplay, engine-configured behavior and built-in object scripts.
 pub fn resolve(project: &ProjectData) -> Result<Arc<dyn GameModuleFactory>, String> {
-	let module = resolve_default_gameplay(project)?;
+	let module = resolve_module(project)?;
 	Ok(Arc::new(RegisteredFactory::new(module, &[], None)))
 }
 
 /// Resolve engine-configured behavior plus scripts catalogued under the supplied project root.
 pub fn project_resolver(root: &Path, source: project_scripts::ScriptSource) -> GameModuleResolver {
-	with_project_scripts(root, source, Arc::new(resolve_default_gameplay), &[])
+	with_project_scripts(root, source, Arc::new(resolve_module), &[])
 }
 
 /// Add the engine's built-in and supplied native registrations to a module resolver.

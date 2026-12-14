@@ -68,6 +68,62 @@ fn sidewalk_street_and_short_bridge_have_physical_geometry_and_route() {
 }
 
 #[test]
+fn crossroads_applies_curved_streets_and_walkable_inn() {
+	let root = tempfile::tempdir().unwrap();
+	let dir = compiler::create_blank_project("Crossroads", root.path().to_str().unwrap()).unwrap();
+	let mut w = open(&dir);
+	let recipe = crossroads();
+	let initial = preview(&mut w, &recipe);
+	call(&mut w, "apply", initial).unwrap();
+	let scene = w.backend.session().authored_document();
+	assert!(scene
+		.entities
+		.iter()
+		.any(|e| e.name == "Sidewalks" && e.collider.is_some()));
+	assert_eq!(
+		scene
+			.entities
+			.iter()
+			.filter(|e| e.name == "Stairs" && e.collider.is_some())
+			.count(),
+		2
+	);
+	assert_eq!(
+		bridge::water_asset::prepare_scene(&w.asset_root, &scene)
+			.unwrap()
+			.len(),
+		1
+	);
+	let nav = scene.navigation.as_ref().expect("Crossroads navigation");
+	let agent = runtime::npc_navigation::NavigationAgent {
+		radius: 0.3,
+		height: 1.8,
+		max_step: 0.35,
+		max_snap_distance: 0.6,
+	};
+	for goal in [
+		[0., 0., -22.],
+		[-10., 0.1, -8.],
+		[-22., 0.1, -8.],
+		[-22., 3.1, -8.],
+		[22., 3.1, 8.],
+	] {
+		assert!(
+			nav.mesh()
+				.find_path([0., 0., 0.], goal, agent, &HashSet::new())
+				.unwrap()
+				.is_some(),
+			"No route to {goal:?}"
+		);
+	}
+	let repeat = preview(&mut w, &recipe);
+	assert_eq!(repeat["added"], 0);
+	assert_eq!(repeat["moved"], 0);
+	call(&mut w, "view", repeat).unwrap();
+	call(&mut w, "close_view", json!({})).unwrap();
+}
+
+#[test]
 fn village_roads_and_walkable_buildings_apply_in_one_edit() {
 	let root = tempfile::tempdir().unwrap();
 	let dir = compiler::create_blank_project("Village", root.path().to_str().unwrap()).unwrap();

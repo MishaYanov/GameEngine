@@ -95,7 +95,7 @@ fn building(
 	assets: &mut WorldAssets,
 ) -> Result<Vec<EntityData>, String> {
 	let workshop = entry.asset == "starter:workshop";
-	let (model_bytes, solids) = starter::house(size, workshop)?;
+	let (model_bytes, solids) = starter::house(size, workshop, entry.floors)?;
 	let asset = assets.model(model_bytes, false)?;
 	let mut root = model(&asset, None, &entry.id)?;
 	let mut children = Vec::with_capacity(solids.len());
@@ -111,6 +111,16 @@ fn building(
 					.with_collider(Some(collision)),
 			);
 		}
+	}
+	if entry.floors == 2 {
+		let (transform, dimensions) = starter::stair_ramp(size, workshop);
+		children.push(
+			EntityData::new(key(&entry.id, children.len() + 1)?, "Stairs", NO_MESH_PATH)
+				.with_renderable(false)
+				.with_parent(Some(root.key.clone()))
+				.with_transform(TransformData::from_matrix(transform)?)
+				.with_collider(Some(collider(dimensions, [0., -0.075, 0.]))),
+		);
 	}
 	children.insert(0, root);
 	Ok(children)
@@ -283,6 +293,16 @@ impl Templates {
 		Ok(out)
 	}
 }
+pub fn river(id: &str, asset_id: AssetId) -> Result<EntityData, String> {
+	use runtime::components::{WaterSurfaceComponent, WaterSurfaceSettings};
+	let mut e = EntityData::new(key(id, 0)?, "River", NO_MESH_PATH).with_renderable(false);
+	e.water_surface = Some(Box::new(WaterSurfaceComponent {
+		id: ComponentId::new("water-surface")?,
+		enabled: true,
+		settings: WaterSurfaceSettings { asset_id },
+	}));
+	Ok(e)
+}
 pub fn terrain(id: &str, origin: [f32; 3], asset: AssetId) -> Result<EntityData, String> {
 	let mut e = EntityData::new(key(id, 0)?, "World terrain", NO_MESH_PATH).with_renderable(false);
 	e.transform.position = origin;
@@ -321,6 +341,12 @@ pub fn trail(
 	)?;
 	road.key = key(id, 1)?;
 	road.parent = Some(parts[0].key.clone());
+	if !section.sidewalks.is_empty() {
+		// Use exactly the same joined top faces as the mesh, including bends.
+		road.collider = Some(section.sidewalk_collider()?);
+		parts.push(road);
+		return Ok(parts);
+	}
 	road.transform = TransformData::from_matrix(Mat4::from_rotation_translation(
 		Quat::from_rotation_y(section.yaw),
 		section.center.into(),

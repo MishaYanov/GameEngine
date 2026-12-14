@@ -119,10 +119,10 @@ export class WorldSession {
         this.page.set('World');
     }
 
-    preset(starter: 'empty' | 'forest' | 'village'): void {
+    preset(starter: 'empty' | 'forest' | 'village' | 'crossroads'): void {
         const status = this.status();
         if (!status) return;
-        const template = starter === 'village' ? status.village : status.forest;
+        const template = starter === 'empty' ? status.forest : status[starter];
         if (!template) return;
         this.load(starter === 'empty' ? blank(status.forest) : {...template, id: uid()});
         this.notice.set('Draft loaded. Preview to see how it changes the active scene.');

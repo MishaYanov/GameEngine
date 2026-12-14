@@ -292,6 +292,15 @@ fn generate_terrain(ctx: &Context<'_>) -> Result<Landscape, String> {
 			stop,
 		)?;
 	}
+	// Carve on the shared grid before splitting tiles. Keep hand-sculpted
+	// offsets and drainage calculations downstream of river generation.
+	for &job in ctx.jobs.iter().filter(|j| j.d.road == "river") {
+		g.each(ctx, job, |i, _, distance| {
+			let t = (distance / (job.d.width * 0.5)).clamp(0., 1.);
+			let bed = -job.d.height * t * (2. - t);
+			heights[i] = heights[i].min(bed);
+		})?;
+	}
 	if !ctx.input.sculpt_deltas.is_empty() {
 		g.sculpt(ctx, &mut heights)?
 	}
@@ -398,7 +407,12 @@ fn paint(
 				if !sample.permits(d, ctx.input) {
 					return;
 				}
-				let gain = (distance / d.falloff).clamp(0., 1.);
+				let fade = if d.transition > 0. {
+					d.transition
+				} else {
+					d.falloff
+				};
+				let gain = (distance / fade).clamp(0., 1.);
 				let retain = 1. - gain * gain * (3. - 2. * gain);
 				let mut mix = weights[i].map(|w| f32::from(w) * retain);
 				let remainder = if kind == "ground"

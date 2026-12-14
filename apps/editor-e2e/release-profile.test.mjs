@@ -32,7 +32,7 @@ test('The installed profile creates, plays, and exports a project using its bund
         }
         assert.deepEqual(
             await view.evaluate('[...document.querySelector("#project-template").options].map(option => option.value)'),
-            demoEnabled ? ['blank', 'first_playable', 'cinder_oath'] : ['blank', 'first_playable'],
+            demoEnabled ? ['blank', 'first_playable', 'crossroads', 'cinder_oath'] : ['blank', 'first_playable', 'crossroads'],
         );
         assert.equal(await view.evaluate('document.querySelector("#project-template").value'), 'blank');
 

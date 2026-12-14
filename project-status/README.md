@@ -15,6 +15,8 @@ See the [Game Builder handoff](tasks/game-builder.md) for the FPS workflow and t
 [World Builder handoff](tasks/world-builder.md) for drawing with asset buckets and testing the forest workflow.
 The [playable projects handoff](tasks/playable-projects.md) covers startup profiles, village generation,
 MCP planning, automatic gameplay checks and Windows launcher updates.
+The [Crossroads handoff](tasks/crossroads.md) tracks Expedition gameplay, settlements, simulation,
+design tasks and the playable Windows release.
 
 The [Core 3D review](tasks/engine-production-milestones.md#core-3d-review-and-verification)
 records the 2026-12-14 follow-up to `0d3ffc1` on local `main`. It covers multi-region actions,

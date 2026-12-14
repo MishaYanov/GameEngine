@@ -7,6 +7,8 @@ pub(crate) mod agent_context;
 pub(crate) mod agent_proposals;
 #[path = "editor/game_builder.rs"]
 pub(crate) mod game_builder;
+#[path = "editor/crossroads.rs"]
+pub(crate) mod crossroads;
 #[path = "editor/builder_design.rs"]
 pub(crate) mod builder_design;
 #[path = "editor/project_plan.rs"]

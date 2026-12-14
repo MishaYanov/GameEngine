@@ -24,7 +24,7 @@ export class WorldActions {
             if (!next) changes.push('Remove ' + previous.asset);
             else {
                 if (previous.asset !== next.asset || previous.mesh !== next.mesh) changes.push(previous.asset + ' → ' + next.asset);
-                for (const key of ['weight','radius','scale','yaw','role','length','depth'] as const) {
+                for (const key of ['weight','radius','scale','yaw','role','length','depth','floors'] as const) {
                     if (String(previous[key]) !== String(next[key])) changes.push(next.asset + ' · ' + key + ' ' + previous[key] + ' → ' + next[key]);
                 }
             }
@@ -87,7 +87,7 @@ export class WorldActions {
         });
     }
 
-    async refresh(sketch?: BuilderDraft | null, proposal = false, starter?: 'forest' | 'village'): Promise<void> {
+    async refresh(sketch?: BuilderDraft | null, proposal = false, starter?: 'forest' | 'village' | 'crossroads'): Promise<void> {
         await this.run(async current => {
             const revision = this.state.revision();
             const status = await this.editor.worldBuilder<WorldStatus>('status', {});

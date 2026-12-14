@@ -81,6 +81,10 @@ export class WorldBuckets {
     protected update(item: BucketEntry, patch: Partial<BucketEntry>): void {
         this.state.patchBucket({entries: remapMembership(this.state.bucket().entries, item.id, patch)});
     }
+    protected floors(item: BucketEntry, value: number): void {
+        const stairs = value === 2 ? {length: Math.max(6, item.length), depth: Math.max(8, item.depth ?? 4)} : {};
+        this.update(item, {floors: value, ...stairs});
+    }
     protected removeEntry(item: BucketEntry): void {
         this.state.patchBucket({entries: this.state.bucket().entries.filter(e => e !== item)});
         this.replace.set('');
@@ -95,7 +99,7 @@ export class WorldBuckets {
             const building = isBuilding(asset);
             this.update(target, {asset, mesh,
                 ...(building && !isBuilding(target.asset) ? {length: 6, scale: [1,1] as [number, number]} : {}),
-                ...(!building && isBuilding(target.asset) ? {depth: undefined} : {})});
+                ...(!building && isBuilding(target.asset) ? {depth: undefined, floors: undefined} : {})});
         }
         else if (bucket.entries.length < 8) this.state.patchBucket({entries: [...bucket.entries, {...entry(asset, bucket.kind), mesh}]});
         this.replace.set('');

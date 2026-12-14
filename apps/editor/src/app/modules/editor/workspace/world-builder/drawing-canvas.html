@@ -36,7 +36,7 @@
                         [attr.r]="item.thick ? d.width/2 : unit()*1.2" [attr.fill]="item.color" [attr.stroke]="selected ? 'white' : 'none'"
                         vector-effect="non-scaling-stroke"/>
             } @else {
-                @if (d.road) {
+                @if (d.road && d.road !== 'river') {
                     <path [attr.d]="item.path" stroke="#aab8bf" fill="none" pointer-events="none"
                           [attr.stroke-width]="d.width + (d.road === 'street' ? 2.4 : .44)"/>
                 }

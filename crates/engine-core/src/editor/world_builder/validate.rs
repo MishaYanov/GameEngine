@@ -62,6 +62,14 @@ impl AssetBucket {
 				));
 			}
 			let catalog = AssetId::new(e.asset.as_str()).is_ok();
+			if e.floors != 1
+				&& !(e.floors == 2 && e.building().is_some_and(|[w, d]| w >= 6. && d >= 8.))
+			{
+				return Err(format!(
+					"{} needs one floor or two floors with at least 6 m width and 8 m depth for stairs",
+					e.id
+				));
+			}
 			if let Some(size) = e.building() {
 				if self.kind != "structures"
 					|| !size.iter().all(|v| (4.0..=16.).contains(v))
@@ -200,10 +208,18 @@ impl WorldRecipe {
 			};
 			self.assignment(fill, &d.asset)?;
 			self.assignment(&d.border, "")?;
+			if d.road == "river"
+				&& (!self.terrain || !(0.2..=4.).contains(&d.height) || d.width < self.grid * 2.)
+			{
+				return Err(format!(
+					"{} needs terrain, a river depth from 0.2 to 4 m and a width of at least two grid cells",
+					d.id
+				));
+			}
 			if !d.road.is_empty()
-				&& (!matches!(d.road.as_str(), "bridge" | "street")
+				&& (!matches!(d.road.as_str(), "bridge" | "street" | "river")
 					|| d.kind != "line"
-					|| d.points.len() != 2
+					|| (d.road == "bridge" && d.points.len() != 2)
 					|| !(2.0..=8.).contains(&d.width)
 					|| !self.bucket(fill).is_some_and(|b| b.kind == "paths")
 					|| d.points
@@ -211,16 +227,18 @@ impl WorldRecipe {
 						.any(|p| !p.bucket.is_empty() && p.bucket != fill))
 			{
 				return Err(format!(
-					"{} needs one straight two-point path with a width from 2 to 8 m for this road preset",
+					"{} needs a 2–8 m wide path. Bridges require two points",
 					d.id
 				));
 			}
 			if !(0.25..=40.).contains(&d.width)
 				|| !(0.0..=100.).contains(&d.shoulder)
+				|| d.flow.is_some_and(|v| !(0.0..=30.).contains(&v))
 				|| !(0.0..=16.).contains(&d.density)
 				|| !(0.0..=128.).contains(&d.spacing)
 				|| !(-1000.0..=1000.).contains(&d.height)
 				|| !(0.01..=128.).contains(&d.falloff)
+				|| !(0.0..=128.).contains(&d.transition)
 				|| !(0.0..=1.).contains(&d.roughness)
 				|| !(0.0..=128.).contains(&d.cluster)
 				|| !range(d.slope, 0., 90.)

@@ -41,7 +41,12 @@ pub const BUILDER_READS: &[&str] = &[
 	"world.preview",
 	"world.preview.status",
 ];
-pub const BUILDER_PROPOSALS: &[&str] = &["setup.propose", "design.propose", "world.propose"];
+pub const BUILDER_PROPOSALS: &[&str] = &[
+	"setup.propose",
+	"design.propose",
+	"tasks.propose",
+	"world.propose",
+];
 
 pub fn external_tool(name: &str) -> bool {
 	external_read_tool(name) || BUILDER_READS.contains(&name) || BUILDER_PROPOSALS.contains(&name)

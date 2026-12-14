@@ -6,6 +6,7 @@ import {defaultDraft} from '../game-builder/game-builder.models';
 import {WorldBuilder} from './world-builder';
 import {WorldSession} from './world-session';
 import {WorldActions} from './world-actions';
+import {curvePath} from './drawing-canvas';
 import {buildLot} from './settlement';
 import {type WorldRecipe, type WorldReview, entry, fromSketch, point, shape} from './world-builder.models';
 
@@ -32,6 +33,25 @@ describe('World Builder recipes', () => {
         expect(village.drawings?.[0].kind).toBe('area');
         expect(village.buckets?.at(-1)?.entries).toHaveLength(2);
         expect(() => buildLot(world, {...lot,points:lot.points.slice(0,3)}, 'workshop')).toThrow(/four corners/);
+    });
+    it('builds a configurable two-storey settlement and reserves room for stairs', () => {
+        const world = forest();
+        const site = shape('area', world.layers[0], [point(0,0),point(6,0),point(6,8),point(0,8)]);
+        world.drawings = [site];
+        const change = buildLot(world,site,'village',{floors:2,spacing:12,workshops:100,density:.06});
+        expect(change.drawings?.[0]).toMatchObject({density:.06,spacing:12});
+        expect(change.buckets?.at(-1)?.entries).toMatchObject([{asset:'starter:workshop',floors:2,depth:8}]);
+        const home = buildLot(world,site,'cottage',{floors:2});
+        expect(home.buckets?.at(-1)?.entries[0]).toMatchObject({floors:2,depth:8});
+        const small = {...site,points:site.points.map(p => ({...p,z:p.z/2}))};
+        expect(() => buildLot(world,small,'workshop',{floors:2})).toThrow(/stairwell/);
+    });
+    it('curves drawn paths but retains explicitly assigned straight segments', () => {
+        const nodes = [point(0,0),point(10,4),point(20,0)];
+        const {bounds} = forest();
+        expect(curvePath(nodes,bounds).split('L')).toHaveLength(13);
+        nodes[1].asset = 'stone';
+        expect(curvePath(nodes,bounds)).toBe('M0 0L10 4L20 0');
     });
     it('transforms sketch origin, rotation and scale, leaves entrances clear and keeps gameplay in Game Builder', () => {
         const sketch = {...defaultDraft(), grid: ['sw', 'oe'], scale: 2, cell_size: 2, rotation_degrees: 90};
@@ -63,7 +83,7 @@ describe('World Builder workspace', () => {
     let applied: WorldRecipe | null;
     const request = vi.fn(async (action: string, data: unknown): Promise<unknown> => {
         switch (action) {
-            case 'status': return {forest: source, village: {...source, name: 'Crossroads Village'}, current: applied,
+            case 'status': return {forest: source, crossroads: {...source, name: 'Crossroads'}, village: {...source, name: 'Crossroads Village'}, current: applied,
                 scene: 'main', allow_proposals: false, pending: null};
             case 'library': return {buckets: [], worlds: []};
             case 'preview': return {job_id: 'job'};
@@ -105,6 +125,23 @@ describe('World Builder workspace', () => {
         actions = fixture.debugElement.injector.get(WorldActions);
         root = fixture.nativeElement;
         await vi.waitFor(() => expect(root.textContent).toContain('Generate World'));
+    });
+
+    it('opens Crossroads and edits a curved river with a single undo', async () => {
+        fixture.componentRef.setInput('starter','crossroads');
+        await vi.waitFor(() => expect(state.recipe().name).toBe('Crossroads'));
+        const line = shape('line', source.layers[0], [point(0,0),point(8,2),point(15,0)]);
+        state.change({drawings:[line], buckets:[{...source.buckets[0],kind:'paths'}]});
+        state.selectDrawing(line);
+        state.page.set('Inspector');
+        await fixture.whenStable();
+        const select = root.querySelector<HTMLOptionElement>('option[value="river"]')!.closest('select')!;
+        expect(select.querySelector<HTMLOptionElement>('option[value="street"]')!.disabled).toBe(false);
+        select.value = 'river';
+        select.dispatchEvent(new Event('change'));
+        expect(state.drawing()).toMatchObject({road:'river',width:4,height:.8});
+        state.historyStep(false);
+        expect(state.recipe().drawings[0].road).toBeFalsy();
     });
 
     it('opens the requested village starter without replacing a dirty draft or changing the scene', async () => {

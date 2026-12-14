@@ -111,6 +111,124 @@ pub fn village() -> WorldRecipe {
 	recipe
 }
 
+/// The playable sample keeps a level central plaza, two clear travel axes and
+/// entrances facing the main road. Every feature remains an editable drawing.
+pub fn crossroads() -> WorldRecipe {
+	let mut world = village();
+	world.id = "crossroads".into();
+	world.name = "Crossroads".into();
+	world.bounds = [-32., -32., 32., 32.];
+	world.grid = 1.;
+	world
+		.drawings
+		.retain(|d| matches!(d.layer.as_str(), "homes" | "paths"));
+	world
+		.buckets
+		.iter_mut()
+		.find(|b| b.id == "homes")
+		.unwrap()
+		.entries
+		.push(BucketEntry {
+			length: 6.,
+			depth: Some(8.),
+			floors: 2,
+			asset: "starter:cottage".into(),
+			..entry("inn", 1., 0., [1., 1.])
+		});
+	for d in &mut world.drawings {
+		match d.id.as_str() {
+			"north-lane" => d.points[0].z = -26.,
+			"south-lane" => d.points[1].z = 22.,
+			_ if d.layer == "homes" => {
+				let p = &mut d.points[0];
+				if p.x.abs() > 20. {
+					p.x = p.x.signum() * 22.;
+				}
+				p.z = p.z.signum() * 8.;
+				d.asset = match d.id.as_str() {
+					"north-2" | "south-3" | "south-1" => "cottage",
+					"north-1" | "south-4" => "inn",
+					_ => "workshop",
+				}
+				.into();
+			}
+			_ => {}
+		}
+	}
+	world.drawings.push(shape(
+		"meadow",
+		"ground",
+		"area",
+		&[[-32., -32.], [32., -32.], [32., 32.], [-32., 32.]],
+	));
+	world.buckets.push(AssetBucket {
+		id: "loam".into(),
+		..bucket(
+			"ground",
+			"Forest floor",
+			vec![entry("dirt", 1., 0., [1., 1.])],
+		)
+	});
+	for (side, x) in [("west", -1.), ("east", 1.)] {
+		let grove = [
+			[6. * x, -13.],
+			[31. * x, -13.],
+			[31. * x, -31.],
+			[6. * x, -31.],
+		];
+		world.drawings.push(Drawing {
+			bucket: "loam".into(),
+			transition: 5.,
+			..shape(&format!("soil-{side}"), "ground", "area", &grove)
+		});
+		world.drawings.push(Drawing {
+			spacing: 3.,
+			density: 0.105,
+			transition: 5.,
+			..shape(&format!("grove-{side}"), "trees", "area", &grove)
+		});
+		world.drawings.push(Drawing {
+			spacing: 0.7,
+			density: 0.26,
+			transition: 3.,
+			..shape(
+				&format!("bank-{side}"),
+				"grass",
+				"area",
+				&[[5. * x, 13.], [31. * x, 13.], [31. * x, 28.], [5. * x, 28.]],
+			)
+		});
+	}
+	world.drawings.push(Drawing {
+		width: 2.5,
+		road: "street".into(),
+		..shape(
+			"forest-road",
+			"paths",
+			"line",
+			&[
+				[-28., -25.],
+				[-14., -28.],
+				[0., -26.],
+				[15., -25.],
+				[28., -28.],
+			],
+		)
+	});
+	world.drawings.push(Drawing {
+		width: 4.,
+		height: 0.8,
+		road: "river".into(),
+		..shape(
+			"river",
+			"paths",
+			"line",
+			&[[-30., 26.], [-17., 28.], [0., 26.], [16., 28.], [30., 25.]],
+		)
+	});
+	world
+}
+
 pub fn forest() -> WorldRecipe {
 	let buckets = vec![
 		bucket("ground", "Meadow", vec![entry("meadow", 1., 0., [1., 1.])]),

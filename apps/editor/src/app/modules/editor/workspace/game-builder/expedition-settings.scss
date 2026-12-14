@@ -1,0 +1,6 @@
+fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+label:has(textarea) { display: block; }
+textarea { display: block; box-sizing: border-box; margin-top: 4px; resize: vertical; }
+input[inputmode=numeric] { text-align: right; max-width: 6rem; }
+.role { padding-block: var(--space-2); border-top: 1px solid var(--color-border); }
+.role p { margin-bottom: 0; }

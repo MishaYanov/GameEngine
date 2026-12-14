@@ -36,7 +36,24 @@ impl CollisionWorld {
 	) -> Option<bool> {
 		let emitter_index = world.entity_index(emitter)?;
 		let from = world.world_matrices().get(emitter_index)?.w_axis.truncate();
-		let to = Vec3::from_array(listener_position);
+		self.solid_segment_occluded(
+			from.to_array(),
+			listener_position,
+			[Some(emitter), listener_entities[0], listener_entities[1]],
+		)
+	}
+
+	/// Test a world-space sight or shelter segment against synchronized solid
+	/// geometry. Ignore sensors and the supplied endpoint objects. None means
+	/// invalid coordinates or an exhausted geometry budget.
+	pub fn solid_segment_occluded(
+		&self,
+		from: [f32; 3],
+		to: [f32; 3],
+		excluded: [Option<&EntityKey>; 3],
+	) -> Option<bool> {
+		let from = Vec3::from_array(from);
+		let to = Vec3::from_array(to);
 		let delta = to - from;
 		if !from.is_finite() || !to.is_finite() || !delta.is_finite() {
 			return None;
@@ -60,8 +77,7 @@ impl CollisionWorld {
 			}
 			*word |= bit;
 			let collider = &self.records[index];
-			if &collider.key == emitter
-				|| listener_entities.contains(&Some(&collider.key))
+			if excluded.contains(&Some(&collider.key))
 				|| collider.interaction.sensor
 				|| matches!(collider.shape, Shape::ParticleSurface(_))
 				|| collider.bounds.ray_distance(from, delta, 1.0).is_none()
@@ -100,7 +116,7 @@ impl CollisionWorld {
 						return ControlFlow::Break(None);
 					}
 					// Each engine sweep tests the exposed side of the heightfield.
-					// Use both orientations so the audio path is reciprocal.
+					// Use both orientations so the segment is reciprocal.
 					terrain
 						.sweep(from.as_dvec3(), delta.as_dvec3(), 0.0)
 						.is_some() || terrain

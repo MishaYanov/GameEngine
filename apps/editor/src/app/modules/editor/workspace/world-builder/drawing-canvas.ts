@@ -17,6 +17,37 @@ function ringPath(points: XZ[], close: boolean): string {
     return points.length ? 'M' + points.map(p => p.x + ' ' + p.z).join('L') + (close ? 'Z' : '') : '';
 }
 
+/** Match the generator's Hermite samples so width, corners and handles agree. */
+export function curvePath(points: ControlPoint[], bounds: [number, number, number, number]): string {
+    if (points.length < 3 || points.length > 64 || points.some(p => p.asset || p.bucket || p.reroll)) {
+        return ringPath(points, false);
+    }
+    const [x, z, x1, z1] = bounds;
+    const samples: XZ[] = [];
+    const steps = Math.min(6, Math.floor(127 / (points.length - 1)));
+    const tangent = (a: XZ, b: XZ, length: number): XZ => {
+        const scale = length / (offset(a,b) || 1);
+        return {x: (b.x - a.x) * scale, z: (b.z - a.z) * scale};
+    };
+    for (let i = 0; i + 1 < points.length; i++) {
+        const p = points[i], q = points[i + 1];
+        const length = offset(p,q);
+        const n = Math.min(steps, Math.max(1, Math.floor(length / 1.25)));
+        const u = tangent(points[i-1] ?? p, q, length);
+        const v = tangent(p, points[i+2] ?? q, length);
+        samples.push(p);
+        for (let j = 1; j < n; j++) {
+            const t = j / n;
+            const axis = (k: keyof XZ) => p[k] + (q[k]-p[k])*t*t*(3-2*t) + (u[k]*(1-t)-v[k]*t)*t*(1-t);
+            const pt = {x: axis('x'), z: axis('z')};
+            if (pt.x >= x && pt.x <= x1 && pt.z >= z && pt.z <= z1 &&
+                offset(samples.at(-1)!,pt) >= .5 && offset(pt,q) >= .5) samples.push(pt);
+        }
+    }
+    samples.push(points.at(-1)!);
+    return ringPath(samples,false);
+}
+
 @Component({
     selector: 'editor-world-drawing',
     templateUrl: './drawing-canvas.html',
@@ -61,8 +92,9 @@ export class DrawingCanvas {
         return world.drawings.filter(drawing => visible.has(drawing.layer)).map(drawing => {
             const closed = drawing.kind === 'area';
             const bucket = assignedBucket(world, drawing);
-            const path = ringPath(drawing.points, closed) + drawing.holes.map(hole => ringPath(hole, true)).join('');
-            const color = drawing.kind === 'erase' ? '#fc9888' : palette[bucket?.kind ?? 'custom'];
+            const path = bucket?.kind === 'paths' && drawing.kind === 'line' ? curvePath(drawing.points, world.bounds) :
+                ringPath(drawing.points, closed) + drawing.holes.map(hole => ringPath(hole, true)).join('');
+            const color = drawing.kind === 'erase' ? '#fc9888' : drawing.road === 'river' ? '#57d5ff' : palette[bucket?.kind ?? 'custom'];
             const border = this.state.byId(drawing.border);
             return {drawing, path, closed, color, border: border ? palette[border.kind] : color,
                 thick: ['brush', 'erase'].includes(drawing.kind) || (!closed && ['mountains', 'paths'].includes(bucket?.kind ?? ''))};
@@ -88,7 +120,7 @@ export class DrawingCanvas {
             const [x, , z] = pin?.position ?? item.position;
             const lot = source && isBuilding(source.asset) ? {
                 transform: 'translate(' + x + ' ' + z + ') rotate(' + (-item.yaw) + ') scale(' + item.scale + ')',
-                w: source.length, d: source.depth ?? 4, tint: source.asset === 'starter:workshop' ? '#92aaca' : '#ce916f',
+                w: source.length, d: source.depth ?? 4, tint: source.floors === 2 ? '#e8b960' : source.asset === 'starter:workshop' ? '#92aaca' : '#ce916f',
             } : undefined;
             return {item, x, z, color: palette[bucket?.kind ?? 'custom'], pinned: pin?.fixed,
                 lot, radius: Math.max((source?.radius ?? .35) * item.scale, .32 * this.unit())};

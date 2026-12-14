@@ -20,7 +20,7 @@ import {type Bounds, type Drawing, type Layer, tools, title, palette} from './wo
 export class WorldBuilder {
     readonly sketch = input<BuilderDraft | null>(null);
     readonly proposal = input(false);
-    readonly starter = input<'forest' | 'village'>();
+    readonly starter = input<'forest' | 'village' | 'crossroads'>();
     readonly closed = output<void>();
     readonly playRequested = output<void>();
     readonly gameRequested = output<BuilderDraft['spawn']>();

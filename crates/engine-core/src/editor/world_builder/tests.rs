@@ -16,6 +16,107 @@ fn plan(recipe: &WorldRecipe) -> GenerationPlan {
 	generate(recipe, &input(), &AtomicBool::new(false)).unwrap()
 }
 #[test]
+fn crossroads_keeps_routes_open_and_carves_a_seamless_river() {
+	let r = crossroads();
+	let p = plan(&r);
+	assert!(p.blocked.is_empty(), "{:?}", p.blocked);
+	assert_eq!(p.tiles.len(), 4);
+	assert_eq!(
+		p.placements.iter().filter(|x| x.bucket == "homes").count(),
+		8,
+		"{:?}",
+		p.warnings
+	);
+	assert!(p.placements.iter().any(|x| x.entry == "inn"));
+	assert!(
+		p.placements
+			.iter()
+			.any(|x| x.position == [-10., 0., -8.] && x.yaw.abs() < 0.01)
+	);
+	assert!(
+		p.placements
+			.iter()
+			.all(|x| x.position[0].abs() >= 4. && x.position[2].abs() >= 2.5)
+	);
+	assert_eq!(p.rivers.len(), 1);
+	assert!(p.rivers[0].water.geometry().unwrap().vertices.len() > 10);
+	assert!(
+		p.trails
+			.iter()
+			.any(|t| t.section.as_ref().is_some_and(|s| s.sidewalks.len() > 5))
+	);
+	let (left, right) = (&p.tiles[2].tile, &p.tiles[3].tile);
+	let i = left.columns as usize * 26;
+	assert_eq!(left.heights[i + 32], right.heights[i]);
+	assert!(right.heights[i] < -0.79);
+}
+
+#[test]
+fn transition_is_reproducible_and_thins_only_the_biome_edges() {
+	let mut recipe = crossroads();
+	recipe
+		.drawings
+		.retain(|d| d.layer == "ground" || d.layer == "trees");
+	let soft = plan(&recipe);
+	let again = plan(&recipe);
+	assert_eq!(soft.placements, again.placements);
+	assert!(
+		soft.tiles[0]
+			.tile
+			.weights
+			.iter()
+			.any(|w| w[0] > 0 && w[1] > 0)
+	);
+	for d in &mut recipe.drawings {
+		d.transition = 0.;
+	}
+	let hard = plan(&recipe);
+	assert!(hard.placements.len() > soft.placements.len());
+	assert!(
+		!hard.tiles[0]
+			.tile
+			.weights
+			.iter()
+			.any(|w| w[0] > 0 && w[1] > 0)
+	);
+}
+
+#[test]
+fn river_building_and_road_rules_fail_before_generation() {
+	let mut r = crossroads();
+	r.terrain = false;
+	assert!(r.validate().unwrap_err().contains("river"));
+	r.terrain = true;
+	r.drawings
+		.iter_mut()
+		.find(|d| d.road == "river")
+		.unwrap()
+		.height = -1.;
+	assert!(r.validate().unwrap_err().contains("river"));
+	let mut r = crossroads();
+	r.buckets
+		.iter_mut()
+		.find(|b| b.id == "homes")
+		.unwrap()
+		.entries[0]
+		.floors = 2;
+	assert!(r.validate().unwrap_err().contains("stairs"));
+	let mut r = crossroads();
+	r.drawings
+		.iter_mut()
+		.find(|d| d.road == "street")
+		.unwrap()
+		.road = "bridge".into();
+	assert!(r.validate().unwrap_err().contains("two points"));
+	let mut r = crossroads();
+	r.drawings[0].transition = f32::NAN;
+	assert!(r.validate().is_err());
+	let plan = plan(&crossroads());
+	let street = plan.trails.iter().find_map(|t| t.section.as_ref()).unwrap();
+	street.sidewalk_collider().unwrap().validate().unwrap();
+}
+
+#[test]
 fn default_recipe_is_valid() {
 	forest().validate().unwrap();
 }

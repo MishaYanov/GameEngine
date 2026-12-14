@@ -68,6 +68,23 @@ describe('Project setup', () => {
         return {revision: 4, mode: 'edit', transaction: null, dirty: false, project_dirty: false, scenes: [], ...patch};
     }
 
+    it('suggests a name for Crossroads and preserves a custom name across template changes', async () => {
+        const fixture = TestBed.createComponent(ProjectSetup);
+        await fixture.whenStable();
+        const root = fixture.nativeElement as HTMLElement;
+        const pick = (id: string) => root.querySelector<HTMLButtonElement>('button:has(svg.' + id + ')')!.click();
+        const name = root.querySelector<HTMLInputElement>('#project-name')!;
+        pick('crossroads');
+        await fixture.whenStable();
+        expect(name.value).toBe('Crossroads');
+        expect(root.querySelector('#game-profile')).toBeNull();
+        name.value = 'Forest trail';
+        name.dispatchEvent(new Event('input'));
+        pick('blank');
+        pick('crossroads');
+        expect(name.value).toBe('Forest trail');
+    });
+
     it('renders the project setup fields', async () => {
         const fixture = TestBed.createComponent(ProjectSetup);
         await fixture.whenStable();

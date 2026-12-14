@@ -40,7 +40,7 @@ impl Candidate<'_> {
 		if self.entry.building().is_some() && self.entry.yaw == [0., 360.] {
 			let mut best = f32::INFINITY;
 			let mut facing = 0.;
-			for trail in paths {
+			for trail in paths.iter().filter(|j| j.d.road != "river") {
 				ctx.spend(trail.cost())?;
 				for edge in trail.stroke().windows(2) {
 					let v = edge[1] - edge[0];
@@ -456,6 +456,14 @@ impl<'a> Candidates<'a> {
 					*reasons.entry((&d.id, reason)).or_insert(0usize) += 1;
 				}
 			};
+			if !c.fixed && d.kind == "area" && d.transition > 0. && !c.job.border {
+				ctx.spend(c.job.cost())?;
+				let t = (c.job.coverage(c.point) / d.transition).clamp(0., 1.);
+				if c.seed.unit(97) >= t * t * (3. - 2. * t) {
+					plan.skipped += 1;
+					continue;
+				}
+			}
 			if ctx.erased(d, c.point)? {
 				skip("erased");
 				continue;

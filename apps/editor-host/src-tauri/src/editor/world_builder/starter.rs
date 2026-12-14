@@ -152,7 +152,29 @@ pub(super) fn road(section: &super::generator::RoadSection) -> Result<Vec<u8>, S
 	let mut m = Model::default();
 	let span = section.length;
 	let width = section.width;
-	if section.bridge {
+	if !section.sidewalks.is_empty() {
+		let down = Vec3::Y * 0.33;
+		for edge in section.sidewalks.windows(2) {
+			for i in [0, 2] {
+				let [a, b, c, d] =
+					[edge[0][i], edge[0][i + 1], edge[1][i + 1], edge[1][i]].map(Vec3::from);
+				let slabs = a.distance(d).max(b.distance(c)).ceil() as usize;
+				for k in 0..slabs {
+					let t = k as f32 / slabs as f32;
+					let u = (k + 1) as f32 / slabs as f32;
+					let tint = if k % 2 == 0 {
+						[0.48, 0.46, 0.42]
+					} else {
+						[0.44, 0.425, 0.39]
+					};
+					m.quad(tint, a.lerp(d, t), b.lerp(c, t), b.lerp(c, u), a.lerp(d, u));
+				}
+				for (p, q) in [(a, b), (b, c), (c, d), (d, a)] {
+					m.quad(STONE, p, p - down, q - down, q);
+				}
+			}
+		}
+	} else if section.bridge {
 		m.block(WOOD, vec3(0., -0.11, 0.), vec3(span, 0.22, width + 0.44));
 		for side in [-1., 1.] {
 			let z = side * (width * 0.5 + 0.1);
@@ -194,7 +216,7 @@ pub(super) fn road(section: &super::generator::RoadSection) -> Result<Vec<u8>, S
 }
 #[path = "house.rs"]
 mod buildings;
-pub(super) use buildings::house;
+pub(super) use buildings::{house, stair_ramp};
 #[derive(Default)]
 struct Model(Vec<(Color, Vec<[Vec3; 3]>)>);
 impl Model {

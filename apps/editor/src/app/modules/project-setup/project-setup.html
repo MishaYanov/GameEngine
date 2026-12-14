@@ -97,6 +97,7 @@
                         <select formControlName="template" id="project-template">
                             <option value="blank">Blank project</option>
                             <option value="first_playable">First Playable · Key and Door</option>
+                            <option value="crossroads">Crossroads · Survival adventure</option>
                             @if (demoAvailable()) {
                                 <option value="cinder_oath">Cinder Oath demo</option>
                             }
@@ -116,6 +117,10 @@
                                 @if (item.id === profile.value) { {{item.hint}} }
                             }
                         </p>
+                    }
+                    @if (form.controls.template.value === 'crossroads') {
+                        <p class="hint">Press Play, then E to speak to Mira. Follow the trail to the beacon.
+                            Change the quest in Game Builder → Expedition.</p>
                     }
                     <label for="project-name">Project name</label>
                     <input

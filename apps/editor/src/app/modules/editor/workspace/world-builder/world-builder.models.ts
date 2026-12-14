@@ -18,6 +18,7 @@ export interface BucketEntry {
     role: string;
     length: number;
     depth?: number;
+    floors?: number;
 }
 export interface AssetBucket {
     id: string;
@@ -42,7 +43,9 @@ export interface Drawing extends Assignment {
     border: string;
     width: number;
     shoulder: number;
-    road?: 'street' | 'bridge' | '';
+    road?: 'street' | 'bridge' | 'river' | '';
+    transition?: number;
+    flow?: number;
     density: number;
     spacing: number;
     height: number;
@@ -115,6 +118,7 @@ export interface WorldProposal {
 export interface WorldStatus {
     forest: WorldRecipe;
     village?: WorldRecipe;
+    crossroads?: WorldRecipe;
     current: WorldRecipe | null;
     scene: string;
     allow_proposals: boolean;

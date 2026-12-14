@@ -7,6 +7,7 @@ pub(crate) mod mcp;
 mod objects;
 #[path = "world_builder/plan.rs"]
 mod plan;
+pub(in crate::editor) use generator::crossroads;
 #[path = "world_builder/review.rs"]
 mod review;
 #[path = "world_builder/starter.rs"]
@@ -302,6 +303,7 @@ impl EditorWorkspace {
 				status["scene"] = json!(session.active_scene_id());
 				status["forest"] = json!(generator::forest());
 				status["village"] = json!(generator::village());
+				status["crossroads"] = json!(crossroads());
 				status["current"] = json!(plan::load_record(
 					&self.asset_root,
 					&session.authored_document()

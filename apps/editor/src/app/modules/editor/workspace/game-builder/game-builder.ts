@@ -6,6 +6,7 @@ import {EditorService} from '../../../../core/editor/editor.service';
 import type {EditorSnapshot} from '../../../../core/editor/editor.models';
 import {BlueprintLibrary} from './blueprint-library';
 import {DesignWorkspace} from './design/design-workspace';
+import {ExpeditionSettings} from './expedition-settings';
 import {
     type BuilderDraft, type BuilderTool, type CapturedObject, type Proposal, type Review, type Status,
     type Step, defaultDraft, labels, optionalTools, placeOnWorld, presets, recipe, steps,
@@ -13,7 +14,7 @@ import {
 import {StepFields} from './step-fields';
 import {profiles, type GameProfile} from './project-start';
 
-type Page = 'Setup' | 'Modules' | 'Blueprints' | 'Design';
+type Page = 'Setup' | 'Modules' | 'Blueprints' | 'Design' | 'Expedition';
 interface Preview {
     request: {draft: BuilderDraft; proposal_id?: string};
     review: Review;
@@ -22,7 +23,7 @@ interface Preview {
 
 @Component({
     selector: 'editor-game-builder',
-    imports: [StepFields, BlueprintLibrary, DesignWorkspace],
+    imports: [StepFields, BlueprintLibrary, DesignWorkspace, ExpeditionSettings],
     templateUrl: './game-builder.html',
     styleUrls: ['./builder-fields.scss', './game-builder.scss'],
 })
@@ -60,7 +61,11 @@ export class GameBuilder {
     protected readonly labels = labels;
     protected readonly presets = presets;
     protected readonly options = optionalTools;
-    protected readonly pages: Page[] = ['Setup', 'Modules', 'Blueprints', 'Design'];
+    protected readonly expedition = computed(() => this.editor.capabilities()?.gameplay_modules?.find(item => item.id === 'expedition'));
+    protected readonly pages = computed<Page[]>(() => this.expedition()
+        ? ['Setup', 'Modules', 'Expedition', 'Blueprints', 'Design']
+        : ['Setup', 'Modules', 'Blueprints', 'Design']);
+    protected readonly showExpedition = signal(false);
     protected readonly moduleFilter = signal('');
     protected readonly matchingSteps = computed(() => {
         const query = this.moduleFilter().trim().toLowerCase();
@@ -183,6 +188,7 @@ export class GameBuilder {
 
     protected navigate(page: Page): void {
         if (page === 'Design') this.showDocs.set(true);
+        if (page === 'Expedition') this.showExpedition.set(true);
         this.page.set(page);
         this.focus();
     }

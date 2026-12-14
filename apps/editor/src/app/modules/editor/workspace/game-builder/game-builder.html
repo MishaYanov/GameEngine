@@ -3,7 +3,7 @@
     <span>{{sceneName()}}</span>
 </header>
 <div class="pages" role="group" aria-label="Game Builder tools">
-    @for (tab of pages; track tab) {
+    @for (tab of pages(); track tab) {
         <button type="button" [attr.aria-pressed]="page() === tab" (click)="navigate(tab)">{{tab}}</button>
     }
 </div>
@@ -216,6 +216,12 @@
     }
     <editor-blueprint-library [active]="active() && page() === 'Blueprints'" [hidden]="page() !== 'Blueprints'"
                              [draft]="draft()" (changed)="change($event)" (configure)="navigate('Setup')" (capture)="capture()"/>
+    @if (showExpedition() && expedition(); as module) {
+        <editor-expedition-settings [module]="module" [hidden]="page() !== 'Expedition'"
+                                    [disabled]="page() !== 'Expedition' || busy() || unavailable()"
+                                    [canOpen]="canOpen()" (toolRequested)="toolRequested.emit($event)"
+                                    (setupRequested)="navigate('Setup')"/>
+    }
     @if (showDocs()) {
         <div [hidden]="page() !== 'Design'">
             <editor-design-workspace [proposal]="designProposal()" (proposalReviewed)="dismiss()" (setupRequested)="configure($event)"/>

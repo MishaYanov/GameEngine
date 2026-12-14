@@ -4,6 +4,7 @@ import type {ProjectTemplate} from '../../core/project/project.service';
 const templates = [
     {id: 'blank', name: 'Blank project', description: 'An empty scene with a game camera.'},
     {id: 'first_playable', name: 'First Playable', description: 'A room, a key, a gate and an editable HUD.'},
+    {id: 'crossroads', name: 'Crossroads', description: 'A village, a forest and a playable survival quest.'},
     {id: 'cinder_oath', name: 'Cinder Oath', description: 'An editable copy of the demo game.'},
 ] as const;
 
@@ -29,6 +30,14 @@ const templates = [
                                 <path class="shade" d="M164 19l11 7v47h-11zm-63 12h49v42h-49z"/>
                                 <path class="line" d="M87 73V19h77v54m0-54 11 7v47M101 73V31h49v42"/>
                                 <path class="key" d="M132 45a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm-7 7v15m0-8h5m-5 6h4"/>
+                            }
+                            @case ('crossroads') {
+                                <path class="face" d="M0 62 47 31 73 49 125 21 187 53 223 29 260 60V64H0z"/>
+                                <path class="shade" d="M0 62 70 51 160 70 260 48V108H0z"/>
+                                <path class="face" d="M55 77V52L72 36H99L117 52V77ZM150 67V49L164 36H181L194 49V67Z"/>
+                                <path class="line" d="M55 77V52L72 36H99L117 52V77H55L55 52H117M85 77V52L72 36M67 77V63H76V77
+                                    M144 49L163 33L180 49V67H149V49H194L181 33H163M39 73V48M24 64L39 24L54 64ZM210 78V52M192 66L210 17L228 66Z"/>
+                                <path class="key" d="M97 62H105M129 48V42M133 73L99 108M140 73L181 108"/>
                             }
                             @case ('cinder_oath') {
                                 <path class="face" d="M64 66V42l10-11 10 11v9h15V25l9-11 9 11v16h20V21l10-13 10 13v29h18v-8l9-11 10 11v24z"/>

@@ -52,7 +52,7 @@
         </select></label>
         @if (groundDrawings().length) {
             <div class="row">
-                <label>Blend (m)<input type="number" #blendWidth min=".01" max="128" step=".1" [value]="groundDrawings()[0].falloff"/></label>
+                <label>Blend (m)<input type="number" #blendWidth min=".01" max="128" step=".1" [value]="groundDrawings()[0].transition || groundDrawings()[0].falloff"/></label>
                 <button type="button" (click)="blend(+blendWidth.value)" title="Set the edge falloff for the ground drawings on this layer">Blend layer edges</button>
             </div>
         }
@@ -76,18 +76,34 @@
                 </select>
             </label>
             @if (d.kind === 'line' && (state.fill()?.kind === 'paths' || d.road)) {
-                <label>Road preset<select #preset [value]="d.road ?? ''" (change)="road(preset.value)">
+                <label>Path type<select #preset [value]="d.road ?? ''" (change)="road(preset.value)">
                     <option value="">Ground path</option>
-                    <option value="street" [disabled]="d.points.length !== 2">Street with sidewalks</option>
+                    <option value="street">Street with sidewalks</option>
+                    <option value="river">River with carved banks</option>
                     <option value="bridge" [disabled]="d.points.length !== 2">Short bridge</option>
                 </select></label>
-                <p>Draw a straight, two-point path 2–8 m wide. Streets need level ground for 1.2 m sidewalks. Bridges span 2–24 m between level banks.</p>
+                @if (d.road === 'river') {
+                    <label>River depth (m)<input #riverDepth type="number" min=".2" max="4" step=".1" [value]="d.height"
+                        (change)="bound('height',+riverDepth.value)"/></label>
+                    <label>Flow (m/s)<input #flow type="number" min="0" max="30" step=".1" [value]="d.flow ?? 1.2"
+                        (change)="bound('flow',+flow.value)"/></label>
+                    <p>Water follows the zero level. The path material lines the bed. Use at least {{world.grid * 2}} m width.</p>
+                } @else if (d.road === 'bridge') {
+                    <p>Use two points on level banks, 2–24 m apart. Deck width is 2–8 m.</p>
+                } @else {
+                    <p>Add three or more points for smooth curves. Streets need level ground for 1.2 m sidewalks.</p>
+                }
             }
             <label>Fixed asset<select #asset [value]="d.asset" (change)="state.patchDrawing({asset:asset.value})">
                 <option value="">Weighted choice</option>
                 @for (e of state.fill()?.entries; track e.id) { <option [value]="e.id" [selected]="e.id === d.asset">{{name(e.asset)}}</option> }
             </select></label>
             @if (d.kind === 'area') {
+                @if (['ground','trees','grass','rocks'].includes(state.fill()?.kind ?? '')) {
+                    <label>Biome transition (m)<input #transition type="number" min="0" max="128" step=".5"
+                        [value]="d.transition ?? 0" (change)="bound('transition',+transition.value)"/></label>
+                    <p>Fade the ground material or thin vegetation and rocks near edges and holes. Zero uses the original coverage.</p>
+                }
                 <label>Border<select #border [value]="d.border" (change)="state.patchDrawing({border:border.value})">
                     <option value="">None</option>
                     @for (b of world.buckets; track b.id) { <option [value]="b.id" [selected]="b.id === d.border">{{b.name}}</option> }
@@ -97,11 +113,20 @@
                     <summary>Build on this area</summary>
                     <p>Replace this drawing with one building or a village. Draw a 4–16 m rectangle for one building, starting with the entrance side.</p>
                     <div class="row">
-                        <button type="button" (click)="develop(d,'cottage')">Cottage</button>
-                        <button type="button" (click)="develop(d,'workshop')">Workshop</button>
+                        <label>Floors<select #floors>
+                            <option value="1">One</option>
+                            <option value="2">Two with stairs · minimum 6 × 8 m</option>
+                        </select></label>
+                        <button type="button" (click)="develop(d,'cottage',{floors:+floors.value})">Cottage</button>
+                        <button type="button" (click)="develop(d,'workshop',{floors:+floors.value})">Workshop</button>
                     </div>
                     <p>For a village, outline a larger level area. Draw roads on the Paths layer to orient the entrances.</p>
-                    <button type="button" (click)="develop(d,'village')">Fill with village</button>
+                    <div class="range">
+                        <label>Spacing (m)<input #spacing type="number" min="6" max="128" value="9"/></label>
+                        <label>Workshops (%)<input #workshops type="number" min="0" max="100" value="40"/></label>
+                    </div>
+                    <label>Candidate lots per 1,000 m²<input #lots type="number" min="1" max="200" value="35"/></label>
+                    <button type="button" (click)="develop(d,'village',{floors:+floors.value,spacing:+spacing.value,workshops:+workshops.value,density:+lots.value/1000})">Fill with village</button>
                 </details>
             }
         } @else {

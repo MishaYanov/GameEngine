@@ -131,6 +131,38 @@ impl WorldAssets {
 		Ok(record)
 	}
 
+	/// Stage the same immutable recipe as the Water editor, atomically with
+	/// its terrain bed. Reuse identical content when regenerating a world.
+	pub fn river(
+		&mut self,
+		recipe: &engine_core::water::WaterRecipe,
+	) -> Result<PersistentAsset, String> {
+		recipe.geometry()?;
+		let bytes = serde_json::to_vec(recipe).map_err(|e| e.to_string())?;
+		let digest = fingerprint(&bytes);
+		if let Some(saved) = self
+			.catalog()
+			.assets
+			.iter()
+			.find(|e| e.kind == AssetKind::WaterRecipe && e.fingerprint == digest)
+		{
+			bridge::water_asset::validate_pattern_asset(self.catalog(), saved, recipe)?;
+			return self.require(&saved.id.clone());
+		}
+		let record = self.staged.record(
+			AssetKind::WaterRecipe,
+			recipe.surface_pattern.as_slice().to_vec(),
+			&bytes,
+		)?;
+		if let Some(pattern) =
+			bridge::water_asset::validate_pattern_asset(self.catalog(), &record, recipe)?
+		{
+			bridge::water_asset::read_pattern_revision(self.staged.root(), pattern)?;
+		}
+		self.staged.push_validated(record.clone(), bytes)?;
+		Ok(record)
+	}
+
 	pub fn tile(&mut self, tile: &TerrainTile) -> Result<PersistentAsset, String> {
 		let bytes = tile.to_bytes()?;
 		self.tile_bytes += bytes.len() as u64;

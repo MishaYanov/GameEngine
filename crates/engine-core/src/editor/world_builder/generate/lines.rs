@@ -76,10 +76,10 @@ pub(super) fn path(
 		return Err(format!("{} needs at least two trail points", d.id));
 	}
 	let asset = job.choice(job.seed).ok_or("Choose a path surface")?;
-	let road = if d.road.is_empty() {
+	let road = if d.road.is_empty() || d.road == "river" {
 		None
 	} else {
-		Some(road_section(ctx, land, d, stroke[0], stroke[1])?)
+		Some(road_section(ctx, land, d, &stroke)?)
 	};
 	let mut sections = Vec::new();
 	let mut current = vec![];
@@ -125,7 +125,7 @@ pub(super) fn path(
 		parts
 	});
 	for (k, section) in sections.enumerate() {
-		if plan.trails.len() >= 128 {
+		if plan.trails.len() + plan.rivers.len() >= 128 {
 			return Err("Use at most 128 projected trails in one world".into());
 		}
 		let mut drawing = d.id.clone();
@@ -134,6 +134,31 @@ pub(super) fn path(
 		}
 		if k > 0 {
 			drawing.push_str(&format!(":{k}"));
+		}
+		if d.road == "river" {
+			use crate::water::{RiverPoint, WaterRecipe, WaterShape};
+			let points = section
+				.iter()
+				.map(|p| RiverPoint {
+					position: [p.x, -0.01, p.y],
+					width: d.width,
+					speed: d.flow.unwrap_or(1.2),
+				})
+				.collect();
+			let water = WaterRecipe {
+				schema_version: 1,
+				shape: WaterShape::River { points },
+				color_linear: [0.035, 0.23, 0.29],
+				opacity: 0.78,
+				surface_pattern: None,
+			};
+			water.geometry().map_err(|e| format!("{}: {e}", d.id))?;
+			plan.rivers.push(ProjectedRiver {
+				id: drawing,
+				drawing: d.id.clone(),
+				water,
+			});
+			continue;
 		}
 		let mut draft = TrailDraft {
 			world_id: SceneId::new(&ctx.input.world)?,
@@ -177,51 +202,79 @@ fn road_section(
 	ctx: &Context<'_>,
 	land: &Landscape,
 	d: &Drawing,
-	a: Vec2,
-	b: Vec2,
+	stroke: &[Vec2],
 ) -> Result<RoadSection, String> {
+	let (a, b) = (stroke[0], stroke[1]);
 	let bridge = d.road == "bridge";
 	let edge = b - a;
-	let length = edge.length();
+	let length: f32 = stroke.windows(2).map(|w| w[0].distance(w[1])).sum();
 	let max = if bridge { 24. } else { 128. };
 	if !(2.0..=max).contains(&length) {
-		return Err(format!(
-			"{} needs a straight section from 2 to {max} m",
-			d.id
-		));
+		return Err(format!("{} needs a road from 2 to {max} m", d.id));
 	}
-	let side = edge.normalize().perp();
+	let mut sidewalks = Vec::new();
 	let half = d.width * 0.5 + d.road_margin();
-	let steps = (length * 2.).ceil() as usize;
+
 	let mut low = f32::INFINITY;
 	let mut high = f32::NEG_INFINITY;
 	let mut peak = f32::NEG_INFINITY;
-	for i in 0..=steps {
-		let mid = a.lerp(b, i as f32 / steps as f32);
-		for offset in [-half, -d.width * 0.5, 0., d.width * 0.5, half] {
-			let p = mid + side * offset;
-			if ctx.erased(d, p)? {
-				return Err(format!(
-					"{} intersects an erase mask. Shorten the road or move the mask",
-					d.id
-				));
+	for (k, w) in stroke.windows(2).enumerate() {
+		let (a, b) = (w[0], w[1]);
+		let steps = (a.distance(b) * 2.).ceil().max(1.) as usize;
+		let side = (b - a).normalize().perp();
+		for i in 0..=steps {
+			let mid = a.lerp(b, i as f32 / steps as f32);
+			if stroke.len() > 2 && (i == 0 || (i == steps && k + 2 == stroke.len())) {
+				let prev = if k > 0 && i == 0 {
+					(a - stroke[k - 1]).normalize().perp()
+				} else {
+					side
+				};
+				let miter = (side + prev).normalize_or_zero();
+				let dot = miter.dot(side);
+				if dot < 0.6 {
+					return Err(format!("Smooth the sharp bend in {}", d.id));
+				}
+				let row = [-half, -d.width * 0.5, d.width * 0.5, half].map(|offset| {
+					let p = mid + miter * (offset / dot);
+					[p.x, 0., p.y]
+				});
+				for [x, _, z] in row {
+					let p = Vec2::new(x, z);
+					if ctx.erased(d, p)? || land.surface(ctx, p)?.is_none() {
+						return Err(format!("{} needs solid ground around each bend", d.id));
+					}
+				}
+				sidewalks.push(row);
 			}
-			let support = !bridge || i == 0 || i == steps;
-			let Some(surface) = land.surface(ctx, p)? else {
-				if support {
+			for offset in [-half, -d.width * 0.5, 0., d.width * 0.5, half] {
+				let p = mid + side * offset;
+				if ctx.erased(d, p)? {
 					return Err(format!(
-						"{} needs solid ground beneath both ends and the full sidewalk width",
+						"{} intersects an erase mask. Shorten the road or move the mask",
 						d.id
 					));
 				}
-				continue;
-			};
-			peak = peak.max(surface.y);
-			if support {
-				low = low.min(surface.y);
-				high = high.max(surface.y);
+				let support = !bridge || i == 0 || i == steps;
+				let Some(surface) = land.surface(ctx, p)? else {
+					if support {
+						return Err(format!(
+							"{} needs solid ground beneath both ends and the full sidewalk width",
+							d.id
+						));
+					}
+					continue;
+				};
+				peak = peak.max(surface.y);
+				if support {
+					low = low.min(surface.y);
+					high = high.max(surface.y);
+				}
 			}
 		}
+	}
+	for p in sidewalks.iter_mut().flatten() {
+		p[1] = high + 0.1;
 	}
 	if high - low > 0.12 || peak > high + 0.08 {
 		return Err(format!(
@@ -236,6 +289,7 @@ fn road_section(
 		yaw: -edge.y.atan2(edge.x),
 		length,
 		width: d.width,
+		sidewalks,
 	})
 }
 

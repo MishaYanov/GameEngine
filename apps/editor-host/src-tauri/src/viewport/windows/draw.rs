@@ -207,15 +207,24 @@ impl Worker {
 						hash.finish()
 					};
 					let preview = workspace.active_environment_preview();
-					let surface_weather = preview.map_or_else(|| session.surface_weather(), |preview| runtime::editor::SurfaceWeather {
+					let mut surface_weather = preview.map_or_else(|| session.surface_weather(), |preview| runtime::editor::SurfaceWeather {
 						elapsed_seconds: f64::from(preview.phase_ticks) / f64::from(session.project().fixed_hz),
 						rain_intensity: preview.values.wet_intensity,
 					});
+					let mut environment_profile = session.play_environment().or(preview).cloned();
+					if environment_profile.is_none() && session.play_scene_id() == Some(&session.project().startup_scene_id) {
+						if let Some(progress) = session.play_progress::<gameplay_catalog::expedition::ExpeditionProgress>() {
+							surface_weather.rain_intensity = progress.environment().rain;
+							gameplay_catalog::expedition_environment::rain(progress, session.render_world(),
+								surface_weather.elapsed_seconds, &mut self.particle_samples);
+							environment_profile = Some(gameplay_catalog::expedition_environment::sky(progress));
+						}
+					}
 					Some(RenderPacket {
 						surface_weather,
 						exposure_key,
 						exposure_world_changed,
-						environment_profile: session.play_environment().or(preview).cloned(),
+						environment_profile,
 						warm_requested,
 						warming: workspace.scene_warming.context(),
 						warmed,

@@ -235,6 +235,10 @@ pub(super) struct PlayerControls {
 }
 
 impl PlayerControls {
+	pub(super) fn storage_root(&self) -> Option<&std::path::Path> {
+		self.preferences.as_ref().map(Preferences::profile_root)
+	}
+
 	pub(super) fn configure(
 		&mut self,
 		project: Option<&Path>,

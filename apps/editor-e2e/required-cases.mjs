@@ -3,6 +3,9 @@ export const coreCases = {
     'release-profile.test.mjs': [
         'The installed profile creates, plays, and exports a project using its bundled Player',
     ],
+    'crossroads.test.mjs': [
+        'Crossroads validates game and story tasks, plays the expedition and runs the exported Player offline',
+    ],
     'project-plan.test.mjs': [
         'New project opens the chosen top-down setup for review and plays with a companion',
         'Plan a survival village, review the generated world and player, run gameplay checks and export',

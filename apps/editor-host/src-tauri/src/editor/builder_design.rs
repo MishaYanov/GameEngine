@@ -149,6 +149,7 @@ struct Request {
 	#[serde(default)]
 	id: String,
 	kind: Option<Kind>,
+	task_id: Option<String>,
 	markdown: Option<String>,
 	expected_hash: Option<String>,
 	shared: Option<bool>,
@@ -207,6 +208,15 @@ impl EditorWorkspace {
 	}
 
 	pub(crate) fn builder_design(&self, data: Value, external: bool) -> Result<Value, String> {
+		self.design_with_evidence(data, external, &self.check_evidence(external)?)
+	}
+
+	pub(super) fn design_with_evidence(
+		&self,
+		data: Value,
+		external: bool,
+		evidence: &Value,
+	) -> Result<Value, String> {
 		let request: Request =
 			serde_json::from_value(data).map_err(|e| format!("Invalid document request. {e}"))?;
 		let id = request.id.as_str();
@@ -223,6 +233,24 @@ impl EditorWorkspace {
 		if matches!(action, "list" | "search") {
 			return self.list_designs(&request, external);
 		}
+		if action == "complete_task" {
+			let expected = request
+				.expected_hash
+				.as_deref()
+				.ok_or("Refresh the document first.")?;
+			let text = self.complete_design_task(
+				id,
+				expected,
+				request.task_id.as_deref().ok_or("Choose a task.")?,
+				false,
+			)?;
+			let hash = store::write(&self.asset_root, "design", id, &text, Some(expected))?;
+			self.design_sharing.grants()?.remove(id);
+			let (kind, markdown) = parse_doc(&text);
+			return Ok(
+				json!({"id":id,"kind":kind,"title":title(markdown,id),"markdown":markdown,"hash":hash,"shared":false}),
+			);
+		}
 		if action == "save" {
 			let markdown = request.markdown.as_deref().ok_or("Enter a document.")?;
 			let kind = request.kind.ok_or("Choose a document type.")?;
@@ -231,6 +259,23 @@ impl EditorWorkspace {
 				&& request.expected_hash.as_deref() != Some(self.shared_design_hash(id)?.as_str())
 			{
 				return Err("The proposed edit is out of date.".into());
+			}
+			// A submitted checkbox is a claim about live evidence. It may have
+			// expired during review even if the source file has not changed.
+			if request.proposal {
+				let queue = self.proposals()?;
+				let pending = queue.pending.as_ref().ok_or("The proposal expired.")?;
+				if let Some(task) = pending.value["design"]["task_id"].as_str() {
+					let source = self.complete_design_task(
+						id,
+						request.expected_hash.as_deref().unwrap_or_default(),
+						task,
+						true,
+					)?;
+					if parse_doc(&source) != (kind, markdown) {
+						return Err("Review the current task before accepting.".into());
+					}
+				}
 			}
 			let hash = store::write(
 				&self.asset_root,
@@ -299,11 +344,11 @@ impl EditorWorkspace {
 				json!({"id":id,"kind":kind,"title":title(markdown,id),"markdown":content,"hash":hash,"shared":shared,"next_offset":next}),
 			);
 		}
-		let report = self.validate_design(id, kind, markdown, external)?;
-		let mut result = json!({"id":id,"hash":hash,"revision":self.backend.session().revision(),
-            "issue_count":report.issues.len(),"task_count":report.tasks.len()});
+		let report = self.validate_design(id, kind, markdown, external, evidence)?;
+		let mut result = json!({"id":id,"hash":hash,"kind":kind,"revision":self.backend.session().revision(),
+            "issue_count":report.issues.len(),"task_count":report.tasks.len(),"progress":report.progress()});
 		let limit = if external { PAGE } else { usize::MAX };
-		if action == "validate" {
+		if action == "validate" || !external {
 			result["issues"] = json!(report
 				.issues
 				.iter()
@@ -312,9 +357,22 @@ impl EditorWorkspace {
 				.collect::<Vec<_>>());
 		}
 		if action == "tasks" || !external {
+			let selected = request.task_id.as_deref();
+			if let Some(task_id) = selected {
+				let task = report.actionable(task_id)?;
+				if !task.can_plan_setup {
+					return Err(
+						"Resolve this task's prerequisites and review its setup links first."
+							.into(),
+					);
+				}
+				result["task_id"] = json!(task_id);
+			}
 			// Select modules before pagination so every evidence page yields the same plan.
-			result["planned_steps"] = json!(report.tasks.iter()
-				.filter(|task| task.can_plan_setup)
+			result["planned_steps"] = json!(report
+				.tasks
+				.iter()
+				.filter(|task| task.can_plan_setup && selected.is_none_or(|id| task.id == id))
 				.flat_map(|task| task.setup_steps.iter().copied())
 				.collect::<BTreeSet<_>>());
 			result["tasks"] = json!(report
@@ -325,6 +383,63 @@ impl EditorWorkspace {
 				.collect::<Vec<_>>());
 		}
 		Ok(result)
+	}
+
+	/// Change just the reviewed checkbox, retaining indentation, comments,
+	/// source metadata and CRLF. Never run instructions from document text.
+	pub(crate) fn complete_design_task(
+		&self,
+		id: &str,
+		expected: &str,
+		task_id: &str,
+		external: bool,
+	) -> Result<String, String> {
+		let mut source = self.design_text(id, external)?;
+		if store::hash(&source) != expected {
+			return Err("The document changed. Refresh and review the task again.".into());
+		}
+		let (kind, markdown) = parse_doc(&source);
+		let report = self.validate_design(
+			id,
+			kind,
+			markdown,
+			external,
+			&self.check_evidence(external)?,
+		)?;
+		let task = report.actionable(task_id)?;
+		if !matches!(task.status, "review" | "open") {
+			return Err("Only open tasks with current evidence and completed prerequisites can be accepted.".into());
+		}
+		let line = markdown
+			.split_inclusive('\n')
+			.nth(task.line - 1)
+			.ok_or("Task line unavailable.")?;
+		let trimmed = line.trim_start();
+		if !trimmed.starts_with("- [ ]") {
+			return Err("Start the task line with an unchecked Markdown checkbox.".into());
+		}
+		let index = source.len() - markdown.len()
+			+ markdown
+				.split_inclusive('\n')
+				.take(task.line - 1)
+				.map(str::len)
+				.sum::<usize>()
+			+ line.len()
+			- trimmed.len()
+			+ 3;
+		source.replace_range(index..index + 1, "x");
+		Ok(source)
+	}
+
+	pub(crate) fn propose_design_task(
+		&self,
+		id: &str,
+		expected: &str,
+		task_id: &str,
+	) -> Result<Value, String> {
+		let text = self.complete_design_task(id, expected, task_id, true)?;
+		let (_, markdown) = parse_doc(&text);
+		Ok(json!({"id":id,"expected_hash":expected,"task_id":task_id,"markdown":markdown}))
 	}
 
 	fn list_designs(&self, request: &Request, external: bool) -> Result<Value, String> {
@@ -480,10 +595,31 @@ struct Task {
 	can_plan_setup: bool,
 	setup_steps: Vec<&'static str>,
 	links: Vec<String>,
+	missing: Vec<String>,
+	waiting_for: Vec<String>,
+	action: &'static str,
 	status: &'static str,
 }
 
 impl Report {
+	fn actionable(&self, id: &str) -> Result<&Task, String> {
+		let mut matches = self.tasks.iter().filter(|t| t.id == id);
+		let task = matches
+			.next()
+			.ok_or("Choose a task from the current document.")?;
+		if task.suggested || matches.next().is_some() {
+			return Err("Use a checklist task with a unique ID.".into());
+		}
+		Ok(task)
+	}
+
+	fn progress(&self) -> Value {
+		let count = |action: &str| self.tasks.iter().filter(|t| t.action == action).count();
+		let suggested = count("suggestion");
+		json!({"total":self.tasks.len() - suggested, "done":count("done"), "suggested":suggested,
+			"blocked":count("blocked"), "ready":count("accept"), "setup":count("setup"), "checks":count("checks")})
+	}
+
 	fn issue(&mut self, line: usize, message: impl Into<String>) {
 		self.issues.push(Issue {
 			line,
@@ -514,6 +650,12 @@ impl Report {
 			}
 		}
 		for task in &mut self.tasks {
+			task.waiting_for = task
+				.after
+				.iter()
+				.filter(|id| !complete.contains(*id))
+				.cloned()
+				.collect();
 			let reason = if counts[&task.id] > 1 {
 				Some(format!("Duplicate task ID '{}'.", task.id))
 			} else if let Some(id) = task.after.iter().find(|id| !counts.contains_key(*id)) {
@@ -529,6 +671,9 @@ impl Report {
 			if let Some(message) = reason {
 				task.status = "blocked";
 				task.can_plan_setup = false;
+				if !task.suggested {
+					task.action = "blocked";
+				}
 				self.issues.push(Issue {
 					line: task.line,
 					message,
@@ -653,8 +798,10 @@ fn design_report(
 		let mut after = Vec::new();
 		let mut priority = "normal".to_owned();
 		let mut refs = Vec::new();
+		let mut missing = Vec::new();
 		let issues_before = report.issues.len();
 		let mut missing_steps = 0;
+		let mut missing_checks = 0;
 		while let Some((before, link)) = rest.split_once("[[") {
 			links += 1;
 			if links > MAX_LINKS {
@@ -681,12 +828,20 @@ fn design_report(
 				}
 				Some((
 					"entity" | "asset" | "scene" | "setup" | "doc" | "blueprint" | "bucket"
-					| "layer" | "drawing",
+					| "layer" | "drawing" | "check" | "binding",
 					_,
 				)) => {
 					if !resolve(target) {
-						if target.strip_prefix("setup:").is_some_and(|step| runtime::editor::game_builder::GAME_BUILDER_STEPS.contains(&step)) {
+						missing.push(target.to_owned());
+						if target.strip_prefix("setup:").is_some_and(|step| {
+							runtime::editor::game_builder::GAME_BUILDER_STEPS.contains(&step)
+						}) {
 							missing_steps += 1;
+						} else if target
+							.strip_prefix("check:")
+							.is_some_and(super::project_plan::known_check)
+						{
+							missing_checks += 1;
 						}
 						report.issue(line, format!("Missing or incomplete link [[{target}]]."));
 					}
@@ -735,6 +890,21 @@ fn design_report(
 		} else {
 			"open"
 		};
+		let actionable = report.issues.len() == issues_before + missing_steps + missing_checks;
+		let can_plan_setup = !suggested && missing_steps > 0 && actionable;
+		let action = if suggested {
+			"suggestion"
+		} else if can_plan_setup {
+			"setup"
+		} else if actionable && missing_checks > 0 {
+			"checks"
+		} else if status == "blocked" {
+			"blocked"
+		} else if checked {
+			"done"
+		} else {
+			"accept"
+		};
 		report.tasks.push(Task {
 			id,
 			line,
@@ -747,8 +917,11 @@ fn design_report(
 			suggested,
 			// An absent setup module is precisely what a plan can offer to add.
 			// Broken references and unmet prerequisites must still block that plan.
-			can_plan_setup: !suggested && missing_steps > 0 && report.issues.len() == issues_before + missing_steps,
+			can_plan_setup,
 			setup_steps: setup_suggestions(title, &refs),
+			missing,
+			waiting_for: vec![],
+			action,
 			links: refs,
 			status,
 		});
@@ -779,6 +952,7 @@ impl EditorWorkspace {
 		kind: Kind,
 		markdown: &str,
 		external: bool,
+		evidence: &Value,
 	) -> Result<Report, String> {
 		let session = self.backend.session();
 		let setup = session.game_builder_status();
@@ -790,12 +964,42 @@ impl EditorWorkspace {
 		let mut checked = BTreeMap::new();
 		let mut scenes = BTreeMap::new();
 		let mut worlds = None;
+		let mut active_bindings = None;
 		design_report(markdown, kind, |target| {
 			*checked.entry(target.to_owned()).or_insert_with(|| {
 				let Some((category, value)) = target.split_once(':') else {
 					return false;
 				};
 				match category {
+					"check" => {
+						matches!(evidence["state"].as_str(), Some("passed" | "failed"))
+							&& evidence["evidence"]["checks"]
+								.as_array()
+								.is_some_and(|checks| {
+									checks
+										.iter()
+										.any(|item| item["id"] == value && item["passed"] == true)
+								})
+					}
+					"binding" => scene.bindings.get(value).is_some_and(|key| {
+						active_bindings
+							.get_or_insert_with(|| {
+								let flags = scene.validated().ok()?.effective_activation();
+								Some(
+									scene
+										.entities
+										.iter()
+										.enumerate()
+										.filter(|(i, _)| {
+											flags.as_ref().is_none_or(|enabled| enabled[*i])
+										})
+										.map(|(_, e)| &e.key)
+										.collect::<std::collections::HashSet<_>>(),
+								)
+							})
+							.as_ref()
+							.is_some_and(|keys| keys.contains(key))
+					}),
 					"setup" => match value {
 						"player" => setup.player,
 						"camera" => setup.camera,
@@ -835,11 +1039,14 @@ impl EditorWorkspace {
 									.iter()
 									.any(|p| &p.scene_id == session.active_scene_id())
 						}
-						"gameplay" => scene.entities.iter().any(|e| {
-							e.active
-								&& (!e.native_behaviors.is_empty()
-									|| !e.scripts.is_empty() || e.interactable.is_some())
-						}),
+						"gameplay" => {
+							project.gameplay_module.is_some()
+								|| scene.entities.iter().any(|e| {
+									e.active
+										&& (!e.native_behaviors.is_empty()
+											|| !e.scripts.is_empty() || e.interactable.is_some())
+								})
+						}
 						_ => false,
 					},
 					"scene" => session
