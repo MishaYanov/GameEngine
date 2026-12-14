@@ -40,6 +40,7 @@
         }
     </section>
     <section aria-label="Grid plan">
+        <p>The grid creates empty cells for objects. Select a cell and choose Edit Terrain to add sculptable ground in the world scene. Save All keeps the grid in the project.</p>
         <p>Drag on the map to size the grid. Use the fields to enter exact coordinates.</p>
         <div (lostpointercapture)="endDrag($event)" (pointercancel)="endDrag($event)" (pointerdown)="beginDrag($event)"
              (pointermove)="moveDrag($event)" (pointerup)="endDrag($event)" class="grid-plan">

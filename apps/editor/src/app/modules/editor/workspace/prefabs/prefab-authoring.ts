@@ -11,6 +11,10 @@ import {
 import type { EntityKey, ModelAsset, SceneEntity, Vec3 } from '../../../../core/editor/editor.models';
 import type { PrefabSourceDraft } from '../../../../core/editor/linked-prefabs.models';
 import { EditorService } from '../../../../core/editor/editor.service';
+import {form, FormField} from '@angular/forms/signals';
+import {PropWorkspaceService} from '../prop-workspace/prop-workspace.service';
+import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
+import {WorkspaceViewService} from '../scene-viewport/workspace-view.service';
 import { EditorDialog } from '../../../../shared/components/dialog/dialog';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
@@ -35,7 +39,7 @@ const MAX_PROP_MEMBERS = 4096;
 
 @Component({
 	selector: 'editor-prefab-authoring',
-    imports: [EditorDialog, EditorIcon, EditorSearchPicker, PrefabSourceEditor, ReferenceBindings, Vector3Field],
+    imports: [EditorDialog, EditorIcon, EditorSearchPicker, FormField, PrefabSourceEditor, ReferenceBindings, Vector3Field],
 	templateUrl: './prefab-authoring.html',
     styleUrls: ['../game-settings/settings.scss', '../assets-panel/asset-authoring.scss'],
 })
@@ -43,6 +47,10 @@ export class PrefabAuthoring {
 	readonly selected = input<ModelAsset | null>(null);
 	readonly opening = input(false);
 	private readonly editor = inject(EditorService);
+	private readonly viewport = inject(ViewportEditorService, {optional: true});
+	private readonly views = inject(WorkspaceViewService, {optional: true});
+	private readonly navigation = inject(PropAssetSelection, {optional: true});
+    private readonly props = inject(PropWorkspaceService, {optional: true});
 	private readonly editing = inject(SceneEditingService, { optional: true });
 	protected readonly supported = computed(
 		() => (this.editor.capabilities()?.component_types?.length ?? 0) > 0,
@@ -54,6 +62,12 @@ export class PrefabAuthoring {
 	protected readonly link = signal<PrefabSourceDraft | null>(null);
 	protected readonly linkOpen = signal(false);
 	protected readonly createOpen = signal(false);
+    protected readonly variantOpen = signal(false);
+    protected readonly variantBase = signal<{id: string; fingerprint: string; path: string} | null>(null);
+    private readonly variantDestination = signal({path: ''});
+    protected readonly variantFields = form(this.variantDestination);
+    protected readonly canCreateVariant = computed(() => this.available() && this.isPrefab() &&
+        !!this.selected()?.asset_id && !!this.selected()?.fingerprint && this.viewport?.state()?.workspace_generation != null);
 	protected readonly createPath = signal('prop.json');
 	protected readonly createReview = signal<PropCreationReview | null>(null);
 	protected readonly createPivot = signal<EntityKey | ''>('');
@@ -76,6 +90,8 @@ export class PrefabAuthoring {
 				this.entities().some((entity) => entity.key === this.bindings()[name]),
 		),
 	);
+	protected readonly canPlaceInScene = computed(() => this.views?.activeViewKind() === 'scene-viewport' &&
+		!!this.viewport?.state() && !this.viewport.pending() && !this.viewport.authoringGesture());
 	protected readonly available = computed(
 		() =>
 			this.supported() &&
@@ -104,20 +120,20 @@ export class PrefabAuthoring {
 				this.closeSource();
 				this.closeLink();
 				this.closeCreate();
+                this.closeVariant();
 				this.error.set(null);
 				this.message.set(null);
 			});
 		});
-        const navigation = inject(PropAssetSelection, {optional: true});
         effect(() => {
-            const request = navigation?.creationRequest();
+            const request = this.navigation?.creationRequest();
             const snapshot = this.editor.snapshot();
             if (!request || !snapshot) return;
             const sameScene = request.workspaceGeneration === this.editor.workspaceGeneration() &&
                 request.sceneId === snapshot.active_scene_id && snapshot.mode === 'edit';
             if (sameScene && !this.available()) return;
             untracked(() => {
-                navigation?.completeCreation(request);
+                this.navigation?.completeCreation(request);
                 if (sameScene && request.selection.length === snapshot.selection.length &&
                     request.selection.every((key, index) => key === snapshot.selection[index])) void this.beginCreate();
             });
@@ -146,6 +162,45 @@ export class PrefabAuthoring {
 		this.createOpen.set(false);
 		this.createReview.set(null);
 	}
+
+    protected beginVariant(): void {
+        const base = this.selected();
+        if (!this.canCreateVariant() || !base?.asset_id || !base.fingerprint) return;
+        this.error.set(null);
+        this.message.set(null);
+        this.variantBase.set({id: base.asset_id, fingerprint: base.fingerprint, path: base.path});
+        this.variantDestination.set({path: base.path.replace(/(?:[.]json)?$/i, '-variant.json')});
+        this.variantOpen.set(true);
+    }
+
+    protected closeVariant(): void {
+        this.variantOpen.set(false);
+        this.variantBase.set(null);
+    }
+
+    protected async createVariant(): Promise<void> {
+        const base = this.variantBase();
+        const path = this.variantDestination().path.trim();
+        if (!base || !this.variantOpen() || !this.available()) return;
+        if (!relativeAssetPath(path) || !/[.]json$/i.test(path) || path.toLowerCase() === base.path.toLowerCase()) {
+            this.error.set('Choose a new asset-relative JSON path in an existing folder.');
+            return;
+        }
+        const nativeGeneration = this.viewport?.state()?.workspace_generation;
+        if (nativeGeneration == null) return;
+        await this.run(async (generation, revision, current) => {
+            if (this.variantBase() !== base || this.viewport?.state()?.workspace_generation !== nativeGeneration) return;
+            const {draft} = await this.editor.createPrefabVariant(base.id, base.fingerprint, path,
+                {workspaceGeneration: generation, nativeGeneration, revision});
+            await this.editor.closePrefabSource(draft.draft_id).catch(() => undefined);
+            if (!current()) return;
+            this.closeVariant();
+            this.message.set(`Created ${draft.path}. Open it in the Prop workspace to edit overrides.`);
+            await this.editor.assets(true);
+            const sceneId = this.editor.snapshot()?.active_scene_id;
+            if (current() && sceneId) this.navigation?.reveal({sourceId: draft.asset_id, workspaceGeneration: generation, sceneId});
+        });
+    }
 
 	protected changeSlot(index: number, field: 'name' | 'target', value: string): void {
 		this.createSlots.update((rows) =>
@@ -204,6 +259,8 @@ export class PrefabAuthoring {
 			this.closeCreate();
 			this.message.set(`Saved ${draft.path}. You can place it from Assets.`);
 			await this.editor.assets(true);
+			const sceneId = this.editor.snapshot()?.active_scene_id;
+			if (current() && sceneId) this.navigation?.reveal({sourceId: draft.asset_id, workspaceGeneration: generation, sceneId});
 		});
 	}
 
@@ -219,13 +276,21 @@ export class PrefabAuthoring {
 
 	private async inspectSource(asset: ModelAsset, link: boolean): Promise<void> {
 		if (asset.kind !== 'prefab' || !this.available()) return;
+        let openVariantInWorkspace = false;
+        const context = this.context();
 		await this.run(async (generation, revision, current) => {
-			await this.acceptDraft(
-				await this.editor.openPrefabSource(asset.path, generation, revision),
-				link,
-				current,
-			);
+            const draft = await this.editor.openPrefabSource(asset.path, generation, revision);
+            if (draft.variant && (!link || draft.variant.recovery)) {
+                await this.editor.closePrefabSource(draft.draft_id).catch(() => undefined);
+                openVariantInWorkspace = current();
+                return;
+            }
+			await this.acceptDraft(draft, link, current);
 		});
+        if (openVariantInWorkspace && !this.destroyed && this.context() === context) {
+            if (!this.props) this.error.set('Open the variant from the Assets library to edit its overrides.');
+            else if (!await this.props.openSource(asset) && this.context() === context) this.error.set(this.props.error());
+        }
 	}
 
 	private async acceptDraft(
@@ -297,6 +362,23 @@ export class PrefabAuthoring {
 			if (!current()) return;
 			this.closeLink();
 			this.message.set('Linked instance placed. Its source version changes only through Update.');
+		});
+	}
+
+	protected async placeInScene(): Promise<void> {
+		const source = this.link(), viewport = this.viewport;
+		if (!source || !viewport || !this.canPlaceInScene() || !this.canLink() || !this.available()) return;
+		await this.run(async (_generation, revision, current) => {
+			if (source.revision !== revision) throw new Error('The scene changed during review. Reopen the Prop before placing it.');
+			await viewport.action({
+				type: 'begin_linked_placement', path: source.path, draft_id: source.draft_id, bindings: this.bindings(),
+				expected_generation: source.workspace_generation, expected_revision: source.revision,
+			});
+			// The native placement now owns the reviewed source until the user places or cancels.
+			if (this.link() !== source) return;
+			this.link.set(null);
+			this.linkOpen.set(false);
+			if (!current()) await viewport.action({type: 'cancel_placement'});
 		});
 	}
 

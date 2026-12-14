@@ -167,6 +167,10 @@
             </optgroup>
         </select>
     </label>
+    @if (settings().shading !== 'lit' && settings().shading !== 'unlit') {
+        <small>This view hides material colors.</small>
+        <button type="button" (click)="dispatch({type: 'set_shading', shading: 'lit'})" [disabled]="!displayAvailable()">Show Materials</button>
+    }
     @switch (settings().shading) {
         @case ('slope') {
             <label>Maximum slope (°)

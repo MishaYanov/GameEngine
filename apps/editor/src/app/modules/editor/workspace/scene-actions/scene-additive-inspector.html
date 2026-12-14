@@ -1,0 +1,52 @@
+<fieldset class="additive-scenes" [disabled]="!editable()">
+    <legend>Additive Scene View</legend>
+    <div class="scene-add">
+        <editor-search-picker label="Scene to show" placeholder="Find a scene…" [options]="options()"
+                              [value]="selected()" [disabled]="!canAdd()" (picked)="selected.set($event)"/>
+        <button type="button" [disabled]="!canAdd() || selected() === null" (click)="add()">Add to View</button>
+    </div>
+    <ul aria-label="Scenes in view">
+        @for (row of rows(); track row.id) {
+            <li>
+                <span class="path" [title]="row.path">{{ row.path }}</span>
+                @if (row.id === active()) {
+                    <strong>Active edit target</strong>
+                } @else {
+                    @if (preview()?.loading?.includes(row.id)) {
+                        <span>Loading…</span>
+                    }
+                    <button type="button" [disabled]="!ready()" (click)="edit(row.id)">Edit Scene</button>
+                    @if (selection().length) {
+                        <button type="button" [disabled]="!ready()" (click)="moveSelection(row.id)">Move Selection Here</button>
+                    }
+                    <button type="button" [disabled]="!ready()" (click)="remove(row.id)">Remove</button>
+                }
+            </li>
+        }
+    </ul>
+    @if (runtimeOptions().length) {
+        <details>
+            <summary>Runtime Additive Controls</summary>
+            <editor-search-picker label="Region to control in Play" placeholder="Find a region…" [options]="runtimeOptions()"
+                                  [value]="runtimeScene()" [disabled]="!ready()" (picked)="runtimeScene.set($event)"/>
+            @for (region of runtimeSelection(); track region.id) {
+                <p>Use named gameplay actions. A region with explicit controls starts unloaded.</p>
+                <div class="runtime-actions">
+                    <label>Load action<input #loadAction [value]="runtimeControl()?.load_action ?? ''" [disabled]="!ready()" autocomplete="off"/></label>
+                    <label>Unload action<input #unloadAction [value]="runtimeControl()?.unload_action ?? ''" [disabled]="!ready()" autocomplete="off"/></label>
+                    <button type="button" [disabled]="!ready()"
+                            (click)="saveRuntimeControl(region.id, {load: loadAction.value, unload: unloadAction.value})">Apply Controls</button>
+                    @if (runtimeControl()) {
+                        <button type="button" [disabled]="!ready()" (click)="saveRuntimeControl(region.id)">Use Distance Streaming</button>
+                    }
+                </div>
+            }
+        </details>
+    }
+    @if (failure() || preview()?.error; as error) {
+        <p class="error" role="alert">{{ error }}</p>
+    }
+    @if (status(); as message) {
+        <p role="status">{{ message }}</p>
+    }
+</fieldset>

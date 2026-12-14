@@ -145,16 +145,19 @@ function matchKeymap(event: KeyStroke, scope: string): EditorActionId | undefine
 export function resolveEditorShortcut(event: KeyboardEvent): EditorActionId | undefined {
     if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.getModifierState('AltGraph')) return;
     const target = event.composedPath().find((entry): entry is Element => entry instanceof Element);
-    if (!target || target.closest(WIDGET_OWNED_INPUT)) return;
+    if (!target) return;
     const owner = target.ownerDocument;
     if (owner.querySelector('dialog[open], [role="dialog"][aria-modal="true"]:not([hidden])')) return;
     if (owner.defaultView?.CSS?.supports?.('selector(:popover-open)') && owner.querySelector(':popover-open')) return;
     const scope = target.closest('[data-editor-shortcut-scope]')?.getAttribute('data-editor-shortcut-scope');
-    if (scope) return matchKeymap(event, scope);
+    if (scope) {
+        const action = matchKeymap(event, scope);
+        return !target.closest(WIDGET_OWNED_INPUT) || action === 'document.save' ? action : undefined;
+    }
     // Removing a focused panel or transient button sends keyboard focus to the document.
     if (target === owner.body) {
         const action = matchKeymap(event, 'workspace');
-        if (action === 'workspace.toggle-assets' || action === 'palette.open') return action;
+        if (action === 'workspace.toggle-assets' || action === 'palette.open' || action === 'document.save') return action;
     }
     return undefined;
 }

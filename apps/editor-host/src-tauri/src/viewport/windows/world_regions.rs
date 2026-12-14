@@ -165,7 +165,7 @@ impl Worker {
 		let Some(status) = session.play_status() else {
 			return false;
 		};
-		session.streaming_focus().is_some()
+		session.region_streaming_focus().is_some()
 			&& session
 				.project()
 				.regions_for(&status.scene_id)
@@ -175,6 +175,7 @@ impl Worker {
 				*owner != workspace.generation
 					|| !stream.has_scope(&status.run_id, status.scene_generation)
 					|| stream.waiting()
+					|| session.requested_regions().is_some_and(|requested| stream.requested_regions_changed(requested))
 			})
 	}
 	pub(super) fn update_world_streaming(&mut self) -> Result<(), String> {
@@ -192,7 +193,7 @@ impl Worker {
 			let session = workspace.backend.session();
 			let (Some(status), Some(focus), Some(gpu)) = (
 				session.play_status(),
-				session.streaming_focus(),
+				session.region_streaming_focus(),
 				self.gpu.as_ref(),
 			) else {
 				self.world_streaming = None;
@@ -227,6 +228,9 @@ impl Worker {
 			}
 			let (_, stream) = self.world_streaming.as_mut().expect("current world worker");
 			stream.enter_world(&status.run_id, status.scene_generation);
+			if let Some(requested) = session.requested_regions() {
+				stream.set_requested_regions(requested);
+			}
 			let resident = status.resident_regions;
 			let new_scope = self.region_telemetry.as_ref().is_none_or(|item| {
 				item.run_id != status.run_id || item.generation != status.scene_generation

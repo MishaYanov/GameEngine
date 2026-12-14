@@ -9,10 +9,12 @@
 >
 	<editor-pane icon="object" title="Runtime Inspector">
 		<div class="runtime-content">
-			<p>Read-only runtime state. Refresh captures one page without changing the authored scene.</p>
+			<p>Read-only runtime state for the current Play session.</p>
 			<button type="button" [disabled]="!available()" (click)="refresh()">
 				{{ pending() ? 'Refreshing runtime…' : 'Refresh Runtime' }}
 			</button>
+			<button type="button" [disabled]="!result()" [attr.aria-pressed]="following()"
+					(click)="following.set(!following())">Follow Runtime</button>
 			<editor-play-transform-review/>
 			@if (error(); as message) {
 				<p role="alert" class="error">{{ message }}</p>
@@ -134,13 +136,15 @@
 						}
 						@if (animator(); as graph) {
 							<dl aria-label="Animator state">
-								<dt>State</dt><dd>{{ graph.state_id }}</dd>
+								<dt>State</dt><dd>{{ animatorLabels()?.state }}</dd>
 								<dt>State ticks</dt><dd>{{ graph.state_ticks }}</dd>
 								@if (graph.transition) {
-									<dt>Transition</dt><dd>{{ graph.transition }}</dd>
+									<dt>Transition</dt><dd>{{ animatorLabels()?.transition }}</dd>
 								}
-								@if (graph.blend_ticks !== null) {
-									<dt>Blend</dt><dd>{{ graph.blend_age }} / {{ graph.blend_ticks }} ticks</dd>
+								@if (graph.blend_ticks && graph.blend_age !== null) {
+									<dt>Blend</dt>
+									<dd><progress aria-label="Animator transition blend" [value]="graph.blend_age" [max]="graph.blend_ticks"></progress>
+										{{ graph.blend_age }} / {{ graph.blend_ticks }} ticks</dd>
 								}
 							</dl>
 						}

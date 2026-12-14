@@ -119,7 +119,7 @@ impl EditorSession {
 		let mut regions = Vec::new();
 		let mut any_regions = false;
 		let mut inside_world = false;
-		for region in self.project.regions_for(world) {
+		for region in self.project.proximity_regions_for(world) {
 			any_regions = true;
 			let bounds = region.bounds;
 			if point.y < bounds.min[1] - PROBE_ABOVE_GROUND_METRES

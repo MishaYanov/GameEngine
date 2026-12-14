@@ -48,6 +48,8 @@ export class ClipTimeline {
     protected readonly track = signal(0);
     private readonly key = signal('');
     private readonly marker = signal('');
+    private pointerKey: {pointerId: number; keyId: string; x: number; at: number; width: number; moved: boolean} | null = null;
+    private skipPointerClick = false;
     private revealedMarker = '';
     protected readonly axes = ['X', 'Y', 'Z', 'W'] as const;
     protected readonly tracks = computed(() => this.timeline.draft()?.clip.tracks ?? []);
@@ -109,14 +111,28 @@ export class ClipTimeline {
         ? {previous: null, next: null} : adjacentMoments(this.identifiedKeys(), this.timeline.playhead()));
     protected readonly adjacentBookmarks = computed(() => this.navigationBlocked()
         ? {previous: null, next: null} : adjacentMoments(this.markers(), this.timeline.playhead()));
-    protected readonly rulerKeys = computed(() => this.keys().map(key => ({key, percent: this.percentAt(key.at)})));
+    protected readonly timingTracks = computed(() => {
+        const drag = this.timeline.drag();
+        return this.trackOptions().map((track, index) => ({
+            label: track.label,
+            keys: this.tracks()[index].track.keys.map(key => ({
+                key,
+                percent: this.percentAt(drag && drag.key_id === key.id ? drag.at : key.at),
+            })),
+        }));
+    });
     protected readonly rulerBookmarks = computed(() =>
         this.markers().map(marker => ({marker, percent: this.percentAt(marker.at)})));
     protected readonly rulerPlayhead = computed(() => this.percentAt(this.timeline.playhead()));
     protected readonly rulerMidpoint = computed(() => Math.floor(this.timeline.duration() / 2));
 
     constructor() {
-        const release = inject(AnimationWorkspaceService).registerDraftReview(() => this.reviewNavigation());
+        const release = inject(AnimationWorkspaceService).registerDraftReview(() => this.reviewNavigation(), {
+            dirty: () => this.timeline.draft()?.dirty === true,
+            path: () => this.timeline.draft()?.asset.path ?? null,
+            save: () => this.save(),
+            error: this.timeline.error,
+        });
         inject(DestroyRef).onDestroy(() => {
             release();
             this.navigationAnswer?.(false);
@@ -141,6 +157,49 @@ export class ClipTimeline {
         if (!key.id) return;
         this.key.set(key.id);
         this.seekSelection(key.at);
+    }
+
+    protected selectTrackKey(track: number, key: ClipKey<Vec3 | Quaternion>, event?: MouseEvent): void {
+        if (event?.detail && this.skipPointerClick) {
+            this.skipPointerClick = false;
+            return;
+        }
+        this.selectTrack(track);
+        this.selectKey(key);
+    }
+
+    protected startKeyPointer(event: PointerEvent, track: number, key: ClipKey<Vec3 | Quaternion>): void {
+        if (event.button !== 0 || !event.isPrimary || !key.id || this.navigationBlocked() ||
+            !(event.currentTarget instanceof HTMLButtonElement)) return;
+        const button = event.currentTarget;
+        const width = button.parentElement?.getBoundingClientRect().width ?? 0;
+        if (!width) return;
+        this.skipPointerClick = false;
+        this.selectTrackKey(track, key);
+        this.pointerKey = {pointerId: event.pointerId, keyId: key.id, x: event.clientX, at: key.at, width, moved: false};
+        button.setPointerCapture(event.pointerId);
+    }
+
+    protected moveKeyPointer(event: PointerEvent): void {
+        const pointer = this.pointerKey;
+        if (!pointer || pointer.pointerId !== event.pointerId) return;
+        const delta = event.clientX - pointer.x;
+        if (!pointer.moved && Math.abs(delta) < 4) return;
+        if (!pointer.moved) {
+            this.timeline.beginDrag(pointer.keyId, pointer.at);
+            pointer.moved = true;
+        }
+        this.timeline.moveDrag(pointer.at + delta * this.timeline.duration() / pointer.width);
+    }
+
+    protected finishKeyPointer(event: PointerEvent, cancelled: boolean): void {
+        const pointer = this.pointerKey;
+        if (!pointer || pointer.pointerId !== event.pointerId) return;
+        this.pointerKey = null;
+        if (!pointer.moved) return;
+        this.skipPointerClick = true;
+        if (cancelled) this.timeline.cancelDrag();
+        else void this.timeline.acceptDrag();
     }
 
     protected selectTrack(value: number): void {
@@ -215,9 +274,10 @@ export class ClipTimeline {
         if (marker) void this.edit({kind: 'remove_marker', marker_id: marker.id});
     }
 
-    protected async save(): Promise<void> {
+    protected async save(): Promise<boolean> {
         const saved = await this.timeline.save();
         if (saved) this.saved.emit(saved);
+        return saved !== null;
     }
 
     reviewNavigation(): Promise<boolean> {
@@ -266,6 +326,10 @@ export class ClipTimeline {
             event.preventDefault();
             event.stopPropagation();
             this.timeline.cancelDrag();
+            if (this.pointerKey) {
+                this.skipPointerClick = true;
+                this.pointerKey = null;
+            }
             return;
         }
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement ||

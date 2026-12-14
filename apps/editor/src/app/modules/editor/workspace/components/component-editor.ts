@@ -99,6 +99,7 @@ export class ComponentEditor {
         heightfield: 'Terrain heightfield', particle_surface: 'Particle collision surface',
     } satisfies Record<Collider['kind'], string>;
 	readonly components = input<readonly ComponentRecord[]>([]);
+    readonly componentOrigins = input<ReadonlyMap<string, string>>();
     readonly query = input('');
     readonly favoriteKinds = model<readonly string[]>([]);
     protected readonly collapsed = signal<ReadonlySet<string>>(new Set());

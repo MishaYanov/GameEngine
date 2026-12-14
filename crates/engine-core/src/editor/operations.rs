@@ -12,6 +12,7 @@ mod organization;
 mod parenting;
 mod player;
 mod scene_objects;
+mod scene_transfer;
 pub(super) use player::create_player;
 mod sky;
 mod transform;

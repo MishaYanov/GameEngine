@@ -1,5 +1,6 @@
 //! Editor-only view/tool contracts. These are never serialized into a game scene.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -304,6 +305,8 @@ pub struct ViewportEditorStateDto {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub neighbor_preview: Option<NeighborPreviewStateDto>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub additive_preview: Option<NeighborPreviewStateDto>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub terrain_brush: Option<TerrainBrushStateDto>,
 }
 
@@ -322,6 +325,7 @@ pub struct TerrainBrushStateDto {
 #[serde(rename_all = "snake_case")]
 pub enum TerrainBrushPhase {
 	Aiming,
+	Drawing,
 	Ready,
 }
 
@@ -428,6 +432,7 @@ impl Default for ViewportEditorStateDto {
 			orbit_status: None,
 			scene_warming_result: None,
 			neighbor_preview: None,
+			additive_preview: None,
 			terrain_brush: None,
 		}
 	}
@@ -550,6 +555,13 @@ pub enum ViewportActionDto {
 	BeginPlacement {
 		path: String,
 	},
+	BeginLinkedPlacement {
+		path: String,
+		draft_id: engine_core::asset_catalog::AssetId,
+		bindings: BTreeMap<String, engine_core::EntityKey>,
+		expected_generation: u64,
+		expected_revision: u64,
+	},
 	UpdatePlacement {
 		normalized: Option<[f64; 2]>,
 	},
@@ -655,6 +667,19 @@ impl ViewportActionDto {
 				Err("Zoom factor must be between 0.01 and 100".into())
 			}
 			Self::BeginPlacement { path } => engine_core::scene_data::validate_model_path(path),
+			Self::BeginLinkedPlacement { path, bindings, .. } => {
+				engine_core::scene_data::validate_model_path(path)?;
+				if bindings.len() > 128 || bindings.keys().any(|name|
+					name.is_empty() || name.len() > 64 ||
+					!name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+				) {
+					return Err("Linked Prop placement has invalid reference bindings".into());
+				}
+				for target in bindings.values() {
+					target.validate()?;
+				}
+				Ok(())
+			}
 			Self::BeginTerrainStroke { terrain_key, brush, .. } => {
 				terrain_key.validate()?;
 				brush.validate()

@@ -3,6 +3,9 @@
 use crate::{Bounds3, collider::HeightfieldData};
 use glam::{DVec2, DVec3, Mat4, Vec3};
 
+// Include sub-millimetre contact error when stepping from another collider onto terrain.
+const START_CONTACT_TOLERANCE: f64 = 0.0001;
+
 #[derive(Clone)]
 pub(crate) struct TerrainSurface {
 	grid: HeightfieldData,
@@ -39,6 +42,16 @@ mod tests {
 					.is_none()
 			);
 		}
+	}
+	#[test]
+	fn terrain_sweep_retains_shallow_contact_at_a_collider_seam() {
+		let grid = field(2, &[0.; 4], &[]);
+		let surface = TerrainSurface::new(&grid, Mat4::IDENTITY).unwrap();
+		for delta in [DVec3::new(0., -0.1, 0.), DVec3::new(0.1, -0.1, 0.)] {
+			assert_eq!(surface.sweep(DVec3::new(0.5, -0.00004, 0.5), delta, 0.), Some((0., -Vec3::Y)));
+			assert!(surface.sweep(DVec3::new(0.5, -0.0002, 0.5), delta, 0.).is_none());
+		}
+		assert!(surface.sweep(DVec3::new(0.5, -0.00004, 0.5), DVec3::Y, 0.).is_none());
 	}
 	#[test]
 	fn fast_horizontal_crossing_catches_an_intermediate_ridge_and_scale_changes_world_grade() {
@@ -187,7 +200,7 @@ impl TerrainSurface {
 			let (h, g) = self.plane(x, z, p);
 			let n = DVec3::new(g.x, -1., g.y).normalize();
 			let gap = origin.y - h - radius / -n.y;
-			return (gap >= -0.00003 && gap + delta.y <= 0.0000001)
+			return (gap >= -START_CONTACT_TOLERANCE && gap + delta.y <= 0.0000001)
 				.then(|| ((-gap / delta.y).clamp(0., 1.), n.as_vec3()));
 		}
 		let (mut near, mut far) = (0.0_f64, 1.0_f64);
@@ -253,7 +266,7 @@ impl TerrainSurface {
 				let gap = origin.y + delta.y * mid - h - radius / -n.y;
 				let at_start = gap + (start - mid) * speed;
 				let at_end = gap + (end - mid) * speed;
-				if at_start >= -0.00003 && at_end <= 0.0000001 {
+				if at_start >= -START_CONTACT_TOLERANCE && at_end <= 0.0000001 {
 					return Some(((mid - gap / speed).clamp(start, end), n.as_vec3()));
 				}
 			}

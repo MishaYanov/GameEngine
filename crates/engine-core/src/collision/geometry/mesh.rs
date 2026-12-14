@@ -18,7 +18,6 @@ use super::{OrientedBox, Shape, WorldCollider};
 const MAX_DEBUG_EDGES: usize = 768;
 const MAX_WORLD_COORDINATE: f64 = 1.0e6;
 const MIN_CONTACT_ANGLE: f32 = 1.0e-5;
-pub(in crate::collision) const MAX_WALKABLE_MESH_SLOPE_DEGREES: f32 = 45.0;
 
 /// Own the offset shape once and keep translation separate when sweeping a hull.
 #[derive(Clone)]
@@ -298,7 +297,7 @@ pub(super) fn sweep(
 }
 
 pub(in crate::collision) fn slope(normal: Vec3) -> (bool, f32) {
-	let angle = MAX_WALKABLE_MESH_SLOPE_DEGREES.to_radians();
+	let angle = StaticTriMeshData::MAX_WALKABLE_SLOPE_DEGREES.to_radians();
 	(normal.y <= -angle.cos(), angle.tan())
 }
 

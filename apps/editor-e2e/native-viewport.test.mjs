@@ -60,18 +60,37 @@ test('Native viewport picks geometry, drags a visible X handle, and undoes the e
         assert.ok(width > 0 && height > 0 && dpi > 0);
 
         if (frames) {
-            await delay(250);
-            const foreground = await captureNewest(frames, root, 'foreground-only', surface);
-            await setRear([0, 0, -1.25], [0.7, 0.7, 0.7]);
-            const covered = await captureNewest(frames, root, 'rear-fully-hidden', surface, foreground.index);
+            const captureSettled = async label => {
+                let previous;
+                for (let attempt = 0; attempt < 4; attempt++) {
+                    const captured = await readdir(frames);
+                    const latest = Math.max(-1, ...captured.filter(file => /^\d+\.ppm$/.test(file)).map(Number.parseFloat));
+                    // Request a fresh frame with the same shading after the edit has been presented.
+                    await set({type: 'set_shading', shading: 'wireframe'});
+                    const frame = await captureNewest(frames, root, label, surface, latest);
+                    if (previous?.data.equals(frame.data)) return frame;
+                    previous = frame;
+                }
+                assert.fail('The static Wireframe image did not settle for ' + label);
+            };
+            const presentRear = async (position, scale) => {
+                await setRear(position, scale);
+                const {scene_revision: revision} = await view.invoke('editor_snapshot');
+                await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(s => ' +
+                    's.scene_load?.stage === "presented" && s.scene_load.scene_revision === ' + revision + ')',
+                    'the rendered transform revision');
+            };
+            const foreground = await captureSettled('foreground-only');
+            await presentRear([0, 0, -1.25], [0.7, 0.7, 0.7]);
+            const covered = await captureSettled('rear-fully-hidden');
             assert.ok(foreground.data.equals(covered.data), 'A fully hidden mesh must not affect Wireframe pixels');
-            await setRear([0.72, 0, -1.25], [0.7, 0.7, 0.7]);
-            const partial = await captureNewest(frames, root, 'rear-partly-visible', surface, covered.index);
+            await presentRear([0.72, 0, -1.25], [0.7, 0.7, 0.7]);
+            const partial = await captureSettled('rear-partly-visible');
             const partlyVisible = externallyChangedPixels(foreground.data, partial.data, 'Rear mesh');
-            await setRear([20, 0, -1.25], [0.7, 0.7, 0.7]);
+            await presentRear([20, 0, -1.25], [0.7, 0.7, 0.7]);
             await set({type: 'set_plane', plane: 'xy'});
             await set({type: 'set_grid', visible: true});
-            const grid = await captureNewest(frames, root, 'grid-behind-foreground', surface, partial.index);
+            const grid = await captureSettled('grid-behind-foreground');
             const gridPixels = externallyChangedPixels(foreground.data, grid.data, 'Grid', surface.width);
             assert.ok(gridPixels < surface.width * surface.height * 0.35, 'Grid toggle unexpectedly changes the entire viewport background');
             await writeFile(join(root, 'pixel-checks.json'), JSON.stringify({
@@ -155,7 +174,7 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
         ' return bridge.invoke("plugin:event|listen", {event: "editor://viewport-context-menu", target: {kind: "Any"}, handler});' +
         ' })()');
     await focusNativeEditor(pid);
-    await pointer(pid, 'right-click', x, y);
+    await pointer(pid, 'context-click', x, y);
     const menuContext = await view.waitFor('window.nativeContextFixtures[0]', 'the native right-click context');
     assert.equal(menuContext.scene_id, before.active_scene_id);
     assert.equal(menuContext.revision, before.revision);
@@ -374,7 +393,7 @@ test('Escape dismisses the native Scene menu and returns keyboard focus to the v
     await viewportAction(view, {type: 'set_tool', tool: 'scale'});
     await focusNativeEditor(pid);
     const native = await pointer(pid, 'info');
-    await pointer(pid, 'right-click', Math.round(native.width * 0.22), Math.round(native.height * 0.24));
+    await pointer(pid, 'context-click', Math.round(native.width * 0.22), Math.round(native.height * 0.24));
     await waitForNativeMenu(pid, 1);
     await pointer(pid, 'menu-escape');
     await waitForNativeMenu(pid, 0);
@@ -522,8 +541,9 @@ test('Native Surface Snap seats the moved cube and the magnet uses the toolbar s
     const unitsPerPixel = orthoHeight / native.height;
     const targetX = Math.round(centerX + 1.59 / unitsPerPixel);
     const original = (await view.invoke('editor_snapshot')).document.entities.find(entity => entity.key === front).transform;
+    await focusNativeEditor(pid);
     const move = async (expectedX, expectedZ, label, grabOffset = 0) => {
-        await pointer(pid, 'drag', centerX + grabOffset, centerY, targetX + grabOffset, centerY);
+        await pointer(pid, 'viewport-drag', centerX + grabOffset, centerY, targetX + grabOffset, centerY);
         const entity = 's.document.entities.find(e=>e.key===' + JSON.stringify(front) + ')';
         return view.waitFor(snapshotCall + '.then(s=>{const transform=' + entity + '.transform;' +
             ' return Math.abs(transform.position[0]-' + expectedX + ')<' + unitsPerPixel * 1.25 +
@@ -559,7 +579,7 @@ test('Native Surface Snap seats the moved cube and the magnet uses the toolbar s
     const angledBaseline = await view.invoke('editor_snapshot');
     await view.waitFor(ready + '.then(s=>s.scene_load?.stage==="presented" && s.scene_load.scene_revision >= ' +
         angledBaseline.scene_revision + ')', 'the renderer has received both rotated cubes');
-    await pointer(pid, 'drag', centerX, centerY, targetX, centerY);
+    await pointer(pid, 'viewport-drag', centerX, centerY, targetX, centerY);
     const angled = await view.waitFor(snapshotCall + '.then(s=>{' +
         ' const transform=s.document.entities.find(e=>e.key===' + JSON.stringify(front) + ').transform;' +
         ' const [x, , z]=transform.position;' +

@@ -350,8 +350,35 @@ describe('Authored clip timeline', () => {
         await fixture.whenStable();
         expect(root.querySelector<HTMLElement>('.key-lane')?.style.width).toBe('400%');
         expect(positions('.ruler-playhead')).toEqual([expect.closeTo(33.3)]);
+        expect(positions('.track-playhead')).toEqual([expect.closeTo(33.3)]);
         expect(positions('.ruler-key.current')).toEqual([expect.closeTo(33.3)]);
         expect(edit).not.toHaveBeenCalled();
+    });
+
+    it('previews a graphical key move and commits it once on pointer release', async () => {
+        const {fixture, timeline, edit} = setup(timedDraft);
+        await fixture.whenStable();
+        const root: HTMLElement = fixture.nativeElement;
+        const key = root.querySelector<HTMLButtonElement>('.ruler-key[aria-label$="333 ms"]')!;
+        vi.spyOn(key.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 36));
+        Object.defineProperty(key, 'setPointerCapture', {value: vi.fn()});
+        const dispatch = (type: string, clientX: number) => key.dispatchEvent(new PointerEvent(type, {
+            pointerId: 1, isPrimary: true, button: 0, clientX, bubbles: true,
+        }));
+
+        dispatch('pointerdown', 333);
+        dispatch('pointermove', 533);
+        await fixture.whenStable();
+        expect(timeline.drag()).toEqual({key_id: 'middle', at: 533});
+        expect(edit).not.toHaveBeenCalled();
+
+        dispatch('pointerup', 533);
+        await fixture.whenStable();
+        expect(edit).toHaveBeenCalledTimes(1);
+        expect(edit).toHaveBeenCalledWith('draft-clip', 0, {
+            type: 'edit', edit: {kind: 'move_key', key_id: 'middle', at: 533},
+        }, 1);
+        expect(timeline.drag()).toBeNull();
     });
 
     it('reveals an off-screen jump or selection inside the zoomed lane while keeping focus and outer scroll', async () => {

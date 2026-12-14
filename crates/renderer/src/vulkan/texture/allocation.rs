@@ -55,6 +55,7 @@ impl VulkanTexture {
 			descriptor_pool: vk::DescriptorPool::null(),
 			descriptor_set: vk::DescriptorSet::null(),
 			color_space,
+			dimensions: [width, height],
 			mip_levels: level_count,
 			payload_bytes,
 			allocation_bytes: 0,

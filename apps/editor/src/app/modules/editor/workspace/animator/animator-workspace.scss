@@ -21,7 +21,9 @@
     gap: .5rem;
 }
 
-.actions, .digest, .empty, .animator > .failure { padding: .5rem; }
+.actions, .empty, .animator > .failure { padding: .5rem; }
+.animator-save-state { color: var(--color-text-secondary); margin-inline-end: auto; }
+.empty { overflow: auto; }
 .actions strong { overflow-wrap: anywhere; }
 .editor {
     flex: 1;
@@ -52,6 +54,8 @@ editor-graph { min-height: 15rem; }
     gap: .35rem;
 }
 
+.transition-summary { color: var(--color-text-secondary); margin: 0; }
+
 label {
     min-width: 0;
     max-width: 100%;
@@ -62,7 +66,6 @@ label[hidden] { display: none; }
 li { margin-block: .25rem; }
 li .failure { display: block; }
 .failure { color: var(--color-danger, #ef8a8a); }
-.digest { overflow-wrap: anywhere; }
 button[aria-pressed='true'] { outline: 1px solid currentColor; }
 @container (max-width: 27rem) {
     .editor {

@@ -1,25 +1,62 @@
 @if (supported()) {
-    <div class="terrain-header">
-        <button type="button" aria-label="Terrain" title="Terrain" (click)="toggle()" [disabled]="blocked() || pending() !== null"
-                [attr.aria-expanded]="open()" [attr.aria-controls]="open() ? 'scene-terrain-tools' : null"><editor-icon name="terrain"/><span>Terrain</span></button>
-        @if (stroke()?.phase === 'ready') { <span>Stroke preview ready</span> }
+    <div class="terrain-bar">
+        <div class="terrain-header">
+            <button type="button" aria-label="Terrain" title="Terrain" (click)="toggle()" [disabled]="blocked() || pending() !== null || !!stroke()"
+                    [attr.aria-expanded]="open()" [attr.aria-controls]="open() ? 'scene-terrain-tools' : null"><editor-icon name="terrain"/><span>Terrain</span></button>
+        </div>
+        @if (open() && stroke(); as active) {
+            <div class="terrain-stroke-controls">
+                <p role="status">
+                    @if (active.phase === 'drawing') {
+                        Release to review the stroke · {{ active.affected_tiles }} tiles.
+                    } @else if (active.phase === 'ready') {
+                        Preview contains {{ active.affected_samples }} sample edits across {{ active.affected_tiles }} tiles.
+                    } @else {
+                        Click or drag on the selected terrain in the Scene view.
+                    }
+                </p>
+                <button type="button" (click)="commit()" [disabled]="!canCommit()">Commit Stroke</button>
+                <button type="button" (click)="cancel()" [disabled]="pending() !== null">Cancel Stroke</button>
+                @if (active.error; as message) { <p class="terrain-error" role="alert">{{ message }}</p> }
+            </div>
+        }
     </div>
     @if (open()) {
         <section id="scene-terrain-tools" aria-label="Terrain tools">
-            @if (tiles().length) {
-                <label>Terrain tile
-                    <select #tileSelect [value]="tile()?.key ?? ''" (change)="selectTile(tileSelect.value)"
-                            [disabled]="!canConfigure()">
-                        @for (item of tiles(); track item.key) { <option [value]="item.key">{{ item.name }}</option> }
-                    </select>
-                </label>
+            @if (streamedCell(); as cell) {
+                <div class="terrain-context">
+                    <p><strong>Cell objects · {{ cell.scene }}</strong></p>
+                    <p>Sculptable ground is saved in the world scene {{ cell.world }}. Open it with this cell’s bounds to create or edit terrain.</p>
+                    <button type="button" (click)="worldTerrainRequested.emit(cell.scene)" [disabled]="blocked()">Edit World Terrain</button>
+                </div>
+            } @else {
+            <div class="terrain-context">
+                <p><strong>{{ region() ? 'World terrain' : 'Editing scene' }} · {{ sceneId() }}</strong></p>
+                @if (region(); as cell) {
+                    <p>Cell bounds · {{ cell.scene }}</p>
+                    <p>World X {{ displayNumber(cell.bounds.min[0]) }} to {{ displayNumber(cell.bounds.max[0]) }} m ·
+                        Z {{ displayNumber(cell.bounds.min[2]) }} to {{ displayNumber(cell.bounds.max[2]) }} m</p>
+                    <p>To target another cell, select it in World Map and choose Edit Terrain.</p>
+                }
+                @if (!tiles().length) {
+                    <p>This scene has no sculptable Terrain Tiles. Imported landscape meshes can be edited in their source model.
+                        Create a Terrain Tile to use the sculpt and paint brushes here.</p>
+                }
+            </div>
+            @if (dirty() && !stroke()) {
+                <div class="terrain-save-hint">
+                    <button type="button" (click)="saveRequested.emit()" [disabled]="!canConfigure()">Save Terrain and Scene</button>
+                </div>
             }
             <div class="terrain-forms">
                 <fieldset [disabled]="!canConfigure()">
                     <legend>Create Tile</legend>
                     <label>Layout
                         <select [formField]="createFields.mode">
-                            <option value="flat">Flat</option>
+                            @if (region()) {
+                                <option value="cell" [disabled]="!canFitCell()">Fit to this cell</option>
+                            }
+                            <option value="flat">Custom flat tile</option>
                             <option value="neighbor" [disabled]="!tile()">Adjacent to selected tile</option>
                         </select>
                     </label>
@@ -33,15 +70,25 @@
                             </select>
                         </label>
                     } @else {
-                        <div class="terrain-grid">
-                            <label>Origin X <input [formField]="createFields.x" inputmode="decimal"/></label>
+                        @if (createSettings().mode === 'cell') {
+                            @if (cellFit(); as fit) {
+                                <p>{{ fit.columns }} × {{ fit.rows }} samples within the selected cell’s bounds.</p>
+                            }
                             <label>Origin Y <input [formField]="createFields.y" inputmode="decimal"/></label>
-                            <label>Origin Z <input [formField]="createFields.z" inputmode="decimal"/></label>
-                            <label>Columns <input [formField]="createFields.columns" inputmode="numeric"/></label>
-                            <label>Rows <input [formField]="createFields.rows" inputmode="numeric"/></label>
-                            <label>Spacing <input [formField]="createFields.spacing" inputmode="decimal"/></label>
-                        </div>
-                        <p>Horizontal origin and spacing round to the nearest 1/128 scene unit to align tile edges.</p>
+                        } @else {
+                            <div class="terrain-grid">
+                                <label>Origin X <input [formField]="createFields.x" inputmode="decimal"/></label>
+                                <label>Origin Y <input [formField]="createFields.y" inputmode="decimal"/></label>
+                                <label>Origin Z <input [formField]="createFields.z" inputmode="decimal"/></label>
+                                <label>Columns <input [formField]="createFields.columns" inputmode="numeric"/></label>
+                                <label>Rows <input [formField]="createFields.rows" inputmode="numeric"/></label>
+                                <label>Spacing <input [formField]="createFields.spacing" inputmode="decimal"/></label>
+                            </div>
+                            <p>Use 2–129 samples per axis and spacing of 0.125–16 m. Horizontal coordinates snap to the nearest 1/128 m.</p>
+                            @if (region() && !cellFit()) {
+                                <p>These cell bounds cannot be covered by one tile. Use smaller custom tiles.</p>
+                            }
+                        }
                         @if (textures().length) {
                             <div class="terrain-grid">
                                 @for (field of layers; track field; let i = $index) {
@@ -56,24 +103,37 @@
                                 }
                             </div>
                         }
-                        <p>Use 2–129 samples per axis and spacing of 0.125–16 scene units.</p>
                     }
                     <label>Walkable slope (degrees)
                         <input [formField]="createFields.slope" inputmode="decimal"/>
                     </label>
+                    @if (invalidTile()) { <p class="terrain-error">Check coordinates, sample counts, spacing, unique layers and slope (0–89°).</p> }
                     <button type="button" (click)="create()" [disabled]="!canCreate()">Create Terrain Tile</button>
+                    <p>Press F in the Scene view to frame the newly selected tile.</p>
                 </fieldset>
                 @if (tile()) {
                     <div>
                         <fieldset [disabled]="!canConfigure()">
                             <legend>Sculpt and Paint</legend>
+                            <label>Terrain tile
+                                <select #tileSelect [value]="tile()?.key ?? ''" (change)="selectTile(tileSelect.value)">
+                                    @for (item of tiles(); track item.key) {
+                                        <option [value]="item.key">{{ item.name }} · X {{ displayNumber(item.transform.position[0]) }} · Z {{ displayNumber(item.transform.position[2]) }}</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>Surface tint
+                                <input type="color" #surfaceTint [value]="tint()" (change)="setTint(surfaceTint)"/>
+                            </label>
+                            <p>Tint colors bare terrain and multiplies any texture colors. Use Lit or Unlit to see it.</p>
+                            <p>Begin a stroke, then click or drag in the Scene view. Review and commit the preview when you release.</p>
                             <label>Operation
                                 <select [formField]="brushFields.kind">
                                     <option value="raise">Raise</option>
                                     <option value="lower">Lower</option>
                                     <option value="smooth">Smooth</option>
                                     <option value="flatten">Flatten</option>
-                                    <option value="paint" [disabled]="!textures().length">Paint</option>
+                                    <option value="paint" [disabled]="!paintLayers().length">Paint</option>
                                 </select>
                             </label>
                             <div class="terrain-grid">
@@ -87,30 +147,23 @@
                                 <label>Paint layer
                                     <select [formField]="brushFields.layer">
                                         <option value="">Choose a layer used by the tile</option>
-                                        @for (asset of textures(); track asset.path) {
+                                        @for (asset of paintLayers(); track asset.path) {
                                             <option [value]="asset.asset_id ?? ''">{{ asset.path }}</option>
                                         }
                                     </select>
                                 </label>
                             }
+                            @if (!paintLayers().length) {
+                                <p>Paint uses the layers assigned when this terrain was created.</p>
+                            }
+                            @if (invalidBrush()) { <p class="terrain-error">Set a radius of 0.125–128 m, strength of 0.01–1 and any required height or texture.</p> }
                             <button type="button" (click)="begin()" [disabled]="!canBegin()">Begin Stroke</button>
                         </fieldset>
-                        @if (stroke(); as active) {
-                            <p role="status">
-                                @if (active.phase === 'ready') {
-                                    Preview affects {{ active.affected_samples }} samples across {{ active.affected_tiles }} tiles.
-                                } @else {
-                                    Aim in the Scene view and click to preview the stroke.
-                                }
-                            </p>
-                            <button type="button" (click)="commit()" [disabled]="!canCommit()">Commit Stroke</button>
-                            <button type="button" (click)="cancel()" [disabled]="pending() !== null">Cancel Stroke</button>
-                            @if (active.error; as message) { <p class="terrain-error" role="alert">{{ message }}</p> }
-                        }
                     </div>
                 }
             </div>
             @if (error(); as message) { <p class="terrain-error" role="alert">{{ message }}</p> }
+            }
         </section>
     }
 }

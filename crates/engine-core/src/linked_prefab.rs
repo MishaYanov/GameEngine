@@ -4,6 +4,7 @@ mod assemblies;
 mod composition;
 mod constraints;
 mod overrides;
+mod variant;
 
 use crate::{
 	EntityKey,
@@ -25,6 +26,11 @@ pub(crate) use overrides::{
 	apply_value, prepare_linked_source_update, properties, supports_source_override, value,
 };
 pub use overrides::{capture_overrides, override_status, review_source_overrides};
+pub use variant::{
+	PrefabDocument, PrefabVariant, PrefabVariantComponentOverride, PrefabVariantOverride,
+	PrefabVariantStructure, VariantApplyError, VariantRecovery, VariantRecoveryDestination,
+	VariantRecoveryTarget,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 

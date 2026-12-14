@@ -187,6 +187,23 @@ impl EditorSession {
 		self.play.as_ref().map(|session| session.active().world())
 	}
 
+	/// Prepare a preview on the authored world without entering Play or running project scripts.
+	pub fn prepare_particle_preview(
+		&self,
+		key: &EntityKey,
+		settings: &crate::components::ParticleEmitterSettings,
+	) -> Result<crate::particles::ParticlePreview, String> {
+		self.require_edit()?;
+		self.require_no_transaction()?;
+		let collider_data = self.prepare_terrain_colliders(&self.active_scene_id, &self.data)?;
+		let world = crate::world::RuntimeWorld::with_prepared_terrain(self.authored_document(), collider_data)?;
+		if world.entity_index(key).is_none() {
+			return Err("The preview emitter is unavailable in this scene".into());
+		}
+		let matrix = crate::collision::InteractionMatrix::compile(self.project.physics_layers.as_ref())?;
+		crate::particles::ParticlePreview::new(world, matrix, key.clone(), settings, self.project.fixed_hz)
+	}
+
 	pub fn audio_occlusion(&self, emitter: &EntityKey, listener: [f32; 3]) -> Option<bool> {
 		self.play.as_ref()?.active().audio_occlusion(emitter, listener)
 	}
@@ -586,6 +603,7 @@ impl EditorSession {
 			} => self.add_scene(id, asset_path, document)?,
 			Command::SwitchScene { scene_id } => self.switch_scene(scene_id)?,
 			Command::RemoveScene { scene_id } => self.remove_scene(scene_id)?,
+			Command::MoveSceneObjects { scene_id, keys } => self.move_scene_objects(scene_id, &keys)?,
 			Command::SetStartupScene { scene_id } => self.set_startup_scene(scene_id)?,
 			Command::ChangeScenePath {
 				scene_id,

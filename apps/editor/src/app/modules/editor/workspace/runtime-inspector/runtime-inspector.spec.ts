@@ -140,6 +140,37 @@ describe('RuntimeInspector', () => {
 		expect(panel.inspectRuntime).toHaveBeenLastCalledWith(0, 32);
 	});
 
+	it('follows one inspection at a time and stops following when Play ends', async () => {
+		const panel = await setup();
+		panel.button('Refresh Runtime').click();
+		await panel.fixture.whenStable();
+		let complete!: (inspection: RuntimeInspection) => void;
+		panel.inspectRuntime.mockImplementationOnce(() => new Promise(resolve => (complete = resolve)));
+		vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+		try {
+			panel.button('Follow Runtime').click();
+			await panel.fixture.whenStable();
+			expect(panel.button('Follow Runtime').getAttribute('aria-pressed')).toBe('true');
+
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(panel.inspectRuntime).toHaveBeenCalledTimes(2);
+			complete({...page, tick: 14});
+			await vi.advanceTimersByTimeAsync(0);
+			await panel.fixture.whenStable();
+			expect(panel.root.textContent).toContain('Snapshot at tick 14');
+
+			panel.gameStatus.set(null);
+			await panel.fixture.whenStable();
+			expect(panel.button('Follow Runtime').getAttribute('aria-pressed')).toBe('false');
+			await vi.advanceTimersByTimeAsync(1500);
+			expect(panel.inspectRuntime).toHaveBeenCalledTimes(2);
+			expect(panel.root.textContent).not.toContain('Snapshot at tick 14');
+		} finally {
+			panel.fixture.destroy();
+			vi.useRealTimers();
+		}
+	});
+
 	it.each(['run', 'scene', 'stop', 'workspace'] as const)(
 		'drops a late page after %s replacement',
 		async (replacement) => {

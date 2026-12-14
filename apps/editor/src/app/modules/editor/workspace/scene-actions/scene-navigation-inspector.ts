@@ -61,7 +61,7 @@ export class SceneNavigationInspector {
         if (this.navigation()) await this.publish(null);
     }
 
-    protected async deriveFloorCells(): Promise<void> {
+    protected async deriveFloorCells(clipObstacles = false): Promise<void> {
         if (!this.canEdit() || this.floorSelection() === 0 || this.floorSelection() > 256) return;
         const source = this.draft().text;
         const scope = this.scope();
@@ -73,14 +73,19 @@ export class SceneNavigationInspector {
             }
             const draft = !this.navigation() && source === this.authoredText()
                 ? {...startingDraft, cells: []} : this.parse(source);
-            const added = await this.editor.navigationFloorCells(clearance);
+            const added = clipObstacles ? await this.editor.navigationFloorCells(clearance, true)
+                : await this.editor.navigationFloorCells(clearance);
             if (this.destroy.destroyed || scope !== this.scope() || source !== this.draft().text) return;
-            const cells = new Map(draft.cells.map(cell => [cell.id, cell]));
+            const cells = new Map((clipObstacles ? [] : draft.cells).map(cell => [cell.id, cell]));
             for (const cell of added) cells.set(cell.id, cell);
             const text = JSON.stringify({...draft, cells: [...cells.values()]}, null, 2);
             this.parse(text);
             this.draft.set({text});
-            this.status.set({text: `Added ${added.length} selected floor cells to the draft. Review clearance and bake to apply.`, failed: false});
+            const message = clipObstacles ? `Replaced the draft with ${added.length} collision-derived cells.`
+                : `Added ${added.length} selected floor cells to the draft.`;
+            const gatesNeedReview = clipObstacles && (draft.gates?.some(gate => gate.cells.some(cell => !cells.has(cell))) ?? false);
+            const next = gatesNeedReview ? 'Update the gate cell references before baking.' : 'Review clearance and bake to apply.';
+            this.status.set({text: `${message} ${next}`, failed: gatesNeedReview});
         } catch (error) {
             if (!this.destroy.destroyed && scope === this.scope()) this.showError(error);
         } finally {

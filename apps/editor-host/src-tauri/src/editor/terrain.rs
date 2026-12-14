@@ -27,6 +27,8 @@ use super::EditorWorkspace;
 
 const TERRAIN_PLACEMENT_UNITS: f32 = 128.0;
 const TERRAIN_COORDINATE_LIMIT: f32 = 100_000.0;
+const MAX_STROKE_STAMPS: usize = 64;
+const MAX_STAMPS_PER_MOVE: usize = 4;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,7 +80,42 @@ pub(crate) struct TerrainBrushDraft {
 	pub surfaces: Vec<TerrainPickSurface>,
 	pub surface_keys: HashSet<String>,
 	pub preview: Option<TerrainStamp>,
+	pub preview_extent: Option<[[f32; 2]; 2]>,
 	pub error: Option<String>,
+	drag: Option<TerrainDrag>,
+}
+
+#[derive(Default)]
+struct TerrainDrag {
+	last_stamp: Option<[f32; 2]>,
+	stamps: usize,
+}
+
+impl TerrainDrag {
+	fn points(&mut self, target: [f32; 2], spacing: f32) -> impl Iterator<Item = [f32; 2]> {
+		let origin = self.last_stamp.unwrap_or(target);
+		let delta = [target[0] - origin[0], target[1] - origin[1]];
+		let distance = delta[0].hypot(delta[1]);
+		let steps = (distance / spacing).floor() as usize;
+		// A ray miss or a large pointer jump starts a new segment. Bridging
+		// these gaps would paint across surfaces the pointer never hit.
+		let restart = self.last_stamp.is_none() || steps > MAX_STAMPS_PER_MOVE;
+		let count = (MAX_STROKE_STAMPS - self.stamps).min(if restart { 1 } else { steps });
+		let points = (1..=count).map(move |step| {
+			if restart {
+				target
+			} else {
+				let fraction = step as f32 * spacing / distance;
+				[
+					origin[0] + delta[0] * fraction,
+					origin[1] + delta[1] * fraction,
+				]
+			}
+		});
+		self.last_stamp = points.clone().last().or(self.last_stamp);
+		self.stamps += count;
+		points
+	}
 }
 
 impl TerrainBrushDraft {
@@ -87,7 +124,9 @@ impl TerrainBrushDraft {
 			draft_id: self.id.as_str().to_owned(),
 			scene_id: self.scene.clone(),
 			revision: self.revision,
-			phase: if self.preview.is_some() {
+			phase: if self.drag.is_some() {
+				TerrainBrushPhase::Drawing
+			} else if self.preview.is_some() {
 				TerrainBrushPhase::Ready
 			} else {
 				TerrainBrushPhase::Aiming
@@ -107,25 +146,105 @@ impl TerrainBrushDraft {
 			.is_ok()
 	}
 
-	pub fn stage(&mut self, world: [f32; 3]) {
+	pub fn begin_drag(&mut self, point: [f32; 3]) -> bool {
+		if self.preview.is_some() || self.drag.is_some() {
+			return false;
+		}
+		self.drag = Some(TerrainDrag::default());
+		self.drag_to(point)
+	}
+
+	pub fn is_drawing(&self) -> bool {
+		self.drag.is_some()
+	}
+
+	pub fn end_drag(&mut self) {
+		self.drag = None;
+	}
+
+	pub fn break_drag(&mut self) {
+		if let Some(drag) = &mut self.drag {
+			drag.last_stamp = None;
+		}
+	}
+
+	pub fn drag_to(&mut self, world: [f32; 3]) -> bool {
+		let Some(mut drag) = self.drag.take() else {
+			return false;
+		};
+		let spacing = self.brush.radius * 0.35;
+		let mut changed = false;
+		for point in drag.points([world[0], world[2]], spacing) {
+			match self.stage(point) {
+				Ok(true) => {
+					changed = true;
+					self.error = None;
+				}
+				Ok(false) if self.preview.is_none() => {
+					self.error = Some("The brush would not change any terrain samples".into());
+				}
+				Ok(false) => {}
+				Err(error) => {
+					self.error = Some(error);
+					break;
+				}
+			}
+		}
+		if drag.stamps == MAX_STROKE_STAMPS && self.preview.is_some() {
+			self.error =
+				Some("The stroke reached its preview limit. Commit or cancel to continue.".into());
+		}
+		self.drag = Some(drag);
+		changed
+	}
+
+	fn stage(&mut self, world: [f32; 2]) -> Result<bool, String> {
 		let anchor = &self.tiles[0];
-		let center = [0, 2].map(|axis| {
-			(f64::from(world[axis]) - f64::from(anchor.position[axis]))
-				/ f64::from(anchor.tile.cell_size[axis / 2])
+		let center = [0, 1].map(|axis| {
+			(f64::from(world[axis]) - f64::from(anchor.position[axis * 2]))
+				/ f64::from(anchor.tile.cell_size[axis])
 		});
 		let tiles: Vec<_> = self
 			.tiles
 			.iter()
-			.map(|record| record.tile.as_ref())
+			.enumerate()
+			.map(|(index, record)| {
+				self.preview
+					.as_ref()
+					.and_then(|preview| {
+						preview
+							.tiles
+							.binary_search_by_key(&index, |(index, _)| *index)
+							.ok()
+							.map(|slot| &preview.tiles[slot].1)
+					})
+					.unwrap_or(record.tile.as_ref())
+			})
 			.collect();
-		match stamp(&tiles, center, anchor.position[1], &self.brush) {
-			Ok(preview) if preview.samples != 0 => {
-				self.preview = Some(preview);
-				self.error = None;
-			}
-			Ok(_) => self.error = Some("The brush would not change any terrain samples".into()),
-			Err(error) => self.error = Some(error),
+		let stamp = stamp(&tiles, center, anchor.position[1], &self.brush)?;
+		if stamp.samples == 0 {
+			return Ok(false);
 		}
+		if let Some(preview) = &mut self.preview {
+			preview.samples += stamp.samples;
+			for (index, tile) in stamp.tiles {
+				match preview
+					.tiles
+					.binary_search_by_key(&index, |(index, _)| *index)
+				{
+					Ok(slot) => preview.tiles[slot].1 = tile,
+					Err(slot) => preview.tiles.insert(slot, (index, tile)),
+				}
+			}
+		} else {
+			self.preview = Some(stamp);
+		}
+		let extent = self.preview_extent.get_or_insert([world, world]);
+		for axis in 0..2 {
+			extent[0][axis] = extent[0][axis].min(world[axis]);
+			extent[1][axis] = extent[1][axis].max(world[axis]);
+		}
+		Ok(true)
 	}
 }
 
@@ -161,7 +280,9 @@ impl EditorWorkspace {
 	) -> Result<(), String> {
 		self.check_terrain_scope(generation, &scene, revision)?;
 		if self.has_watershed_preview() {
-			return Err("Finish the current watershed preview before starting a terrain brush".into());
+			return Err(
+				"Finish the current watershed preview before starting a terrain brush".into(),
+			);
 		}
 		brush.validate()?;
 		let document = self.backend.session().authored_document();
@@ -217,7 +338,9 @@ impl EditorWorkspace {
 			surfaces,
 			surface_keys,
 			preview: None,
+			preview_extent: None,
 			error: None,
+			drag: None,
 		});
 		Ok(())
 	}
@@ -288,6 +411,9 @@ impl EditorWorkspace {
 			.as_ref()
 			.filter(|draft| draft.id == request.draft_id && draft.belongs_to(self))
 			.ok_or("Terrain brush preview expired")?;
+		if draft.is_drawing() {
+			return Err("Release the pointer before committing the terrain stroke".into());
+		}
 		let preview = draft
 			.preview
 			.as_ref()
@@ -486,4 +612,38 @@ fn adjacent_tile(
 	tile.weights = weights.into();
 	tile.diagonals = vec![0; tile.diagonals.len()].into();
 	Ok((position, tile))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn stroke_points_bridge_short_moves_at_brush_spacing() {
+		let mut drag = TerrainDrag::default();
+		assert_eq!(
+			drag.points([0.0, 0.0], 1.0).collect::<Vec<_>>(),
+			[[0.0, 0.0]]
+		);
+		assert_eq!(drag.points([0.9, 0.0], 1.0).count(), 0);
+		assert_eq!(
+			drag.points([3.25, 0.0], 1.0).collect::<Vec<_>>(),
+			[[1.0, 0.0], [2.0, 0.0], [3.0, 0.0]],
+		);
+		assert_eq!(
+			drag.points([99.0, 0.0], 1.0).collect::<Vec<_>>(),
+			[[99.0, 0.0]]
+		);
+	}
+
+	#[test]
+	fn stroke_point_limit_applies_even_when_the_path_restarts() {
+		let mut drag = TerrainDrag {
+			last_stamp: None,
+			stamps: MAX_STROKE_STAMPS - 1,
+		};
+		assert_eq!(drag.points([99.0, 0.0], 1.0).count(), 1);
+		drag.last_stamp = None;
+		assert_eq!(drag.points([100.0, 0.0], 1.0).count(), 0);
+	}
 }

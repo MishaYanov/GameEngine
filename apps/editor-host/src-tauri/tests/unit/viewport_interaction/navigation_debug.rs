@@ -1,6 +1,6 @@
 use super::*;
 use runtime::npc_navigation::{
-	NavigationBake, NavigationGate, SceneNavigation, WalkableCell, NAVIGATION_SCHEMA_VERSION,
+	NAVIGATION_SCHEMA_VERSION, NavigationBake, NavigationGate, SceneNavigation, WalkableCell,
 };
 
 #[test]
@@ -26,6 +26,7 @@ fn navigation_overlay_shows_the_bake_and_tracks_authored_gate_collision() {
 					max: [2.0, 2.0],
 					floor_y: 0.0,
 					ceiling_y: 2.5,
+					surface: None,
 				},
 				WalkableCell {
 					id: right.clone(),
@@ -33,6 +34,7 @@ fn navigation_overlay_shows_the_bake_and_tracks_authored_gate_collision() {
 					max: [4.0, 2.0],
 					floor_y: 0.0,
 					ceiling_y: 2.5,
+					surface: None,
 				},
 			],
 			gates: vec![NavigationGate {

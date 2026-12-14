@@ -15,7 +15,7 @@ pub(crate) use game_input::GameCameraCapture;
 
 use std::{
 	cell::{Ref, RefCell},
-	collections::{BTreeSet, HashMap, HashSet},
+	collections::{BTreeMap, BTreeSet, HashMap, HashSet},
 	sync::Arc,
 	time::Instant,
 };
@@ -51,6 +51,7 @@ struct Navigation {
 	previous: Vec2,
 	button: Option<&'static str>,
 	walk_origin: Option<EditorCamera>,
+	fly_shift: bool,
 	fly_boost_seconds: f32,
 	context_press: Option<ContextPress>,
 }
@@ -81,8 +82,15 @@ struct Click {
 }
 struct Placement {
 	path: String,
+	linked: Option<LinkedPlacement>,
 	normalized: Option<[f64; 2]>,
 	position: Option<Vec3>,
+}
+struct LinkedPlacement {
+	draft_id: String,
+	bindings: BTreeMap<String, runtime::EntityKey>,
+	revision: u64,
+	pressed: bool,
 }
 #[derive(Clone)]
 struct MoveTarget {
@@ -180,6 +188,7 @@ pub(crate) struct ViewportInteraction {
 	scene_warming_result: Option<SceneWarmingResultDto>,
 	neighbor_preview_enabled: bool,
 	neighbor_preview: Option<bridge::viewport::NeighborPreviewStateDto>,
+	additive_preview: Option<bridge::viewport::NeighborPreviewStateDto>,
 	last_extent: [u32; 2],
 	last_dpi: f64,
 	hovered: Option<String>,
@@ -238,6 +247,7 @@ impl Default for ViewportInteraction {
 			scene_warming_result: None,
 			neighbor_preview_enabled: false,
 			neighbor_preview: None,
+			additive_preview: None,
 			last_extent: [0; 2],
 			last_dpi: 1.0,
 			hovered: None,
@@ -313,6 +323,7 @@ impl ViewportInteraction {
 			orbit_status: self.orbit_status.clone(),
 			scene_warming_result: self.scene_warming_result.clone(),
 			neighbor_preview: self.neighbor_preview.clone(),
+			additive_preview: self.additive_preview.clone(),
 			terrain_brush: self.terrain_state.clone(),
 		}
 	}
@@ -338,6 +349,19 @@ impl ViewportInteraction {
 			return false;
 		}
 		self.neighbor_preview = state;
+		self.changed();
+		true
+	}
+
+	pub(crate) fn update_additive_preview(
+		&mut self,
+		state: bridge::viewport::NeighborPreviewStateDto,
+	) -> bool {
+		let state = (state.enabled || state.error.is_some()).then_some(state);
+		if self.additive_preview == state {
+			return false;
+		}
+		self.additive_preview = state;
 		self.changed();
 		true
 	}
@@ -408,8 +432,12 @@ impl ViewportInteraction {
 			self.drag_visual = None;
 			self.drag_generation = None;
 			self.click = None;
-			self.placement = None;
-			self.import = None;
+			if self.generation == Some(generation) {
+				self.cancel_placement(workspace)?;
+			} else {
+				self.placement = None;
+				self.import = None;
+			}
 			self.clear_captured_primary();
 			self.keys.clear();
 			self.play_gamepad.reset();
@@ -639,7 +667,7 @@ impl ViewportInteraction {
 			}
 			if self.import.is_none() {
 				if extent.contains(&0) {
-					self.placement = None;
+					self.cancel_placement(workspace)?;
 				} else if let Some(placement) = self.placement.as_ref() {
 					// A WebView asset drag can resize the aperture without losing capture.
 					self.update_placement(placement.normalized, extent);
@@ -970,8 +998,40 @@ impl ViewportInteraction {
 				if !full.starts_with(&workspace.asset_root) || !full.is_file() {
 					return Err("Model must belong to the open project's Assets folder".into());
 				}
+				self.cancel_placement(workspace)?;
 				self.placement = Some(Placement {
 					path,
+					linked: None,
+					normalized: None,
+					position: None,
+				});
+			}
+			ViewportActionDto::BeginLinkedPlacement {
+				path, draft_id, bindings, expected_generation, expected_revision,
+			} => {
+				if workspace.generation != expected_generation || !self.can_author(workspace)
+					|| workspace.prop_preview_active() || workspace.backend.session().has_transaction()
+					|| self.placement.is_some()
+				{
+					return Err("Open Scene and finish the current edit before placing a linked Prop".into());
+				}
+				let source = workspace.reviewed_prefab_source(draft_id.as_str(), &path, expected_revision)?;
+				if source.prefab.reference_slots.len() != bindings.len() ||
+					source.prefab.reference_slots.keys().any(|slot| !bindings.contains_key(slot))
+				{
+					return Err("Assign every reference for the linked Prop before placing it".into());
+				}
+				self.cancel_terrain(workspace);
+				self.end_navigation();
+				self.click = None;
+				self.placement = Some(Placement {
+					path,
+					linked: Some(LinkedPlacement {
+						draft_id: draft_id.as_str().to_owned(),
+						bindings,
+						revision: expected_revision,
+						pressed: false,
+					}),
 					normalized: None,
 					position: None,
 				});
@@ -980,6 +1040,11 @@ impl ViewportInteraction {
 				self.update_placement(normalized, extent);
 			}
 			ViewportActionDto::CommitPlacement => {
+				if self.has_linked_placement() {
+					self.commit_linked_placement(workspace)?;
+					self.changed();
+					return Ok(());
+				}
 				if !self.can_author(workspace) {
 					return Err(
 						"Model placement is unavailable while playing or loading another model"
@@ -1052,8 +1117,13 @@ impl ViewportInteraction {
 		self.context_click = None;
 		self.sync(workspace)?;
 		if matches!(input.kind.as_str(), "focused" | "blurred") {
-			if input.kind == "blurred" && self.terrain_aim.take().is_some() {
-				self.changed();
+			if input.kind == "blurred" {
+				self.update_linked_placement_press(false);
+				if self.terrain_drawing() {
+					self.cancel_terrain(workspace);
+				} else if self.terrain_aim.take().is_some() {
+					self.changed();
+				}
 			}
 			return self.set_keyboard_focus(input.kind == "focused", workspace);
 		}
@@ -1080,6 +1150,17 @@ impl ViewportInteraction {
 			}
 			"pointer_down" if self.settings.view == ViewportView::Scene => {
 				let button = input.button.as_deref().unwrap_or("");
+				if self.has_linked_placement() {
+					if button == "right" {
+						self.cancel_placement(workspace)?;
+						self.changed();
+					} else if button == "left" {
+						self.point_linked_placement(input.position, extent);
+						let valid = self.placement.as_ref().is_some_and(|placement| placement.position.is_some());
+						self.update_linked_placement_press(valid);
+					}
+					return Ok(());
+				}
 				if self.persistent_fly() && matches!(button, "left" | "right") {
 					if button == "right" {
 						self.restore_walk_camera();
@@ -1122,6 +1203,7 @@ impl ViewportInteraction {
 						previous: cursor,
 						button: Some(button),
 						walk_origin: None,
+						fly_shift: false,
 						fly_boost_seconds: 0.0,
 						context_press: (button == "right"
 							&& self.can_open_context_menu(workspace, &input.modifiers)
@@ -1229,6 +1311,10 @@ impl ViewportInteraction {
 				}
 			}
 			"pointer_move" if self.settings.view == ViewportView::Scene => {
+				if self.has_linked_placement() {
+					self.point_linked_placement(input.position, extent);
+					return Ok(());
+				}
 				if let Some(navigation) = self.navigation.as_mut() {
 					if navigation.context_press.as_ref().is_some_and(|press| {
 						!cursor.is_finite() || cursor.distance(press.origin) >= press.threshold
@@ -1282,11 +1368,23 @@ impl ViewportInteraction {
 				}
 			}
 			"pointer_leave" if !self.captured() => {
+				if self.has_linked_placement() {
+					self.update_linked_placement_press(false);
+					self.point_linked_placement(None, extent);
+				}
 				if self.hovered.take().is_some() || self.hover_handle.take().is_some() {
 					self.changed();
 				}
 			}
 			"pointer_up" if self.settings.view == ViewportView::Scene => {
+				if self.has_linked_placement() {
+					if input.button.as_deref() == Some("left") && self.update_linked_placement_press(false) {
+						self.point_linked_placement(input.position, extent);
+						self.error = self.commit_linked_placement(workspace).err();
+						self.changed();
+					}
+					return Ok(());
+				}
 				if let Some(navigation) = self.navigation.as_ref() {
 					if navigation.button.is_some() && navigation.button == input.button.as_deref() {
 						self.context_click = self.context_click_at_release(
@@ -1337,8 +1435,14 @@ impl ViewportInteraction {
 				self.camera.zoom((-step).clamp(-2.0, 2.0).exp() as f32);
 				self.changed();
 			}
-			"key_down" if self.focused && !input.repeat => {
+			"key_down" if self.focused => {
 				let code = input.code.as_deref().unwrap_or("");
+				if input.repeat {
+					if self.is_flying() {
+						self.hold_fly_key(code);
+					}
+					return Ok(());
+				}
 				if code == "Escape" {
 					self.restore_walk_camera();
 					self.cancel(workspace)?;
@@ -1362,6 +1466,7 @@ impl ViewportInteraction {
 							previous: cursor,
 							button: None,
 							walk_origin: Some(self.camera.clone()),
+							fly_shift: false,
 							fly_boost_seconds: 0.0,
 							context_press: None,
 						});
@@ -1375,15 +1480,8 @@ impl ViewportInteraction {
 					}
 					if matches!(code, "Enter" | "NumpadEnter") && self.persistent_fly() {
 						self.end_navigation();
-					} else if matches!(
-						code,
-						"KeyW"
-							| "KeyA" | "KeyS" | "KeyD"
-							| "KeyQ" | "KeyE" | "ShiftLeft"
-							| "ShiftRight"
-					) {
-						self.keys.insert(code.into());
-						self.reset_fly_boost_if_idle();
+					} else {
+						self.hold_fly_key(code);
 					}
 					return Ok(());
 				}

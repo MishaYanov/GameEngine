@@ -47,6 +47,9 @@ impl ProjectData {
 			if fields.get("world_residency").is_some() {
 				return Err("World residency settings require project schema version 3".into());
 			}
+			if fields.get("static_glb_import_presets").is_some() {
+				return Err("Static GLB import presets require project schema version 3".into());
+			}
 			if fields.get("gameplay_module").is_some() {
 				return Err("gameplay_module requires project schema version 3".into());
 			}

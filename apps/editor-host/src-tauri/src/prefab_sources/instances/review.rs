@@ -68,10 +68,16 @@ impl EditorWorkspace {
 			address,
 			property,
 			&reviewed.base,
-			reviewed.value,
+			reviewed.value.clone(),
 		)?;
-		next.history
-			.apply(next.history.revision(), document.to_json()?.into())?;
+		let draft_revision = next.history.revision();
+		if next.variant.is_some() {
+			let mut variant = next.variant_document()?;
+			variant.set_override(reviewed.target, reviewed.value)?;
+			self.accept_variant_edit(&mut next, draft_revision, variant)?;
+		} else {
+			next.history.apply(draft_revision, document.to_json()?.into())?;
+		}
 		self.publish_prop_draft(draft_id, next)
 	}
 

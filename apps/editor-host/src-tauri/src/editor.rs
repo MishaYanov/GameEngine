@@ -1,4 +1,6 @@
 //! Project-scoped CPU application service. No window/input policy lives here.
+#[path = "editor/additive_scenes.rs"]
+pub(crate) mod additive_scenes;
 #[path = "editor/agent_context.rs"]
 pub(crate) mod agent_context;
 #[path = "editor/agent_proposals.rs"]
@@ -29,6 +31,8 @@ pub(crate) mod scene_warming;
 pub(crate) mod biome;
 #[path = "editor/environment_preview.rs"]
 pub(crate) mod environment_preview;
+#[path = "editor/particle_preview.rs"]
+pub(crate) mod particle_preview;
 #[path = "editor/probe_bake.rs"]
 pub(crate) mod probe_bake;
 #[path = "editor/playtest.rs"]
@@ -119,9 +123,11 @@ pub struct EditorWorkspace {
 	pub(crate) biome_preview: Option<biome::BiomeJob>,
 	probe_bake: Option<probe_bake::ProbeBakeJob>,
 	environment_preview: Option<environment_preview::EnvironmentPreview>,
+	particle_preview: Option<particle_preview::SceneParticlePreview>,
 	playtest: playtest::EditorPlaytest,
 	watershed: Option<watershed::WatershedJob>,
 	pub(crate) scene_switch: Option<(u64, std::time::Instant, std::time::Instant)>,
+	additive_scenes: additive_scenes::AdditiveSceneSet,
 	pub backend: runtime::Engine,
 	pub asset_root: PathBuf,
 	pub scene_path: PathBuf,
@@ -372,15 +378,17 @@ impl EditorWorkspace {
 		let biome_closed = self.discard_stale_biome_preview();
 		self.discard_stale_probe_bake();
 		let environment_closed = self.discard_stale_environment_preview();
+		let particles_closed = self.discard_stale_particle_preview();
 		self.discard_stale_audio_audition();
 		let current = self.backend.session();
 		if current.active_scene_id() != &scene {
+			self.additive_scenes.activate(&scene, current.active_scene_id());
 			self.scene_switch = Some((current.scene_revision(), requested, Instant::now()));
 		}
 		(
 			result,
 			camera_closed || prop_closed || animation_closed || clip_closed || water_closed
-				|| watershed_closed || biome_closed || environment_closed,
+				|| watershed_closed || biome_closed || environment_closed || particles_closed,
 		)
 	}
 
@@ -628,12 +636,14 @@ impl EditorWorkspace {
 			camera_capture_epoch: 0,
 			diagnostic_geometry: None,
 			scene_switch: None,
+			additive_scenes: Default::default(),
 			scene_warming: scene_warming::SceneWarming::default(),
 			terrain_brush: None,
 			water_preview: None,
 			biome_preview: None,
 			probe_bake: None,
 			environment_preview: None,
+			particle_preview: None,
 		playtest: Default::default(),
 			watershed: None,
 			backend,

@@ -2,11 +2,15 @@ import {afterNextRender, Component, computed, inject, Injector, input, output, s
 import type {WorkspaceAction} from '../../../../core/editor/editor-actions';
 import {editorShortcutLabel} from '../../../../core/editor/editor-keymap';
 import {CommandBuilder} from '../../../../core/editor/editor.models';
+import type {SaveFileReport} from '../../../../core/editor/document-persistence.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import type {WorkspaceViewKind} from '../../../../core/editor/workspace/workspace-view';
 import {EditorIcon, type EditorIconName} from '../../../../shared/icons/editor-icon';
+import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
+import {AnimationWorkspaceService} from '../animation/animation-workspace.service';
+import {PropWorkspaceService} from '../prop-workspace/prop-workspace.service';
 import {SceneEditingService} from '../scene-editing.service';
-import {WorkspaceDraftReview} from '../workspace-draft-review';
+import {WorkspaceDraftReview, type WorkspaceDraftTarget} from '../workspace-draft-review';
 
 interface ToolbarEdit {
     readonly action: WorkspaceAction;
@@ -50,6 +54,7 @@ const SELECTION_EDITS: readonly ToolbarEdit[] = [
 export class WorkspaceToolbar {
     readonly opening = input(false);
     readonly sceneActionsVisible = input(true);
+    readonly terrainStrokeActive = input(false);
     readonly paletteAvailable = input(false);
     readonly paletteRequested = output<void>();
     readonly viewSelected = output<WorkspaceViewKind>();
@@ -61,24 +66,35 @@ export class WorkspaceToolbar {
     protected readonly paletteTitle = `Commands (${editorShortcutLabel('palette.open')})`;
     protected readonly editorService = inject(EditorService);
     protected readonly sceneEditing = inject(SceneEditingService, {optional: true});
+    private readonly animator = inject(AnimatorWorkspaceService, {optional: true});
+    private readonly animation = inject(AnimationWorkspaceService, {optional: true});
+    private readonly props = inject(PropWorkspaceService, {optional: true});
     private readonly drafts = inject(WorkspaceDraftReview);
     private readonly injector = inject(Injector);
     protected readonly actionError = signal<string | null>(null);
+    protected readonly saveNotice = signal<string | null>(null);
     protected readonly playAction = computed(() => this.editorService.playing() ? 'stop' : 'play');
     protected readonly unsaved = computed(() =>
-        this.editorService.dirty() || this.sceneEditing?.hasChanges() === true);
+        this.editorService.dirty() || this.sceneEditing?.hasChanges() === true || this.animator?.dirty() === true ||
+        this.animation?.hasDirty() === true || !!this.props?.dirtySourcePaths().length || this.drafts.hasSceneDrafts());
     private readonly sceneUnsaved = computed(() => {
         const snapshot = this.editorService.snapshot();
         return this.sceneEditing?.hasChanges() === true ||
-            snapshot?.scenes.some(scene => scene.id === snapshot.active_scene_id && scene.dirty) === true;
+            snapshot?.scenes.some(scene => scene.id === snapshot.active_scene_id && scene.dirty) === true ||
+            this.drafts.hasSceneDrafts();
+    });
+    private readonly workspaceReport = signal<{generation: number; files: readonly SaveFileReport[]} | null>(null);
+    protected readonly saveFiles = computed(() => {
+        const report = this.workspaceReport();
+        return report?.generation === this.editorService.workspaceGeneration() ? report.files : this.editorService.savedFiles();
     });
     private readonly saveIssues = computed(() =>
-        this.editorService.savedFiles().filter(file => file.outcome !== 'written').length);
+        this.saveFiles().filter(file => file.outcome !== 'written').length);
     protected readonly saveIssue = computed(() => this.saveIssues() > 0);
     protected readonly saveSummary = computed(() => {
         const issues = this.saveIssues();
         if (issues > 0) return issues === 1 ? '1 file needs attention' : `${issues} files need attention`;
-        const count = this.editorService.savedFiles().length;
+        const count = this.saveFiles().length;
         return count === 1 ? '1 file saved' : `${count} files saved`;
     });
     protected readonly saveOutcomes = {
@@ -97,6 +113,7 @@ export class WorkspaceToolbar {
         this.editorService.nativeAvailable &&
         !this.opening() &&
         !this.pendingAction() &&
+        !this.drafts.pending() &&
         (!this.editorService.busy() || this.sceneEditing?.ready() === true),
     );
 
@@ -124,12 +141,12 @@ export class WorkspaceToolbar {
     canPerform(action: WorkspaceAction): boolean {
         if (action === 'stop') return this.canRunAction() && this.editorService.playing();
         if (!this.canEditScene() || this.sceneEditing?.ready() === false) return false;
-        if (!this.sceneActionsVisible() && action !== 'play') return false;
+        if (!this.sceneActionsVisible() && action !== 'play' && action !== 'saveAll') return false;
         switch (action) {
             case 'save':
-                return this.sceneUnsaved();
+                return this.sceneUnsaved() && !this.terrainStrokeActive();
             case 'saveAll':
-                return this.unsaved();
+                return this.unsaved() && !this.terrainStrokeActive();
             case 'undo':
                 return this.editorService.snapshot()?.can_undo === true || this.sceneEditing?.hasChanges() === true;
             case 'redo':
@@ -146,25 +163,77 @@ export class WorkspaceToolbar {
 
     protected editTitle(item: ToolbarEdit): string {
         const label = item.shortcut ? `${item.label} (${item.shortcut})` : item.label;
+        if (this.terrainStrokeActive() && (item.action === 'save' || item.action === 'saveAll')) {
+            return `${label} · Commit or cancel the terrain stroke first`;
+        }
         if (!this.canEditScene() || this.sceneEditing?.ready() === false || this.canPerform(item.action)) return label;
         return item.empty ? `${label} · ${item.empty}` : label;
     }
 
     protected dismissSaveReport(playControl: HTMLButtonElement): void {
+        this.workspaceReport.set(null);
         this.editorService.clearSaveReport();
         afterNextRender(() => playControl.focus(), {injector: this.injector});
+    }
+
+    private async saveWorkspace(target: WorkspaceDraftTarget): Promise<void> {
+        const files: SaveFileReport[] = [];
+        const current = () => this.drafts.current(target);
+        const fail = (path: string, message: string): SaveFileReport => ({
+            path, message, outcome: /changed on disk|conflict/i.test(message) ? 'conflict' : 'failed',
+        });
+        if (this.editorService.dirty()) {
+            try {
+                await this.editorService.saveAll();
+                files.push(...this.editorService.savedFiles());
+            } catch (error) {
+                files.push(fail('Scene and project files', error instanceof Error ? error.message : String(error)));
+            }
+        }
+        if (!current()) return;
+        if (this.props?.dirtySourcePaths().length) files.push(...await this.props.saveDirtySources());
+        if (!current()) return;
+        if (this.animation?.hasDirty()) {
+            const path = this.animation.draftPath() ?? 'Animation Clip';
+            const saved = await this.animation.saveDraft();
+            files.push(saved ? {path, outcome: 'written', message: null} :
+                fail(path, this.animation.saveError() ?? 'Review the Animation draft.'));
+        }
+        if (!current()) return;
+        if (this.animator?.dirty()) {
+            const path = this.animator.document()?.asset.path ?? 'Animator';
+            const saved = await this.animator.save();
+            files.push(saved ? {path, outcome: 'written', message: null} :
+                fail(path, this.animator.error() ?? 'Review the Animator draft.'));
+        }
+        if (!current()) return;
+        this.workspaceReport.set(files.length ? {generation: target.generation, files} : null);
+        if (!files.length) this.saveNotice.set('Changes saved');
     }
 
     private async runAction(action: WorkspaceAction): Promise<void> {
         this.pendingAction.set(true);
         this.actionError.set(null);
+        this.saveNotice.set(null);
         const playTarget = action === 'play' ? this.drafts.capture() : null;
+        const saveTarget = action === 'save' || action === 'saveAll' ? this.drafts.capture() : null;
         try {
+            if (saveTarget) {
+                this.workspaceReport.set(null);
+                if (this.editorService.savedFiles().length) this.editorService.clearSaveReport();
+                await this.drafts.applySceneDrafts(saveTarget);
+                if (!this.drafts.current(saveTarget)) return;
+            }
             const executeAction = async () => {
                 const snapshot = this.editorService.snapshot();
                 if (action !== 'stop' && (snapshot?.mode !== 'edit' || snapshot.transaction !== null)) return;
                 if (action === 'save' || action === 'saveAll') {
-                    await this.editorService[action]();
+                    if (!saveTarget || !this.drafts.current(saveTarget)) return;
+                    if (action === 'saveAll') await this.saveWorkspace(saveTarget);
+                    else {
+                        await this.editorService.save();
+                        this.saveNotice.set('Scene saved');
+                    }
                     return;
                 }
                 if (action === 'selectAll') {

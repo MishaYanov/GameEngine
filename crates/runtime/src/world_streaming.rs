@@ -91,6 +91,7 @@ pub struct WorldStreaming {
 	budget_block: Option<RegionBudgetBlock>,
 	baseline_budget: Option<ResidencyBudget>,
 	recheck: bool,
+	requested: HashSet<SceneId>,
 }
 
 impl WorldStreaming {
@@ -107,6 +108,7 @@ impl WorldStreaming {
 			budget_block: None,
 			baseline_budget: None,
 			recheck: false,
+			requested: HashSet::new(),
 		})
 	}
 
@@ -116,6 +118,7 @@ impl WorldStreaming {
 		self.pending = None;
 		self.retry_failed();
 		self.arrival = None;
+		self.requested.clear();
 	}
 
 	pub fn enter_world(&mut self, run: &str, generation: u64) {
@@ -131,6 +134,18 @@ impl WorldStreaming {
 		self.pending = None;
 		self.retry_failed();
 		self.arrival = None;
+		self.requested.clear();
+	}
+
+	pub fn set_requested_regions(&mut self, requested: &HashSet<SceneId>) {
+		if self.requested_regions_changed(requested) {
+			self.requested.clone_from(requested);
+			self.recheck = true;
+		}
+	}
+
+	pub fn requested_regions_changed(&self, requested: &HashSet<SceneId>) -> bool {
+		&self.requested != requested
 	}
 
 	/// Request the arrival region before moving the controlled actor.
@@ -156,7 +171,7 @@ impl WorldStreaming {
 			return false;
 		};
 		let mut covering = project
-			.regions_for(world)
+			.proximity_regions_for(world)
 			.filter(|region| region.bounds.distance_to(destination) == 0.);
 		covering.next().is_some_and(|first| {
 			resident.contains(&first.scene)
@@ -279,6 +294,14 @@ impl WorldStreaming {
 		};
 		let generation = *generation;
 		let arrival = self.arrival;
+		let requested = &self.requested;
+		let wanted = |region: &WorldRegion| {
+			if project.has_region_control(&region.scene) {
+				requested.contains(&region.scene)
+			} else {
+				Self::distance(region, focus, arrival) <= region.release_distance
+			}
+		};
 		let limits = project.residency_for(world);
 		self.baseline_budget = usage.exceeds_memory(limits);
 		if self.budget_failure.as_ref().is_some_and(|failure| {
@@ -286,10 +309,7 @@ impl WorldStreaming {
 			usage.resident_cells < previous.resident_cells
 				|| usage.retained_cpu_bytes < previous.retained_cpu_bytes
 				|| usage.live_gpu_bytes < previous.live_gpu_bytes
-				|| !project.regions_for(world).any(|region| {
-					region.scene == failure.block.scene_id
-						&& Self::distance(region, focus, arrival) <= region.release_distance
-				})
+				|| !project.regions_for(world).any(|region| region.scene == failure.block.scene_id && wanted(region))
 		}) {
 			self.budget_failure = None;
 		}
@@ -298,13 +318,8 @@ impl WorldStreaming {
 			self.deferred_detaches
 				.retain(|region, retry_at| *retry_at > now && resident.contains(region));
 		}
-		self.failed.retain(|id| {
-			project.regions_for(world).any(|region| {
-				&region.scene == id
-					&& Self::distance(region, focus, arrival) <= region.release_distance
-			})
-		});
-		let next = next_region(project, world, focus, self.arrival, resident, &self.failed);
+		self.failed.retain(|id| project.regions_for(world).any(|region| &region.scene == id && wanted(region)));
+		let next = next_region(project, world, focus, arrival, resident, &self.failed, requested);
 		self.budget_block = next.and_then(|region| {
 			self.budget_failure
 				.as_ref()
@@ -321,10 +336,7 @@ impl WorldStreaming {
 		});
 		let pressure = self.budget_block.is_some();
 		if let Some(pending) = &self.pending {
-			let keep = project.regions_for(world).any(|region| {
-				region.scene == pending.key.scene
-					&& Self::distance(region, focus, arrival) <= region.release_distance
-			});
+			let keep = project.regions_for(world).any(|region| region.scene == pending.key.scene && wanted(region));
 			let urgent = next.is_some_and(|region| {
 				region.scene != pending.key.scene
 					&& Self::distance(region, focus, arrival) <= region.preload_distance * 0.25
@@ -357,9 +369,13 @@ impl WorldStreaming {
 			.regions_for(world)
 			.filter_map(|region| {
 				let distance = Self::distance(region, focus, arrival);
-				let reclaim = distance <= region.release_distance;
-				let retire = !reclaim
-					|| (pressure && limits.is_configured() && distance > region.preload_distance);
+				let explicit = project.has_region_control(&region.scene);
+				let reclaim = !explicit && distance <= region.release_distance;
+				let retire = if explicit {
+					!requested.contains(&region.scene)
+				} else {
+					!reclaim || (pressure && limits.is_configured() && distance > region.preload_distance)
+				};
 				(resident.contains(&region.scene)
 					&& retire && !self.deferred_detaches.contains_key(&region.scene)
 					&& can_retire(&region.scene, reclaim))
@@ -419,7 +435,7 @@ impl WorldStreaming {
 		resident: &[SceneId],
 	) -> Option<&'a SceneId> {
 		project
-			.regions_for(world)
+			.proximity_regions_for(world)
 			.find(|region| {
 				!resident.contains(&region.scene)
 					&& region.bounds.distance_to(focus) <= (region.preload_distance * 0.25).min(1.0)
@@ -442,11 +458,15 @@ fn next_region<'a>(
 	arrival: Option<[f32; 3]>,
 	resident: &[SceneId],
 	failed: &HashSet<SceneId>,
+	requested: &HashSet<SceneId>,
 ) -> Option<&'a WorldRegion> {
 	project
 		.regions_for(world)
 		.filter(|region| !resident.contains(&region.scene) && !failed.contains(&region.scene))
 		.filter_map(|region| {
+			if project.has_region_control(&region.scene) {
+				return requested.contains(&region.scene).then_some((false, 0.0, region));
+			}
 			let near = region.bounds.distance_to(focus);
 			let landing = arrival.map_or(f32::INFINITY, |position| {
 				region.bounds.distance_to(position)
@@ -512,7 +532,7 @@ mod tests {
 		}
 		let failed = HashSet::new();
 		assert_eq!(
-			next_region(&project, &world, [1., 0., 0.], None, &[], &failed)
+			next_region(&project, &world, [1., 0., 0.], None, &[], &failed, &HashSet::new())
 				.unwrap()
 				.scene
 				.as_str(),
@@ -525,7 +545,8 @@ mod tests {
 				[1., 0., 0.],
 				Some([55., 0., 0.]),
 				&[],
-				&failed
+				&failed,
+				&HashSet::new(),
 			)
 			.unwrap()
 			.scene

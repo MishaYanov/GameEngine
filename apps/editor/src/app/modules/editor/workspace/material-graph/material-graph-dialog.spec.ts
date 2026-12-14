@@ -50,10 +50,14 @@ describe('Material Graph dialog', () => {
             contentRevision: 3, access: 'scene-edit',
         };
         const error = signal<string | null>(null);
-        const execute = vi.fn(async (_command: EditorCommand) => undefined);
+        const execute = vi.fn(async (_command: EditorCommand) => {
+            snapshot.update(prior => ({...prior, revision: prior.revision + 1, scene_revision: prior.scene_revision + 1}));
+            return snapshot();
+        });
+        const save = vi.fn(async () => snapshot());
         TestBed.configureTestingModule({providers: [
             {provide: LAYOUT_PREFERENCES_STORAGE, useValue: {load: async () => ({}), save: vi.fn()}},
-            {provide: EditorService, useValue: {snapshot, workspaceGeneration: () => 2, execute, nativeAvailable: true}},
+            {provide: EditorService, useValue: {snapshot, workspaceGeneration: () => 2, execute, save, nativeAvailable: true}},
             {provide: SceneEditingService, useValue: {error, withCommittedEdit: async (action: () => Promise<void>) => {
                 try { await action(); return true; }
                 catch (failure) { error.set(String(failure)); return false; }
@@ -72,7 +76,7 @@ describe('Material Graph dialog', () => {
             await fixture.whenStable();
         };
         await click(material.source_graph ? 'Edit Material Graph' : 'Create Material Graph');
-        return {click, root, execute, snapshot};
+        return {click, root, execute, save, snapshot};
     }
 
     it('limits the node palette and applies native output without changing opacity', async () => {
@@ -150,5 +154,38 @@ describe('Material Graph dialog', () => {
         await click('Apply to Mesh');
         expect(root.querySelector('[role=alert]')?.textContent).toContain('The scene changed.');
         expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('previews compiled output without mutating the scene and saves the accepted revision', async () => {
+        const {click, root, execute, save} = await setup();
+        vi.mocked(invoke).mockImplementation(async (_command, args) => ({
+            source_graph: args && 'graph' in args ? args['graph'] : undefined,
+            base_color_factor: [0, 0.5, 1, 1],
+        }));
+        await click('Add node');
+        await vi.waitFor(() => expect(root.querySelector('.material-preview output')?.textContent).toContain('#00bcff'));
+        expect(execute).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+
+        await click('Save Scene');
+        expect(execute).toHaveBeenCalledOnce();
+        expect(save).toHaveBeenCalledExactlyOnceWith(2, 9);
+        expect(root.querySelector('dialog[open] [role=status]')?.textContent).toBe('Scene saved');
+    });
+
+    it('retries a disk save without applying the graph again', async () => {
+        const {click, root, execute, save} = await setup();
+        vi.mocked(invoke).mockImplementation(async (_command, args) => ({
+            source_graph: args && 'graph' in args ? args['graph'] : undefined,
+            base_color_factor: [0.25, 0.5, 0.75, 1],
+        }));
+        save.mockRejectedValueOnce(new Error('Scene changed on disk.'));
+        await click('Save Scene');
+        expect(root.querySelector('dialog[open] [role=alert]')?.textContent).toContain('changed on disk');
+
+        await click('Save Scene');
+        expect(execute).toHaveBeenCalledOnce();
+        expect(save.mock.calls).toEqual([[2, 9], [2, 9]]);
+        expect(root.querySelector('dialog[open] [role=status]')?.textContent).toBe('Scene saved');
     });
 });

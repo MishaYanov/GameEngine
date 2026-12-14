@@ -30,19 +30,35 @@
                  aria-keyshortcuts="PageUp PageDown Shift+PageUp Shift+PageDown"
                  tabindex="0">
             <div class="key-lane" [style.width.%]="timeline.zoom() * 100">
-                <div aria-hidden="true" class="timing-ruler">
-                    <div class="ruler-labels">
+                <div class="timing-ruler" role="group" aria-label="Keyframes by track">
+                    <div aria-hidden="true" class="ruler-labels">
                         <span>0 ms</span><span>{{ rulerMidpoint() }} ms</span><span>{{ timeline.duration() }} ms</span>
                     </div>
-                    <div class="ruler-track">
-                        @for (point of rulerKeys(); track point.key.id ?? point.key.at) {
-                            <span class="ruler-key" [class.current]="selected() === point.key" [style.left.%]="point.percent"></span>
-                        }
+                    <div aria-hidden="true" class="ruler-track">
                         @for (point of rulerBookmarks(); track point.marker.id) {
                             <span class="ruler-bookmark" [style.left.%]="point.percent"></span>
                         }
                         <span #rulerCursor class="ruler-playhead" [style.left.%]="rulerPlayhead()"></span>
                     </div>
+                    @for (row of timingTracks(); track $index; let index = $index) {
+                        <button type="button" class="track-label" [attr.aria-pressed]="track() === index"
+                                [title]="row.label" (click)="selectTrack(index)">{{ row.label }}</button>
+                        <div class="key-track" [attr.aria-label]="row.label">
+                            <span aria-hidden="true" class="track-playhead" [style.left.%]="rulerPlayhead()"></span>
+                            @for (point of row.keys; track point.key.id ?? point.key.at) {
+                                <button type="button" class="ruler-key" [class.current]="selected() === point.key"
+                                        [attr.aria-label]="row.label + ' key at ' + point.key.at + ' ms'"
+                                        [attr.aria-pressed]="selected() === point.key" [style.left.%]="point.percent"
+                                        [disabled]="!point.key.id || timeline.busy() || timeline.playing()"
+                                        (click)="selectTrackKey(index, point.key, $event)"
+                                        (pointerdown)="startKeyPointer($event, index, point.key)"
+                                        (pointermove)="moveKeyPointer($event)"
+                                        (pointerup)="finishKeyPointer($event, false)"
+                                        (pointercancel)="finishKeyPointer($event, true)"
+                                        (lostpointercapture)="finishKeyPointer($event, true)"></button>
+                            }
+                        </div>
+                    }
                 </div>
                 <label class="playhead-lane">Scrub clip
                     <input #scrub type="range" min="0" [max]="timeline.duration()" [value]="timeline.playhead()"

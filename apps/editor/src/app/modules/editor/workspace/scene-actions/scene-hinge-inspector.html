@@ -1,0 +1,77 @@
+@if (supported()) {
+    <details>
+        <summary>Hinges</summary>
+        <fieldset [disabled]="pending()">
+            <label>Scene hinge
+                <select #hingeSelection (change)="selectHinge(hingeSelection.value)">
+                    <option value="" [selected]="!currentKey()">New Hinge</option>
+                    @for (option of hingeOptions(); track option.id) {
+                        <option [value]="option.id" [selected]="option.id === currentKey()">{{ option.label }}</option>
+                    }
+                </select>
+            </label>
+        </fieldset>
+        @if (bodyOptions().length >= 2 || currentKey()) {
+            <fieldset class="body-pair" [disabled]="!canEdit() || !!currentKey()">
+                <legend>Rigid bodies</legend>
+                <editor-search-picker label="Body A" placeholder="Find a rigid body…"
+                                      [options]="bodyOptions()" [value]="fields.body1().value()"
+                                      [disabled]="!canEdit() || !!currentKey()" (picked)="pickBody('body1', $event)"/>
+                <editor-search-picker label="Body B" placeholder="Find a rigid body…"
+                                      [options]="bodyOptions()" [value]="fields.body2().value()"
+                                      [disabled]="!canEdit() || !!currentKey()" (picked)="pickBody('body2', $event)"/>
+            </fieldset>
+            @for (vector of vectors; track vector.key) {
+                <fieldset class="coordinates" [disabled]="!canEdit()">
+                    <legend>{{ vector.label }}{{ vector.unit }}</legend>
+                    @for (axis of axes; track axis.key) {
+                        <label>{{ axis.label }}
+                            <input inputmode="decimal" [formField]="fields[vector.key][axis.key]"
+                                   [attr.aria-label]="vector.label + ' ' + axis.label + vector.unit"/>
+                        </label>
+                    }
+                    @if (vector.key === 'local_anchor2') {
+                        <button type="button" [disabled]="!canMatchAnchors()" (click)="matchAnchors()">
+                            Match Anchors
+                        </button>
+                        <p>Move Body B’s anchor to Body A’s pivot.</p>
+                    }
+                    @if (vector.key === 'local_axis') {
+                        <p>Use a direction that points the same way in world space for both bodies.</p>
+                    }
+                </fieldset>
+            }
+            <fieldset class="angles" [disabled]="!canEdit()">
+                <legend>Rotation limits</legend>
+                <label class="checkbox"><input type="checkbox" [formField]="fields.limited"/>Limit rotation</label>
+                @if (fields.limited().value()) {
+                    <label>Minimum angle (°)<input inputmode="decimal" [formField]="fields.minimum"/></label>
+                    <label>Maximum angle (°)<input inputmode="decimal" [formField]="fields.maximum"/></label>
+                }
+            </fieldset>
+            <fieldset class="angles" [disabled]="!canEdit()">
+                <legend>Motor</legend>
+                <label class="checkbox"><input type="checkbox" [formField]="fields.motorized"/>Enable motor</label>
+                @if (fields.motorized().value()) {
+                    <label>Target angle (°)<input inputmode="decimal" [formField]="fields.target"/></label>
+                    @for (field of motorFields; track field.key) {
+                        <label>{{ field.label }}<input inputmode="decimal" [formField]="fields[field.key]"/></label>
+                    }
+                }
+            </fieldset>
+            @if (problem(); as message) { <p role="status">{{ message }}</p> }
+            <div class="actions">
+                <button type="button" [disabled]="!canApply()" (click)="apply()">
+                    {{ currentKey() ? 'Apply Hinge' : 'Add Hinge' }}
+                </button>
+                @if (currentKey()) {
+                    <button type="button" [disabled]="!canEdit()" (click)="remove()">Remove Hinge</button>
+                }
+            </div>
+        } @else {
+            <p>Add at least two scene rigid bodies, including one Dynamic body, to connect them with a hinge.</p>
+        }
+        @if (status(); as message) { <p role="status">{{ message }}</p> }
+        @if (error(); as message) { <p role="alert">{{ message }}</p> }
+    </details>
+}

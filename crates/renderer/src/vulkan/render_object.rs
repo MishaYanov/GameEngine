@@ -52,7 +52,8 @@ impl<'a> RenderObject<'a> {
 		self.transform.flags[0] |= ModelPushConstants::ATMOSPHERE_TRANSLUCENT;
 		self
 	}
-	/// Blend particle opacity encoded in `Vertex::normal_uv[0]` while retaining scene depth tests.
+	/// Blend particle opacity from `Vertex::normal_uv[0]` and texture alpha while depth testing.
+	/// Legacy cutout sprites use sampled alpha as a mask against the same depth buffer.
 	pub fn with_particle_opacity(mut self) -> Self {
 		self.transform.flags[0] |= ModelPushConstants::PARTICLE_OPACITY;
 		self.with_atmosphere_translucency()

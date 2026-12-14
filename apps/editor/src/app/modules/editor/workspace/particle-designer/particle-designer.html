@@ -1,23 +1,35 @@
 <editor-dialog (closeAttempted)="session.requestCloseReview()" (closed)="didClose()" (openChange)="setDialogOpen($event)"
-               [closeBlocked]="session.pending() || session.dirty()" [config]="dialogConfig" [open]="session.active()"
+               [closeBlocked]="session.pending() || session.dirty()" [clipViewport]="true" [config]="dialogConfig" [open]="session.active()"
                [renderFields]="false" preferenceKey="particle-designer"
                title="Particle Designer">
     @if (session.active()) {
         <p class="owner">Emitter on <strong>{{ session.objectName() }}</strong></p>
+        @if (session.closeReview()) {
+            <p id="particle-draft-review" class="review-note" role="status">Unsaved particle settings. Apply or discard them to close.</p>
+        }
         <div class="designer">
             <section aria-labelledby="particle-preview-heading" class="preview">
-                <h3 id="particle-preview-heading">Preview</h3>
-                <editor-particle-preview [restart]="restart()" [running]="running()" [settings]="session.candidate()"
-                                         [sprite]="session.spritePreview()"/>
+                <h3 id="particle-preview-heading">{{ scenePreview() ? 'Scene preview' : 'Isolated preview' }}</h3>
+                @if (scenePreview()) {
+                    <p class="spawn-hint">Preview runs on the selected emitter in Scene with its collision settings.</p>
+                    @if (session.scenePreviewError(); as message) { <p class="error" role="alert">{{ message }}</p> }
+                } @else {
+                    <editor-particle-preview [restart]="restart()" [running]="running()" [settings]="session.candidate()"
+                                             [sprite]="session.spritePreview()"/>
+                }
                 <div class="actions">
                     <button (click)="togglePreview()" type="button">{{ running() ? 'Pause' : 'Play' }}</button>
                     <button (click)="restartPreview()" type="button">Restart</button>
+                    <button (click)="scenePreview.set(!scenePreview())" [disabled]="!scenePreview() && !session.canPreviewInScene()"
+                            [attr.aria-pressed]="scenePreview()" type="button">Preview in Scene</button>
                 </div>
                 @if (!session.candidate()) {
                     <p role="status">Finish the settings to resume preview.</p>
                 }
                 @if (session.spriteError(); as message) {
                     <p role="status">{{ message }}</p>
+                } @else if (session.spriteLoading()) {
+                    <p role="status">Loading the selected sprite…</p>
                 }
             </section>
             <fieldset [disabled]="session.pending()">
@@ -31,6 +43,8 @@
                         }
                     </select>
                 </label>
+                <details class="module" open>
+                <summary>Shape and motion</summary>
                 <label>
                     Simulation Space
                     <select [formField]="fields.motion.simulation_space"
@@ -72,12 +86,61 @@
                     <p class="spawn-hint" id="particle-spawn-plane">Particles start across the disc, perpendicular to
                         the launch direction.</p>
                 }
+                </details>
+                <details class="module" open>
+                <summary>Rendering</summary>
                 <editor-particle-sprite-picker [assetId]="session.draft().sprite_asset_id"
                                                [disabled]="session.pending()"
                                                (picked)="fields.sprite_asset_id().value.set($event)"/>
+                <div class="import-row">
+                    <button #importButton type="button" (click)="importSprite(importButton)"
+                            [disabled]="!session.canImport()" aria-describedby="particle-import-hint">Import sprite PNG…</button>
+                    <small id="particle-import-hint" class="spawn-hint">RGBA PNG up to 1024 × 1024 and 4 MiB.</small>
+                </div>
+                @if (session.importStatus(); as message) {
+                    <p class="spawn-hint" role="status">{{ message }}</p>
+                }
+                @if (session.draft().sprite_asset_id) {
+                    <label>
+                        Sprite blending
+                        <select [formField]="fields.sprite_blend">
+                            <option value="cutout">Cutout</option>
+                            <option value="alpha">Soft transparency</option>
+                        </select>
+                    </label>
+                    <label class="trail-option"><input [formField]="fields.sheet.enabled" type="checkbox">
+                        Animate sprite sheet</label>
+                    @if (session.draft().sheet.enabled) {
+                        <fieldset class="subsection" aria-describedby="particle-sheet-hint">
+                            <legend>Sprite sheet</legend>
+                            <p class="spawn-hint" id="particle-sheet-hint">Frames run left to right, then top to bottom.</p>
+                            <label>Columns <input type="text" inputmode="numeric" [formField]="fields.sheet.columns"></label>
+                            <label>Rows <input type="text" inputmode="numeric" [formField]="fields.sheet.rows"></label>
+                            <label>Frame count <input type="text" inputmode="numeric" [formField]="fields.sheet.frame_count"></label>
+                            <label>Frames per second <input type="text" inputmode="decimal"
+                                                           [formField]="fields.sheet.frames_per_second"></label>
+                            <label>Playback
+                                <select [formField]="fields.sheet.playback">
+                                    <option value="once">Once, hold last frame</option>
+                                    <option value="loop">Loop</option>
+                                </select>
+                            </label>
+                            @if (invalidSheet()) {
+                                <small role="status">Use 1–{{ maxSheetAxis }} columns and rows, a frame count within the grid
+                                    and 1–{{ maxSheetFps }} frames per second.</small>
+                            }
+                        </fieldset>
+                    }
+                }
                 <label class="trail-option"><input [formField]="fields.linger_on_despawn" type="checkbox"> Keep trail
                     after despawn</label>
+                </details>
+                <details class="module" open>
+                <summary>Collision and pooling</summary>
                 <editor-particle-collision-fields [fields]="fields.physics"/>
+                </details>
+                <details class="module" open>
+                <summary>Emission and initial values</summary>
                 @for (field of numberFields; track field.key) {
                     @let error = fieldError(field);
                     <label>
@@ -90,6 +153,21 @@
                         }
                     </label>
                 }
+                <details class="variation">
+                    <summary>Per-particle variation</summary>
+                    <p class="spawn-hint">Each particle picks values on either side of the base settings.</p>
+                    @for (field of variationFields; track field.key) {
+                        <label>{{ field.label }}
+                            <input type="text" inputmode="decimal" [formField]="fields.variation[field.key]">
+                        </label>
+                    }
+                    @if (invalidVariation()) {
+                        <small role="status">Use 0–100% for speed, lifetime and size, and 0–180° for rotation.</small>
+                    }
+                </details>
+                </details>
+                <details class="module" open>
+                <summary>Lifetime and color</summary>
                 <label class="trail-option"><input [formField]="fields.use_curve" type="checkbox"> Use lifetime curve</label>
                 @if (session.draft().use_curve) {
                     <fieldset class="lifetime-curve" aria-describedby="particle-lifetime-hint">
@@ -119,6 +197,7 @@
                 } @else {
                     <label>Color <input [formField]="fields.color" type="color"></label>
                 }
+                </details>
             </fieldset>
         </div>
         @if (session.targetError() ?? session.error(); as message) {
@@ -127,23 +206,17 @@
         @if (session.announcement(); as message) {
             <p role="status">{{ message }}</p>
         }
-        @if (session.closeReview()) {
-            <fieldset [disabled]="session.pending()" class="close-review">
-                <legend>Unsaved particle settings</legend>
-                <div class="actions">
-                    <button (click)="session.apply(true)" [disabled]="!session.canApply()" type="button">
-                        Apply and Close
-                    </button>
-                    <button (click)="session.discardAndClose()" type="button">Discard and Close</button>
-                    <button (click)="session.keepEditing()" type="button">Keep Editing</button>
-                </div>
-                @if (session.pending()) {
-                    <p role="status">Applying particle settings…</p>
-                }
-            </fieldset>
-        }
     }
-    <button (click)="session.apply()" [disabled]="!session.canApply()" class="primary"
-            dialog-actions type="button">Apply
-    </button>
+    <div dialog-actions class="footer-actions">
+        @if (session.closeReview()) {
+            <button #keepEditingButton (click)="keepEditing()" [disabled]="session.pending()"
+                    aria-describedby="particle-draft-review" type="button">Keep Editing</button>
+            <button (click)="session.discardAndClose()" [disabled]="session.pending()" type="button">Discard and Close</button>
+            <button (click)="session.apply(true)" [disabled]="!session.canApply()" type="button">Apply and Close</button>
+            <button (click)="session.apply(true, true)" [disabled]="!session.canSave()" class="primary" type="button">Save and Close</button>
+        } @else {
+            <button (click)="session.apply()" [disabled]="!session.canApply()" type="button">Apply</button>
+            <button (click)="session.apply(false, true)" [disabled]="!session.canSave()" class="primary" type="button">Save to Disk</button>
+        }
+    </div>
 </editor-dialog>

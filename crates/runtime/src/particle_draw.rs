@@ -1,7 +1,9 @@
 //! Draw committed particles as diamonds or PNG billboards with scene depth testing.
 
-pub use engine_core::particles::ParticleSample;
-use engine_core::{asset_catalog::AssetId, particles::MAX_PARTICLES};
+pub use engine_core::particles::{ParticlePreview, ParticleSample, ParticleSpriteFrame};
+use engine_core::{
+	asset_catalog::AssetId, components::ParticleSpriteBlend, particles::MAX_PARTICLES,
+};
 use glam::{Mat4, Vec3};
 use renderer::{
 	WindowRenderer,
@@ -32,6 +34,7 @@ struct SpriteBatch {
 	indices: Range<u32>,
 	material: Option<VulkanMaterial>,
 	blended: bool,
+	cutout: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -39,6 +42,57 @@ struct DrawParticle {
 	index: usize,
 	depth: f32,
 	band: u8,
+	cutout: bool,
+}
+
+#[derive(Clone, Copy)]
+struct SpriteTile {
+	min: [f32; 2],
+	max: [f32; 2],
+	dimensions: [u32; 2],
+}
+
+impl SpriteTile {
+	const FULL: Self = Self {
+		min: [0.0; 2],
+		max: [1.0; 2],
+		dimensions: [1; 2],
+	};
+
+	fn from_texture(
+		dimensions: [u32; 2],
+		frame: Option<&ParticleSpriteFrame>,
+	) -> Result<Self, String> {
+		let [width, height] = dimensions;
+		let (columns, rows, index) = frame.map_or((1, 1, 0), |frame| {
+			(
+				u32::from(frame.columns),
+				u32::from(frame.rows),
+				u32::from(frame.index),
+			)
+		});
+		if columns == 0 || rows == 0 || columns > width || rows > height || index >= columns * rows
+		{
+			return Err("Particle sprite frame is outside its PNG grid".into());
+		}
+		let uv = |extent, tiles, tile| {
+			let first = u64::from(extent) * u64::from(tile) / u64::from(tiles);
+			let end = u64::from(extent) * u64::from(tile + 1) / u64::from(tiles);
+			// Keep both samples in the tile even on textures using a linear sampler.
+			(
+				(first as f32 + 0.5) / extent as f32,
+				(end as f32 - 0.5) / extent as f32,
+				(end - first) as u32,
+			)
+		};
+		let (left, right, width) = uv(width, columns, index % columns);
+		let (top, bottom, height) = uv(height, rows, index / columns);
+		Ok(Self {
+			min: [left, top],
+			max: [right, bottom],
+			dimensions: [width, height],
+		})
+	}
 }
 
 impl ParticleDraw {
@@ -78,11 +132,12 @@ impl ParticleDraw {
 		if samples.len() > MAX_PARTICLES {
 			return Err("Particle frame exceeds its sample limit".into());
 		}
-		if samples
-			.iter()
-			.any(|sample| !(0.0..=1.0).contains(&sample.opacity))
-		{
-			return Err("Particle frame opacity must be between zero and one".into());
+		if samples.iter().any(|sample| {
+			!(0.0..=1.0).contains(&sample.opacity) || !sample.rotation_radians.is_finite()
+		}) {
+			return Err(
+				"Particle opacity must be between zero and one and rotation must be finite".into(),
+			);
 		}
 		if draw.is_none() {
 			*draw = Some(Self::new(renderer)?);
@@ -98,7 +153,9 @@ impl ParticleDraw {
 		let right = view.x_axis.truncate().normalize_or_zero();
 		let up = view.y_axis.truncate().normalize_or_zero();
 		for group in draw.order.chunk_by(|a, b| {
-			a.band == b.band && samples[a.index].sprite_asset_id == samples[b.index].sprite_asset_id
+			a.band == b.band
+				&& a.cutout == b.cutout
+				&& samples[a.index].sprite_asset_id == samples[b.index].sprite_asset_id
 		}) {
 			let material = if let Some(id) = &samples[group[0].index].sprite_asset_id {
 				let manager = assets
@@ -110,10 +167,21 @@ impl ParticleDraw {
 			};
 			let start = draw.indices.len() as u32;
 			for particle in group {
+				let sample = &samples[particle.index];
+				let tile = match &material {
+					Some(material) if !particle.cutout || sample.sprite_frame.is_some() => {
+						SpriteTile::from_texture(
+							material.texture().dimensions(),
+							sample.sprite_frame.as_ref(),
+						)?
+					}
+					_ => SpriteTile::FULL,
+				};
 				push_billboard(
 					right,
 					up,
-					&samples[particle.index],
+					sample,
+					tile,
 					&mut draw.vertices,
 					&mut draw.indices,
 				);
@@ -122,6 +190,7 @@ impl ParticleDraw {
 				indices: start..draw.indices.len() as u32,
 				material,
 				blended: group[0].band > 0,
+				cutout: group[0].cutout,
 			});
 		}
 		renderer.write_dynamic_mesh(&mut draw.mesh, &draw.vertices, &draw.indices)
@@ -131,13 +200,10 @@ impl ParticleDraw {
 		self.batches.iter().filter_map(|batch| {
 			let mut constants = ModelPushConstants::identity();
 			constants.flags[0] = VERTEX_COLOR;
-			let material = match &batch.material {
-				Some(material) => {
-					constants.flags[0] |= SPRITE_CUTOUT;
-					material
-				}
-				None => &self.white,
-			};
+			if batch.cutout {
+				constants.flags[0] |= SPRITE_CUTOUT;
+			}
+			let material = batch.material.as_ref().unwrap_or(&self.white);
 			let object = RenderObject::new(&self.mesh, material, constants);
 			let object = if batch.blended {
 				object.with_particle_opacity()
@@ -160,7 +226,9 @@ fn order_particles(
 		if sample.opacity <= 0.0 || sample.size <= 0.0 {
 			continue;
 		}
-		let blended = sample.opacity < 1.0;
+		let cutout =
+			sample.sprite_asset_id.is_some() && sample.sprite_blend == ParticleSpriteBlend::Cutout;
+		let blended = sample.opacity < 1.0 || (sample.sprite_asset_id.is_some() && !cutout);
 		let mut depth = 0.0;
 		if blended {
 			depth = clip_depth.dot(Vec3::from_array(sample.position).extend(1.0));
@@ -174,6 +242,7 @@ fn order_particles(
 			index,
 			depth,
 			band: u8::from(blended),
+			cutout,
 		});
 	}
 	if near < far {
@@ -191,6 +260,7 @@ fn order_particles(
 					.sprite_asset_id
 					.cmp(&samples[b.index].sprite_asset_id)
 			})
+			.then_with(|| a.cutout.cmp(&b.cutout))
 			.then_with(|| b.depth.total_cmp(&a.depth))
 			.then_with(|| a.index.cmp(&b.index))
 	});
@@ -220,24 +290,42 @@ fn push_billboard(
 	right: Vec3,
 	up: Vec3,
 	sample: &ParticleSample,
+	tile: SpriteTile,
 	vertices: &mut Vec<Vertex>,
 	indices: &mut Vec<u32>,
 ) {
 	let base = vertices.len() as u32;
 	let center = Vec3::from_array(sample.position);
 	let radius = sample.size * 0.5;
+	let roll = |right, up| {
+		if sample.rotation_radians == 0.0 {
+			return (right, up);
+		}
+		let (sin, cos) = sample.rotation_radians.sin_cos();
+		(right * cos + up * sin, up * cos - right * sin)
+	};
 	let corners = if sample.sprite_asset_id.is_some() {
 		let (right, up) = sample.sprite_down.map_or((right, up), |axis| {
 			sprite_axes(right, up, Vec3::from_array(axis))
 		});
+		let (right, up) = roll(right, up);
+		let [width, height] = tile.dimensions;
+		let longest = width.max(height) as f32;
+		let (right, up) = (
+			right * (width as f32 / longest),
+			up * (height as f32 / longest),
+		);
+		let [left, top] = tile.min;
+		let [right_uv, bottom] = tile.max;
 		// Vulkan's positive viewport height maps the smaller clip Y to the top row.
 		[
-			(-right - up, [0.0, 0.0]),
-			(-right + up, [0.0, 1.0]),
-			(right + up, [1.0, 1.0]),
-			(right - up, [1.0, 0.0]),
+			(-right - up, [left, top]),
+			(-right + up, [left, bottom]),
+			(right + up, [right_uv, bottom]),
+			(right - up, [right_uv, top]),
 		]
 	} else {
+		let (right, up) = roll(right, up);
 		[
 			(-right, [0.5; 2]),
 			(-up, [0.5; 2]),
@@ -295,12 +383,29 @@ mod tests {
 			color: [0.9, 0.2, 0.1],
 			opacity: 1.0,
 			sprite_asset_id: None,
+			sprite_blend: ParticleSpriteBlend::Cutout,
+			sprite_frame: None,
+			rotation_radians: 0.0,
 			sprite_down: None,
 		};
 		let mut vertices = Vec::new();
 		let mut indices = Vec::new();
-		push_billboard(right, up, &particle, &mut vertices, &mut indices);
-		push_billboard(right, up, &particle, &mut vertices, &mut indices);
+		push_billboard(
+			right,
+			up,
+			&particle,
+			SpriteTile::FULL,
+			&mut vertices,
+			&mut indices,
+		);
+		push_billboard(
+			right,
+			up,
+			&particle,
+			SpriteTile::FULL,
+			&mut vertices,
+			&mut indices,
+		);
 		let expected = [[2., 3., 5.], [2., 4., 4.], [2., 3., 3.], [2., 2., 4.]];
 		for (vertex, position) in vertices.iter().zip(expected) {
 			assert!(
@@ -321,7 +426,14 @@ mod tests {
 			opacity: 0.25,
 			..particle
 		};
-		push_billboard(right, up, &sprite, &mut vertices, &mut indices);
+		push_billboard(
+			right,
+			up,
+			&sprite,
+			SpriteTile::FULL,
+			&mut vertices,
+			&mut indices,
+		);
 		assert_eq!(
 			vertices.iter().map(|vertex| vertex.uv).collect::<Vec<_>>(),
 			vec![[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]
@@ -340,6 +452,9 @@ mod tests {
 			color: [1.0; 3],
 			opacity,
 			sprite_asset_id: None,
+			sprite_blend: ParticleSpriteBlend::Cutout,
+			sprite_frame: None,
+			rotation_radians: 0.0,
 			sprite_down: None,
 		};
 		let mut order = Vec::new();
@@ -367,5 +482,75 @@ mod tests {
 				.collect::<Vec<_>>(),
 			[0, 1, ALPHA_DEPTH_BANDS]
 		);
+	}
+
+	#[test]
+	fn full_vertex_opacity_still_blends_a_soft_sprite() {
+		let sprite = ParticleSample {
+			position: [0.0, 0.0, 2.0],
+			size: 1.0,
+			color: [1.0; 3],
+			opacity: 1.0,
+			sprite_asset_id: Some(Arc::new(AssetId::generate())),
+			sprite_blend: ParticleSpriteBlend::Alpha,
+			sprite_frame: None,
+			rotation_radians: 0.0,
+			sprite_down: None,
+		};
+		let hard = ParticleSample {
+			sprite_blend: ParticleSpriteBlend::Cutout,
+			..sprite.clone()
+		};
+		let faded_hard = ParticleSample {
+			opacity: 0.5,
+			..hard.clone()
+		};
+		let mut order = Vec::new();
+		order_particles(&mut order, &[sprite, faded_hard, hard], glam::Vec4::Z);
+		let methods: Vec<_> = order.iter().map(|p| (p.index, p.band, p.cutout)).collect();
+		assert_eq!(methods, [(2, 0, true), (0, 1, false), (1, 1, true)]);
+	}
+
+	#[test]
+	fn atlas_tiles_avoid_neighbor_texels_and_roll_their_aspect_ratio() {
+		let frame = ParticleSpriteFrame {
+			columns: 2,
+			rows: 2,
+			index: 3,
+		};
+		let tile = SpriteTile::from_texture([8, 4], Some(&frame)).unwrap();
+		assert_eq!(tile.min, [4.5 / 8.0, 2.5 / 4.0]);
+		assert_eq!(tile.max, [7.5 / 8.0, 3.5 / 4.0]);
+		assert!(SpriteTile::from_texture([1, 1], Some(&frame)).is_err());
+		let sprite = ParticleSample {
+			position: [0.0; 3],
+			size: 2.0,
+			color: [1.0; 3],
+			opacity: 1.0,
+			sprite_asset_id: Some(Arc::new(AssetId::generate())),
+			sprite_blend: ParticleSpriteBlend::Alpha,
+			sprite_frame: Some(frame),
+			rotation_radians: std::f32::consts::FRAC_PI_2,
+			sprite_down: None,
+		};
+		let mut vertices = Vec::new();
+		push_billboard(
+			Vec3::X,
+			Vec3::Y,
+			&sprite,
+			tile,
+			&mut vertices,
+			&mut Vec::new(),
+		);
+		for (vertex, expected) in vertices.iter().zip([
+			Vec3::new(0.5, -1.0, 0.0),
+			Vec3::new(-0.5, -1.0, 0.0),
+			Vec3::new(-0.5, 1.0, 0.0),
+			Vec3::new(0.5, 1.0, 0.0),
+		]) {
+			assert!(Vec3::from_array(vertex.position).abs_diff_eq(expected, 0.000_01));
+		}
+		assert_eq!(vertices[0].uv, tile.min);
+		assert_eq!(vertices[2].uv, tile.max);
 	}
 }

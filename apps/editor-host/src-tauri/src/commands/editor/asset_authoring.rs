@@ -9,9 +9,13 @@ use std::{fs, path::PathBuf};
 use tauri_plugin_dialog::DialogExt;
 
 mod rustrover;
+mod reimport_pack;
 mod script_check;
+mod static_glb_pack;
 pub use rustrover::*;
+pub use reimport_pack::*;
 pub use script_check::*;
+pub use static_glb_pack::*;
 
 #[derive(Serialize)]
 pub struct AssetOperationDto {
@@ -197,12 +201,19 @@ enum Change {
 		id: AssetId,
 		source: PathBuf,
 		fingerprint: String,
+		reviewed_source: Option<ReviewedGlbTarget>,
 	},
 	Move {
 		id: AssetId,
 		destination: String,
 	},
 }
+struct ReviewedGlbTarget {
+	review_id: AssetId,
+	fingerprint: String,
+	destination: String,
+}
+
 static ACTIVE_OPERATIONS: AtomicU64 = AtomicU64::new(0);
 // Keep a second primitive request from preparing against an unfinished publication.
 static PRIMITIVE_PUBLICATION: Mutex<()> = Mutex::new(());
@@ -257,6 +268,10 @@ async fn operate(
 				check_asset_generation(w, expected_generation)?;
 				w.check_revision(expected_revision)?;
 				let selected = match &change {
+					Change::Reimport { source, reviewed_source: Some(reviewed), .. } => {
+						w.asset_sources.require_glb_reimport_source(&reviewed.review_id, source)?;
+						None
+					}
 					Change::Import { source, .. } | Change::Reimport { source, .. } => {
 						Some((AssetSourceKind::Glb, source))
 					}
@@ -349,14 +364,24 @@ async fn operate(
 					id,
 					source,
 					fingerprint,
-				} => project_assets::prepare_reimport_with_references(
-					&root,
-					&id,
-					Some(&source),
-					&fingerprint,
-					&used.legacy,
-					&used.stable,
-				)?,
+					reviewed_source,
+				} => {
+					let prepared = project_assets::prepare_reimport_with_references(
+						&root,
+						&id,
+						Some(&source),
+						&fingerprint,
+						&used.legacy,
+						&used.stable,
+					)?;
+					if let Some(reviewed) = reviewed_source {
+						prepared.validate_reviewed_glb_source(&source, &reviewed.destination)?;
+						if reviewed.fingerprint != prepared.asset().fingerprint {
+							return Err("The source changed after review. Review the pack again.".into());
+						}
+					}
+					prepared
+				}
 				Change::Move { id, destination } => {
 					project_assets::prepare_move(&root, &id, &destination)?
 				}
@@ -709,6 +734,7 @@ pub async fn editor_reimport_asset(
 			id: AssetId::new(asset_id)?,
 			source: PathBuf::from(source_path),
 			fingerprint: expected_fingerprint,
+			reviewed_source: None,
 		},
 	)
 	.await

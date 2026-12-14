@@ -91,6 +91,13 @@ impl CommandFactory {
 					validate_key(key)?;
 				}
 			}
+			EditorCommandDto::MoveSceneObjects { scene_id, keys } => {
+				crate::scene_catalog::SceneId::new(scene_id.as_str())?;
+				target_count(keys.len())?;
+				for key in keys {
+					key.validate()?;
+				}
+			}
 			EditorCommandDto::PickSelection { pixel, extent, .. } => {
 				if extent.contains(&0)
 					|| extent.iter().any(|axis| *axis > 16_384)

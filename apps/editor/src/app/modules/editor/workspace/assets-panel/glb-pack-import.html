@@ -1,0 +1,122 @@
+@if (!open()) {
+    @if (progress(); as message) { <p role="status">{{ message }}</p> }
+    @if (status(); as message) { <p role="status">{{ message }}</p> }
+    @if (error(); as message) { <p class="error" role="alert">{{ message }}</p> }
+}
+<editor-dialog [(open)]="open" [title]="reimporting() ? 'Reimport GLB Pack' : 'Import Static GLB Pack'" [renderFields]="false" [config]="{width: '42rem'}"
+               [closeBlocked]="pending() === 'apply' || pending() === 'preset'" (closed)="restoreFocus()">
+    @if (reimporting()) {
+        <p>Match the selected GLBs to their recorded project sources. Reimport stops at the first failed file.</p>
+    } @else {
+        <p>Apply this preset to all selected GLBs. Every file must pass review before the pack can be imported.</p>
+        <fieldset [disabled]="busy()">
+            <legend>Pack preset</legend>
+            @if (supportsSavedPresets()) {
+                <label class="saved-preset">Saved preset
+                    <select #savedPreset (change)="choosePreset(savedPreset.value)">
+                        <option value="" [selected]="!liveSelectedPreset()">Custom settings</option>
+                        @for (saved of savedPresets(); track saved.name) {
+                            <option [value]="saved.name" [selected]="saved.name === liveSelectedPreset()?.name">{{ saved.name }}</option>
+                        }
+                    </select>
+                </label>
+            }
+            <label>Destination folder
+                <input [formField]="fields.destination_folder" placeholder="Assets root" autocomplete="off"/>
+            </label>
+            <label>Name prefix
+                <input [formField]="fields.name_prefix" placeholder="Optional" autocomplete="off"/>
+            </label>
+            <p>Use an existing folder under Assets. Leave the folder blank to import at the Assets root.</p>
+        </fieldset>
+        @if (supportsSavedPresets()) {
+            <fieldset [disabled]="busy()">
+                <legend>Save to the project</legend>
+                <label>Preset name
+                    <input [formField]="nameFields.name" autocomplete="off"/>
+                </label>
+                <div class="preset-actions">
+                    <button type="button" [disabled]="!canSavePreset()" (click)="savePreset()">
+                        {{ selectedPreset() ? 'Update Preset' : 'Save Preset' }}
+                    </button>
+                    @if (selectedPreset()) {
+                        <button type="button" [disabled]="!canRemovePreset()" (click)="removePreset()">Remove Preset</button>
+                    }
+                </div>
+                @if (stalePreset()) {
+                    <p role="status">The project preset changed. Reload it or continue using custom settings.</p>
+                    <button type="button" (click)="choosePreset(liveSelectedPreset()?.name ?? '')">
+                        {{ liveSelectedPreset() ? 'Reload Preset' : 'Use Custom Settings' }}
+                    </button>
+                }
+                @if (presetNameProblem(); as message) { <p role="status">{{ message }}</p> }
+            </fieldset>
+        }
+        @if (problem(); as message) { <p role="status">{{ message }}</p> }
+    }
+    @if (review() ? null : reimportResults(); as outcomes) {
+        <div class="review">
+            <table>
+                <caption>GLB reimport results</caption>
+                <thead><tr><th scope="col">Asset</th><th scope="col">Result</th></tr></thead>
+                <tbody>
+                    @for (outcome of outcomes; track outcome.asset_id) {
+                        <tr>
+                            <th scope="row">{{ outcome.path }}</th>
+                            <td [class.error]="outcome.status === 'failed'">
+                                {{ reimportStatuses[outcome.status] }}
+                                @if (outcome.error) { <p>{{ outcome.error }}</p> }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    } @else if (review(); as result) {
+        <div class="review">
+            <table>
+                <caption>GLB pack review</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Source</th>
+                        <th scope="col">Destination</th>
+                        <th scope="col">Result</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (file of result.files; track $index) {
+                        <tr>
+                            <th scope="row">{{ file.source_name }}</th>
+                            <td>{{ file.destination_path ?? '—' }}</td>
+                            <td [class.error]="file.error !== null">
+                                {{ reviewLabel(file) }}
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p role="status">{{ result.review_id ? (reimporting() ? 'The pack is ready to reimport.' : 'The pack is ready to import.')
+            : 'Resolve the listed issues and review again.' }}</p>
+    } @else {
+        <p>Selected GLB files</p>
+        <ul class="review" aria-label="Selected GLB files">
+            @for (source of sources(); track $index) {
+                <li>{{ source }}</li>
+            }
+        </ul>
+    }
+    @if (progress(); as message) { <p role="status">{{ message }}</p> }
+    @if (status(); as message) { <p role="status">{{ message }}</p> }
+    @if (error(); as message) { <p class="error" role="alert">{{ message }}</p> }
+    @if (!reimportResults() || retryId()) {
+        <button dialog-actions type="button" [disabled]="!canReview()" (click)="reviewPack()">
+            {{ retryId() ? 'Review Failed and Skipped' : reimporting() ? 'Review Reimports' : 'Review Pack' }}
+        </button>
+    }
+    @if (!reimportResults() || review()) {
+        <button dialog-actions type="button" [disabled]="!canApply()" (click)="applyPack()">
+            {{ retryId() ? 'Reimport Remaining Files' : reimporting() ? 'Reimport Pack' : 'Import Pack' }}
+        </button>
+    }
+</editor-dialog>

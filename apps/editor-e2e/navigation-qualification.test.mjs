@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {packageDirectory, withEditor} from './desktop.mjs';
 import {choosePlaytestFile, installedPlaytest} from './playtest-native-support.mjs';
+import {writeTerrainTraversalFixture} from './terrain-traversal-fixture.mjs';
 
 const name = 'Navigation Qualification';
 const scenePath = 'scenes/court.json';
@@ -104,6 +105,182 @@ test('A selected box floor becomes a reviewed navigation cell before Save All', 
         await writeFile(join(root, 'floor-bake-report.json'), JSON.stringify({draft, persisted: persisted.navigation}, null, 2) + '\n');
     }, {openSample: false});
 });
+
+test('Collision-derived navigation routes around an obstacle in Editor Play and the exported Player', {
+    skip: process.platform !== 'win32' || !packageDirectory || !evidenceRoot ? 'Set a disposable Windows Editor package and output root' : false,
+    timeout: 165_000,
+}, async () => {
+    let source, installation, root, tracePath, recorded;
+    await withEditor('navigation-collision', async ({view, root: evidence, pid}) => {
+        root = evidence;
+        source = join(root, 'source');
+        const manifestPath = await writeNavigationFixture(source);
+        await view.invoke('editor_open_project', {manifestPath, expectedRevision: null, discardUnsaved: false});
+        await view.evaluate('location.replace("/editor"); true');
+        await view.waitFor(`document.querySelector('editor-workspace') && document.body.innerText.includes(${JSON.stringify(name)})`, 'collision navigation fixture');
+        const keys = ['lower-floor', 'upper-floor'];
+        const {revision} = await view.invoke('editor_snapshot');
+        await view.invoke('editor_execute_incremental', {request: {expected_revision: revision, command: {type: 'select', keys}}});
+        await view.waitFor(`${snapshot}.then(s => s.selection.length === 2)`, 'both collision floors selected');
+
+        const inspector = 'editor-scene-navigation-inspector';
+        await view.click('button[popovertarget="editor-game-menu"]');
+        await view.click('#editor-game-menu button', {label: 'Scene Information…'});
+        await view.fill('#navigation-source', JSON.stringify({...navigation, gates: []}));
+        await view.click(`${inspector} button`, {label: 'Replace Draft Cells from Collision'});
+        await view.waitFor(`document.querySelector('${inspector} [role="status"]')?.textContent.includes('collision-derived cells')`,
+            'the reviewed collision-derived layout');
+        assert.equal(await view.evaluate(`${snapshot}.then(s => !s.document.navigation && !s.dirty)`), true);
+        const draft = await view.evaluate('JSON.parse(document.querySelector("#navigation-source").value)');
+        assert.deepEqual(draft.followers, navigation.followers);
+        assert.ok(draft.cells.length > 2);
+        assert.ok(draft.cells.every(({min, max}) => max[0] <= -.0799 || min[0] >= .0799 || max[1] <= -1 || min[1] >= 1),
+            'no drafted cell crosses into the solid blocker');
+        await view.click(`${inspector} button`, {label: 'Bake navigation'});
+        await view.waitFor(`${snapshot}.then(s => s.document.navigation?.cells[0]?.id.startsWith('box-layout/') && s.dirty)`,
+            'the collision layout applied');
+        await view.click('dialog[open] button', {label: 'Close Scene Information'});
+        await view.click('workspace-toolbar button', {label: 'Save All'});
+        await view.waitFor(`${snapshot}.then(s => !s.dirty && !s.transaction)`, 'the collision layout saved');
+        const persisted = (await readJson(join(source, 'assets', scenePath))).navigation;
+        assert.deepEqual(persisted.cells, draft.cells);
+
+        if (!await view.evaluate(`document.querySelector('${tools} > details')?.open`)) await view.click(`${tools} summary`);
+        await view.click(`${tools} button`, {label: 'Record Next Play'});
+        await view.waitFor(`document.querySelector('${tools}')?.innerText.includes('Recording is armed.')`, 'collision route recording armed');
+        await view.click('workspace-toolbar button', {label: 'Play'});
+        await view.waitFor(`window.__TAURI_INTERNALS__.invoke('editor_collisions').then(s => {
+            const npc = s.shapes.find(shape => shape.entity === 'npc');
+            return npc && npc.min[0] >= 1.68 && npc.max[2] <= .4 && npc.min[2] >= -.4;
+        })`, 'the follower at the destination');
+        await view.click('workspace-toolbar button', {label: 'Stop'});
+        const stopped = await view.waitFor(`${snapshot}.then(s => s.mode === 'edit' && !s.dirty && s)`, 'the authored scene after Play');
+        tracePath = join(root, 'collision-route.json');
+        if (!await view.evaluate(`document.querySelector('${tools} > details')?.open`)) await view.click(`${tools} summary`);
+        await view.click(`${tools} button`, {label: 'Export Playtest'});
+        await choosePlaytestFile(pid, root, 'Export Playtest', tracePath);
+        const {workspace_generation: generation} = await view.invoke('editor_authoring_scope');
+        recorded = await view.waitFor(`window.__TAURI_INTERNALS__.invoke('editor_playtest_status', {expectedGeneration: ${generation}})
+            .then(s => s.recording === 'idle' && s.result)`, 'collision route recording complete');
+        const positions = (await readJson(tracePath)).records.filter(record => record.type === 'position' && record.actor === 'observer');
+        assert.ok(positions.some(record => Math.abs(record.position[2]) > 1.2), 'the actual follower went around the obstacle');
+        const destination = join(root, 'export');
+        await mkdir(destination);
+        const build = await view.invoke('editor_prepare_project_build', {expectedRevision: stopped.revision, destination});
+        installation = await view.invoke('editor_finish_project_build', {buildId: build.build_id});
+        assert.deepEqual((await readJson(join(installation.path, 'assets', scenePath))).navigation, persisted);
+    }, {openSample: false});
+    await rename(source, join(root, 'source-unavailable'));
+    const {summary} = await installedPlaytest(installation.path, tracePath, root, {timeout: 85_000});
+    assert.deepEqual(summary, recorded);
+});
+
+test('Mesh and terrain navigation follows uneven slopes in the Editor and exported Player', {
+    skip: process.platform !== 'win32' || !packageDirectory || !evidenceRoot ? 'Set a disposable Windows Editor package and output root' : false,
+    timeout: 165_000,
+}, async () => {
+    let evidence, trace, installation, recorded;
+    await withEditor('navigation-mesh-terrain', async ({view, root, pid}) => {
+        evidence = root;
+        const source = join(root, 'source');
+        const fixture = await writeMixedGeometryFixture(source);
+        await view.invoke('editor_open_project', {manifestPath: fixture.manifest, expectedRevision: null, discardUnsaved: false});
+        await view.evaluate('location.replace("/editor"); true');
+        await view.waitFor('document.querySelector("editor-workspace") && document.body.innerText.includes("Mixed Geometry Navigation")',
+            'the mesh and terrain workspace');
+        const {revision} = await view.invoke('editor_snapshot');
+        await view.invoke('editor_execute_incremental', {request: {expected_revision: revision, command: {
+            type: 'select', keys: ['deck', 'ground-1'],
+        }}});
+        await view.waitFor(`${snapshot}.then(s => s.selection.length === 2)`, 'both geometry floors selected');
+        const inspector = 'editor-scene-navigation-inspector';
+        await view.click('button[popovertarget="editor-game-menu"]');
+        await view.click('#editor-game-menu button', {label: 'Scene Information…'});
+        await view.fill('#navigation-source', JSON.stringify({...navigation, gates: []}));
+        await view.click(`${inspector} button`, {label: 'Replace Draft Cells from Collision'});
+        await view.waitFor(`document.querySelector('${inspector} [role="status"]')?.textContent.includes('4 collision-derived cells')`,
+            'the irregular deck faces and the two terrain grades');
+        const draft = await view.evaluate('JSON.parse(document.querySelector("#navigation-source").value)');
+        const terrain = draft.cells.filter(cell => cell.min[0] === -2).toSorted((left, right) => left.min[1] - right.min[1]);
+        assert.deepEqual(terrain.map(cell => [cell.min, cell.max, cell.floor_y, cell.ceiling_y]),
+            [[[-2, 4], [2, 6], 0, 3.5], [[-2, 6], [2, 8], 0, 3]]);
+        assert.ok(terrain[0].surface.some(([, height]) => height === .5));
+        const deck = draft.cells.filter(cell => cell.min[0] === 2);
+        assert.equal(deck.length, 2);
+        assert.ok(deck.every(cell => cell.surface.length === 3) && deck.some(cell => cell.surface.some(([, height]) => height === 1)));
+        assert.deepEqual(draft.followers, navigation.followers);
+        await view.click(`${inspector} button`, {label: 'Bake navigation'});
+        await view.waitFor(`${snapshot}.then(s => s.dirty && s.document.navigation?.cells.length === 4)`, 'the mixed layout applied');
+        await view.click('dialog[open] button', {label: 'Close Scene Information'});
+        await view.click('workspace-toolbar button', {label: 'Save All'});
+        await view.waitFor(`${snapshot}.then(s => !s.dirty && !s.transaction)`, 'the mixed layout saved');
+        const saved = (await readJson(join(source, 'assets', fixture.scenePath))).navigation;
+        assert.deepEqual(saved.cells, draft.cells);
+
+        if (!await view.evaluate(`document.querySelector('${tools} > details')?.open`)) await view.click(`${tools} summary`);
+        await view.click(`${tools} button`, {label: 'Record Next Play'});
+        await view.waitFor(`document.querySelector('${tools}')?.innerText.includes('Recording is armed.')`, 'mesh and terrain replay armed');
+        await view.click('workspace-toolbar button', {label: 'Play'});
+        await view.waitFor(`window.__TAURI_INTERNALS__.invoke('editor_collisions').then(s => {
+            const npc = s.shapes.find(shape => shape.entity === 'npc');
+            return npc && npc.max[0] < -.95 && Math.abs(npc.min[1] - .25) < .045 && Math.abs((npc.min[2] + npc.max[2]) / 2 - 5) < .18;
+        })`, 'the follower reaches the goal on the terrain incline');
+        const arrived = await view.invoke('editor_runtime_inspect', {offset: 0, limit: 1});
+        await view.waitFor(`window.__TAURI_INTERNALS__.invoke('editor_runtime_inspect', {offset: 0, limit: 1})
+            .then(s => s.run_id === ${JSON.stringify(arrived.run_id)} && s.tick >= ${arrived.tick + 24})`,
+            'two recorded position intervals after arrival');
+        await view.click('workspace-toolbar button', {label: 'Stop'});
+        const stopped = await view.waitFor(`${snapshot}.then(s => s.mode === 'edit' && !s.dirty && s)`, 'the saved edit scene restored');
+        trace = join(root, 'mesh-terrain-route.json');
+        if (!await view.evaluate(`document.querySelector('${tools} > details')?.open`)) await view.click(`${tools} summary`);
+        await view.click(`${tools} button`, {label: 'Export Playtest'});
+        await choosePlaytestFile(pid, root, 'Export Playtest', trace);
+        const {workspace_generation: generation} = await view.invoke('editor_authoring_scope');
+        recorded = await view.waitFor(`window.__TAURI_INTERNALS__.invoke('editor_playtest_status', {expectedGeneration: ${generation}})
+            .then(s => s.recording === 'idle' && s.result)`, 'mesh and terrain route recorded');
+        const samples = (await readJson(trace)).records.filter(record => record.type === 'position' && record.actor === 'observer');
+        assert.ok(samples[0].position[0] > 3.8 && samples[0].position[1] > .8);
+        assert.ok(samples.some(({position}) => position[0] < 1 && position[2] > 6.1 && Math.abs(position[1] - .45) < .02));
+        assert.ok(samples.some(({position}) => position[0] < -1.1 && position[2] < 5.3 && position[1] > .63));
+        assert.ok(samples.every(({position}) => position[1] > .43), 'follower stays grounded on both surfaces');
+        const destination = join(root, 'export');
+        await mkdir(destination);
+        const build = await view.invoke('editor_prepare_project_build', {expectedRevision: stopped.revision, destination});
+        installation = await view.invoke('editor_finish_project_build', {buildId: build.build_id});
+        assert.deepEqual((await readJson(join(installation.path, 'assets', fixture.scenePath))).navigation, saved);
+    }, {openSample: false});
+    await rename(join(evidence, 'source'), join(evidence, 'source-unavailable'));
+    const {summary} = await installedPlaytest(installation.path, trace, evidence, {timeout: 85_000});
+    assert.deepEqual(summary, recorded);
+});
+
+async function writeMixedGeometryFixture(root) {
+    const manifest = await writeTerrainTraversalFixture(root);
+    const project = await readJson(manifest);
+    const entry = project.scenes.find(item => item.id === project.startup_scene_id);
+    const sceneFile = join(root, 'assets', entry.asset_path);
+    const scene = await readJson(sceneFile);
+    const terrain = scene.entities.find(object => object.key === 'ground-1');
+    const motor = scene.entities.find(object => object.key === 'walker').components
+        .find(item => item.data.kind === 'character_controller');
+    motor.data.settings.walk_speed = 3;
+    const deck = entity('deck', zero, [component('deck-shape', {kind: 'collider', collider: {
+        kind: 'static_tri_mesh', vertices: [[2, 0, 6], [6, 1, 6], [2, 0, 8], [6, .75, 8]], indices: [0, 2, 3, 0, 3, 1],
+    }})]);
+    scene.camera = {position: [2, 4, 13], pitch: -.43, yaw: 0, vertical_fov: .87, near: .1, far: 55};
+    const body = component('body', {kind: 'collider', collider: {kind: 'box', half_extents: [.2, .45, .2], offset: zero}});
+    scene.entities = [terrain, deck,
+        entity('npc', [4, .901, 7], [body, motor]),
+        {...entity('observer', zero, []), parent: 'npc'},
+        entity('goal', [-1.25, .25, 5], []),
+    ];
+    delete project.world_regions;
+    project.name = 'Mixed Geometry Navigation';
+    project.scenes = [entry];
+    project.behaviors = [{scene_id: entry.id, behavior: {kind: 'controlled_move', entity: 'observer', speed: 0}}];
+    await Promise.all([writeFile(sceneFile, JSON.stringify(scene)), writeFile(manifest, JSON.stringify(project))]);
+    return {manifest, scenePath: entry.asset_path};
+}
 
 const cell = (id, min, max, floor_y) => ({id, min, max, floor_y, ceiling_y: 3});
 const navigation = {

@@ -2,6 +2,7 @@ import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import {vi} from 'vitest';
+import type {AnimationReview} from '../../../../core/editor/animation.models';
 import {
     type AnimatorAsset, type AnimatorDocument, type AnimatorGraph, starterAnimator,
 } from '../../../../core/editor/animator.models';
@@ -38,7 +39,9 @@ async function setup() {
     const activeViewKind = signal('scene-viewport');
     const selectView = vi.fn((view: string) => activeViewKind.set(view));
     const accept = vi.fn();
-    const snapshot = signal({active_scene_id: 'main', revision: scope.revision, document: {entities: [
+    const inspectAnimation = vi.fn<(assetId: string, generation: number, revision: number) => Promise<AnimationReview>>();
+    const listAuthoredClips = vi.fn().mockResolvedValue([]);
+    const snapshot = signal({active_scene_id: 'main', mode: 'edit', revision: scope.revision, document: {entities: [
         {key: 'knight', name: 'Knight', animator: {id: 'knight-animator', settings: {asset_id: asset.id}}},
         {key: 'squire', name: 'Squire', animator: {id: 'squire-animator', settings: {asset_id: asset.id}}},
     ]}});
@@ -48,7 +51,7 @@ async function setup() {
             AnimatorWorkspaceService, ScopedPaneRequests, WorkspaceDraftReview,
             {provide: EditorService, useValue: {
                 openAnimator: open, saveAnimator: save, workspaceGeneration, playing: signal(false),
-                snapshot,
+                snapshot, inspectAnimation, listAuthoredClips, nativeAvailable: true,
             }},
             {provide: AnimatorAssets, useValue: {
                 scope: () => scope, current, accept, assets: signal([asset, alternate]), pending: signal(false), error: signal(null),
@@ -69,10 +72,83 @@ async function setup() {
         .find(candidate => candidate.textContent?.trim().startsWith(label))!.querySelector('input')!;
     const select = (label: string) => [...element.querySelectorAll<HTMLLabelElement>('label')]
         .find(candidate => candidate.textContent?.trim().startsWith(label))!.querySelector('select')!;
-    return {fixture, workspace, element, input, select, button, open, save, accept, selectView, workspaceGeneration, snapshot};
+    return {fixture, workspace, element, input, select, button, open, save, accept, selectView, workspaceGeneration, snapshot,
+        inspectAnimation, listAuthoredClips};
 }
 
 describe('Animator workspace', () => {
+    it('loads authored clips with the frontend workspace generation', async () => {
+        const {fixture, workspace, listAuthoredClips, button, element} = await setup();
+        const idle = graph.states[0];
+        workspace.edit({kind: 'update_state', state: {...idle, clip: {
+            kind: 'authored', asset_id: alternate.id, expected_sha256: alternate.fingerprint,
+        }}});
+        workspace.select({kind: 'node', id: idle.id});
+        fixture.detectChanges();
+        button('Load Authored Clips').click();
+        await fixture.whenStable();
+        expect(listAuthoredClips).toHaveBeenCalledExactlyOnceWith(scope.workspaceGeneration);
+        expect(element.textContent).toContain('No clips found for this source.');
+    });
+
+    it('only changes a pinned authored clip revision after explicit rebind', async () => {
+        const {fixture, workspace, listAuthoredClips, button} = await setup();
+        const state = graph.states[0];
+        workspace.edit({kind: 'update_state', state: {...state, clip: {
+            kind: 'authored', asset_id: alternate.id, expected_sha256: alternate.fingerprint,
+        }}});
+        listAuthoredClips.mockResolvedValueOnce([{
+            asset_id: alternate.id, path: 'animations/turn.clip.json', fingerprint: 'c'.repeat(64), revision: 4,
+        }]);
+        fixture.detectChanges();
+        button('Load Authored Clips').click();
+        await fixture.whenStable();
+        expect(workspace.graph()?.states[0].clip).toMatchObject({expected_sha256: alternate.fingerprint});
+        button('Use Updated Clip').click();
+        await fixture.whenStable();
+        expect(workspace.graph()?.states[0].clip).toMatchObject({expected_sha256: 'c'.repeat(64)});
+        expect(workspace.dirty()).toBe(true);
+    });
+
+    it('shows clip-loading feedback and keeps new choices with the reviewed GLB source', async () => {
+        const {fixture, workspace, element, inspectAnimation, button} = await setup();
+        const idle = graph.states[0];
+        if (idle.clip.kind !== 'imported') throw new Error('Expected an imported fixture');
+        const source = idle.clip.source;
+        workspace.edit({kind: 'add_state', state: {...idle, id: 'other', name: 'Other', clip: {
+            kind: 'imported', source: {...source, asset_id: alternate.id}, clip_index: 0,
+        }}});
+        workspace.select({kind: 'node', id: idle.id});
+        fixture.detectChanges();
+
+        let finishReview!: (review: AnimationReview) => void;
+        inspectAnimation.mockReturnValueOnce(new Promise(resolve => { finishReview = resolve; }));
+        button('Load GLB Clips').click();
+        fixture.detectChanges();
+        expect(element.textContent).toContain('Loading clips…');
+        expect(inspectAnimation).toHaveBeenCalledExactlyOnceWith(source.asset_id, scope.workspaceGeneration, scope.revision);
+
+        element.querySelector<HTMLButtonElement>('[data-state-id="other"]')!.click();
+        finishReview({workspace_generation: scope.nativeGeneration, revision: scope.revision,
+            metadata: {source, mesh_index: 0, nodes: 1, joints: 1, clips: [
+                {index: 0, name: 'Stand', duration_seconds: 1}, {index: 1, name: 'Stride', duration_seconds: 2},
+            ]}});
+        await fixture.whenStable();
+        expect(element.textContent).not.toContain('Stride');
+
+        element.querySelector<HTMLButtonElement>('[data-state-id="idle"]')!.click();
+        await fixture.whenStable();
+        expect(element.textContent).toContain('2 clips available from this source.');
+        const picker = element.querySelector<HTMLInputElement>('[aria-label="Selected state"] [role="combobox"]')!;
+        picker.click();
+        await fixture.whenStable();
+        const stride = [...element.querySelectorAll<HTMLElement>('[role="option"]')]
+            .find(option => option.textContent?.trim() === 'Stride')!;
+        stride.click();
+        await fixture.whenStable();
+        expect(workspace.graph()?.states[0].clip).toEqual({kind: 'imported', source, clip_index: 1});
+    });
+
     it('opens a revision-pinned shared asset for each actor without switching on cancellation or stale bytes', async () => {
         const {fixture, workspace, snapshot, open, selectView} = await setup();
         const binding = (actorKey: string): AnimatorPaneTarget => ({

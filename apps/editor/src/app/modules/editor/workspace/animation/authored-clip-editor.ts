@@ -67,6 +67,10 @@ export class AuthoredClipEditor {
     protected readonly selected = signal<ClipAssetDocument | null>(null);
     protected readonly draft = signal<ClipDraft | null>(null);
     private readonly draftBaseline = signal<ClipDraft | null>(null);
+    private readonly dirty = computed(() => {
+        const form = this.draft();
+        return form !== null && JSON.stringify(form) !== JSON.stringify(this.draftBaseline());
+    });
     protected readonly reviewingDraft = signal(false);
     protected readonly preview = signal<VisualClipPreview | null>(null);
     protected readonly busy = signal(false);
@@ -197,7 +201,12 @@ export class AuthoredClipEditor {
                 else unsubscribe = release;
             }).catch(() => undefined);
         }
-        const unregisterReview = this.animation.registerDraftReview(() => this.reviewDraft());
+        const unregisterReview = this.animation.registerDraftReview(() => this.reviewDraft(), {
+            dirty: this.dirty,
+            path: () => this.draft()?.path.trim() || null,
+            save: () => this.save(),
+            error: this.error,
+        });
         inject(DestroyRef).onDestroy(() => {
             this.destroyed = true;
             unregisterReview();
@@ -381,8 +390,7 @@ export class AuthoredClipEditor {
 
     private reviewDraft(): Promise<boolean> {
         if (this.busy() || this.answerDraft) return Promise.resolve(false);
-        const form = this.draft();
-        if (!form || JSON.stringify(form) === JSON.stringify(this.draftBaseline())) return Promise.resolve(true);
+        if (!this.dirty()) return Promise.resolve(true);
         this.reviewingDraft.set(true);
         return new Promise(resolve => this.answerDraft = resolve);
     }

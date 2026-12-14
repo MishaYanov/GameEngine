@@ -1,4 +1,4 @@
-"""Select a generated route or model only in a disposable Editor's file dialog."""
+"""Select generated routes or models only in a disposable Editor's file dialog."""
 
 import ctypes as c
 from ctypes import wintypes as w
@@ -14,21 +14,33 @@ pid = int(sys.argv[1])
 image = Path(sys.argv[2]).resolve(strict=True)
 title = sys.argv[3]
 root = Path(sys.argv[4]).resolve(strict=True)
-supplied = Path(sys.argv[5])
+batch_title = 'Choose static GLB pack files'
 suffixes = {
     'Export Playtest': '.json',
     'Replay Playtest': '.json',
     'Select Baseline Playtest': '.json',
     'Select Revised Playtest': '.json',
     'Import binary glTF model': '.glb',
+    batch_title: '.glb',
 }
 if title not in suffixes:
     raise ValueError('Use a supported test file dialog title')
-path = supplied.parent.resolve(strict=True) / supplied.name
-if not path.is_relative_to(root) or path.suffix != suffixes[title] or path.is_symlink():
-    raise ValueError('Select a generated file of the required extension inside the case folder')
-if (title == 'Export Playtest' and path.exists()) or (title != 'Export Playtest' and not path.is_file()):
-    raise ValueError('Open an existing fixture or export to a new path')
+supplied = [Path(argument) for argument in sys.argv[5:]]
+if not supplied or (title != batch_title and len(supplied) != 1) or len(supplied) > 16:
+    raise ValueError('Use one fixture path or a bounded list for the GLB pack picker')
+paths = []
+for selected in supplied:
+    if title == batch_title and not selected.is_absolute():
+        raise ValueError('Use absolute GLB fixture paths')
+    path = selected.parent.resolve(strict=True) / selected.name
+    if not path.is_relative_to(root) or path.suffix != suffixes[title] or path.is_symlink():
+        raise ValueError('Select a generated file of the required extension inside the case folder')
+    if (title == 'Export Playtest' and path.exists()) or (title != 'Export Playtest' and not path.is_file()):
+        raise ValueError('Open an existing fixture or export to a new path')
+    paths.append(path)
+if title == batch_title and (len(set(paths)) != len(paths) or len({path.parent for path in paths}) != 1):
+    raise ValueError('Select distinct GLB fixtures from one disposable folder')
+filename = ' '.join(f'"{path}"' for path in paths) if title == batch_title else str(paths[0])
 if pid <= 0 or image.name.lower() != 'game-engine-editor.exe':
     raise ValueError('Use the disposable packaged Editor process')
 
@@ -142,7 +154,8 @@ while time.monotonic() < deadline:
     observed_windows.update((kind, caption) for _, kind, caption in windows)
     candidates = [(hwnd, caption) for hwnd, kind, caption in windows if kind == '#32770']
     matches = [hwnd for hwnd, caption in candidates if caption == title]
-    matches = matches or [hwnd for hwnd, caption in candidates if caption == default_title]
+    if not matches and title != batch_title:
+        matches = [hwnd for hwnd, caption in candidates if caption == default_title]
     if len(matches) == 1:
         hwnd = matches[0]
         edit, edits = filename_edit(hwnd)
@@ -158,21 +171,30 @@ else:
 
 # Populate the filename with an edit operation so the Shell receives the change notification.
 send(hwnd, 0x0028, edit, c.c_void_p(1))  # WM_NEXTDLGCTL
+if title == batch_title:
+    # The Shell's filename edit defaults to one MAX_PATH, even for multi-select.
+    units = len(filename.encode('utf-16-le')) // 2
+    if units > 32767:
+        raise ValueError('The bounded GLB file list does not fit in the filename edit')
+    if units > send(edit, 0x00d5):  # EM_GETLIMITTEXT
+        send(edit, 0x00c5, units)  # EM_SETLIMITTEXT
 send(edit, 0x00b1, 0, c.c_void_p(-1))  # EM_SETSEL, select all
-text = c.create_unicode_buffer(str(path))
+text = c.create_unicode_buffer(filename)
 send(edit, 0x00c2, 0, c.cast(text, c.c_void_p))  # EM_REPLACESEL
 current = c.create_unicode_buffer(len(text) + 5)
 send(edit, 0x000d, len(current), c.cast(current, c.c_void_p))  # WM_GETTEXT
-if current.value != str(path):
-    raise RuntimeError(f'Fixture filename edit retained {len(current.value)} of {len(str(path))} expected characters')
+if current.value != filename:
+    raise RuntimeError(f'Fixture filename edit retained {len(current.value)} of {len(filename)} expected characters')
 
 if not owns(hwnd) or not owns(button) or not user.IsWindowEnabled(button):
     raise RuntimeError('The scoped fixture dialog changed before confirmation')
+if title == batch_title and value(user.GetWindowTextW, hwnd) != title:
+    raise RuntimeError('The GLB pack file dialog title changed before confirmation')
 if not user.PostMessageW(hwnd, 0x0111, 1, button):  # WM_COMMAND, IDOK / BN_CLICKED
     raise c.WinError(c.get_last_error())
 while time.monotonic() < deadline:
     if not owns(hwnd) or not user.IsWindowVisible(hwnd):
-        if title != 'Export Playtest' or path.is_file():
+        if title != 'Export Playtest' or paths[0].is_file():
             print(json.dumps({'pid': pid, 'title': title}))
             break
     time.sleep(.05)

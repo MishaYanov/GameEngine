@@ -9,7 +9,7 @@ import {EditorService} from '../../../../core/editor/editor.service';
             <select #sprite [disabled]="disabled()" [value]="assetId()" (change)="choose(sprite.value)">
                 <option value="" [selected]="!assetId()">Colored diamond</option>
                 @if (assetId() && !selected()) {
-                    <option [value]="assetId()" selected>Unavailable sprite</option>
+                    <option [value]="assetId()" selected>Assigned PNG</option>
                 }
                 @for (item of assets(); track item.asset_id) {
                     <option [value]="item.asset_id" [selected]="item.asset_id === assetId()">{{ item.path }}</option>

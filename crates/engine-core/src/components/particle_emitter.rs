@@ -9,6 +9,89 @@ use crate::asset_catalog::AssetId;
 pub const MAX_ENABLED_PARTICLE_EMITTERS: usize = 64;
 pub(crate) const MAX_PARTICLES_PER_EMITTER: usize = 192;
 pub const MAX_PARTICLE_LIFETIME_KEYS: usize = 8;
+const MAX_SPRITE_SHEET_AXIS: u16 = 16;
+
+/// Cutout remains the default for authored emitters from before soft sprites.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleSpriteBlend {
+	#[default]
+	Cutout,
+	Alpha,
+}
+
+impl ParticleSpriteBlend {
+	fn is_cutout(&self) -> bool {
+		*self == Self::Cutout
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleSpritePlayback {
+	Once,
+	Loop,
+}
+
+/// The first `frame_count` cells of an equally sized row-major PNG grid play at birth.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticleSpriteSheet {
+	pub columns: u16,
+	pub rows: u16,
+	pub frame_count: u16,
+	pub frames_per_second: f32,
+	pub playback: ParticleSpritePlayback,
+}
+
+impl ParticleSpriteSheet {
+	fn validate(&self) -> Result<(), String> {
+		if !(1..=MAX_SPRITE_SHEET_AXIS).contains(&self.columns)
+			|| !(1..=MAX_SPRITE_SHEET_AXIS).contains(&self.rows)
+			|| !(1..=self.columns * self.rows).contains(&self.frame_count)
+			|| !(1.0..=60.0).contains(&self.frames_per_second)
+		{
+			return Err("Particle sprite sheets require 1–16 rows and columns, a frame count within the grid, and 1–60 FPS".into());
+		}
+		Ok(())
+	}
+
+	pub(crate) fn frame_at(&self, age_steps: u32, fixed_hz: u32) -> u16 {
+		let elapsed_frames =
+			(f64::from(age_steps) * f64::from(self.frames_per_second) / f64::from(fixed_hz)) as u32;
+		let frame_count = u32::from(self.frame_count);
+		match self.playback {
+			ParticleSpritePlayback::Once => elapsed_frames.min(frame_count - 1) as u16,
+			ParticleSpritePlayback::Loop => (elapsed_frames % frame_count) as u16,
+		}
+	}
+}
+
+/// Symmetric per-birth variation. The first three values are fractions of the base setting.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ParticleVariation {
+	pub speed: f32,
+	pub lifetime: f32,
+	pub size: f32,
+	pub rotation_degrees: f32,
+}
+
+impl ParticleVariation {
+	fn validate(&self) -> Result<(), String> {
+		for (label, value, max) in [
+			("speed", self.speed, 1.0),
+			("lifetime", self.lifetime, 1.0),
+			("size", self.size, 1.0),
+			("rotation", self.rotation_degrees, 180.0),
+		] {
+			if !(0.0..=max).contains(&value) {
+				return Err(format!("Particle {label} variation must be from 0 to {max}"));
+			}
+		}
+		Ok(())
+	}
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +157,12 @@ pub struct ParticleEmitterSettings {
 	pub seed: u32,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sprite_asset_id: Option<AssetId>,
+	#[serde(default, skip_serializing_if = "ParticleSpriteBlend::is_cutout")]
+	pub sprite_blend: ParticleSpriteBlend,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub sprite_sheet: Option<ParticleSpriteSheet>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub variation: Option<ParticleVariation>,
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub linger_on_despawn: bool,
 }
@@ -96,6 +185,9 @@ impl Default for ParticleEmitterSettings {
 			lifetime_curve: None,
 			seed: 1,
 			sprite_asset_id: None,
+			sprite_blend: ParticleSpriteBlend::Cutout,
+			sprite_sheet: None,
+			variation: None,
 			linger_on_despawn: false,
 		}
 	}
@@ -224,6 +316,15 @@ impl ParticleEmitterSettings {
 		}
 		if !self.color.iter().all(|value| (0.0..=1.0).contains(value)) {
 			return Err("Particle color must have RGB channels from 0 to 1".into());
+		}
+		if let Some(sheet) = self.sprite_sheet {
+			if self.sprite_asset_id.is_none() {
+				return Err("A particle sprite sheet requires a PNG sprite".into());
+			}
+			sheet.validate()?;
+		}
+		if let Some(variation) = self.variation {
+			variation.validate()?;
 		}
 		Ok(())
 	}

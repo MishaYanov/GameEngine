@@ -39,6 +39,7 @@ pub(crate) use particle_emitter::MAX_PARTICLES_PER_EMITTER;
 pub use particle_emitter::{
 	ParticleBurstSettings, ParticleCollisionSettings, ParticleEmissionDirection, ParticleEmitterComponent,
 	ParticleEmitterSettings, ParticleLifetimeCurve, ParticleLifetimeKey, ParticleSimulationSpace,
+	ParticleSpriteBlend, ParticleSpritePlayback, ParticleSpriteSheet, ParticleVariation,
 	MAX_ENABLED_PARTICLE_EMITTERS, MAX_PARTICLE_LIFETIME_KEYS,
 };
 pub use player_controller::{

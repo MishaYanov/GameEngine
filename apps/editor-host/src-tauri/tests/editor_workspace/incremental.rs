@@ -15,25 +15,46 @@ fn navigation_update_survives_workspace_save_and_player_staging() {
 			max: [2.0, 2.0],
 			floor_y: 0.0,
 			ceiling_y: 3.0,
+			surface: None,
 		}],
 		gates: Vec::new(),
 		followers: Vec::new(),
 	};
 	let update = incremental(
 		&mut workspace,
-		Command::SetSceneNavigation { navigation: Some(SceneNavigation::new(source.clone()).unwrap()) },
+		Command::SetSceneNavigation {
+			navigation: Some(SceneNavigation::new(source.clone()).unwrap()),
+		},
 	);
 	let wire = serde_json::to_value(&update).unwrap();
 	assert_eq!(wire["receipt"]["changes"]["navigation_changed"], true);
-	assert_eq!(wire["snapshot"]["document"]["navigation"], serde_json::to_value(&source).unwrap());
-	workspace.save_all(workspace.backend.session().revision()).unwrap();
+	assert_eq!(
+		wire["snapshot"]["document"]["navigation"],
+		serde_json::to_value(&source).unwrap()
+	);
+	workspace
+		.save_all(workspace.backend.session().revision())
+		.unwrap();
 	let reopened = fixture.open();
-	assert_eq!(reopened.backend.session().authored_document().navigation.as_ref().unwrap().source(), &source);
-	let prepared = reopened.prepare_build(reopened.backend.session().revision()).unwrap();
+	assert_eq!(
+		reopened
+			.backend
+			.session()
+			.authored_document()
+			.navigation
+			.as_ref()
+			.unwrap()
+			.source(),
+		&source
+	);
+	let prepared = reopened
+		.prepare_build(reopened.backend.session().revision())
+		.unwrap();
 	let output = fixture.0.parent().unwrap().join("compiled-navigation");
 	fs::create_dir(&output).unwrap();
 	let staged = compiler::stage_prepared_project(&prepared, output.to_str().unwrap()).unwrap();
-	let disk = runtime::scene_io::load_data(&staged.path().join("assets/scenes/main.json")).unwrap();
+	let disk =
+		runtime::scene_io::load_data(&staged.path().join("assets/scenes/main.json")).unwrap();
 	assert_eq!(disk.data.navigation.as_ref().unwrap().source(), &source);
 }
 

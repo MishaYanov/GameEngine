@@ -401,7 +401,13 @@ impl EditorWorkspace {
 		if bytes.len() as u64 != asset.bytes || fingerprint(&bytes) != asset.fingerprint {
 			return Err("The owning Prop changed outside the asset catalog".into());
 		}
-		PrefabData::from_json(std::str::from_utf8(&bytes).map_err(|error| error.to_string())?)
+		let source = bridge::runtime_prefab::resolve_source_bytes(
+			Some(asset.id.clone()),
+			&asset.path,
+			&bytes,
+			|id| bridge::runtime_prefab::read_base(&self.asset_root, &catalog, id),
+		)?;
+		Ok(source.prefab)
 	}
 
 	fn read_clip_dependency(&self, path: &str, limit: usize) -> Result<Vec<u8>, String> {

@@ -1,9 +1,15 @@
 import {afterNextRender, Component, computed, ElementRef, inject, Injector, input, output, signal, viewChild} from '@angular/core';
 import type {ComponentRecord} from '../../../../core/editor/editor-components';
 import type {EntityKey} from '../../../../core/editor/editor.models';
-import type {NestedPropPlacement, NestedPropPlacementRequest} from '../../../../core/editor/linked-prefabs.models';
+import {
+    isVariantComponentKind, type NestedPropPlacement, type NestedPropPlacementRequest, type PrefabVariantComponentKind,
+    type RemovedVariantChild,
+} from '../../../../core/editor/linked-prefabs.models';
+import {PropVariantObject} from './prop-variant-object';
+import {PropVariantStructure} from './prop-variant-structure';
+import {PropVariantRecovery} from './prop-variant-recovery';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
-import {canEditPropComponent, type PropWorkspaceObject, PropWorkspaceService} from './prop-workspace.service';
+import {canEditPropComponent, canEditVariantComponent, type PropWorkspaceObject, PropWorkspaceService} from './prop-workspace.service';
 import {PropPreviewService} from './prop-preview.service';
 import {PropObjectEditor} from './prop-object-editor';
 import {NestedPropEditor} from './nested-prop-editor';
@@ -12,6 +18,15 @@ import type {AudioAuditionScope} from '../../../../core/editor/audio-source.mode
 import {PropAssetSelection} from '../prefabs/prop-asset-selection';
 import {ComponentEditor} from '../components/component-editor';
 import {ComponentWorkspaceSession, type ComponentWorkspaceKind} from '../components/component-workspace-session';
+
+const variantComponentLabels: Record<PrefabVariantComponentKind, string> = {
+    mesh_renderer: 'Mesh Renderer',
+    collider: 'Collider',
+    character_controller: 'Character Controller',
+    animation: 'Animation',
+    particle_emitter: 'Particle Emitter',
+    light: 'Light',
+};
 
 interface PlacementRefresh {
     readonly draftId: string;
@@ -22,7 +37,8 @@ interface PlacementRefresh {
 
 @Component({
     selector: 'editor-prop-workspace',
-    imports: [EditorIcon, PropObjectEditor, NestedPropEditor, ComponentEditor],
+    imports: [EditorIcon, PropObjectEditor, PropVariantObject, PropVariantStructure, PropVariantRecovery,
+        NestedPropEditor, ComponentEditor],
     templateUrl: './prop-workspace.html',
     styleUrl: './prop-workspace.scss',
 })
@@ -48,15 +64,64 @@ export class PropWorkspace {
 
     protected readonly assetGeneration = this.editor.workspaceGeneration;
     protected readonly authoringTypes = computed(() => this.editor.capabilities()?.component_types?.filter(
-        type => canEditPropComponent(type.kind) && (type.kind !== 'script' || this.scriptTypes().length > 0),
+        type => (this.variant() ? canEditVariantComponent(type.kind) : canEditPropComponent(type.kind)) &&
+            (type.kind !== 'script' || this.scriptTypes().length > 0),
     ) ?? []);
     protected readonly scriptTypes = computed(() => this.editor.capabilities()?.object_scripts ?? []);
+    protected readonly variant = computed(() => this.prop.draft()?.variant);
+    protected readonly localChildren = computed(() => new Set(this.variant()?.structure?.added_entities?.map(entity => entity.key)));
+    protected readonly removedChildren = computed<readonly RemovedVariantChild[]>(() => {
+        const variant = this.variant();
+        const named = new Map(variant?.removed_children?.map(child => [child.key, child]));
+        return variant?.structure?.removed_entities?.map(key => named.get(key) ?? {key, name: key, parent: null}) ?? [];
+    });
+    private readonly componentChanges = computed(() => {
+        const key = this.prop.selectedObject()?.key;
+        return this.variant()?.structure?.components?.filter(change => change.source_entity === key) ?? [];
+    });
+    protected readonly structuralComponentOverrides = computed(() => {
+        const key = this.prop.selectedObject()?.key;
+        const removed = new Map(this.variant()?.removed_components?.filter(change => change.source_entity === key)
+            .map(change => [change.component_id, change.kind]));
+        return this.componentChanges().map(change => {
+            const kind = change.value?.data.kind ?? removed.get(change.component_id);
+            const label = kind ? this.editor.capabilities()?.component_types?.find(type => type.kind === kind)?.label ??
+                (isVariantComponentKind(kind) ? variantComponentLabels[kind] : kind.replaceAll('_', ' ')) : change.component_id;
+            return {...change, label};
+        });
+    });
+    protected readonly componentOrigins = computed(() => {
+        const variant = this.variant(), object = this.prop.selectedObject();
+        if (!variant || !object) return undefined;
+        const local = this.localChildren().has(object.key);
+        const changed = new Set(this.componentChanges().map(change => change.component_id));
+        const legacy = new Set(variant.overrides.filter(override => override.target.source_entity === object.key)
+            .map(override => override.target.property.kind));
+        return new Map(object.components.map(component => [component.id,
+            local || changed.has(component.id) ? 'Local' :
+                (isVariantComponentKind(component.data.kind) && legacy.has(component.data.kind) ? 'Overridden here' : 'Inherited'),
+        ]));
+    });
     protected readonly authoringComponents = computed(() => this.prop.selectedObject()?.components.filter(
-        record => canEditPropComponent(record.data.kind),
+        record => this.canEditComponent(record),
     ) ?? []);
     protected readonly managedElsewhere = computed(() => this.prop.selectedObject()?.components.filter(
-        record => !canEditPropComponent(record.data.kind),
+        record => !this.canEditComponent(record),
     ) ?? []);
+    protected readonly componentOverrides = computed(() => {
+        const key = this.prop.selectedObject()?.key;
+        const changed = new Set(this.componentChanges().map(change => change.component_id));
+        return this.variant()?.overrides.flatMap(override => {
+            const kind = override.target.property.kind;
+            if (override.target.source_entity !== key || !isVariantComponentKind(kind) || override.value.kind !== 'component' ||
+                (override.value.value && changed.has(override.value.value.id))) return [];
+            return [{target: override.target, label: variantComponentLabels[kind], removed: override.value.value === null}];
+        }) ?? [];
+    });
+
+    private canEditComponent(record: ComponentRecord): boolean {
+        return this.variant() ? canEditVariantComponent(record.data.kind) : canEditPropComponent(record.data.kind);
+    }
     protected readonly componentContext = computed(() => {
         const document = this.prop.document(), object = this.prop.selectedObject();
         return document && object ? JSON.stringify([document.scope.generation,
@@ -182,7 +247,7 @@ export class PropWorkspace {
 
     protected beginNested(): void {
         const draft = this.prop.draft(), object = this.prop.selectedObject();
-        if (!draft || !object || !this.prop.canEditDraft()) return;
+        if (!draft || draft.variant || !object || !this.prop.canEditDraft()) return;
         this.cancelPlacementRefresh();
         this.nestedTarget.set({draftId: draft.draft_id, key: object.key});
     }

@@ -7,6 +7,8 @@ use engine_core::{
 		PersistentAsset,
 	},
 	asset_registry::AssetRef,
+	editor::PrefabData,
+	linked_prefab::PrefabVariant,
 	scene_data::validate_model_path,
 };
 use sha2::{Digest, Sha256};
@@ -23,6 +25,7 @@ mod audio_clip;
 mod biome;
 mod catalog_lock;
 mod controls_graph;
+mod glb_pack;
 mod input_actions;
 mod mesh_source;
 mod migration;
@@ -37,11 +40,16 @@ mod ui_document;
 mod water;
 
 pub use animation_clip::{prepare_animation_clip, read_animation_clip};
+pub use bridge::runtime_prefab::{ResolvedPrefabSource, ResolvedPrefabVariant, load_source as load_prefab_source, load_source_for_authoring as load_prefab_source_for_authoring, variant_fingerprint};
 pub use animator::prepare_animator;
 use audio_clip::prepare_binary_import;
 pub use audio_clip::{load_audio_clip, prepare_audio_clip_import};
 pub use biome::prepare_biome_revision;
 pub use controls_graph::prepare_control_graph;
+pub use glb_pack::{
+	MAX_STATIC_GLB_PACK_FILES, ReviewedStaticGlbPack, StaticGlbPackPreset, StaticGlbPackReview,
+	StaticGlbPackRow, review_static_glb_pack,
+};
 pub use input_actions::{active_input_actions, load_input_actions, prepare_input_actions};
 use mesh_source::{hydrate_legacy_meshes, signatures};
 pub use migration::{migrate_catalog, migrate_project_catalog};
@@ -150,12 +158,20 @@ fn catalog_bytes(asset_root: &Path) -> Result<Option<Vec<u8>>, String> {
 }
 pub fn load_catalog(asset_root: &Path) -> Result<AssetCatalog, String> {
 	let asset_root = root(asset_root)?;
-	match catalog_bytes(&asset_root)? {
-		Some(bytes) => {
-			AssetCatalog::from_json(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)
-		}
+	decode_catalog(catalog_bytes(&asset_root)?.as_deref())
+}
+
+fn decode_catalog(bytes: Option<&[u8]>) -> Result<AssetCatalog, String> {
+	match bytes {
+		Some(bytes) => AssetCatalog::from_json(std::str::from_utf8(bytes).map_err(|e| e.to_string())?),
 		None => Ok(AssetCatalog::default()),
 	}
+}
+
+pub fn is_recorded_glb_source(asset: &PersistentAsset, source: &Path) -> bool {
+	asset.kind == AssetKind::Model
+		&& asset.path.to_ascii_lowercase().ends_with(".glb")
+		&& asset.source_path.as_deref().is_some_and(|path| Path::new(path) == source)
 }
 pub(super) fn warm_model_path(asset_root: &Path, relative: &str) -> Result<PathBuf, String> {
 	validate_model_path(relative)?;
@@ -313,6 +329,21 @@ impl PreparedAssetChange {
 	pub fn is_reimport(&self) -> bool {
 		self.reimport
 	}
+	/// Ensure the reviewed source and destination still resolve to this asset in the captured catalog.
+	pub fn validate_reviewed_glb_source(&self, source: &Path, destination: &str) -> Result<(), String> {
+		if !self.reimport || self.destination != destination {
+			return Err("The asset destination changed after review. Review the pack again.".into());
+		}
+		let catalog = decode_catalog(self.original_catalog.as_deref())?;
+		let mut matching = catalog.assets.iter().filter(|asset| is_recorded_glb_source(asset, source));
+		if matching.next().is_none_or(|asset| asset.id != self.asset.id || asset.path != destination)
+			|| matching.next().is_some()
+		{
+			return Err("The recorded source assignment changed after review. Review the pack again.".into());
+		}
+		Ok(())
+	}
+
 	/// Check again under the host workspace lock, after CPU/GPU preparation.
 	pub fn validate_current(&self) -> Result<(), String> {
 		if catalog_bytes(&self.root)? != self.original_catalog {
@@ -460,7 +491,10 @@ fn prepare(
 		return Err("Imported model destination must use .glb".into());
 	}
 	let original_catalog = catalog_bytes(&asset_root)?;
-	let mut catalog = load_catalog(&asset_root)?;
+	let mut catalog = decode_catalog(original_catalog.as_deref())?;
+	if previous.is_some_and(|old| catalog.by_id(&old.id) != Some(old)) {
+		return Err("Asset metadata changed while preparing the operation".into());
+	}
 	if catalog
 		.by_path(destination)
 		.is_some_and(|asset| previous.is_none_or(|old| old.id != asset.id) || move_asset)
@@ -639,13 +673,7 @@ pub fn prepare_move(
 			if !destination.to_ascii_lowercase().ends_with(".json") {
 				return Err("Prefab files use .json".into());
 			}
-			engine_core::editor::PrefabData::from_json(
-				std::str::from_utf8(&read(
-					&source,
-					engine_core::editor::PrefabData::MAX_JSON_BYTES,
-				)?)
-				.map_err(|e| e.to_string())?,
-			)?;
+			load_prefab_source(asset_root, &old.path)?;
 		}
 		AssetKind::InputActions => {
 			if !destination
@@ -681,7 +709,36 @@ pub fn prepare_move(
 pub fn prepare_prefab(
 	asset_root: &Path,
 	destination: &str,
-	prefab: &engine_core::editor::PrefabData,
+	prefab: &PrefabData,
+) -> Result<PreparedAssetChange, String> {
+	prepare_prefab_publication(asset_root, destination, PrefabPublication::Complete(prefab))
+}
+
+pub fn prepare_prefab_variant(
+	asset_root: &Path,
+	destination: &str,
+	variant: &PrefabVariant,
+) -> Result<PreparedAssetChange, String> {
+	prepare_prefab_publication(asset_root, destination, PrefabPublication::Variant { variant, create_only: false })
+}
+
+pub fn prepare_new_prefab_variant(
+	asset_root: &Path,
+	destination: &str,
+	variant: &PrefabVariant,
+) -> Result<PreparedAssetChange, String> {
+	prepare_prefab_publication(asset_root, destination, PrefabPublication::Variant { variant, create_only: true })
+}
+
+enum PrefabPublication<'a> {
+	Complete(&'a PrefabData),
+	Variant { variant: &'a PrefabVariant, create_only: bool },
+}
+
+fn prepare_prefab_publication(
+	asset_root: &Path,
+	destination: &str,
+	publication: PrefabPublication<'_>,
 ) -> Result<PreparedAssetChange, String> {
 	let asset_root = root(asset_root)?;
 	if !destination.to_ascii_lowercase().ends_with(".json") {
@@ -689,7 +746,10 @@ pub fn prepare_prefab(
 	}
 	let target = asset_path(&asset_root, destination, false)?;
 	let original_catalog = catalog_bytes(&asset_root)?;
-	let mut catalog = load_catalog(&asset_root)?;
+	let mut catalog = match &original_catalog {
+		Some(bytes) => AssetCatalog::from_json(std::str::from_utf8(bytes).map_err(|error| error.to_string())?)?,
+		None => AssetCatalog::default(),
+	};
 	let old = catalog.by_path(destination).cloned();
 	if old
 		.as_ref()
@@ -697,20 +757,49 @@ pub fn prepare_prefab(
 	{
 		return Err("Prefab destination conflicts with a reserved asset path".into());
 	}
+	if matches!(publication, PrefabPublication::Variant { create_only: true, .. })
+		&& (old.is_some() || target.exists())
+	{
+		return Err("Prefab variant destination already exists".into());
+	}
 	let original_asset = if target.exists() {
-		let bytes = read(&target, engine_core::editor::PrefabData::MAX_JSON_BYTES)?;
-		if old.is_none() {
-			engine_core::editor::PrefabData::from_json(
-				std::str::from_utf8(&bytes).map_err(|e| e.to_string())?,
-			)?;
+		let bytes = read(&target, PrefabData::MAX_JSON_BYTES)?;
+		let existing = std::str::from_utf8(&bytes).map_err(|error| error.to_string());
+		match publication {
+			PrefabPublication::Complete(_) if old.is_none() => { PrefabData::from_json(existing?)?; }
+			PrefabPublication::Complete(_) => {
+				if existing.is_ok_and(|source| PrefabVariant::from_json(source).is_ok()) {
+					return Err("Use prefab variant authoring to update this variant".into());
+				}
+			}
+			PrefabPublication::Variant { .. } => {
+				if old.is_none() || PrefabVariant::from_json(existing?).is_err() {
+					return Err("Prefab variant destination is occupied by another file".into());
+				}
+			}
 		}
 		Some((target, fingerprint(&bytes)))
 	} else {
+		if matches!(publication, PrefabPublication::Variant { .. }) && old.is_some() {
+			return Err("Registered prefab variant source is missing".into());
+		}
 		None
 	};
 	let owner = old
 		.as_ref()
 		.map_or_else(AssetId::generate, |asset| asset.id.clone());
+	let resolved;
+	let (prefab, bytes, variant_base) = match publication {
+		PrefabPublication::Complete(prefab) => (prefab, prefab.to_json()?.into_bytes(), None),
+		PrefabPublication::Variant { variant, .. } => {
+			let bytes = variant.to_json()?.into_bytes();
+			resolved = bridge::runtime_prefab::resolve_source_bytes(Some(owner.clone()), destination, &bytes, |id| {
+				bridge::runtime_prefab::read_base(&asset_root, &catalog, id)
+			})?;
+			resolved.prefab.validate_linked_player_components()?;
+			(&resolved.prefab, bytes, Some(variant.base_asset_id.clone()))
+		}
+	};
 	if !prefab.composition.is_empty() {
 		prefab
 			.composition
@@ -744,7 +833,7 @@ pub fn prepare_prefab(
 			dependencies: Vec::new(),
 		})?;
 	}
-	let bytes = prefab.to_json()?.into_bytes();
+	let dependencies = prefab_dependencies(&catalog, prefab)?;
 	let asset = PersistentAsset {
 		id: owner,
 		path: destination.into(),
@@ -762,7 +851,9 @@ pub fn prepare_prefab(
 		bytes: bytes.len() as u64,
 		source_path: None,
 		meshes: Vec::new(),
-		dependencies: prefab_dependencies(&catalog, prefab)?,
+		// Inherited component references can change when a base is saved. The
+		// compiler walks the currently resolved prefab to discover those.
+		dependencies: variant_base.map_or(dependencies, |base| vec![base]),
 	};
 	catalog.replace(asset.clone())?;
 	let candidate = unique(&asset_root, "candidate.tmp");

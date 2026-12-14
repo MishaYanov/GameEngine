@@ -5,9 +5,8 @@
             <p>Cells {{ baked.cells.length }} · Gates {{ baked.gates?.length ?? 0 }} · Followers {{ baked.followers?.length ?? 0 }}</p>
         }
         <p id="navigation-help">
-            Draw walkable bounds as rectangular cells in world XZ coordinates. Set floor and ceiling heights in Y,
-            and split rooms along obstacles or stair treads. A gate uses an object key with a collider and two cells
-            that share a walkable edge.
+            Draw walkable bounds in world XZ coordinates. Set floor and ceiling heights in Y, and split rooms along
+            obstacles or stair treads. A gate uses an object key with a collider and two cells that share a walkable edge.
         </p>
         <p>Add a follower with an <code>actor</code> object key for a Character Controller and a <code>destination</code>
             object key near the floor. The actor follows the baked route in Play.</p>
@@ -20,12 +19,15 @@
             <button type="button" (click)="bake()">Bake navigation</button>
             <button type="button" (click)="clear()" [disabled]="!navigation()">Clear navigation</button>
         </div>
-        <p>Select unobstructed floor objects with flat, axis-aligned box colliders to derive their walkable bounds.</p>
+        <p>Add selected world-aligned box floors, or replace the layout using box floors and walkable collision surfaces
+            from Static Triangle Meshes and Terrain Tiles. The replacement follows the surface height and calculates
+            headroom from higher selected surfaces, solid Boxes, and world-aligned Oriented Boxes.</p>
         <label for="navigation-clearance">Clearance above selected floors (m)</label>
         <input id="navigation-clearance" #clearanceInput type="number" min="0.05" max="32" step="0.05"
                [value]="clearance()" (input)="clearance.set(clearanceInput.value)">
         <div class="navigation-actions">
             <button type="button" (click)="deriveFloorCells()" [disabled]="!floorSelection() || floorSelection() > 256">Add Selected Floors</button>
+            <button type="button" (click)="deriveFloorCells(true)" [disabled]="!floorSelection() || floorSelection() > 256">Replace Draft Cells from Collision</button>
         </div>
         @if (status(); as result) {
             <p role="status" [class.error]="result.failed">{{ result.text }}</p>

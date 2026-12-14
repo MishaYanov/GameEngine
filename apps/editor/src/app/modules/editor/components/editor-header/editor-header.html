@@ -13,7 +13,7 @@
         </div>
         <editor-file-menu
                 (exitRequested)="exitRequested.emit()"
-                (openProjectRequested)="openProjectRequested.emit()"
+                (openProjectRequested)="openProjectRequested.emit($event)"
                 (projectSetupRequested)="projectSetupRequested.emit($event)"
                 (settingsRequested)="settingsRequested.emit()"
                 [canExit]="canExit()"

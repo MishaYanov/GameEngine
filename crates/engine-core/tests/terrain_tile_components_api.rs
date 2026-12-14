@@ -12,7 +12,7 @@ use engine_core::{
 	editor::PrefabData,
 	project::{ProjectData, RegionBounds, WorldRegion},
 	scene_catalog::SceneId,
-	scene_data::EntityData,
+	scene_data::{EntityData, MaterialOverrideData},
 };
 use serde_json::{Value, json};
 use support::{entity, key, scene};
@@ -125,6 +125,31 @@ fn terrain_rejects_invalid_settings_and_scene_attachment() {
 	let mut malformed = serde_json::to_value(record()).unwrap();
 	malformed["data"]["settings"]["asset_id"] = json!("models/tile.terrain-tile");
 	assert!(serde_json::from_value::<ComponentRecord>(malformed).is_err());
+}
+
+#[test]
+fn terrain_tint_is_an_opaque_scene_material_that_roundtrips() {
+	let mut terrain = tile();
+	let material = MaterialOverrideData {
+		base_color_factor: [0.25, 0.5, 0.75, 1.0],
+		source_graph: None,
+		pbr: None,
+	};
+	terrain.material = Some(material.clone());
+	let disk = scene(vec![terrain]).to_json().unwrap();
+	let saved: Value = serde_json::from_str(&disk).unwrap();
+	assert_eq!(saved["entities"][0]["terrain_tint"], json!([0.25, 0.5, 0.75]));
+	let mut reopened = SceneData::from_json(&disk).unwrap();
+	assert_eq!(reopened.entities[0].material.as_ref(), Some(&material));
+	for (channel, invalid) in [(3, 0.5), (0, -0.1), (1, f32::NAN)] {
+		let mut invalid_material = material.clone();
+		invalid_material.base_color_factor[channel] = invalid;
+		reopened.entities[0].material = Some(invalid_material);
+		assert!(reopened.validate().is_err());
+	}
+	let mut unattached = saved;
+	unattached["entities"][0]["components"] = json!([]);
+	assert!(SceneData::from_json(&unattached.to_string()).is_err());
 }
 
 #[test]

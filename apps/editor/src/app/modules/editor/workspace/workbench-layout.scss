@@ -20,8 +20,11 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.landscape-tools:has(.expanded-tool) ~ scene-entities-panel,
-.scene-maximized .landscape-tools { display: none; }
+.workspace-main:has(> .landscape-tools .expanded-tool) {
+  --workspace-hierarchy-max: 18%;
+  --workspace-inspector-max: 22%;
+}
+.scene-maximized .landscape-tools:not(:has(editor-terrain-tools.expanded-tool)) { display: none; }
 .workspace-primary {
   position: relative;
   gap: 6px;
@@ -74,7 +77,6 @@
 .saved-layout button:first-child { flex: 1; justify-content: start; }
 .workspace-docks { max-height: calc(100dvh - 100px); overflow: auto; }
 @container (max-width: 1100px) {
-  .landscape-tools:has(.expanded-tool) ~ .workspace-authoring-drawer { display: none; }
   .assets-trigger kbd { display: none; }
 }
 @container (max-width: 560px) {

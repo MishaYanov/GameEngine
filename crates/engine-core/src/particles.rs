@@ -11,7 +11,7 @@ use crate::{
 	asset_catalog::AssetId,
 	components::{
 		MAX_ENABLED_PARTICLE_EMITTERS, MAX_PARTICLES_PER_EMITTER, ParticleBurstSettings,
-		ParticleEmitterSettings, ParticleSimulationSpace,
+		ParticleEmitterSettings, ParticleSimulationSpace, ParticleSpriteBlend,
 	},
 	scene_data::EntityData,
 	world::RuntimeWorld,
@@ -24,6 +24,57 @@ use std::{
 
 pub const MAX_PARTICLES: usize = 2048;
 
+/// Isolated, single-emitter simulation for the authoring viewport.
+pub struct ParticlePreview {
+	world: RuntimeWorld,
+	collisions: crate::collision::CollisionWorld,
+	key: EntityKey,
+	bank: ParticleBank,
+	fixed_hz: u32,
+}
+
+impl ParticlePreview {
+	pub(crate) fn new(
+		world: RuntimeWorld,
+		matrix: crate::collision::InteractionMatrix,
+		key: EntityKey,
+		settings: &ParticleEmitterSettings,
+		fixed_hz: u32,
+	) -> Result<Self, String> {
+		let collisions = crate::collision::CollisionWorld::with_matrix(&world, matrix)?;
+		let mut preview = Self { world, collisions, key, bank: ParticleBank::default(), fixed_hz };
+		preview.restart(settings)?;
+		Ok(preview)
+	}
+
+	pub fn restart(&mut self, settings: &ParticleEmitterSettings) -> Result<(), String> {
+		settings.validate()?;
+		self.bank.emitters.insert(self.key.clone(), Emitter::new(settings));
+		Ok(())
+	}
+
+	pub fn fixed_hz(&self) -> u32 {
+		self.fixed_hz
+	}
+
+	pub fn step(&mut self) -> bool {
+		let mut queries = ParticleQueries::new(&self.collisions);
+		self.bank.step_with_precipitation(&self.world, self.fixed_hz, &mut queries, None)
+	}
+
+	pub fn samples(&self) -> impl Iterator<Item = ParticleSample> + '_ {
+		self.bank.samples(self.fixed_hz)
+	}
+}
+
+/// The current image in a row-major sheet, measured from the particle's birth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParticleSpriteFrame {
+	pub columns: u16,
+	pub rows: u16,
+	pub index: u16,
+}
+
 /// A renderer-independent sample. Size is the billboard diameter in world units.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParticleSample {
@@ -32,6 +83,9 @@ pub struct ParticleSample {
 	pub color: [f32; 3],
 	pub opacity: f32,
 	pub sprite_asset_id: Option<Arc<AssetId>>,
+	pub sprite_blend: ParticleSpriteBlend,
+	pub sprite_frame: Option<ParticleSpriteFrame>,
+	pub rotation_radians: f32,
 	/// Desired world direction of the sprite's bottom. None preserves a camera-facing sprite.
 	pub sprite_down: Option<[f32; 3]>,
 }
@@ -41,6 +95,9 @@ struct Particle {
 	origin: Vec3,
 	velocity: Vec3,
 	age_steps: u32,
+	lifetime_seconds: f32,
+	size_scale: f32,
+	rotation_radians: f32,
 }
 
 impl Particle {
@@ -51,7 +108,7 @@ impl Particle {
 	fn sample(&self, emitter: &Emitter, fixed_hz: u32) -> ParticleSample {
 		let settings = &emitter.settings;
 		let age = self.age_steps as f32 / fixed_hz as f32;
-		let normalized_age = (age / settings.lifetime_seconds).min(1.0);
+		let normalized_age = (age / self.lifetime_seconds).min(1.0);
 		let (factor, color, opacity) = settings.lifetime_curve.as_ref().map_or_else(
 			|| (1.0 - 0.75 * normalized_age, settings.color, 1.0),
 			|curve| {
@@ -66,10 +123,17 @@ impl Particle {
 		};
 		ParticleSample {
 			position: position.to_array(),
-			size: settings.size * factor,
+			size: settings.size * self.size_scale * factor,
 			color,
 			opacity,
 			sprite_asset_id: emitter.sprite_asset_id.clone(),
+			sprite_blend: settings.sprite_blend,
+			sprite_frame: settings.sprite_sheet.map(|sheet| ParticleSpriteFrame {
+				columns: sheet.columns,
+				rows: sheet.rows,
+				index: sheet.frame_at(self.age_steps, fixed_hz),
+			}),
+			rotation_radians: self.rotation_radians,
 			sprite_down: match settings.simulation_space {
 				Some(ParticleSimulationSpace::World) => Some(Vec3::NEG_Y.to_array()),
 				Some(ParticleSimulationSpace::Object) => emitter
@@ -96,6 +160,7 @@ struct Emitter {
 	settings: ParticleEmitterSettings,
 	sprite_asset_id: Option<Arc<AssetId>>,
 	random_state: u32,
+	variation_random_state: u32,
 	birth_credit: f64,
 	/// The last live pose stays available to an Object-space trail after despawn.
 	object_pose: Option<EmitterPose>,
@@ -107,6 +172,7 @@ impl Emitter {
 	fn new(settings: &ParticleEmitterSettings) -> Self {
 		Self {
 			random_state: settings.seed,
+			variation_random_state: settings.seed ^ 0x9e37_79b9,
 			birth_credit: 0.0,
 			object_pose: None,
 			exclusions: Vec::new(),
@@ -127,7 +193,7 @@ impl Emitter {
 		self.particles.retain_mut(|particle| {
 			particle.age_steps += 1;
 			let age = particle.age_steps as f32 / fixed_hz as f32;
-			if age >= self.settings.lifetime_seconds {
+			if age >= particle.lifetime_seconds {
 				return false;
 			}
 			if self.exclusions.is_empty() && self.settings.collision.is_none() {
@@ -176,12 +242,29 @@ impl Emitter {
 			{
 				continue;
 			}
-			self.particles.push(Particle {
-				origin,
-				velocity,
-				age_steps: 0,
-			});
+			let particle = self.particle_at_birth(origin, velocity);
+			self.particles.push(particle);
 		}
+	}
+
+	fn particle_at_birth(&mut self, origin: Vec3, velocity: Vec3) -> Particle {
+		let mut particle = Particle {
+			origin,
+			velocity,
+			age_steps: 0,
+			lifetime_seconds: self.settings.lifetime_seconds,
+			size_scale: 1.0,
+			rotation_radians: 0.0,
+		};
+		if let Some(variation) = self.settings.variation {
+			let mut draw = || 2.0 * next_random(&mut self.variation_random_state) - 1.0;
+			particle.velocity *= 1.0 + variation.speed * draw();
+			particle.lifetime_seconds *= 1.0 + variation.lifetime * draw();
+			particle.lifetime_seconds = particle.lifetime_seconds.max(0.01);
+			particle.size_scale += variation.size * draw();
+			particle.rotation_radians = variation.rotation_degrees.to_radians() * draw();
+		}
+		particle
 	}
 
 	fn spawn_offset(&mut self) -> Vec3 {
@@ -211,12 +294,13 @@ impl Emitter {
 	}
 
 	fn random(&mut self) -> f32 {
-		self.random_state = self
-			.random_state
-			.wrapping_mul(1_664_525)
-			.wrapping_add(1_013_904_223);
-		(self.random_state >> 8) as f32 * (1.0 / 16_777_216.0)
+		next_random(&mut self.random_state)
 	}
+}
+
+fn next_random(state: &mut u32) -> f32 {
+	*state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+	(*state >> 8) as f32 * (1.0 / 16_777_216.0)
 }
 
 /// Iterate emitters in entity-key order so capacity pressure is deterministic.

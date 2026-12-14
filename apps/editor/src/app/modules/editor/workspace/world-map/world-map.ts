@@ -70,6 +70,9 @@ export class WorldMap {
     readonly authoringAvailable = input(false);
     readonly residencyAuthoring = input(false);
     readonly revealError = input<string | null>(null);
+    readonly cellOpenError = input<string | null>(null);
+    readonly terrainAvailable = input(false);
+    readonly terrainRequested = output<SceneId>();
     readonly objectRequested = output<{ readonly hit: ProjectObjectHit; readonly ask: boolean }>();
     readonly playFromHereAvailable = input(false);
     readonly playError = input<string | null>(null);

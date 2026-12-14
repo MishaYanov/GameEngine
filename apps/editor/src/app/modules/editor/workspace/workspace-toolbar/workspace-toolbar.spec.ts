@@ -4,6 +4,8 @@ import {vi} from 'vitest';
 import type {SaveFileReport} from '../../../../core/editor/document-persistence.models';
 import type {EditorSnapshot} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
+import {AnimationWorkspaceService} from '../animation/animation-workspace.service';
+import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
 import {SceneEditingService} from '../scene-editing.service';
 import {WorkspaceDraftReview} from '../workspace-draft-review';
 import {WorkspaceToolbar} from './workspace-toolbar';
@@ -38,10 +40,25 @@ async function setup(
     const savedFiles = signal<readonly SaveFileReport[]>([]);
     const save = vi.fn(async () => undefined);
     const saveScene = vi.fn(async () => undefined);
+    const animatorDirty = signal(false);
+    const animationDirty = signal(false);
+    const saveAnimation = vi.fn(async () => false);
+    const saveAnimator = vi.fn(async () => {
+        animatorDirty.set(false);
+        return true;
+    });
     const clearSaveReport = vi.fn(() => savedFiles.set([]));
     TestBed.configureTestingModule({
         providers: [
             WorkspaceDraftReview,
+            {provide: AnimationWorkspaceService, useValue: {
+                hasDirty: animationDirty, draftPath: () => null, saveDraft: saveAnimation,
+                saveError: () => 'Choose a filename for the clip.',
+            }},
+            {provide: AnimatorWorkspaceService, useValue: {
+                dirty: animatorDirty, save: saveAnimator, error: () => null,
+                document: () => ({asset: {path: 'animations/castle.animator.json'}}),
+            }},
             {
                 provide: EditorService, useValue: {
                     nativeAvailable: true, snapshot, workspaceGeneration: generation,
@@ -75,6 +92,10 @@ async function setup(
         savedFiles,
         save,
         saveScene,
+        animatorDirty,
+        saveAnimator,
+        animationDirty,
+        saveAnimation,
         clearSaveReport
     };
 }
@@ -148,6 +169,60 @@ describe('Workspace Toolbar presentation', () => {
 });
 
 describe('Workspace Toolbar saving', () => {
+    it('saves Animator and scene changes from a non-Scene workspace', async () => {
+        const {fixture, root, dirty, animatorDirty, saveAnimator, save} = await setup(async () => true);
+        animatorDirty.set(true);
+        dirty.set(true);
+        await fixture.whenStable();
+        expect(root.querySelector('[aria-label="Save Scene"]')).toBeNull();
+        const saveAll = root.querySelector<HTMLButtonElement>('[aria-label="Save All"]')!;
+        expect(saveAll.disabled).toBe(false);
+        saveAll.click();
+        await fixture.whenStable();
+        expect(save).toHaveBeenCalledBefore(saveAnimator);
+        expect(save).toHaveBeenCalledOnce();
+    });
+
+    it('reports a pathless clip and a scene conflict while saving an independent Animator', async () => {
+        const {fixture, root, dirty, savedFiles, save, animatorDirty, saveAnimator,
+            animationDirty, saveAnimation} = await setup(async () => true);
+        dirty.set(true);
+        animationDirty.set(true);
+        animatorDirty.set(true);
+        save.mockImplementationOnce(async () => {
+            savedFiles.set([{path: 'scenes/other.json', outcome: 'conflict', message: 'The file changed on disk.'}]);
+        });
+        await fixture.whenStable();
+        const saveAll = root.querySelector<HTMLButtonElement>('[aria-label="Save All"]')!;
+        saveAll.click();
+        await fixture.whenStable();
+
+        expect(save).toHaveBeenCalledBefore(saveAnimation);
+        expect(saveAnimation).toHaveBeenCalledBefore(saveAnimator);
+        expect(saveAll.disabled).toBe(false);
+        const report = root.querySelector('#workspace-save-results')?.textContent ?? '';
+        expect(report).toContain('scenes/other.json · Changed on disk');
+        expect(report).toContain('Animation Clip · Could not save');
+        expect(report).toContain('Choose a filename for the clip.');
+        expect(report).toContain('animations/castle.animator.json · Saved');
+    });
+
+    it('keeps the disk save pending until the terrain preview is resolved', async () => {
+        const {fixture, root, dirty, save} = await setup(async () => true);
+        dirty.set(true);
+        fixture.componentRef.setInput('terrainStrokeActive', true);
+        await fixture.whenStable();
+        const saveAll = root.querySelector<HTMLButtonElement>('[aria-label="Save All"]')!;
+        expect(saveAll.disabled).toBe(true);
+        expect(saveAll.title).toContain('Commit or cancel the terrain stroke');
+        expect(save).not.toHaveBeenCalled();
+        fixture.componentRef.setInput('terrainStrokeActive', false);
+        await fixture.whenStable();
+        saveAll.click();
+        await fixture.whenStable();
+        expect(save).toHaveBeenCalledOnce();
+    });
+
     it('limits Save Scene to changes in the active scene or its pending edit', async () => {
         const {fixture, root, snapshot, dirty, hasChanges, saveScene} = await setup(async () => true);
         fixture.componentRef.setInput('sceneActionsVisible', true);

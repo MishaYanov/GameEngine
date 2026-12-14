@@ -1,6 +1,47 @@
 use super::*;
 
 impl ViewportInteraction {
+	pub(super) fn has_linked_placement(&self) -> bool {
+		self.placement.as_ref().is_some_and(|placement| placement.linked.is_some())
+	}
+
+	pub(super) fn update_linked_placement_press(&mut self, pressed: bool) -> bool {
+		self.placement
+			.as_mut()
+			.and_then(|placement| placement.linked.as_mut())
+			.is_some_and(|linked| std::mem::replace(&mut linked.pressed, pressed))
+	}
+
+	pub(super) fn point_linked_placement(&mut self, point: Option<[f64; 2]>, extent: [u32; 2]) {
+		let normalized = point.and_then(|[x, y]| {
+			let (width, height) = (f64::from(extent[0]), f64::from(extent[1]));
+			(x >= 0.0 && y >= 0.0 && x < width && y < height).then(|| [x / width, y / height])
+		});
+		self.update_placement(normalized, extent);
+		self.changed();
+	}
+
+	pub(super) fn commit_linked_placement(&mut self, workspace: &mut EditorWorkspace) -> Result<(), String> {
+		if !self.can_author(workspace) || workspace.prop_preview_active() ||
+			workspace.backend.session().has_transaction()
+		{
+			return Err("Finish the current scene edit before placing the Prop".into());
+		}
+		let position = self.placement.as_ref().and_then(|placement| placement.position)
+			.ok_or("Move over a valid surface or construction plane before placing the Prop")?;
+		let placement = self.placement.take().ok_or("No Prop placement is active")?;
+		let linked = placement.linked.ok_or("No Prop placement is active")?;
+		let result = workspace.instantiate_linked_source(
+			&placement.path, &linked.draft_id, position.to_array(), linked.bindings, linked.revision,
+		);
+		let closed = workspace.close_prefab_source(&linked.draft_id);
+		if result.is_ok() {
+			self.document_changed = true;
+		}
+		result?;
+		closed
+	}
+
 	pub(super) fn update_placement(&mut self, normalized: Option<[f64; 2]>, extent: [u32; 2]) {
 		let Some(placement) = self.placement.as_mut() else {
 			return;
@@ -56,7 +97,9 @@ impl ViewportInteraction {
 				let _ = workspace.cancel_import(ticket.job_id, ticket.workspace_generation)?;
 			}
 		}
-		self.placement = None;
+		if let Some(linked) = self.placement.take().and_then(|placement| placement.linked) {
+			workspace.close_prefab_source(&linked.draft_id)?;
+		}
 		Ok(())
 	}
 

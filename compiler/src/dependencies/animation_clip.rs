@@ -2,7 +2,6 @@ use super::{Closure, Path, SceneData};
 use engine_core::{
 	animation::{AuthoredClip, AuthoredClipOwner},
 	asset_catalog::{AssetKind, PersistentAsset},
-	editor::PrefabData,
 };
 
 impl Closure<'_> {
@@ -54,9 +53,7 @@ impl Closure<'_> {
 					Some(bytes) => bytes.clone(),
 					None => self.file(Path::new(&path))?,
 				};
-				let prop = PrefabData::from_json(
-					std::str::from_utf8(&bytes).map_err(|error| error.to_string())?,
-				)?;
+				let prop = self.resolve_prefab(Path::new(&path), &bytes)?;
 				clip.resolve_prop(asset_id, &prop)?;
 			}
 		}

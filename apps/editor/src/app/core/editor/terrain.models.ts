@@ -44,7 +44,7 @@ export interface TerrainBrushStatus {
     readonly draft_id: string;
     readonly scene_id: SceneId;
     readonly revision: number;
-    readonly phase: 'aiming' | 'ready';
+    readonly phase: 'aiming' | 'drawing' | 'ready';
     readonly affected_tiles: number;
     readonly affected_samples: number;
     readonly error?: string | null;

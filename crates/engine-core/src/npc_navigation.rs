@@ -6,7 +6,8 @@
 //! can restrict an opening or close it at runtime. Movement remains with the
 //! caller's character controller.
 
-use crate::{EntityKey, scene_data::EntityData};
+use crate::{Bounds3, EntityKey, scene_data::EntityData};
+use glam::DVec2;
 use serde::{Deserialize, Serialize};
 use std::{
 	cmp::Ordering,
@@ -16,7 +17,10 @@ use std::{
 };
 
 mod floor_bake;
-pub use floor_bake::floor_cells_from_colliders;
+mod surface;
+pub use floor_bake::{
+	collision_floor_cells, collision_floor_cells_with_terrain, floor_cells_from_colliders,
+};
 
 pub const NAVIGATION_SCHEMA_VERSION: u32 = 1;
 pub const MAX_NAVIGATION_BYTES: usize = 2 * 1024 * 1024;
@@ -62,6 +66,9 @@ pub struct WalkableCell {
 	pub max: [f32; 2],
 	pub floor_y: f32,
 	pub ceiling_y: f32,
+	/// Counterclockwise XZ footprint on one plane. Legacy cells are flat rectangles.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub surface: Option<Vec<[f32; 3]>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,7 +134,7 @@ pub struct NavigationDebug {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct NavigationDebugCell {
 	pub id: EntityKey,
-	pub corners: [[f32; 3]; 4],
+	pub corners: Vec<[f32; 3]>,
 	pub fits: bool,
 }
 
@@ -156,8 +163,8 @@ pub struct NavigationMesh {
 
 struct Portal {
 	cells: [usize; 2],
-	axis: usize,
-	coordinate: f32,
+	along: usize,
+	edge: [[f32; 2]; 2],
 	interval: [f32; 2],
 	gate: Option<EntityKey>,
 }
@@ -229,7 +236,13 @@ impl SceneNavigation {
 			+ source
 				.cells
 				.iter()
-				.map(|cell| 2 * cell.id.as_str().len())
+				.map(|cell| {
+					2 * (cell.id.as_str().len()
+						+ cell
+							.surface
+							.as_ref()
+							.map_or(0, |points| points.capacity() * size_of::<[f32; 3]>()))
+				})
 				.sum::<usize>()
 			+ source
 				.gates
@@ -459,7 +472,10 @@ impl NavigationMesh {
 			.iter()
 			.map(|cell| NavigationDebugCell {
 				id: cell.id.clone(),
-				corners: cell.corners(),
+				corners: cell
+					.surface
+					.clone()
+					.unwrap_or_else(|| cell.rectangle().to_vec()),
 				fits: cell.fits_endpoint(agent),
 			})
 			.collect();
@@ -468,10 +484,16 @@ impl NavigationMesh {
 			.iter()
 			.map(|portal| {
 				let [left, right] = portal.cells.map(|index| &self.cells[index]);
-				let height = left.floor_y.max(right.floor_y);
 				NavigationDebugPortal {
 					cells: [left.id.clone(), right.id.clone()],
-					edge: portal.interval.map(|value| portal.point(height, value)),
+					edge: portal.interval.map(|value| {
+						let point = portal.point(left, value);
+						[
+							point[0],
+							point[1].max(right.height_at(surface::xz(point))),
+							point[2],
+						]
+					}),
 					gate: portal.gate.clone(),
 					state: portal.state([left, right], agent, closed_gates),
 				}
@@ -500,6 +522,12 @@ impl NavigationMesh {
 		let Some(mut portal) = Portal::shared_edge(indices, left, right) else {
 			return Ok(());
 		};
+		if portal.interval.into_iter().all(|value| {
+			portal.point(left, value)[1].max(portal.point(right, value)[1])
+				>= left.ceiling_y.min(right.ceiling_y)
+		}) {
+			return Ok(());
+		}
 		if let Some(gate) = gates.remove(&indices) {
 			if let Some([low, high]) = gate.opening {
 				if !(portal.interval[0] <= low && low < high && high <= portal.interval[1]) {
@@ -531,7 +559,7 @@ impl NavigationMesh {
 				if !cell.fits_endpoint(agent) {
 					return None;
 				}
-				let projected = cell.inset_point(point, agent.radius);
+				let projected = cell.inset_point(point, agent.radius)?;
 				let distance = squared_distance(point, projected);
 				(distance <= max_distance).then_some((distance, index, projected))
 			})
@@ -574,7 +602,9 @@ impl NavigationMesh {
 				let portal = &self.portals[edge];
 				// Enter and leave a narrow tread through opposite faces. The
 				// transverse width test below rules out perpendicular edges.
-				if state % STATES_PER_CELL == portal.face(base) {
+				if state % STATES_PER_CELL != UNRESTRICTED
+					&& state % STATES_PER_CELL == portal.face(base)
+				{
 					continue;
 				}
 				let next = portal.other(cell);
@@ -587,8 +617,8 @@ impl NavigationMesh {
 				let threshold =
 					f64::midpoint(f64::from(portal.interval[0]), f64::from(portal.interval[1]))
 						as f32;
-				let entry = portal.point(base.floor_y, threshold);
-				let exit = portal.point(target.floor_y, threshold);
+				let entry = portal.point(base, threshold);
+				let exit = portal.point(target, threshold);
 				let score = cost
 					+ squared_distance(base.center(), entry).sqrt()
 					+ squared_distance(exit, target.center()).sqrt()
@@ -682,15 +712,41 @@ impl WalkableCell {
 				self.id.as_str()
 			));
 		}
+		if let Some(points) = &self.surface {
+			let bounds = Bounds3::from_points(points.iter().copied())?
+				.ok_or("Navigation surface is empty")?;
+			let [min_x, low, min_z] = bounds.min();
+			let [max_x, high, max_z] = bounds.max();
+			if self.min != [min_x, min_z]
+				|| self.max != [max_x, max_z]
+				|| self.floor_y != low
+				|| self.ceiling_y <= high
+				|| !surface::valid_outline(points)
+			{
+				return Err(format!(
+					"Navigation cell {:?} requires a convex planar footprint with clearance",
+					self.id.as_str()
+				));
+			}
+		}
 		Ok(())
 	}
 
 	fn overlaps_volume(&self, other: &Self) -> bool {
 		(0..2).all(|axis| self.min[axis].max(other.min[axis]) < self.max[axis].min(other.max[axis]))
 			&& self.floor_y.max(other.floor_y) < self.ceiling_y.min(other.ceiling_y)
+			&& self.overlaps_footprint(other)
 	}
 
-	fn corners(&self) -> [[f32; 3]; 4] {
+	fn overlaps_footprint(&self, other: &Self) -> bool {
+		self.surface.is_none() && other.surface.is_none()
+			|| surface::overlap(
+				self.surface.as_deref().unwrap_or(&self.rectangle()),
+				other.surface.as_deref().unwrap_or(&other.rectangle()),
+			)
+	}
+
+	fn rectangle(&self) -> [[f32; 3]; 4] {
 		let [[left, near], [right, far]] = [self.min, self.max];
 		[
 			[left, self.floor_y, near],
@@ -700,9 +756,31 @@ impl WalkableCell {
 		]
 	}
 
+	fn height_at(&self, point: DVec2) -> f32 {
+		self.surface
+			.as_ref()
+			.map_or(self.floor_y, |points| surface::height(points, point))
+	}
+
+	fn highest_floor(&self) -> f32 {
+		self.surface.as_ref().map_or(self.floor_y, |points| {
+			points
+				.iter()
+				.fold(self.floor_y, |high, point| high.max(point[1]))
+		})
+	}
+
 	fn fits_endpoint(&self, agent: NavigationAgent) -> bool {
-		(0..2).all(|axis| self.fits_width(axis, agent.radius))
-			&& f64::from(self.ceiling_y) - f64::from(self.floor_y) >= f64::from(agent.height)
+		if f64::from(self.ceiling_y) - f64::from(self.highest_floor()) < f64::from(agent.height) {
+			return false;
+		}
+		match &self.surface {
+			Some(points) => {
+				surface::inset(points, surface::xz(self.center()), f64::from(agent.radius))
+					.is_some()
+			}
+			None => (0..2).all(|axis| self.fits_width(axis, agent.radius)),
+		}
 	}
 
 	fn fits_width(&self, axis: usize, radius: f32) -> bool {
@@ -710,14 +788,30 @@ impl WalkableCell {
 	}
 
 	fn center(&self) -> [f32; 3] {
-		[
-			self.min[0].midpoint(self.max[0]),
-			self.floor_y,
-			self.min[1].midpoint(self.max[1]),
-		]
+		let horizontal = self.surface.as_ref().map(|points| {
+			points.iter().copied().map(surface::xz).sum::<DVec2>() / points.len() as f64
+		});
+		let [x, z] = horizontal.map_or_else(
+			|| {
+				[
+					self.min[0].midpoint(self.max[0]),
+					self.min[1].midpoint(self.max[1]),
+				]
+			},
+			|point| point.as_vec2().to_array(),
+		);
+		[x, self.height_at(DVec2::new(f64::from(x), f64::from(z))), z]
 	}
 
-	fn inset_point(&self, mut point: [f32; 3], radius: f32) -> [f32; 3] {
+	fn inset_point(&self, mut point: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+		if let Some(points) = &self.surface {
+			let horizontal = surface::inset(points, surface::xz(point), f64::from(radius))?;
+			return Some([
+				horizontal.x as f32,
+				self.height_at(horizontal),
+				horizontal.y as f32,
+			]);
+		}
 		for (axis, world_axis) in [0, 2].into_iter().enumerate() {
 			let low = f64::from(self.min[axis]) + f64::from(radius);
 			let high = f64::from(self.max[axis]) - f64::from(radius);
@@ -728,12 +822,30 @@ impl WalkableCell {
 			};
 		}
 		point[1] = self.floor_y;
-		point
+		Some(point)
 	}
 }
 
 impl Portal {
 	fn shared_edge(cells: [usize; 2], left: &WalkableCell, right: &WalkableCell) -> Option<Self> {
+		if left.surface.is_some() || right.surface.is_some() {
+			let mut edge = surface::shared_edge(
+				left.surface.as_deref().unwrap_or(&left.rectangle()),
+				right.surface.as_deref().unwrap_or(&right.rectangle()),
+			)?;
+			let along =
+				usize::from((edge[1][1] - edge[0][1]).abs() > (edge[1][0] - edge[0][0]).abs());
+			if edge[0][along] > edge[1][along] {
+				edge.swap(0, 1);
+			}
+			return Some(Self {
+				cells,
+				along,
+				edge,
+				interval: edge.map(|point| point[along]),
+				gate: None,
+			});
+		}
 		for axis in 0..2 {
 			let coordinate = if left.max[axis] == right.min[axis] {
 				left.max[axis]
@@ -746,10 +858,15 @@ impl Portal {
 			let low = left.min[other].max(right.min[other]);
 			let high = left.max[other].min(right.max[other]);
 			if low < high {
+				let edge = if axis == 0 {
+					[[coordinate, low], [coordinate, high]]
+				} else {
+					[[low, coordinate], [high, coordinate]]
+				};
 				return Some(Self {
 					cells,
-					axis,
-					coordinate,
+					along: other,
+					edge,
 					interval: [low, high],
 					gate: None,
 				});
@@ -766,15 +883,31 @@ impl Portal {
 		}
 	}
 
-	fn point(&self, floor: f32, along_edge: f32) -> [f32; 3] {
-		let mut point = [0.0, floor, 0.0];
-		point[self.axis * 2] = self.coordinate;
-		point[(1 - self.axis) * 2] = along_edge;
-		point
+	fn horizontal(&self, along_edge: f32) -> DVec2 {
+		let [start, end] = self
+			.edge
+			.map(|point| DVec2::from_array(point.map(f64::from)));
+		let ratio =
+			(f64::from(along_edge) - start[self.along]) / (end[self.along] - start[self.along]);
+		let mut result = start.lerp(end, ratio);
+		result[self.along] = f64::from(along_edge);
+		result
+	}
+
+	fn point(&self, cell: &WalkableCell, along_edge: f32) -> [f32; 3] {
+		let horizontal = self.horizontal(along_edge);
+		[
+			horizontal.x as f32,
+			cell.height_at(horizontal),
+			horizontal.y as f32,
+		]
 	}
 
 	fn face(&self, cell: &WalkableCell) -> usize {
-		if self.coordinate == cell.min[self.axis] {
+		let normal = 1 - self.along;
+		if cell.surface.is_some() || self.edge[0][normal] != self.edge[1][normal] {
+			UNRESTRICTED
+		} else if self.edge[0][normal] == cell.min[normal] {
 			MIN_FACE
 		} else {
 			MAX_FACE
@@ -783,7 +916,13 @@ impl Portal {
 
 	fn waypoint(&self, cell: &WalkableCell, radius: f32) -> [f32; 3] {
 		let center = self.interval[0].midpoint(self.interval[1]);
-		cell.inset_point(self.point(cell.floor_y, center), radius)
+		let point = self.point(cell, center);
+		if cell.surface.is_some() {
+			point
+		} else {
+			cell.inset_point(point, radius)
+				.expect("rectangle inset always exists")
+		}
 	}
 
 	fn state(
@@ -792,16 +931,28 @@ impl Portal {
 		agent: NavigationAgent,
 		closed_gates: &HashSet<EntityKey>,
 	) -> NavigationPortalState {
-		if !left.fits_width(1 - self.axis, agent.radius)
-			|| !right.fits_width(1 - self.axis, agent.radius)
-			|| f64::from(self.interval[1]) - f64::from(self.interval[0])
-				< f64::from(agent.radius) * 2.0
-			|| f64::from(left.ceiling_y.min(right.ceiling_y))
-				- f64::from(left.floor_y.max(right.floor_y))
-				< f64::from(agent.height)
-			|| (f64::from(left.floor_y) - f64::from(right.floor_y)).abs()
-				> f64::from(agent.max_step)
-		{
+		let horizontal = self.interval.map(|value| self.horizontal(value));
+		let center = (horizontal[0] + horizontal[1]) * 0.5;
+		let radius = f64::from(agent.radius);
+		let fits = |cell: &WalkableCell| {
+			cell.surface.as_ref().map_or_else(
+				|| cell.fits_width(self.along, agent.radius),
+				|points| {
+					cell.ceiling_y - cell.highest_floor() >= agent.height
+						&& surface::fits_edge(points, center, horizontal, radius)
+				},
+			)
+		};
+		if horizontal[0].distance(horizontal[1]) < 2.0 * radius
+			|| !fits(left)
+			|| !fits(right)
+			|| horizontal.into_iter().any(|point| {
+				let left_y = f64::from(left.height_at(point));
+				let right_y = f64::from(right.height_at(point));
+				f64::from(left.ceiling_y.min(right.ceiling_y)) - left_y.max(right_y)
+					< f64::from(agent.height)
+					|| (left_y - right_y).abs() > f64::from(agent.max_step) + 1.0e-6
+			}) {
 			NavigationPortalState::InsufficientClearance
 		} else if self
 			.gate

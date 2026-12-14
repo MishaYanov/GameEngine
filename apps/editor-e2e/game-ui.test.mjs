@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import {cp, mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {createHash, randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import test from 'node:test';
-import {packageDirectory, withEditor} from './desktop.mjs';
+import {copyEditorSample, packageDirectory, withEditor} from './desktop.mjs';
 
 const options = {
     skip: process.platform === 'win32' && packageDirectory
@@ -185,7 +185,7 @@ test('Native pause and resume wake the Editor before stopping Play from the tool
     }, {openSample: false}));
 
 async function installNativeMenuFixture(project) {
-    await cp(join(packageDirectory, 'release', 'samples', 'cinder-oath'), project, {recursive: true});
+    await copyEditorSample(project);
     const manifestPath = join(project, 'project.json');
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     const root = join(project, 'assets');

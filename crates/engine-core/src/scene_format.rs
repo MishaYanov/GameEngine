@@ -6,7 +6,7 @@ use crate::{
 	npc_navigation::SceneNavigation,
 	scene_data::{
 		CURRENT_SCHEMA_VERSION, CameraData, EntityData, LightData, LightKind, MAX_SCENE_BYTES,
-		ParsedScene, SceneData, SceneEnvironment, SceneOrganization, TransformData,
+		MaterialOverrideData, ParsedScene, SceneData, SceneEnvironment, SceneOrganization, TransformData,
 	},
 };
 use serde::{
@@ -65,6 +65,8 @@ struct StoredEntity {
 	parent: Option<EntityKey>,
 	components: Vec<ComponentRecord>,
 	#[serde(default)]
+	terrain_tint: Option<[f32; 3]>,
+	#[serde(default)]
 	linked_prefab: Option<crate::linked_prefab::LinkedPrefabInstance>,
 	#[serde(default)]
 	foliage_instance: Option<crate::scene_data::FoliageInstance>,
@@ -83,6 +85,16 @@ impl StoredEntity {
 		let ids = crate::components::singleton_ids(&self.components);
 		for component in self.components {
 			entity.put_component(component, false)?;
+		}
+		if let Some([red, green, blue]) = self.terrain_tint {
+			if entity.terrain_tile.is_none() {
+				return Err("Surface tint requires a Terrain Tile".into());
+			}
+			entity.material = Some(MaterialOverrideData {
+				base_color_factor: [red, green, blue, 1.0],
+				source_graph: None,
+				pbr: None,
+			});
 		}
 		entity.active = self.active;
 		entity.component_ids = ids;
@@ -320,6 +332,11 @@ impl Serialize for StoredEntityRef<'_> {
 		}
 		if let Some(provenance) = &entity.biome_provenance {
 			map.serialize_entry("biome_provenance", provenance)?;
+		}
+		if entity.terrain_tile.is_some()
+			&& let Some(material) = &entity.material
+		{
+			map.serialize_entry("terrain_tint", &material.base_color_factor[..3])?;
 		}
 		map.serialize_entry("components", &entity.component_records())?;
 		map.end()

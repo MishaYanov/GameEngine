@@ -22,11 +22,21 @@
             </section>
         }
         <div #graphWorkspace class="graph-workspace" [hidden]="confirmDiscard()" tabindex="-1">
-            <p>Base color for {{ materialTarget.name }}. Set Color and Multiply values from 0 to 1.</p>
+            <p><strong>{{ materialTarget.name }}</strong> · Base color</p>
+            <section class="material-preview" aria-label="Base color preview">
+                @if (colorPreview(); as hex) {
+                    <span class="material-swatch" [style.background-color]="hex" aria-hidden="true"></span>
+                    <output>{{ hex }}</output>
+                } @else if (!previewError()) {
+                    <span role="status">Checking graph…</span>
+                }
+            </section>
             @if (pending()) {
-                <p role="status">Applying material to {{ materialTarget.name }}…</p>
+                <p role="status">Publishing material…</p>
+            } @else if (notice(); as message) {
+                <p role="status">{{ message }}</p>
             }
-            @if (error(); as message) {
+            @if (error() ?? previewError(); as message) {
                 <p role="alert">{{ message }}</p>
             }
             <editor-graph label="Material nodes" [graph]="graph()" (graphChange)="update($event)"
@@ -37,8 +47,7 @@
         @if (target()?.material?.source_graph) {
             <button type="button" [disabled]="pending() || dirty()" (click)="apply(true)">Detach graph</button>
         }
-        <button class="primary" type="button" [disabled]="pending() || confirmDiscard()" (click)="apply()">
-            {{ pending() ? 'Applying…' : 'Apply to Mesh' }}
-        </button>
+        <button type="button" [disabled]="pending() || confirmDiscard()" (click)="apply()">Apply to Mesh</button>
+        <button class="primary" type="button" [disabled]="pending() || confirmDiscard()" (click)="save()">Save Scene</button>
     </ng-container>
 </editor-dialog>

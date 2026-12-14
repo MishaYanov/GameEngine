@@ -3,7 +3,7 @@ use runtime::{
 	animation::{
 		animated_bounds, global_pose, AnimationComponent, AnimationPlayback, AnimationSettings,
 	},
-	assets::gltf_loader::GltfLoaderError,
+	assets::{gltf_loader::GltfLoaderError, project_assets::load_prefab_source},
 	components::ComponentId,
 	material::pbr::PbrMaterialOverride,
 };
@@ -342,9 +342,13 @@ impl EditorWorkspace {
 		{
 			let path = resolve_existing(&self.asset_root, &asset.path)?;
 			let bytes = read_bounded(&path, PrefabData::MAX_JSON_BYTES as u64)?;
-			let prefab =
-				PrefabData::from_json(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)?;
-			for entity in prefab.expanded_entities()?.iter() {
+			let source = bridge::runtime_prefab::resolve_source_bytes(
+				Some(asset.id.clone()),
+				&asset.path,
+				&bytes,
+				|id| bridge::runtime_prefab::read_base(&self.asset_root, &catalog, id),
+			)?;
+			for entity in source.prefab.expanded_entities()?.iter() {
 				record(entity)?;
 			}
 		}
@@ -576,14 +580,7 @@ impl EditorWorkspace {
 		revision: u64,
 	) -> Result<EditorSnapshotDto, String> {
 		self.check_revision(revision)?;
-		let catalog = runtime::assets::project_assets::load_catalog(&self.asset_root)?;
-		let path = catalog
-			.by_path(path)
-			.map_or(path, |asset| asset.path.as_str());
-		let path = resolve_existing(&self.asset_root, path)?;
-		let bytes = file_operation("read_prefab", read_bounded(&path, 16 * 1024 * 1024))?;
-		let prefab =
-			PrefabData::from_json(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)?;
+		let prefab = file_operation("read_prefab", load_prefab_source(&self.asset_root, path))?.prefab;
 		let count = prefab.entities.len();
 		self.backend
 			.instantiate_prefab(prefab, position)

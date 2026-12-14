@@ -1,5 +1,108 @@
 # Editor authoring workflow
 
+## Windows desktop release gate
+
+The desktop pipeline builds the standalone Editor into a disposable D: directory and drives its Angular
+WebView, native viewport, and Windows dialogs. Jenkins polls `main` through `game-engine-editor-desktop`.
+`game-engine-editor-desktop-branch` accepts a trusted branch for a manual run. Select Release on the
+candidate revision for the ten-minute authoring soak, and select the demo profile when that is the
+distribution target. The Windows worker needs the `engine-windows-vulkan` label, a workspace on D:, one
+executor in a signed-in desktop session, PowerShell 7, Node, Python, MSVC Rust tools, WebView2, and
+`VULKAN_SDK` set.
+The controller also requires the JUnit plugin listed in `ci/jenkins/plugins.txt`.
+
+The local entry point is `apps/editor-e2e/run-windows.ps1`. It can build from source or accept an exact
+existing portable package using `-PackageDirectory`. It checks the package hashes before and after,
+requires every named test to run, and reports test failures, skipped or missing cases and preflight errors.
+Jenkins keeps the test reports. Builds, browser profiles, project copies, exported games, and logs are
+temporary and removed at the end of the job.
+
+The new cases exercise GLB Import and Export Game through real Windows pickers, save conflicts and
+retry across a fresh Editor launch, terrain capture loss, keyframe dragging and native Ctrl+S,
+live Animator transitions, particle sprite failure recovery, graph compilation, and linked Prop
+placement and cancellation. The native Animation test exposed Ctrl+S being filtered when the isolated
+preview had focus. The viewport now forwards the nonrepeating save shortcut to the Angular command.
+
+Verified locally on a newly built engine-only package from the working tree over `390ebe6`. All 41
+required cases passed in the final Core run. The same 14-file payload completed 50 authoring cycles over
+600 seconds. The Release run used the earlier native input and keyframe reopen fixtures, whose timing
+issues were corrected and rechecked in Core. The UI export launched the matching Player from its own
+files after the source fixture was moved. A real failing assertion, missing Vulkan prerequisite, and
+competing desktop run all failed the gate and left no run directory. The local Jenkins controller
+refused the connection, so Jenkins job execution and the demo profile remain unverified.
+
+Tested Editor SHA-256 is `6A3940F456868D6693E885F0A8DCDEB01A4D00341EA3C287672BE354179A29ED`.
+Tested Player SHA-256 is `F4FCABF23E6BBFD0D8D7391A4F853E2942B7957828285D926CAC1FB52E992E4C`.
+Removed 3.47 GiB of task files and verified the D: scratch directory is gone. The installed Editor and
+Player and the castle manifest and scene still match their recorded hashes below.
+
+## December 8, 2026 · Unity-inspired authoring workflows
+
+The working tree remains based on `390ebe6`. Save All runs from every authoring view. It applies pending
+scene drafts, writes scene and Prop owners before clips and Animators, and reports each file outcome. A
+failed file leaves its draft available and independent documents can still save. Ctrl+S uses the active
+Animation, Animator, Prop, or modal document where applicable.
+
+- Particle Designer groups emitter settings and adds an Edit-mode Scene preview using runtime collision,
+  pooling and seed behavior. A failed preview texture stops that preview and leaves Scene usable.
+- Terrain accepts click or drag strokes across adjacent authored tiles. The final pointer position is
+  included even when Windows coalesces movement. Commit publishes one undoable edit. Paint choices come
+  from the selected tile's layers.
+- Animation aligns editable transform tracks and keyframes on one timeline. Imported clips have playback
+  and looping. Animator reviews clip changes explicitly, and Runtime Inspector follows live state and blend.
+- Material Graph previews the compiled Base Color and saves through its owning scene. Linked Props support
+  reviewed surface placement, snapping, cancellation, and Undo, alongside numeric placement.
+
+All 1,111 Angular tests, 22 Rust particle tests, and 65 native viewport tests passed. Eight packaged desktop
+cases qualified castle save and reopen, particle viewport stability, independent scene conflict reporting,
+clip identity, material preview and save, linked placement and Undo, and terrain sculpt, paint, reopen, and
+export to Player. The castle checks used disposable copies. The live castle scene and manifest hashes match
+their original values. The installed Editor passed the Particle Designer viewport check, and the installed
+Player presented the live castle successfully.
+
+The in-place Windows update changed three files in the existing 14-file installation.
+Editor SHA-256 is `5EAC78C67CA782AD447E96A2260C4730C7133CC85D1E1DF289D8969A25B2CEB6`.
+Player SHA-256 is `18C53537EC40036F92F2414380B003E9A1EAD7E7AD0DAE70CC46A885DFF0F74B`.
+Removed 5.2 GiB of temporary builds, profiles, disposable projects, logs, and rollback files. The task
+directory on D was verified absent.
+
+The independent reviews covered security, Angular refactor and state ownership, verification, Rust practices,
+and documentation. The published Editor Workspace, Project Lifecycle, Viewport Implementation, and Authoring
+Objects guides still describe the earlier workflows. The terrain brush requires authored tiles, Material
+Graph compiles Base Color, and Animator uses the engine's single-layer controller.
+
+## December 7, 2026 · Animator clip loading
+
+Local on `main` over `390ebe6`. **Load Authored Clips** passed the native workspace generation to the Editor service,
+which checks the frontend workspace generation and could reject the request. Both clip reads now use the frontend
+workspace generation directly. Imported GLB metadata also keeps the scene revision check. The Animator shows loading,
+empty and success states, and reviewed options stay with the matching graph document and source.
+
+149 focused Angular Editor tests passed across Animator, Animation, Particle Designer and the Editor client. The
+change has not been packaged or exercised in the native desktop app. The next architecture comparison can use this
+clip-loading flow and Particle Designer as bounded candidates for a native UI prototype.
+
+## December 7, 2026 · Save and authoring regressions
+
+The packaged baseline `504D573E7FC92F5A` filled the command queue after opening the castle rain
+emitter. The replacement includes the particle preview fix that keeps sprite reads from subscribing
+to the queue. Save All stays available in Animator and writes its draft along with pending scene
+changes. Particle Designer can apply a preview to the scene or save the scene immediately.
+Terrain keeps commit and cancel controls visible when scrolling and shows when a scene contains
+imported meshes instead of sculptable tiles.
+
+The Angular production build and all 1,102 Angular tests passed. The packaged editor saved the
+castle copy's particle settings from the modal, then saved another particle change and the
+Animator name and looping state together. Both survived reopening. The packaged Terrain test
+created two tiles, sculpted and painted across their seam, and reopened and exported the saved
+revisions. Alderbrook's imported terrain mesh still requires editing in its source model.
+The existing Windows installation was updated and all files matched the verified package.
+Editor SHA-256 is `7399C78736E7931707120A69592208B5F21F36249A64D2D6A1A0EB32CEB4B669`.
+Player SHA-256 is `B106E7198D9CD5DC2ABFCA7504D9EED3144F8A9E4E1ED9ADD5DBFC06159256E2`.
+The installed Player presented the live castle successfully and the scene hash matched its
+pre-test value. Temporary builds, test projects, profiles, and the installation rollback copy
+were removed after verification, reclaiming 4.79 GiB on D.
+
 ## December 6, 2026 · Angular authoring tools
 
 The next editor pass is local on `main` over `50fca83`. The working tree also contains
@@ -385,3 +488,56 @@ and Gemini clients, including setup examples and grant renewal. It is linked fro
 and Windows quickstart. The docs site built 30 pages, all eight site tests passed, and all five native MCP
 host tests passed against the packaged worker. Client steps were reviewed against official documentation.
 Live connections from the individual clients remain unverified.
+
+### December 7 recent projects
+
+The Windows startup launcher can reopen the most recently opened project in one click. Its existing Recent
+projects page still shows up to ten entries, newest first. The Editor File menu now offers the same shortcut
+and an Open Recent list that shows paths to distinguish projects with the same name. Both actions use the
+existing open-project path and leave workspace review, discard confirmation, and revision checks in place.
+
+The change is local over `390ebe6`. The production Angular build and all 49 focused tests passed, covering
+recent history, startup, File menu, Editor header, and workspace review. This check did not launch a packaged
+Windows Editor.
+
+### December 11 Scene camera input
+
+The Windows Scene viewport reads held movement keys and either Shift on entry to right-button Fly
+or Walk (Shift+Backquote). It advances the camera on the first directional input and uses a separate
+frame deadline for held movement. Shift boosts an active direction. Native focus loss clears
+held keys, and a plain right-click still opens the Scene context menu.
+
+The fix is local on `main` over `390ebe6`. It touches the native viewport worker, Scene
+navigation input, and their regression tests. All 110 Rust viewport tests passed. A disposable
+Windows build also passed native picking, transform and undo, Scene diagnostics, and hierarchy
+visibility checks. The physical flight and menu tests stopped before input because their
+Editor window could not acquire foreground focus. Those checks still need an interactive Windows session.
+
+### December 12 foreground keyboard verification
+
+Rebuilt the Windows Editor from the current checkout and opened a disposable Cinder Oath project.
+All 110 Rust viewport tests passed again. Windows kept the full-screen game over the test window.
+The desktop automation was stopped with Escape before it sent any keyboard input to the Editor.
+The interactive first-press and Shift checks remain pending.
+
+### December 12 Scene refresh and second foreground attempt
+
+The replacement Windows Editor opened a disposable Cinder Oath project and captured the Scene
+viewport trace. Another full-screen app remained in front and Escape stopped desktop automation.
+The trace contains zero key-down or key-up events, so physical first-press and Shift verification
+is still pending.
+
+Scene Fly and Walk now use the active monitor's refresh rate when it exceeds 60 Hz. The first
+movement step and first relative-mouse update are eligible immediately. Play simulation and
+non-flight interactions retain their existing timing. All 111 viewport tests passed, including
+the 120 Hz camera pacing regression. Three native viewport smoke cases passed for picking and
+transform undo, surface diagnostics, and visibility. No input-to-display latency was measured.
+
+### December 12 foreground Scene Walk verification
+
+The disposable Editor reached foreground with the Cinder Oath Scene visible. Windows keyboard
+input entered Walk with Shift+Backquote. A W tap changed the camera by 0.08333 scene units on its
+first non-repeat key-down. The first shifted W tap moved 0.25000 units, and the first W tap after
+Shift was released returned to 0.08333. The Scene update was already available at each key-down's
+native input event. This verifies first-press translation and boost on the foreground path.
+The measurements are camera displacement and event ordering, not input-to-display timing.

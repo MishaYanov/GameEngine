@@ -50,28 +50,46 @@ pub(super) fn signatures(
 	self_contained: bool,
 ) -> Result<Vec<MeshSignature>, String> {
 	let bytes = read(path, MAX_SOURCE)?;
+	let (parsed, source_keys) = parse_model(&bytes, self_contained)?;
+	if parsed.skins().len() > 0 {
+		// The shared CPU decoder owns skin/clip validation; the static scene
+		// importer deliberately rejects skins and is not used for this path.
+		bridge::animation_asset::decode(&bytes)?;
+	}
+	let resources =
+		gltf_loader::load_resources_in_root(path, asset_root).map_err(|error| error.to_string())?;
+	collect_signatures(resources, source_keys)
+}
+
+pub(super) fn static_glb_signatures(bytes: &[u8]) -> Result<Vec<MeshSignature>, String> {
+	let (parsed, source_keys) = parse_model(bytes, true)?;
+	if parsed.animations().next().is_some() || parsed.skins().next().is_some() {
+		return Err("Static GLB packs do not accept skins or animations".into());
+	}
+	let resources =
+		gltf_loader::load_embedded_resources(parsed, bytes).map_err(|error| error.to_string())?;
+	collect_signatures(resources, source_keys)
+}
+
+fn parse_model(
+	bytes: &[u8],
+	self_contained: bool,
+) -> Result<(gltf::Gltf, Vec<Option<String>>), String> {
 	if self_contained && !bytes.starts_with(b"glTF") {
 		return Err("External imports require a binary .glb file".into());
 	}
 	let mut budget = crate::assets::import_budget::ImportBudget::new(None);
 	let binary = bytes
 		.starts_with(b"glTF")
-		.then(|| gltf::binary::Glb::from_slice(&bytes))
+		.then(|| gltf::binary::Glb::from_slice(bytes))
 		.transpose()
 		.map_err(|error| error.to_string())?;
-	let json = binary
-		.as_ref()
-		.map_or(bytes.as_slice(), |binary| binary.json.as_ref());
+	let json = binary.as_ref().map_or(bytes, |binary| binary.json.as_ref());
 	budget
 		.preflight_json(json)
 		.map_err(|error| error.to_string())?;
 	let source_keys = source_keys(json)?;
-	let parsed = bridge::gltf_document::parse(&bytes).map_err(|error| error.to_string())?;
-	if parsed.skins().len() > 0 {
-		// The shared CPU decoder owns skin/clip validation; the static scene
-		// importer deliberately rejects skins and is not used for this path.
-		bridge::animation_asset::decode(&bytes)?;
-	}
+	let parsed = bridge::gltf_document::parse(bytes).map_err(|error| error.to_string())?;
 	if self_contained
 		&& (parsed.buffers().any(
 			|b| matches!(b.source(),gltf::buffer::Source::Uri(uri) if !uri.starts_with("data:")),
@@ -86,14 +104,22 @@ pub(super) fn signatures(
 	}
 	gltf_loader::preflight_meshes(&parsed.document, parsed.meshes().map(|mesh| mesh.index()))
 		.map_err(|error| error.to_string())?;
+	Ok((parsed, source_keys))
+}
+
+fn collect_signatures(
+	mut resources: gltf_loader::Resources,
+	source_keys: Vec<Option<String>>,
+) -> Result<Vec<MeshSignature>, String> {
+	if resources.geometry().0.meshes().len() != source_keys.len() {
+		return Err("Model mesh list changed while preparing the import".into());
+	}
 	// Validate all images and geometry before the candidate enters the catalog.
-	let mut resources =
-		gltf_loader::load_resources_in_root(path, asset_root).map_err(|error| error.to_string())?;
 	resources
 		.prepare_all_images()
 		.map_err(|error| error.to_string())?;
-	let mut meshes = Vec::with_capacity(mesh_count);
-	for (mesh, source_key) in parsed.meshes().zip(source_keys) {
+	let mut meshes = Vec::with_capacity(source_keys.len());
+	for (mesh, source_key) in resources.geometry().0.meshes().zip(source_keys) {
 		let parts = resources
 			.import_mesh(mesh.index())
 			.map_err(|error| error.to_string())?;

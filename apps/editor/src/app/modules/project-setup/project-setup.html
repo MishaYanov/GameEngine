@@ -10,6 +10,13 @@
                 <editor-icon name="arrowLeft"/> Back to Editor
             </a>
         }
+        @if (recent.projects()[0]; as lastProject) {
+            <button type="button" class="reopen-last-project" (click)="resume(lastProject.manifest)"
+                    [attr.aria-disabled]="openExistingUnavailable()" [disabled]="!desktop"
+                    [title]="'Reopen ' + lastProject.name">
+                <editor-icon name="arrowRight"/> Reopen Last Project
+            </button>
+        }
         <button type="button" (click)="show('recent')" [attr.aria-current]="page() === 'recent' ? 'page' : null"
                 [disabled]="busy() || choosingDestination()"><editor-icon name="layers"/> Recent projects</button>
         <button type="button" (click)="show('new')" [attr.aria-current]="page() === 'new' ? 'page' : null"

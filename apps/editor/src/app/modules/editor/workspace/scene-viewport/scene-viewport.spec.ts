@@ -95,7 +95,7 @@ describe('Scene viewport', () => {
         expect(directive.engineViewport()).toBe(false);
     });
 
-    it('hides the native surface for a modal and restores it when the modal is removed', async () => {
+    it('hides for a full modal and clips an opted-in modal without forwarding input', async () => {
         TestBed.configureTestingModule({
             providers: [{provide: EditorService, useValue: {nativeAvailable: true}}],
         });
@@ -103,10 +103,10 @@ describe('Scene viewport', () => {
             remove: {imports: [EngineViewportDirective]},
             add: {imports: [ViewportStub]},
         });
-        const query = document.querySelector.bind(document);
+        const query = document.querySelectorAll.bind(document);
         // JSDOM has no top-layer modal state; map it to the modal's open attribute.
         const querySpy = vi
-            .spyOn(document, 'querySelector')
+            .spyOn(document, 'querySelectorAll')
             .mockImplementation((selector) =>
                 query(selector === 'dialog:modal' ? 'dialog[open]' : selector),
             );
@@ -122,10 +122,22 @@ describe('Scene viewport', () => {
             fixture.detectChanges();
             expect(directive.engineViewport()).toBe(false);
         });
+        modal.setAttribute('data-viewport-clip-modal', '');
+        await vi.waitFor(() => {
+            fixture.detectChanges();
+            expect(directive.engineViewport()).toBe(true);
+            expect(directive.engineViewportPopovers()).toEqual([modal]);
+        });
+        const keyboard = vi.fn();
+        fixture.componentInstance.editorActionRequested.subscribe(keyboard);
+        directive.engineViewportInput.emit({kind: 'key_down', code: 'KeyS', repeat: false, position: null,
+            extent: [640, 480], button: null, delta: null, modifiers: {shift: false, control: true, alt: false, super_key: false}});
+        expect(keyboard).not.toHaveBeenCalled();
         modal.remove();
         await vi.waitFor(() => {
             fixture.detectChanges();
             expect(directive.engineViewport()).toBe(true);
+            expect(directive.engineViewportPopovers()).toEqual([]);
         });
         querySpy.mockRestore();
     });
@@ -195,8 +207,8 @@ describe('Scene viewport', () => {
             remove: {imports: [EngineViewportDirective]},
             add: {imports: [ViewportStub]},
         });
-        const query = document.querySelector.bind(document);
-        const querySpy = vi.spyOn(document, 'querySelector').mockImplementation(selector =>
+        const query = document.querySelectorAll.bind(document);
+        const querySpy = vi.spyOn(document, 'querySelectorAll').mockImplementation(selector =>
             query(selector === 'dialog:modal' ? 'dialog[open]' : selector));
         const fixture = TestBed.createComponent(SceneViewport);
         await fixture.whenStable();

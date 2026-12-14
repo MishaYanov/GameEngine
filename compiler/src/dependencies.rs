@@ -7,6 +7,7 @@ use super::{
 use engine_core::{
 	animation::{AnimationAsset, AnimationSourceRef},
 	asset_catalog::{AssetCatalog, AssetId, AssetKind},
+	components::ParticleEmitterSettings,
 	scene_data::{EntityData, SceneData},
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -43,7 +44,7 @@ struct Closure<'a> {
 	pbr_meshes: HashSet<(PathBuf, usize, bool)>,
 	pbr_images: HashSet<(PathBuf, usize)>,
 	animations: HashMap<AssetId, Arc<engine_core::animation::AnimationAsset>>,
-	verified_png_textures: HashSet<AssetId>,
+	verified_png_textures: HashMap<AssetId, [u32; 2]>,
 	biome_rule_requirements: HashMap<AssetId, (AssetId, bool)>,
 	animation_bytes: usize,
 	prefabs: HashSet<PathBuf>,
@@ -80,7 +81,7 @@ impl<'a> Closure<'a> {
 			pbr_meshes: HashSet::new(),
 			pbr_images: HashSet::new(),
 			animations: HashMap::new(),
-			verified_png_textures: HashSet::new(),
+			verified_png_textures: HashMap::new(),
 			biome_rule_requirements: HashMap::new(),
 			animation_bytes: 0,
 			prefabs: HashSet::new(),
@@ -365,8 +366,8 @@ impl<'a> Closure<'a> {
 				self.record_expected(&id, AssetKind::RustScript)?;
 			}
 		}
-		if let Some(sprite) = entity.particle_emitter.as_ref().and_then(|emitter| emitter.settings.sprite_asset_id.as_ref()) {
-			self.record_particle_sprite(sprite)?;
+		if let Some(emitter) = &entity.particle_emitter {
+			self.record_particle_settings(&emitter.settings)?;
 		}
 		if let Some(image) = entity
 			.sky
@@ -443,12 +444,8 @@ impl<'a> Closure<'a> {
 					self.projectile_dependency(&settings.prefab_path)?;
 				}
 				NativeBehaviorSpec::Projectile { settings } => {
-					if let Some(sprite_id) = settings
-						.impact
-						.as_ref()
-						.and_then(|burst| burst.settings.sprite_asset_id.as_ref())
-					{
-						self.record_particle_sprite(sprite_id)?;
+					if let Some(burst) = &settings.impact {
+						self.record_particle_settings(&burst.settings)?;
 					}
 				}
 				_ => {}
@@ -499,6 +496,22 @@ impl<'a> Closure<'a> {
 			if let Some(layer) = &pbr.weathering {
 				self.record_weathering_mask(&layer.mask_asset_id)?;
 			}
+		}
+		Ok(())
+	}
+
+	fn record_particle_settings(&mut self, settings: &ParticleEmitterSettings) -> Result<(), String> {
+		let Some(sprite) = &settings.sprite_asset_id else {
+			return Ok(());
+		};
+		let [width, height] = self.record_particle_sprite(sprite)?;
+		if let Some(sheet) = settings.sprite_sheet
+			&& (width < u32::from(sheet.columns) || height < u32::from(sheet.rows))
+		{
+			return Err(format!(
+				"Particle sprite {} is {width}×{height}, too small for a {}×{} frame grid",
+				sprite.as_str(), sheet.columns, sheet.rows,
+			));
 		}
 		Ok(())
 	}

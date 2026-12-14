@@ -112,6 +112,7 @@ export interface ViewportEditorState {
         readonly loaded: readonly string[];
         readonly error?: string | null;
     };
+    readonly additive_preview?: ViewportEditorState['neighbor_preview'];
     readonly orbit_status?: {
         readonly blocker: string | null;
         readonly recovering: boolean;
@@ -183,6 +184,9 @@ export type ViewportAction =
     | ({readonly type: 'begin_terrain_stroke'} & TerrainStrokeRequest)
     | {readonly type: 'cancel_terrain_stroke'; readonly expected_generation: number; readonly draft_id?: string}
     | {readonly type: 'begin_placement'; readonly path: string}
+    | {readonly type: 'begin_linked_placement'; readonly path: string; readonly draft_id: string;
+        readonly bindings: Readonly<Record<string, string>>; readonly expected_generation: number;
+        readonly expected_revision: number}
     | {readonly type: 'update_placement'; readonly normalized: readonly [number, number] | null}
     | {readonly type: 'commit_placement'}
     | {readonly type: 'cancel_placement'};

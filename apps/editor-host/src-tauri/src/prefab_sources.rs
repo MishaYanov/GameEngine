@@ -3,9 +3,12 @@
 use super::*;
 use runtime::{
 	asset_catalog::{AssetId, AssetKind},
+	assets::project_assets::{load_prefab_source, load_prefab_source_for_authoring},
+	components::{ComponentId, ComponentRecord},
 	editor::command::{EditorCommandDto, EditorCommandRequest},
 	linked_prefab::{
-		LinkedPrefabOverrideDto, LinkedPrefabSource, PrefabConflictResolution, PropAddress,
+		LinkedPrefabOverrideDto, LinkedPrefabOverrideTarget, LinkedPrefabSource, LinkedPrefabValue,
+		PrefabConflictResolution, PropAddress, VariantRecoveryDestination, VariantRecoveryTarget,
 	},
 };
 use serde::Serialize;
@@ -14,6 +17,8 @@ use serde::Serialize;
 pub(crate) mod draft_history;
 #[path = "prefab_sources/instances.rs"]
 mod instances;
+#[path = "prefab_sources/variants.rs"]
+mod variants;
 #[path = "prefab_sources/nested.rs"]
 pub(crate) mod nested;
 use draft_history::DraftHistory;
@@ -27,6 +32,8 @@ struct Capture {
 	source_id: AssetId,
 	path: String,
 	fingerprint: String,
+	file_fingerprint: String,
+	variant: Option<variants::VariantBase>,
 	revision: u64,
 	generation: u64,
 	saved: Arc<str>,
@@ -45,11 +52,26 @@ pub struct PrefabSourceDraftDto {
 	pub dirty: bool,
 	pub can_undo: bool,
 	pub can_redo: bool,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub variant: Option<variants::PrefabVariantDraftDto>,
 }
 #[derive(Debug, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PropDraftEdit {
 	Apply { prefab: serde_json::Value },
+	SetVariantOverride {
+		target: LinkedPrefabOverrideTarget,
+		value: LinkedPrefabValue,
+	},
+	RevertVariantOverride { target: LinkedPrefabOverrideTarget },
+	RevertVariantOverrides,
+	VariantAddChild { parent: EntityKey, name: String },
+	VariantRemoveSubtree { source_entity: EntityKey },
+	VariantRestoreSubtree { source_entity: EntityKey },
+	VariantPutComponent { source_entity: EntityKey, component: ComponentRecord },
+	VariantRemoveComponent { source_entity: EntityKey, component_id: ComponentId },
+	VariantRevertComponent { source_entity: EntityKey, component_id: ComponentId },
+	ResolveVariantConflict { target: VariantRecoveryTarget, replacement: Option<VariantRecoveryDestination> },
 	Undo,
 	Redo,
 	Discard,
@@ -104,19 +126,16 @@ impl EditorWorkspace {
 		if asset.kind != AssetKind::Prefab {
 			return Err("Selected asset is not a prefab source".into());
 		}
-		let path =
-			runtime::assets::project_assets::asset_path(&self.asset_root, &asset.path, true)?;
-		let bytes = read_bounded(&path, PrefabData::MAX_JSON_BYTES as u64)?;
-		let prefab =
-			PrefabData::from_json(std::str::from_utf8(&bytes).map_err(|error| error.to_string())?)?;
+		let source = load_prefab_source(&self.asset_root, &asset.path)?;
 		Ok(LinkedPrefabSource {
 			source_id: asset.id.clone(),
 			path: asset.path.clone(),
-			fingerprint: runtime::assets::project_assets::fingerprint(&bytes),
-			prefab,
+			fingerprint: source.fingerprint,
+			prefab: source.prefab,
 		})
 	}
 	fn source_dto(&self, id: String, capture: &Capture) -> Result<PrefabSourceDraftDto, String> {
+		let (preview, recovery) = capture.display_document()?;
 		Ok(PrefabSourceDraftDto {
 			draft_id: id,
 			workspace_generation: self.generation,
@@ -124,12 +143,13 @@ impl EditorWorkspace {
 			path: capture.path.clone(),
 			asset_id: capture.source_id.clone(),
 			fingerprint: capture.fingerprint.clone(),
-			prefab: serde_json::from_str(capture.history.document())
+			prefab: serde_json::from_str(&preview)
 				.map_err(|error| error.to_string())?,
 			draft_revision: capture.history.revision(),
 			dirty: capture.history.document().as_ref() != capture.saved.as_ref(),
 			can_undo: capture.history.can_undo(),
 			can_redo: capture.history.can_redo(),
+			variant: capture.variant_dto(recovery)?,
 		})
 	}
 	pub fn open_prefab_source(
@@ -141,14 +161,30 @@ impl EditorWorkspace {
 		if self.prefab_source_drafts.captures.len() >= 4 {
 			return Err("Close a prefab source draft before opening another (limit 4)".into());
 		}
-		let source = self.prefab_source(path)?;
+		let source = load_prefab_source_for_authoring(&self.asset_root, path)?;
 		self.scene_output(&source.path, None)?;
+		let source_id = source
+			.source_id
+			.ok_or("Prefab source is not registered; refresh Assets before opening it")?;
 		let id = AssetId::generate().as_str().to_owned();
-		let saved: Arc<str> = source.prefab.to_json()?.into();
+		let (saved, variant) = if let Some(variant) = source.variant {
+			(
+				Arc::<str>::from(variant.document.to_json()?),
+				Some(variants::VariantBase {
+					path: variant.base_path,
+					fingerprint: variant.base_fingerprint,
+					inherited: Arc::new(variant.inherited),
+				}),
+			)
+		} else {
+			(Arc::<str>::from(source.prefab.to_json()?), None)
+		};
 		let capture = Capture {
-			source_id: source.source_id,
+			source_id,
 			path: source.path,
 			fingerprint: source.fingerprint,
+			file_fingerprint: source.file_fingerprint,
+			variant,
 			revision,
 			generation: self.generation,
 			saved: Arc::clone(&saved),
@@ -191,7 +227,7 @@ impl EditorWorkspace {
 		}
 		Ok(capture)
 	}
-	fn reviewed_prefab_source(
+	pub(crate) fn reviewed_prefab_source(
 		&self,
 		id: &str,
 		path: &str,
@@ -209,13 +245,19 @@ impl EditorWorkspace {
 	}
 	/// Capture the admitted local draft without resolving paths or reading the saved source.
 	pub(crate) fn agent_prop_draft_document(&self, draft_id: &str) -> Option<(Arc<str>, u64)> {
-		let capture = self.prefab_source_drafts.captures.get(draft_id)?;
-		(capture.generation == self.generation).then(|| {
-			(
-				Arc::clone(capture.history.document()),
-				capture.history.revision(),
-			)
-		})
+		let capture = self
+			.prefab_source_drafts
+			.captures
+			.get(draft_id)
+			.filter(|capture| capture.generation == self.generation)?;
+		Some((capture.resolved_document().ok()?, capture.history.revision()))
+	}
+
+	pub(crate) fn prop_draft_is_variant(&self, draft_id: &str) -> bool {
+		self.prefab_source_drafts
+			.captures
+			.get(draft_id)
+			.is_some_and(|capture| capture.variant.is_some())
 	}
 
 	pub(crate) fn reviewed_prop_preview_source(
@@ -228,7 +270,13 @@ impl EditorWorkspace {
 			.get(draft_id)
 			.filter(|capture| capture.generation == self.generation)
 			.ok_or("Prop draft expired or belongs to another workspace")?;
-		let mut source = self.prefab_source(&capture.path)?;
+		let mut source = if capture.variant.is_some() {
+			let current = self.check_variant_capture(capture)?;
+			LinkedPrefabSource {
+				source_id: capture.source_id.clone(), path: current.path,
+				fingerprint: current.fingerprint, prefab: current.prefab,
+			}
+		} else { self.prefab_source(&capture.path)? };
 		if source.source_id != capture.source_id
 			|| source.path != capture.path
 			|| source.fingerprint != capture.fingerprint
@@ -238,7 +286,7 @@ impl EditorWorkspace {
 					.into(),
 			);
 		}
-		source.prefab = PrefabData::from_json(capture.history.document())?;
+		source.prefab = capture.resolved_prefab()?;
 		Ok((source, capture.history.revision()))
 	}
 	pub(crate) fn prop_preview_source_matches(
@@ -299,8 +347,15 @@ impl EditorWorkspace {
 		edit: PropDraftEdit,
 	) -> Result<PrefabSourceDraftDto, String> {
 		let mut next = self.editable_prop_draft(id, expected)?.clone();
+		if next.variant.is_some()
+			&& !matches!(&edit, PropDraftEdit::ResolveVariantConflict { .. } | PropDraftEdit::Undo | PropDraftEdit::Redo | PropDraftEdit::Discard)
+			&& next.resolved_prefab().is_err()
+		{
+			return Err("Resolve the blocking variant override before editing other properties".into());
+		}
 		match edit {
 			PropDraftEdit::Apply { prefab } => {
+				next.require_standalone()?;
 				let prefab = PrefabData::from_json(&prefab.to_string())?;
 				prefab.validate_linked_player_components()?;
 				prefab.composition.validate(
@@ -310,6 +365,67 @@ impl EditorWorkspace {
 				)?;
 				self.validate_prefab_audio_clips(&prefab)?;
 				next.history.apply(expected, prefab.to_json()?.into())?;
+			}
+			PropDraftEdit::SetVariantOverride { target, value } => {
+				let mut variant = next.variant_document()?;
+				variant.set_override(target, value)?;
+				self.accept_variant_edit(&mut next, expected, variant)?;
+			}
+			PropDraftEdit::RevertVariantOverride { target } => {
+				let mut variant = next.variant_document()?;
+				variant.revert_override(&target);
+				self.accept_variant_edit(&mut next, expected, variant)?;
+			}
+			PropDraftEdit::RevertVariantOverrides => {
+				let mut variant = next.variant_document()?;
+				variant.overrides.clear();
+				variant.structure = Default::default();
+				self.accept_variant_edit(&mut next, expected, variant)?;
+			}
+			PropDraftEdit::VariantAddChild { parent, name } => {
+				let mut child = runtime::scene_data::EntityData::new(
+					EntityKey::new(format!("variant-{}", AssetId::generate().as_str()))?,
+					name.trim(),
+					runtime::components::NO_MESH_PATH,
+				)
+				.with_renderable(false);
+				child.parent = Some(parent);
+				self.change_variant_structure(&mut next, expected, |variant, _| variant.add_child(child))?;
+			}
+			PropDraftEdit::VariantRemoveSubtree { source_entity } => {
+				self.change_variant_structure(&mut next, expected, |variant, base| {
+					variant.remove_subtree(base, &source_entity)
+				})?;
+			}
+			PropDraftEdit::VariantRestoreSubtree { source_entity } => {
+				self.change_variant_structure(&mut next, expected, |variant, _| {
+					if !variant.restore_subtree(&source_entity) {
+						return Err("This variant does not remove that child".into());
+					}
+					Ok(())
+				})?;
+			}
+			PropDraftEdit::VariantPutComponent { source_entity, component } => {
+				self.change_variant_structure(&mut next, expected, |variant, base| {
+					variant.put_component_over_base(base, source_entity, component)
+				})?;
+			}
+			PropDraftEdit::VariantRemoveComponent { source_entity, component_id } => {
+				self.change_variant_structure(&mut next, expected, |variant, base| {
+					variant.remove_component(base, &source_entity, &component_id)
+				})?;
+			}
+			PropDraftEdit::VariantRevertComponent { source_entity, component_id } => {
+				self.change_variant_structure(&mut next, expected, |variant, _| {
+					if !variant.revert_component(&source_entity, &component_id) {
+						return Err("This variant does not override that component".into());
+					}
+					Ok(())
+				})?;
+			}
+			PropDraftEdit::ResolveVariantConflict { target, replacement } => {
+				self.check_variant_capture(&next)?;
+				self.repair_variant_conflict(&mut next, expected, &target, replacement.as_ref())?;
 			}
 			PropDraftEdit::Undo => next.history.undo(expected)?,
 			PropDraftEdit::Redo => next.history.redo(expected)?,
@@ -330,6 +446,7 @@ impl EditorWorkspace {
 			return Err("The selected Prop object changed during the gesture".into());
 		}
 		let mut next = self.editable_prop_draft(&id, expected)?.clone();
+		next.require_standalone()?;
 		let mut prefab = PrefabData::from_json(next.history.document())?;
 		let entity = prefab
 			.entities
@@ -347,12 +464,11 @@ impl EditorWorkspace {
 		next: Capture,
 	) -> Result<PrefabSourceDraftDto, String> {
 		let dto = self.source_dto(id.into(), &next)?;
-		let refresh = self.prepare_prop_draft_preview(
-			id,
-			&next.fingerprint,
-			next.history.revision(),
-			next.history.document(),
-		)?;
+		let refresh = if dto.variant.as_ref().is_some_and(|variant| variant.recovery.is_some()) {
+			None
+		} else {
+			self.prepare_prop_draft_preview(id, &next.fingerprint, next.history.revision(), &dto.prefab.to_string())?
+		};
 		self.prefab_source_drafts.captures.insert(id.into(), next);
 		self.apply_prop_draft_preview(refresh);
 		Ok(dto)
@@ -405,6 +521,7 @@ impl EditorWorkspace {
 		revision: u64,
 	) -> Result<PrefabSourceSaveDto, String> {
 		let mut next = self.source_draft(id, revision)?;
+		next.require_standalone()?;
 		if next.history.document().as_ref() != next.saved.as_ref() {
 			return Err("Save the accepted Prop draft from its workspace".into());
 		}
@@ -420,23 +537,38 @@ impl EditorWorkspace {
 		mut next: Capture,
 	) -> Result<PrefabSourceSaveDto, String> {
 		self.scene_output(&next.path, None)?;
-		let prefab = PrefabData::from_json(next.history.document())?;
+		let prefab = next.resolved_prefab()?;
 		prefab.validate_linked_player_components()?;
-		let prepared =
-			runtime::assets::project_assets::prepare_prefab(&self.asset_root, &next.path, &prefab)?;
+		let prepared = if next.variant.is_some() {
+			self.check_variant_capture(&next)?;
+			let prepared = runtime::assets::project_assets::prepare_prefab_variant(
+				&self.asset_root,
+				&next.path,
+				&next.variant_document()?,
+			)?;
+			self.check_variant_capture(&next)?;
+			prepared
+		} else {
+			runtime::assets::project_assets::prepare_prefab(&self.asset_root, &next.path, &prefab)?
+		};
 		if prepared.asset().id != next.source_id
-			|| prepared.previous_fingerprint() != Some(next.fingerprint.as_str())
+			|| prepared.previous_fingerprint() != Some(next.file_fingerprint.as_str())
 		{
 			return Err("Prefab source changed on disk since this draft opened; reopen it to review the changes".into());
 		}
 		let snapshot = self.backend.snapshot().map_err(|error| error.to_string())?;
-		next.fingerprint = prepared.asset().fingerprint.clone();
+		next.file_fingerprint = prepared.asset().fingerprint.clone();
+		next.fingerprint = next.variant.as_ref().map_or_else(
+			|| next.file_fingerprint.clone(),
+			|base| runtime::assets::project_assets::variant_fingerprint(&next.file_fingerprint, &base.fingerprint),
+		);
 		next.saved = Arc::clone(next.history.document());
+		let resolved = next.resolved_document()?;
 		let refresh = self.prepare_prop_draft_preview(
 			id,
 			&next.fingerprint,
 			next.history.revision(),
-			next.history.document(),
+			&resolved,
 		)?;
 		let draft = self.source_dto(id.into(), &next)?;
 		prepared.publish()?;
@@ -489,6 +621,8 @@ impl EditorWorkspace {
 			source_id: asset.id.clone(),
 			path: asset.path.clone(),
 			fingerprint: asset.fingerprint.clone(),
+			file_fingerprint: asset.fingerprint.clone(),
+			variant: None,
 			revision,
 			generation: self.generation,
 			saved: Arc::clone(&saved),

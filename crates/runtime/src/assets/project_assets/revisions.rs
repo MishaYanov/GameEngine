@@ -62,6 +62,10 @@ impl PreparedAssetRevisions {
 		&self.catalog
 	}
 
+	pub(super) fn catalog_fingerprint(&self) -> Option<String> {
+		self.original_catalog.as_deref().map(fingerprint)
+	}
+
 	pub(super) fn record(
 		&self,
 		kind: AssetKind,

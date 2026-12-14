@@ -49,6 +49,338 @@ fn fixture() -> (Fixture, EditorWorkspace) {
 }
 
 #[test]
+fn variant_conflict_recovery_opens_repairs_and_saves_only_targeted_edits() {
+	use runtime::{
+		assets::project_assets::{load_prefab_source, prepare_prefab, prepare_prefab_variant},
+		components::{ComponentData, LightSettings, NO_MESH_PATH},
+		linked_prefab::{LinkedPrefabProperty, PrefabVariant, VariantRecoveryDestination},
+		scene_data::{EntityData, LightKind},
+	};
+	let (_fixture, mut workspace) = fixture();
+	let root = workspace.asset_root.clone();
+	let key = |value| EntityKey::new(value).unwrap();
+	let root_key = key("root");
+	let erased = key("erased");
+	let new_parent = key("replacement");
+	let local = key("local-detail");
+	let light = |id, intensity| ComponentRecord {
+		id: ComponentId::new(id).unwrap(),
+		schema_version: 1,
+		enabled: true,
+		data: ComponentData::Light {
+			settings: LightSettings {
+				kind: LightKind::Point,
+				color: [1.0; 3],
+				intensity,
+				range: 12.0,
+				spot: None,
+			},
+		},
+	};
+	let make = |id, name, parent| {
+		EntityData::new(id, name, NO_MESH_PATH)
+			.with_renderable(false)
+			.with_parent(parent)
+	};
+	let mut parent = make(root_key.clone(), "Base root", None);
+	parent
+		.put_component(light("base-lamp", 1.0), false)
+		.unwrap();
+	let mut base = PrefabData {
+		schema_version: 3,
+		entities: vec![
+			parent,
+			make(
+				erased.clone(),
+				"Old inherited child",
+				Some(root_key.clone()),
+			),
+		],
+		gameplay: None,
+		reference_slots: BTreeMap::new(),
+		composition: Default::default(),
+	};
+	let base_path = "prefabs/recovery-base.json";
+	let variant_path = "prefabs/recovery-variant.json";
+	let base_asset = prepare_prefab(&root, base_path, &base)
+		.unwrap()
+		.publish()
+		.unwrap();
+	let mut variant = PrefabVariant::new(base_asset.id);
+	variant
+		.add_child(make(local.clone(), "Variant detail", Some(erased.clone())))
+		.unwrap();
+	for (entity, name) in [
+		(&erased, "Stale inherited label"),
+		(&root_key, "Independent override"),
+		(&local, "Retained child label"),
+	] {
+		variant
+			.set_override(
+				LinkedPrefabOverrideTarget {
+					source_entity: entity.clone(),
+					property: LinkedPrefabProperty::Name,
+				},
+				LinkedPrefabValue::Name(name.into()),
+			)
+			.unwrap();
+	}
+	variant
+		.put_component_over_base(&base, root_key.clone(), light("base-lamp", 3.0))
+		.unwrap();
+	let variant_asset = prepare_prefab_variant(&root, variant_path, &variant)
+		.unwrap()
+		.publish()
+		.unwrap();
+	let original_variant = std::fs::read(root.join(variant_path)).unwrap();
+
+	base.entities.pop();
+	base.entities.push(make(
+		new_parent.clone(),
+		"Replacement parent",
+		Some(root_key.clone()),
+	));
+	base.entities[0]
+		.remove_component(&ComponentId::new("base-lamp").unwrap())
+		.unwrap();
+	base.entities[0]
+		.put_component(light("new-lamp", 1.5), false)
+		.unwrap();
+	prepare_prefab(&root, base_path, &base)
+		.unwrap()
+		.publish()
+		.unwrap();
+	let base_bytes = std::fs::read(root.join(base_path)).unwrap();
+	assert!(load_prefab_source(&root, variant_path).is_err());
+	let revision = workspace.backend.session().revision();
+	let mut draft = workspace
+		.open_prefab_source(variant_path, revision)
+		.unwrap();
+	let id = draft.draft_id.clone();
+	assert_eq!(draft.asset_id, variant_asset.id);
+	assert!(!draft.dirty);
+	assert!(
+		workspace
+			.save_prop_draft(&id, draft.draft_revision)
+			.is_err()
+	);
+	assert!(workspace.reviewed_prop_preview_source(&id).is_err());
+	let target = |draft: &PrefabSourceDraftDto| {
+		draft
+			.variant
+			.as_ref()
+			.unwrap()
+			.recovery
+			.as_ref()
+			.unwrap()
+			.target
+			.clone()
+	};
+	let child_conflict = target(&draft);
+	assert_eq!(
+		child_conflict,
+		VariantRecoveryTarget::AddedChild {
+			source_entity: local.clone()
+		}
+	);
+	let incompatible = VariantRecoveryDestination {
+		source_entity: local.clone(),
+		component_id: None,
+	};
+	assert!(
+		workspace
+			.edit_prop_draft(
+				&id,
+				draft.draft_revision,
+				PropDraftEdit::ResolveVariantConflict {
+					target: child_conflict.clone(),
+					replacement: Some(incompatible),
+				}
+			)
+			.is_err()
+	);
+	draft = workspace
+		.edit_prop_draft(
+			&id,
+			draft.draft_revision,
+			PropDraftEdit::ResolveVariantConflict {
+				target: child_conflict,
+				replacement: Some(VariantRecoveryDestination {
+					source_entity: new_parent,
+					component_id: None,
+				}),
+			},
+		)
+		.unwrap();
+	let field_conflict = target(&draft);
+	assert!(
+		matches!(&field_conflict, VariantRecoveryTarget::Property { target } if target.source_entity == erased)
+	);
+	draft = workspace
+		.edit_prop_draft(
+			&id,
+			draft.draft_revision,
+			PropDraftEdit::ResolveVariantConflict {
+				target: field_conflict,
+				replacement: None,
+			},
+		)
+		.unwrap();
+	let component_conflict = target(&draft);
+	assert!(
+		matches!(&component_conflict, VariantRecoveryTarget::Component { component_id, .. } if component_id.as_str() == "base-lamp")
+	);
+	draft = workspace
+		.edit_prop_draft(
+			&id,
+			draft.draft_revision,
+			PropDraftEdit::ResolveVariantConflict {
+				target: component_conflict.clone(),
+				replacement: Some(VariantRecoveryDestination {
+					source_entity: root_key,
+					component_id: Some(ComponentId::new("new-lamp").unwrap()),
+				}),
+			},
+		)
+		.unwrap();
+	assert!(draft.variant.as_ref().unwrap().recovery.is_none());
+	let undone = workspace
+		.edit_prop_draft(&id, draft.draft_revision, PropDraftEdit::Undo)
+		.unwrap();
+	assert_eq!(target(&undone), component_conflict);
+	draft = workspace
+		.edit_prop_draft(&id, undone.draft_revision, PropDraftEdit::Redo)
+		.unwrap();
+	assert!(workspace.reviewed_prop_preview_source(&id).is_ok());
+	assert_eq!(
+		std::fs::read(root.join(variant_path)).unwrap(),
+		original_variant
+	);
+	assert!(load_prefab_source(&root, variant_path).is_err());
+
+	let saved = workspace
+		.save_prop_draft(&id, draft.draft_revision)
+		.unwrap()
+		.draft;
+	assert!(!saved.dirty);
+	workspace.close_prefab_source(&id).unwrap();
+	let reopened = workspace
+		.open_prefab_source(variant_path, revision)
+		.unwrap();
+	assert!(reopened.variant.as_ref().unwrap().recovery.is_none());
+	assert_eq!(reopened.asset_id, variant_asset.id);
+	let resolved = load_prefab_source(&root, variant_path).unwrap().prefab;
+	assert_eq!(resolved.entities[0].name, "Independent override");
+	let lamp = resolved.entities[0].light.as_ref().unwrap();
+	assert_eq!(lamp.id.as_str(), "new-lamp");
+	assert_eq!(lamp.settings.intensity, 3.0);
+	let local = resolved
+		.entities
+		.iter()
+		.find(|entity| entity.key == local)
+		.unwrap();
+	assert_eq!(local.name, "Retained child label");
+	assert_eq!(local.parent.as_ref().unwrap().as_str(), "replacement");
+	assert_eq!(std::fs::read(root.join(base_path)).unwrap(), base_bytes);
+}
+
+#[test]
+fn variant_drafts_keep_sparse_overrides_across_undo_save_inheritance_and_revert() {
+	use runtime::linked_prefab::LinkedPrefabProperty;
+
+	let (_fixture, mut workspace) = fixture();
+	let revision = workspace.backend.session().revision();
+	let base = workspace
+		.create_linked_prefab_source("prefabs/base.json", BTreeMap::new(), revision)
+		.unwrap();
+	let variant = workspace
+		.create_prefab_variant(
+			base.asset_id.clone(),
+			&base.fingerprint,
+			"prefabs/variant.json",
+			revision,
+		)
+		.unwrap()
+		.draft;
+	assert!(variant.variant.is_some());
+	assert_eq!(variant.prefab, base.prefab);
+	let source_entity =
+		serde_json::from_value(variant.prefab["entities"][0]["key"].clone()).unwrap();
+	let target = LinkedPrefabOverrideTarget {
+		source_entity,
+		property: LinkedPrefabProperty::Name,
+	};
+	let changed = workspace
+		.edit_prop_draft(
+			&variant.draft_id,
+			variant.draft_revision,
+			PropDraftEdit::SetVariantOverride {
+				target: target.clone(),
+				value: LinkedPrefabValue::Name("Overridden".into()),
+			},
+		)
+		.unwrap();
+	assert_eq!(changed.prefab["entities"][0]["name"], "Overridden");
+	let undone = workspace
+		.edit_prop_draft(&variant.draft_id, changed.draft_revision, PropDraftEdit::Undo)
+		.unwrap();
+	assert_eq!(undone.prefab, base.prefab);
+	let redone = workspace
+		.edit_prop_draft(&variant.draft_id, undone.draft_revision, PropDraftEdit::Redo)
+		.unwrap();
+	let saved = workspace
+		.save_prop_draft(&variant.draft_id, redone.draft_revision)
+		.unwrap()
+		.draft;
+	assert!(!saved.dirty);
+	let path = workspace.asset_root.join(&saved.path);
+	let bytes = std::fs::read_to_string(&path).unwrap();
+	let file: serde_json::Value = serde_json::from_str(&bytes).unwrap();
+	assert_eq!(file["overrides"].as_array().unwrap().len(), 1);
+	assert!(file.get("entities").is_none());
+	assert!(
+		workspace
+			.create_prefab_variant(base.asset_id.clone(), &base.fingerprint, &saved.path, revision)
+			.is_err()
+	);
+	assert_eq!(std::fs::read_to_string(&path).unwrap(), bytes);
+	let child = workspace
+		.create_prefab_variant(saved.asset_id.clone(), &saved.fingerprint, "prefabs/child.json", revision)
+		.unwrap()
+		.draft;
+	assert_eq!(child.prefab["entities"][0]["name"], "Overridden");
+
+	let mut base_prefab = PrefabData::from_json(&base.prefab.to_string()).unwrap();
+	base_prefab.entities[0].name = "New inherited name".into();
+	base_prefab.entities[0].transform.position = [2.0, 0.0, 0.0];
+	workspace
+		.save_prefab_source(
+			&base.draft_id,
+			serde_json::from_str(&base_prefab.to_json().unwrap()).unwrap(),
+			revision,
+		)
+		.unwrap();
+	assert!(workspace.save_prop_draft(&child.draft_id, child.draft_revision).is_err());
+	workspace.close_prefab_source(&saved.draft_id).unwrap();
+	workspace.close_prefab_source(&child.draft_id).unwrap();
+	let updated = workspace.open_prefab_source(&saved.path, revision).unwrap();
+	let resolved = PrefabData::from_json(&updated.prefab.to_string()).unwrap();
+	assert_eq!(resolved.entities[0].name, "Overridden");
+	assert_eq!(resolved.entities[0].transform.position, [2.0, 0.0, 0.0]);
+	let reverted = workspace
+		.edit_prop_draft(
+			&updated.draft_id,
+			updated.draft_revision,
+			PropDraftEdit::RevertVariantOverride { target },
+		)
+		.unwrap();
+	assert_eq!(reverted.prefab["entities"][0]["name"], "New inherited name");
+	workspace.save_prop_draft(&updated.draft_id, reverted.draft_revision).unwrap();
+	let inherited = workspace.open_prefab_source(&child.path, revision).unwrap();
+	assert_eq!(inherited.prefab["entities"][0]["name"], "New inherited name");
+}
+
+#[test]
 fn prop_preview_preferences_are_token_scoped_without_a_scene_edit() {
 	use crate::editor::prop_preview::PropPreviewEnvironment;
 	use bridge::viewport::{PropPreviewTargetDto, ViewportShading};

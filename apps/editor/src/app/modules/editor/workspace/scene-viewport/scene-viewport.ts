@@ -56,29 +56,22 @@ export class SceneViewport {
             if (!this.nativeAvailable) return;
             const surface = this.surface();
             if (surface) this.releaseSurface = this.viewTools?.registerSurface(surface.nativeElement) ?? null;
-            // Modal backdrops cover the viewport. Ordinary popovers only clip its overlapping pixels.
+            // Most modal backdrops cover the viewport. Clipped dialogs and popovers only cut out their own bounds.
             this.updateDomOverlays();
             this.document.addEventListener('toggle', this.updateDomOverlays, true);
             const overlaySelector = 'dialog, [popover], [data-viewport-clip-panel], [data-viewport-tool]';
             this.observer = new MutationObserver((records) => {
-                if (
-                    records.some(
-                        (record) =>
-                            (record.type === 'attributes' && (record.attributeName === 'popover' || record.attributeName === 'data-viewport-tool' || record.target instanceof HTMLDialogElement)) ||
-                            [...record.addedNodes, ...record.removedNodes].some(
-                                (node) =>
-                                    node instanceof Element &&
-                                    (node.matches(overlaySelector) || !!node.querySelector(overlaySelector)),
-                            ),
-                    )
-                )
-                    this.updateDomOverlays();
+                const changed = records.some(record => record.type === 'attributes'
+                    ? record.attributeName !== 'open' || record.target instanceof HTMLDialogElement
+                    : [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element &&
+                        (node.matches(overlaySelector) || !!node.querySelector(overlaySelector))));
+                if (changed) this.updateDomOverlays();
             });
             this.observer.observe(this.document.body, {
                 subtree: true,
                 childList: true,
                 attributes: true,
-                attributeFilter: ['open', 'popover', 'data-viewport-tool'],
+                attributeFilter: ['open', 'popover', 'data-viewport-tool', 'data-viewport-clip-modal'],
             });
         });
         inject(DestroyRef).onDestroy(() => {
@@ -112,7 +105,8 @@ export class SceneViewport {
     }
 
     private readonly updateDomOverlays = (): void => {
-        this.modalOpen.set(!!this.document.querySelector('dialog:modal'));
+        const modals = Array.from(this.document.querySelectorAll<HTMLDialogElement>('dialog:modal'));
+        this.modalOpen.set(modals.some(dialog => !dialog.hasAttribute('data-viewport-clip-modal')));
         const surfaces = this.popoversSupported
             ? Array.from(this.document.querySelectorAll<HTMLElement>(':popover-open'))
             : [];
@@ -120,7 +114,7 @@ export class SceneViewport {
             ? Array.from(surface.querySelectorAll<HTMLElement>('[data-viewport-clip-panel]')) : [surface]);
         const tools = this.document.querySelectorAll<HTMLElement>('[data-viewport-tool]');
         // A floating tool changes its attribute when dragged, even when its dimensions stay fixed.
-        this.popovers.set([...menus, ...Array.from(tools)]);
+        this.popovers.set([...modals, ...menus, ...Array.from(tools)]);
     };
 
     protected statusChanged(status: ViewportStatus): void {

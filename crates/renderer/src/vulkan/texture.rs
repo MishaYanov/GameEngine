@@ -157,6 +157,7 @@ pub struct VulkanTexture {
 	descriptor_pool: vk::DescriptorPool,
 	descriptor_set: vk::DescriptorSet,
 	color_space: TextureColorSpace,
+	dimensions: [u32; 2],
 	mip_levels: u32,
 	payload_bytes: u64,
 	allocation_bytes: u64,
@@ -363,6 +364,11 @@ impl VulkanTexture {
 
 	pub fn color_space(&self) -> TextureColorSpace {
 		self.color_space
+	}
+
+	/// The extent of the base level in texels.
+	pub fn dimensions(&self) -> [u32; 2] {
+		self.dimensions
 	}
 
 	pub fn descriptor_set_layout(&self) -> vk::DescriptorSetLayout {

@@ -6,7 +6,7 @@ import type {GraphCanvasSelection} from '../../../../shared/components/graph/gra
 import {WorkspaceViewService} from '../scene-viewport/workspace-view.service';
 import {ScopedPaneRequests, type ScopedPaneAsset, type ScopedPaneTarget} from '../scoped-pane-request';
 import {AnimatorAssets} from './animator-assets.service';
-import {type AnimatorEdit, animatorIssues, applyAnimatorEdit, runtimeDefinition} from './animator-draft';
+import {type AnimatorEdit, animatorIssues, applyAnimatorEdit} from './animator-draft';
 
 export interface AnimatorPaneTarget extends ScopedPaneTarget {
     readonly actorKey: EntityKey;
@@ -58,27 +58,14 @@ export class AnimatorWorkspaceService {
     readonly selection = this.selectionState.asReadonly();
     private readonly errorState = signal<string | null>(null);
     readonly error = this.errorState.asReadonly();
-    private readonly runtimeDigestState = signal<string | null>(null);
-    readonly runtimeDigest = this.runtimeDigestState.asReadonly();
     readonly canUndo = computed(() => !!this.draft()?.back.length && !this.pending());
     readonly canRedo = computed(() => !!this.draft()?.forward.length && !this.pending());
     readonly canSave = computed(() => this.dirty() && !this.issues().length && !this.pending());
-    private readonly runtime = computed(() => this.graph() ? runtimeDefinition(this.graph()!) : null);
 
     constructor() {
         effect(() => {
             this.editor.workspaceGeneration();
             untracked(() => this.reset());
-        });
-        effect(() => {
-            const runtime = this.runtime();
-            this.runtimeDigestState.set(null);
-            if (!runtime || !globalThis.crypto?.subtle) return;
-            void globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(runtime)).then(bytes => {
-                if (this.runtime() === runtime) {
-                    this.runtimeDigestState.set(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join(''));
-                }
-            }).catch(() => undefined);
         });
     }
 

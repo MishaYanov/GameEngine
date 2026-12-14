@@ -2,7 +2,8 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import axe from 'axe-core';
 import { vi } from 'vitest';
-import { EditorService } from '../../../../core/editor/editor.service';
+import { EditorService, type WorkspaceAssetScope } from '../../../../core/editor/editor.service';
+import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import type {
 	PrefabSourceDocument,
 	PrefabSourceDraft,
@@ -13,6 +14,7 @@ import type {
 import type { ModelAsset, SceneEntity } from '../../../../core/editor/editor.models';
 import { LAYOUT_PREFERENCES_STORAGE } from '../../../../shared/services/layout-preferences-storage';
 import { SceneEditingService } from '../scene-editing.service';
+import {WorkspaceViewService} from '../scene-viewport/workspace-view.service';
 import { PrefabAuthoring } from './prefab-authoring';
 import { PrefabSourceEditor } from './prefab-source-editor';
 import { LinkedPrefabInspector } from './linked-prefab-inspector';
@@ -138,7 +140,14 @@ function configure() {
 		}),
 	);
 	const createLinkedPrefabSource = vi.fn(async () => ({ ...source, revision: current().revision }));
+    const createPrefabVariant = vi.fn(async (_id: string, _fingerprint: string, path: string, _scope: WorkspaceAssetScope) => ({
+        draft: {...source, draft_id: 'variant-draft', path, asset_id: 'variant-id', variant: {
+            base_asset_id: source.asset_id, base_path: source.path, base_fingerprint: source.fingerprint, overrides: [],
+        }},
+        snapshot: current(),
+    }));
 	const instantiateLinkedPrefab = vi.fn(async () => current());
+	const viewportAction = vi.fn(async () => undefined);
 	const linkedPrefabStatus = vi.fn(async (): Promise<LinkedPrefabStatus | null> =>
 		structuredClone(linked),
 	);
@@ -180,6 +189,7 @@ function configure() {
 					validatePrefabSource,
 					savePrefabSource,
 					createLinkedPrefabSource,
+					createPrefabVariant,
 					instantiateLinkedPrefab,
 					linkedPrefabStatus,
 					reviewLinkedPropOverrides,
@@ -195,6 +205,11 @@ function configure() {
 				provide: SceneEditingService,
 				useValue: { ready: () => true, withCommittedEdit: commit, error: editingError },
 			},
+			{provide: WorkspaceViewService, useValue: {activeViewKind: () => 'scene-viewport'}},
+			{provide: ViewportEditorService, useValue: {
+				state: () => ({workspace_generation: 101}), pending: () => false,
+				authoringGesture: () => false, action: viewportAction,
+			}},
 		],
 	});
 	return {
@@ -207,7 +222,9 @@ function configure() {
 		validatePrefabSource,
 		savePrefabSource,
 		createLinkedPrefabSource,
+		createPrefabVariant,
 		instantiateLinkedPrefab,
+		viewportAction,
 		linkedPrefabStatus,
 		reviewLinkedPropOverrides,
 		updateLinkedPropReviewed,
@@ -448,6 +465,43 @@ describe('typed prefab authoring', () => {
 		expect(backend.instantiateLinkedPrefab).not.toHaveBeenCalled();
 	});
 
+    it('creates a variant from the captured base at a new path and reveals the separate asset', async () => {
+        const backend = configure();
+        const navigation = TestBed.inject(PropAssetSelection);
+        const fixture = TestBed.createComponent(PrefabAuthoring);
+        const base: ModelAsset = {
+            name: 'Door', kind: 'prefab', asset_id: source.asset_id, fingerprint: source.fingerprint, path: source.path,
+        };
+        fixture.componentRef.setInput('selected', base);
+        await fixture.whenStable();
+        const root: HTMLElement = fixture.nativeElement, ui = controls(root);
+        ui.button('Create Prop Variant…').click();
+        await fixture.whenStable();
+        expect(root.querySelector('dialog[open]')?.textContent).toContain('Base Prop door.json');
+        expect(ui.field('Variant path').value).toBe('door-variant.json');
+
+        ui.change('Variant path', base.path);
+        ui.button('Create Variant').click();
+        await fixture.whenStable();
+        expect(root.querySelector('[role="alert"]')?.textContent).toContain('Choose a new asset-relative JSON path');
+        expect(backend.createPrefabVariant).not.toHaveBeenCalled();
+
+        ui.change('Variant path', 'door-variant.json');
+        backend.commit.mockImplementationOnce(async (action) => {
+            backend.current.update(value => ({...value, revision: 13}));
+            await action();
+            return true;
+        });
+        ui.button('Create Variant').click();
+        await fixture.whenStable();
+        expect(backend.createPrefabVariant).toHaveBeenCalledExactlyOnceWith(base.asset_id, base.fingerprint, 'door-variant.json',
+            {workspaceGeneration: 1, nativeGeneration: 101, revision: 13});
+        expect(backend.closePrefabSource).toHaveBeenCalledExactlyOnceWith('variant-draft');
+        expect(backend.assets).toHaveBeenCalledExactlyOnceWith(true);
+        expect(navigation.request()).toMatchObject({sourceId: 'variant-id', workspaceGeneration: 1});
+        expect(root.querySelector('dialog[open]')).toBeNull();
+    });
+
 	it('requires reference bindings for a link and retains its reviewed revision', async () => {
 		const backend = configure();
 		const fixture = TestBed.createComponent(PrefabAuthoring);
@@ -478,6 +532,28 @@ describe('typed prefab authoring', () => {
 		);
 		expect(root.querySelector('[role="alert"]')?.textContent).toContain('revision changed');
         expect(ui.field('Actor').value).toBe('Player');
+	});
+
+	it('hands a reviewed Prop and its slot bindings to native cursor placement', async () => {
+		const backend = configure();
+		const fixture = TestBed.createComponent(PrefabAuthoring);
+		fixture.componentRef.setInput('selected', {name: 'Door', path: 'door.json', kind: 'prefab'});
+		await fixture.whenStable();
+		const ui = controls(fixture.nativeElement);
+		ui.button('Place Linked Prop…').click();
+		await fixture.whenStable();
+		expect(ui.button('Place in Scene').disabled).toBe(true);
+		ui.change('Actor', 'player');
+		await fixture.whenStable();
+		ui.button('Place in Scene').click();
+		await fixture.whenStable();
+		expect(backend.viewportAction).toHaveBeenCalledExactlyOnceWith({
+			type: 'begin_linked_placement', path: 'door.json', draft_id: 'draft-1',
+			bindings: {Actor: 'player'}, expected_generation: 101, expected_revision: 4,
+		});
+		expect(backend.instantiateLinkedPrefab).not.toHaveBeenCalled();
+		expect(backend.closePrefabSource).not.toHaveBeenCalled();
+		expect(fixture.nativeElement.querySelector('dialog[open]')).toBeNull();
 	});
 
 	it('closes a late native draft instead of opening it in another workspace', async () => {

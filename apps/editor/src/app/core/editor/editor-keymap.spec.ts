@@ -42,6 +42,7 @@ describe('Editor keymap ownership', () => {
     it('preserves text entry, composition, focused widget handlers, and modal input', () => {
         const undo = {code: 'KeyZ', key: 'z', ctrlKey: true};
         expect(resolve('scene', undo, 'input')).toBeUndefined();
+        expect(resolve('inspector', {code: 'KeyS', key: 's', ctrlKey: true}, 'input')).toBe('document.save');
         expect(resolve('scene', {...undo, isComposing: true})).toBeUndefined();
         expect(resolve('scene', {...undo, repeat: true})).toBeUndefined();
         expect(resolve('scene', undo, 'button', true)).toBeUndefined();

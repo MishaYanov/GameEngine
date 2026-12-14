@@ -4,6 +4,7 @@ mod behavior;
 mod physics_layers;
 mod region_navigation;
 mod scene_flow;
+mod static_glb_import;
 mod world_grid;
 mod world_regions;
 use crate::project_format::SizeBudget;
@@ -16,9 +17,10 @@ pub use scene_flow::{
 	MAX_SCENE_ROUTES, SceneRoute, SceneRouteActivation, SceneRouteCondition, SceneRouteId,
 	SceneRoutePreload,
 };
+pub use static_glb_import::{StaticGlbImportPreset, validate_static_glb_import_settings};
 use std::collections::{HashMap, HashSet};
 pub use world_grid::{WorldGridCell, WorldGridDraft, WorldGridPreview};
-pub use world_regions::{RegionBounds, WorldCanopySource, WorldLod, WorldRegion, WorldResidency, WorldResidencyLimits};
+pub use world_regions::{RegionBounds, RegionControl, WorldCanopySource, WorldLod, WorldRegion, WorldResidency, WorldResidencyLimits};
 
 pub(crate) use physics_layers::validate_required_physics_contacts;
 pub use physics_layers::{COLLISION_LAYER_COUNT, PhysicsLayer, PhysicsLayers};
@@ -117,6 +119,8 @@ pub struct ProjectData {
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub world_regions: Vec<WorldRegion>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub region_controls: Vec<RegionControl>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub world_residency: Vec<WorldResidency>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub world_lods: Vec<WorldLod>,
@@ -124,6 +128,8 @@ pub struct ProjectData {
 	pub biome_assignments: Vec<crate::biome::BiomeAssignment>,
 	#[serde(default, skip_serializing_if = "crate::visibility::VisibilitySettings::is_empty")]
 	pub visibility: crate::visibility::VisibilitySettings,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub static_glb_import_presets: Vec<StaticGlbImportPreset>,
 }
 
 fn default_hz() -> u32 {
@@ -176,10 +182,12 @@ impl ProjectData {
 			sequences: Default::default(),
 			environment: Default::default(),
 			world_regions: Vec::new(),
+			region_controls: Vec::new(),
 			world_residency: Vec::new(),
 			world_lods: Vec::new(),
 			biome_assignments: Vec::new(),
 			visibility: Default::default(),
+			static_glb_import_presets: Vec::new(),
 		};
 		project.validate_scene(scene)?;
 		Ok(project)

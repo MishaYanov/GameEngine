@@ -124,6 +124,31 @@ pub async fn editor_create_linked_prefab_source(
 	.await
 }
 #[tauri::command]
+pub async fn editor_create_prefab_variant(
+	window: WebviewWindow,
+	state: State<'_, EditorState>,
+	base_asset_id: runtime::asset_catalog::AssetId,
+	expected_base_fingerprint: String,
+	destination_path: String,
+	expected_generation: u64,
+	expected_revision: u64,
+) -> Result<PrefabSourceSaveDto, String> {
+	trusted_window(&window)?;
+	workspace(state, false, Some("create_prefab_variant"), move |w| {
+		if w.generation != expected_generation {
+			return Err("The open project changed before creating the prefab variant".into());
+		}
+		w.create_prefab_variant(
+			base_asset_id,
+			&expected_base_fingerprint,
+			&destination_path,
+			expected_revision,
+		)
+	})
+	.await
+}
+
+#[tauri::command]
 pub async fn editor_instantiate_linked_prefab(
 	window: WebviewWindow,
 	state: State<'_, EditorState>,

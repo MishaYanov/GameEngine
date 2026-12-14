@@ -17,7 +17,9 @@ pub use super::scene_import::{ImportedNode, ImportedNormalDetail, ImportedScene}
 pub(super) use mesh::{preflight_meshes, validate_collision_geometry_accessors};
 pub(super) use pbr::ImportedPbrMaterial;
 pub use resources::load_first_mesh;
-pub(super) use resources::{Resources, load_resources_in_root, load_warm_mesh};
+pub(super) use resources::{
+	Resources, load_embedded_resources, load_resources_in_root, load_warm_mesh,
+};
 
 pub(super) const IMPORT_LIMIT: usize = 256 * 1024 * 1024;
 

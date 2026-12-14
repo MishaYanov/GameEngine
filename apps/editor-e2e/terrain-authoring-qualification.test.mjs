@@ -28,6 +28,136 @@ const layers = [
         png: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGO46yfxHwAFkgJD8DEOJAAAAABJRU5ErkJggg=='},
 ];
 
+test('World Map routes two cell bounds to persistent terrain, which keeps its tint and sculpt after reopen', {
+    skip: process.platform === 'win32' && packageDirectory && evidenceRoot ? false : 'Set the Windows package and output path',
+    timeout: 180_000,
+}, async () => {
+    await mkdir(evidenceRoot, {recursive: true});
+    const project = await mkdtemp(join(await realpath(evidenceRoot), 'terrain-cells-'));
+    const manifest = await writeFixture(project);
+    const world = 'workspace-tabs [role="tab"]';
+    const tileForCell = (s, cell) => s.document.entities.find(entity => entity.terrain_tile &&
+        entity.transform.position[0] === cell.bounds.min[0] && entity.transform.position[2] === cell.bounds.min[2]);
+    const savedTiles = [];
+    const reopenFrames = join(project, 'reopen-frames');
+    if (screenshotLayer) await mkdir(reopenFrames);
+
+    const editTerrain = async (view, cell) => {
+        if (!await view.evaluate('!!document.querySelector("editor-world-map")')) await view.click(world, {label: 'World'});
+        await view.click('.list-cell[data-cell=' + JSON.stringify(cell.scene) + ']');
+        await view.click('editor-world-map button', {label: 'Edit Terrain'});
+        await view.waitFor(`document.querySelector('#scene-terrain-tools .terrain-context')?.textContent.includes(${JSON.stringify(cell.scene)}) && ${snapshotCall}
+            .then(s => s.active_scene_id === ${JSON.stringify(cell.world)})`, 'the world terrain for the selected cell');
+    };
+    const saveAll = async view => {
+        await view.click('workspace-toolbar button', {label: 'Save All'});
+        await view.waitFor(snapshotCall + '.then(s => !s.dirty)', 'Save All cleared the pending document changes');
+    };
+
+    await withEditor('terrain-cells-edit', async ({view, pid}) => {
+        await openProject(view, manifest);
+        await view.click(world, {label: 'World'});
+        await view.click('editor-world-map button', {label: 'Create First Grid'});
+        await view.waitFor('!!document.querySelector("editor-world-grid input")', 'the grid dimensions form');
+        assert.equal(await view.evaluate(`(() => {
+            const settings = {'Origin X (m)': 500, 'Origin Z (m)': -500, 'Columns': 2, 'Rows': 1};
+            let updated = 0;
+            for (const label of document.querySelectorAll('editor-world-grid label')) {
+                const value = settings[label.textContent.trim()];
+                if (value === undefined) continue;
+                const input = label.querySelector('input');
+                input.value = value;
+                input.dispatchEvent(new Event('input', {bubbles: true}));
+                updated++;
+            }
+            return updated;
+        })()`), 4);
+        await view.click('editor-world-grid button', {label: 'Preview Grid'});
+        await view.waitFor('document.querySelectorAll(".grid-preview li").length === 2', 'two grid cells');
+        await view.click('editor-world-grid button', {label: 'Create Cells'});
+        const cells = await view.waitFor(snapshotCall + '.then(s => s.project.world_regions?.length === 2 && s.project.world_regions)',
+            'two registered cells');
+        await saveAll(view);
+        await view.click('.list-cell[data-cell=' + JSON.stringify(cells[0].scene) + ']');
+        await view.click('editor-world-map button', {label: 'Open Selected Cell'});
+        await view.waitFor(snapshotCall + `.then(s => s.active_scene_id === ${JSON.stringify(cells[0].scene)})`, 'cell objects');
+        await view.click(tools + ' button', {label: 'Terrain'});
+        await view.waitFor('document.querySelector("#scene-terrain-tools")?.textContent.includes("Edit World Terrain")', 'the cell terrain redirect');
+        for (const panel of ['scene-entities-panel app-drawer', '.workspace-authoring-drawer', 'scene-viewport .surface']) {
+            assert.ok(await view.evaluate(`document.querySelector(${JSON.stringify(panel)})?.getBoundingClientRect().width > 0`),
+                `${panel} stays visible with Terrain open`);
+        }
+        for (const [index, cell] of cells.entries()) {
+            if (index === 0) {
+                await view.click(tools + ' button', {label: 'Edit World Terrain'});
+                await view.waitFor(snapshotCall + `.then(s => s.active_scene_id === ${JSON.stringify(cell.world)})`, 'the persistent world');
+            } else await editTerrain(view, cell);
+            await view.waitFor(optionControl('Layout', 'cell'), 'a tile sized to the selected cell');
+            assert.equal(await view.evaluate(`(${terrainControl('Layout', 'select')}).value`), 'cell');
+            await view.click(tools + ' button', {label: 'Create Terrain Tile'});
+            const tiles = await waitForTileCount(view, index + 1);
+            const tile = tiles.find(tile => tile.position[0] === cell.bounds.min[0]);
+            assert.deepEqual(tile.position, [cell.bounds.min[0], 0, cell.bounds.min[2]]);
+            const hex = index === 0 ? '#ff0000' : '#00ff00';
+            await view.waitFor(`(${terrainControl('Surface tint', 'input')})?.matches(':enabled')`, 'the live terrain swatch');
+            await view.evaluate(`(() => {
+                const picker = ${terrainControl('Surface tint', 'input')};
+                picker.value = ${JSON.stringify(hex)};
+                picker.dispatchEvent(new Event('change', {bubbles: true}));
+            })()`);
+            const expected = index === 0 ? [1, 0, 0, 1] : [0, 1, 0, 1];
+            await view.waitFor(snapshotCall + `.then(s => JSON.stringify(s.document.entities.find(e => e.key === ${JSON.stringify(tile.key)})
+                ?.material?.base_color_factor) === ${JSON.stringify(JSON.stringify(expected))})`, 'the applied terrain tint');
+            if (index === 1) {
+                await frameTerrain(view, [tile], 1);
+                await view.click(tools + ' button', {label: 'Begin Stroke'});
+                await view.waitFor(stateCall + '.then(s => s.terrain_brush?.phase === "aiming")', 'the brush in the second cell');
+                const viewport = await pointer(pid, 'info');
+                await pointer(pid, 'click', Math.round(viewport.width / 2), Math.round(viewport.height / 2));
+                await view.waitFor(stateCall + '.then(s => s.terrain_brush?.phase === "ready")', 'preview in the second cell');
+                await view.click(tools + ' button', {label: 'Commit Stroke'});
+                await view.waitFor(snapshotCall + `.then(s => s.document.entities.find(e => e.key === ${JSON.stringify(tile.key)})
+                    ?.terrain_tile?.settings.asset_id !== ${JSON.stringify(tile.id)})`, 'the sculpted tile revision');
+            }
+            const saved = tileForCell(await view.invoke('editor_snapshot'), cell);
+            assert.deepEqual(saved.material.base_color_factor, expected);
+            savedTiles.push({cell, key: saved.key, asset: saved.terrain_tile.settings.asset_id, expected, hex});
+            await saveAll(view);
+        }
+    }, {openSample: false});
+
+    await withEditor('terrain-cells-reopen', async ({view}) => {
+        await openProject(view, manifest);
+        for (const {cell, key, asset, expected, hex} of savedTiles) {
+            await editTerrain(view, cell);
+            const reopened = tileForCell(await view.invoke('editor_snapshot'), cell);
+            assert.equal(reopened.key, key);
+            assert.equal(reopened.terrain_tile.settings.asset_id, asset);
+            assert.deepEqual(reopened.material.base_color_factor, expected);
+            await view.waitFor(`(${terrainControl('Surface tint', 'input')})?.value === ${JSON.stringify(hex)}`, 'the reopened tint swatch');
+        }
+        if (screenshotLayer) {
+            const {key} = savedTiles.at(-1);
+            await frameTerrain(view, [{key}], 1);
+            await viewportAction(view, {type: 'set_shading', shading: 'unlit'});
+            const surface = await view.invoke('editor_viewport_status');
+            const path = join(project, 'reopened-green-terrain.ppm');
+            let frameIndex = -1;
+            let greenPixels = 0;
+            for (let attempt = 0; attempt < 8 && greenPixels < 1000; attempt++) {
+                const frame = await captureFrame(reopenFrames, path, surface, frameIndex);
+                frameIndex = frame.index;
+                greenPixels = 0;
+                for (let offset = 0; offset < frame.data.length; offset += 3) {
+                    const green = frame.data[offset + 1];
+                    if (green > frame.data[offset] + 35 && green > frame.data[offset + 2] + 35) greenPixels++;
+                }
+            }
+            assert.ok(greenPixels >= 1000, `The reopened tile is green in the native frame (${greenPixels} green pixels)`);
+        }
+    }, {openSample: false, environment: screenshotLayer ? captureEnvironment(reopenFrames, '0-63') : {}});
+});
+
 test('Native terrain tools create, sculpt and paint a shared seam and export its selected revisions', {
     skip: configured ? false : 'Set the packaged Editor, output path and Vulkan screenshot layer on Windows',
     timeout: 240_000,
@@ -62,13 +192,25 @@ test('Native terrain tools create, sculpt and paint a shared seam and export its
         await frameTerrain(view, flat);
 
         await changeNumber(view, 'Radius', '1.5');
-        await showStroke(view, pid);
+        const canceled = await showStroke(view, pid);
         await view.click(tools + ' button', {label: 'Cancel Stroke'});
         await view.waitFor(stateCall + '.then(state => !state.terrain_brush)', 'the canceled draft');
         assert.deepEqual(snapshotTiles(await view.invoke('editor_snapshot')), flat);
         assert.equal((await readCatalog(root)).filter(item => item.kind === 'terrain_tile').length, 2);
 
-        const preview = await showStroke(view, pid);
+        await view.click(tools + ' button', {label: 'Begin Stroke'});
+        await view.waitFor(stateCall + '.then(state => state.terrain_brush?.phase === "aiming")', 'terrain stroke armed');
+        const viewport = await pointer(pid, 'info');
+        await pointer(pid, 'capture-loss', Math.round(viewport.width / 2), Math.round(viewport.height / 2));
+        await view.waitFor(stateCall + '.then(state => !state.terrain_brush)', 'capture loss cancels the uncommitted stroke');
+        assert.deepEqual(snapshotTiles(await view.invoke('editor_snapshot')), flat);
+        assert.equal((await readCatalog(root)).filter(item => item.kind === 'terrain_tile').length, 2);
+
+        const preview = await showStroke(view, pid, true);
+        assert.ok(preview.affected_samples > canceled.affected_samples,
+            `Drag should accumulate more sample edits than one click (${preview.affected_samples} vs ${canceled.affected_samples})`);
+        assert.equal((await readCatalog(root)).filter(item => item.kind === 'terrain_tile').length, 2,
+            'Drawing a path publishes no asset revisions before Commit');
         const initial = await view.invoke('editor_viewport_editor_state');
         await assert.rejects(view.invoke('editor_commit_terrain_stroke', {request: {
             draft_id: preview.draft_id, scene_id: preview.scene_id,
@@ -83,7 +225,9 @@ test('Native terrain tools create, sculpt and paint a shared seam and export its
         assert.ok(raised[1].heights.some(height => height > 0));
         assert.ok(raised[0].heights.some((height, index) => index % raised[0].columns === raised[0].columns - 1 && height > 0));
 
+        await view.waitFor(optionControl('Operation', 'paint'), 'the paint operation is available for the selected tile');
         await changeChoice(view, 'Operation', 'paint');
+        await view.waitFor(optionControl('Paint layer', layers[1].id), 'the selected terrain revision’s paint layers');
         await changeChoice(view, 'Paint layer', layers[1].id);
         await changeNumber(view, 'Strength', '1');
         await showStroke(view, pid);
@@ -121,16 +265,20 @@ test('Native terrain tools create, sculpt and paint a shared seam and export its
         await frameTerrain(view, painted);
         const surface = await view.waitFor(viewportCall + '.then(state => state.visible && !state.error && state.draw_calls >= 2 && state)',
             'the native terrain viewport');
-        await delay(250);
-        const lit = await captureFrame(editorFrames, join(evidence, 'reopened-terrain.ppm'), surface);
+        const drawColliders = async (visible, label) => {
+            const frames = await readdir(editorFrames);
+            const latest = Math.max(-1, ...frames.filter(file => /^\d+\.ppm$/.test(file)).map(Number.parseFloat));
+            await viewportAction(view, {type: 'set_colliders', visible});
+            return captureFrame(editorFrames, join(evidence, label + '.ppm'), surface, latest);
+        };
+        const lit = await drawColliders(false, 'reopened-terrain');
         editor = validateColors(lit.data, 'Editor Scene');
         const options = 'editor-viewport-toolbar button.options-toggle';
         await view.click(options);
         await view.click('#scene-viewport-options button', {label: 'Colliders'});
         await view.waitFor(stateCall + '.then(state => state.settings.colliders)', 'native Collider display enabled');
         await view.click(options);
-        await delay(250);
-        const collision = await captureFrame(editorFrames, join(evidence, 'collision-overlay.ppm'), surface, lit.index);
+        const collision = await drawColliders(true, 'collision-overlay');
         changedCollisionPixels = changedPixels(lit.data, collision.data);
         assert.ok(changedCollisionPixels > 100, 'The native collision overlay draws the actual terrain');
 
@@ -267,13 +415,13 @@ function waitForRevisions(view, tiles, label) {
         'state.document.entities.find(entity => entity.key === key)?.terrain_tile?.settings.asset_id === id))', label);
 }
 
-async function frameTerrain(view, tiles) {
+async function frameTerrain(view, tiles, count = 2) {
     const {revision} = await view.invoke('editor_snapshot');
     await view.invoke('editor_execute_incremental', {
         request: {expected_revision: revision, command: {type: 'select', keys: tiles.map(tile => tile.key)}},
     });
-    await view.waitFor(viewportCall + '.then(state => state.visible && state.draw_calls >= 2 && state.scene_load?.stage === "presented")',
-        'both terrain tile draws');
+    await view.waitFor(viewportCall + `.then(state => state.visible && state.draw_calls >= ${count} && state.scene_load?.stage === "presented")`,
+        'terrain tile draws');
     await viewportAction(view, {type: 'orient', orientation: 'top'});
     await viewportAction(view, {type: 'frame_selection'});
     await viewportAction(view, {type: 'set_tool', tool: 'hand'});
@@ -286,11 +434,19 @@ function viewportAction(view, action) {
     return view.invoke('editor_viewport_action', {action});
 }
 
-async function showStroke(view, pid) {
+async function showStroke(view, pid, drag = false) {
     await view.click(tools + ' button', {label: 'Begin Stroke'});
     await view.waitFor(stateCall + '.then(state => state.terrain_brush?.phase === "aiming")', 'the native terrain brush is aiming');
     const viewport = await pointer(pid, 'info');
-    await pointer(pid, 'click', Math.round(viewport.width / 2), Math.round(viewport.height / 2));
+    const x = Math.round(viewport.width / 2), y = Math.round(viewport.height / 2);
+    if (drag) {
+        // The camera fits the wider axis of the two tiles. Base the move on
+        // the short viewport edge to stay on the narrow terrain strip.
+        const distance = Math.round(Math.min(viewport.width, viewport.height) * 0.11);
+        await pointer(pid, 'drag', x, y, x, y + distance);
+    } else {
+        await pointer(pid, 'click', x, y);
+    }
     const preview = await view.waitFor(stateCall + '.then(state => state.terrain_brush?.phase === "ready" && state.terrain_brush)',
         'the native terrain stroke preview');
     assert.equal(preview.affected_tiles, 2, 'The brush reaches both sides of the seam');

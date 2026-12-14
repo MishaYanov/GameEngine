@@ -627,4 +627,128 @@ mod prefab_dependencies {
 		assert_eq!(catalog.by_path("prefabs/old.json").unwrap().id, record.id);
 		validate_export_snapshot(&staged, None).unwrap();
 	}
+
+	#[test]
+	fn prefab_variant_export_materializes_resolved_chain_and_catalog_fingerprints() {
+		use engine_core::linked_prefab::{
+			LinkedPrefabOverrideTarget, LinkedPrefabProperty, LinkedPrefabValue, PrefabVariant,
+		};
+		let fixture = AssetFixture::new();
+		let source = fixture.0.join("source");
+		let (project, mut scene) = authored_scene_fixture(&source);
+		let model = model_record(&source, "models/item.glb", "cube.glb");
+		let key = EntityKey::new("item").unwrap();
+		let old_child = EntityKey::new("base-child").unwrap();
+		let local_child = EntityKey::new("variant-child").unwrap();
+		let mut prefab = PrefabData {
+			schema_version: 3,
+			composition: Default::default(),
+			entities: vec![
+				EntityData::new(key.clone(), "Item", &model.path)
+					.with_asset_id(Some(model.id.clone())),
+				EntityData::new(old_child.clone(), "Base child", &model.path)
+					.with_asset_id(Some(model.id.clone()))
+					.with_parent(Some(key.clone())),
+			],
+			gameplay: None,
+			reference_slots: Default::default(),
+		};
+		fs::create_dir(source.join("prefabs")).unwrap();
+		let write = |path: &str, id: AssetId, bytes: &[u8], dependencies: Vec<AssetId>| {
+			fs::write(source.join(path), bytes).unwrap();
+			PersistentAsset {
+				id,
+				path: path.into(),
+				kind: AssetKind::Prefab,
+				aliases: vec![],
+				revision: 1,
+				fingerprint: format!("{:x}", Sha256::digest(bytes)),
+				bytes: bytes.len() as u64,
+				source_path: None,
+				meshes: vec![],
+				dependencies,
+			}
+		};
+		let base_id = AssetId::generate();
+		let middle_id = AssetId::generate();
+		let leaf_id = AssetId::generate();
+		let mut middle = PrefabVariant::new(base_id.clone());
+		middle
+			.set_override(
+				LinkedPrefabOverrideTarget {
+					source_entity: key.clone(),
+					property: LinkedPrefabProperty::Name,
+				},
+				LinkedPrefabValue::Name("Inherited variant name".into()),
+			)
+			.unwrap();
+		middle.remove_subtree(&prefab, &old_child).unwrap();
+		middle
+			.add_child(
+				EntityData::new(local_child.clone(), "Variant child", &model.path)
+					.with_asset_id(Some(model.id.clone()))
+					.with_parent(Some(key.clone())),
+			)
+			.unwrap();
+		let mut leaf = PrefabVariant::new(middle_id.clone());
+		leaf.set_override(
+			LinkedPrefabOverrideTarget {
+				source_entity: key,
+				property: LinkedPrefabProperty::TransformPosition,
+			},
+			LinkedPrefabValue::Vector([6.0, 5.0, 4.0]),
+		)
+		.unwrap();
+		prefab.entities[0].transform.scale = [2.0; 3];
+		let base = write(
+			"prefabs/base.json",
+			base_id.clone(),
+			prefab.to_json().unwrap().as_bytes(),
+			vec![model.id.clone()],
+		);
+		let middle = write(
+			"prefabs/middle.json",
+			middle_id.clone(),
+			middle.to_json().unwrap().as_bytes(),
+			vec![base_id],
+		);
+		let leaf_json = leaf.to_json().unwrap();
+		let leaf = write(
+			"prefabs/leaf.json",
+			leaf_id.clone(),
+			leaf_json.as_bytes(),
+			vec![middle_id],
+		);
+		save_catalog(&source, vec![model, base, middle, leaf]);
+		scene.entities.push(spawner("factory", "prefabs/leaf.json"));
+		fs::write(source.join("scenes/main.json"), scene.to_json().unwrap()).unwrap();
+		let prepared = prepare_project(&project, &source).unwrap();
+		let staged = stage_prepared_project(&prepared, fixture.0.to_str().unwrap()).unwrap();
+		validate_export_snapshot(&staged, None).unwrap();
+		let assets = staged.path().join("assets");
+		let (runtime, digest) = bridge::runtime_prefab::load(&assets, "prefabs/leaf.json").unwrap();
+		assert_eq!(runtime.schema_version, 3);
+		assert_eq!(runtime.entities[0].name, "Inherited variant name");
+		assert_eq!(runtime.entities[0].transform.position, [6.0, 5.0, 4.0]);
+		assert_eq!(runtime.entities[0].transform.scale, [2.0; 3]);
+		assert_eq!(runtime.entities.len(), 2);
+		assert_eq!(runtime.entities[1].key, local_child);
+		assert_eq!(runtime.entities[1].name, "Variant child");
+		assert_eq!(
+			runtime.entities[1].parent.as_ref(),
+			Some(&runtime.entities[0].key)
+		);
+		assert_eq!(
+			dependencies::read_catalog(&assets)
+				.unwrap()
+				.by_id(&leaf_id)
+				.unwrap()
+				.fingerprint,
+			digest
+		);
+		assert_eq!(
+			fs::read_to_string(source.join("prefabs/leaf.json")).unwrap(),
+			leaf_json
+		);
+	}
 }

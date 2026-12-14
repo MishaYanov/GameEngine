@@ -6,6 +6,7 @@ import {
 	type RuntimeInspection,
 } from '../../../../core/editor/runtime-inspection';
 import {PlayTransformReview} from './play-transform-review';
+import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
 import {ControlGraphOutputView} from '../control-graph/control-graph-output';
 import { Drawer } from '../../../../shared/components/drawer/drawer';
 import { EditorPane } from '../../../../shared/components/pane/pane';
@@ -24,6 +25,7 @@ export class RuntimeInspector {
     readonly drawerMaxWidth = input('45%');
 	private readonly editor = inject(EditorService);
 	private readonly viewport = inject(ViewportEditorService);
+	private readonly animatorWorkspace = inject(AnimatorWorkspaceService, {optional: true});
 	protected readonly drawerConfig: Config<DrawerSettings> = {
 		width: '22rem',
 		minWidth: '14rem',
@@ -36,6 +38,7 @@ export class RuntimeInspector {
 	protected readonly result = signal<RuntimeInspection | null>(null);
 	protected readonly error = signal<string | null>(null);
 	protected readonly pending = signal(false);
+	protected readonly following = signal(false);
 	protected readonly entity = computed(
 		() =>
 			this.result()?.entities.find(
@@ -63,6 +66,22 @@ export class RuntimeInspector {
 	protected readonly animator = computed(
 		() => this.result()?.animators?.find(item => runtimeHandleKey(item.entity) === this.selected()) ?? null,
 	);
+	protected readonly animatorLabels = computed(() => {
+		const runtime = this.animator();
+		const document = this.animatorWorkspace?.document();
+		if (!runtime) return null;
+		const snapshot = document ? this.editor.snapshot() : null;
+		const saved = document && snapshot && snapshot.active_scene_id === this.result()?.scene_id &&
+			snapshot.document.entities.some(entity => entity.key === runtime.entity.key &&
+				entity.animator?.id === runtime.component_id && entity.animator.settings.asset_id === document.asset.id)
+			? document.graph : null;
+		const label = (id: string) => saved?.states.find(state => state.id === id)?.name ?? id;
+		const transition = saved?.transitions.find(edge => edge.id === runtime.transition);
+		return {
+			state: label(runtime.state_id),
+			transition: transition ? `${label(transition.from)} → ${label(transition.to)}` : runtime.transition,
+		};
+	});
 	private readonly controlsScope = signal<{context: string; selection: string | null} | null>(null);
     private selectionChange = 0;
     protected readonly activeControls = computed(() => {
@@ -97,6 +116,12 @@ export class RuntimeInspector {
 			this.result.set(null);
 			this.error.set(null);
 			this.pending.set(false);
+			this.following.set(false);
+		});
+		effect(cleanup => {
+			if (!this.following() || !this.context()) return;
+			const timer = setInterval(() => void this.refresh(), 500);
+			cleanup(() => clearInterval(timer));
 		});
 		inject(DestroyRef).onDestroy(() => {
 			this.destroyed = true;
@@ -144,7 +169,10 @@ export class RuntimeInspector {
 			}
             this.controlsScope.set(selectionChange === this.selectionChange ? {context, selection: this.selected()} : null);
 		} catch (error) {
-			if (current()) this.error.set(error instanceof Error ? error.message : String(error));
+			if (current()) {
+				this.error.set(error instanceof Error ? error.message : String(error));
+				this.following.set(false);
+			}
 		} finally {
 			if (current()) this.pending.set(false);
 		}

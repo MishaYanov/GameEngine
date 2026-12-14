@@ -85,6 +85,9 @@ export interface ComponentDraft {
 		motion: ParticleMotionDraft;
         physics: ParticleCollisionDraft;
 		lifetime_curve?: ParticleEmitterSettings['lifetime_curve'];
+		sprite_blend?: ParticleEmitterSettings['sprite_blend'];
+		sprite_sheet?: ParticleEmitterSettings['sprite_sheet'];
+		variation?: ParticleEmitterSettings['variation'];
 	};
     audioSource: {
         clipId: string; gain: string; loop: boolean; playback: AudioSourcePlayback; bus: AudioSourceBus;
@@ -301,6 +304,9 @@ function particleDraft(settings: ParticleEmitterSettings): ComponentDraft['parti
 		motion: particleMotionDraft(settings),
         physics: particleCollisionDraft(settings),
 		...(settings.lifetime_curve ? {lifetime_curve: settings.lifetime_curve} : {}),
+		...(settings.sprite_blend ? {sprite_blend: settings.sprite_blend} : {}),
+		...(settings.sprite_sheet ? {sprite_sheet: settings.sprite_sheet} : {}),
+		...(settings.variation ? {variation: settings.variation} : {}),
     };
 }
 
@@ -319,7 +325,12 @@ function particleSettings(draft: ComponentDraft['particle']): ParticleEmitterSet
 		...particleMotionSettings(draft.motion),
         ...physics,
 		...(draft.lifetime_curve ? {lifetime_curve: draft.lifetime_curve} : {}),
-        ...(draft.sprite_asset_id ? {sprite_asset_id: draft.sprite_asset_id} : {}),
+        ...(draft.sprite_asset_id ? {
+            sprite_asset_id: draft.sprite_asset_id,
+            ...(draft.sprite_blend ? {sprite_blend: draft.sprite_blend} : {}),
+            ...(draft.sprite_sheet ? {sprite_sheet: draft.sprite_sheet} : {}),
+        } : {}),
+        ...(draft.variation ? {variation: draft.variation} : {}),
         ...(draft.linger_on_despawn ? {linger_on_despawn: true} : {}),
     };
     if (!validParticleEmitterSettings(value)) throw new Error('Review the Particle Emitter settings.');

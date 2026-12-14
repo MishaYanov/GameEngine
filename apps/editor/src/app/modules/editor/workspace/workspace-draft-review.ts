@@ -1,4 +1,4 @@
-import {DestroyRef, inject, Injectable, signal} from '@angular/core';
+import {computed, DestroyRef, inject, Injectable, signal} from '@angular/core';
 import type {SceneId} from '../../../core/editor/editor.models';
 import {EditorService} from '../../../core/editor/editor.service';
 
@@ -9,12 +9,20 @@ export interface WorkspaceDraftTarget {
 
 type DraftReviewer = () => boolean | Promise<boolean>;
 
+interface SceneDraft {
+    readonly label: string;
+    readonly dirty: () => boolean;
+    readonly apply: () => Promise<boolean>;
+}
+
 @Injectable()
 export class WorkspaceDraftReview {
     private readonly editor = inject(EditorService);
     private readonly reviewing = signal(false);
     readonly pending = this.reviewing.asReadonly();
     private reviewers: readonly DraftReviewer[] = [];
+    private readonly sceneDrafts = signal<readonly SceneDraft[]>([]);
+    readonly hasSceneDrafts = computed(() => this.sceneDrafts().some(draft => draft.dirty()));
     private destroyed = false;
 
     constructor() {
@@ -23,6 +31,20 @@ export class WorkspaceDraftReview {
 
     setReviewers(reviewers: readonly DraftReviewer[]): void {
         this.reviewers = reviewers;
+    }
+
+    registerSceneDraft(draft: SceneDraft): () => void {
+        this.sceneDrafts.update(drafts => [...drafts, draft]);
+        return () => this.sceneDrafts.update(drafts => drafts.filter(candidate => candidate !== draft));
+    }
+
+    async applySceneDrafts(target: WorkspaceDraftTarget): Promise<void> {
+        for (const draft of this.sceneDrafts()) {
+            if (!this.current(target)) throw new Error('The active scene changed while saving.');
+            if (draft.dirty() && !await draft.apply()) {
+                throw new Error(`Could not apply ${draft.label}. Review the draft and retry saving.`);
+            }
+        }
     }
 
     capture(): WorkspaceDraftTarget {

@@ -306,6 +306,32 @@ pub(in crate::assets) fn load_resources_in_root(
 	)
 }
 
+/// Decode a captured self-contained GLB without rereading the source or its directory.
+pub(in crate::assets) fn load_embedded_resources(
+	gltf::Gltf { document, blob }: gltf::Gltf,
+	bytes: &[u8],
+) -> Result<Resources, GltfLoaderError> {
+	let mut budget = IMPORT_LIMIT;
+	charge(&mut budget, bytes.len())?;
+	build_resources(
+		document,
+		blob,
+		super::super::project_assets::fingerprint(bytes),
+		budget,
+		|uri, budget| {
+			if !uri.starts_with("data:") {
+				return Err(rejected(
+					"external GLB imports must embed their buffers and images",
+				));
+			}
+			let bytes = bridge::gltf_data::decode(uri, *budget).map_err(rejected)?;
+			charge(budget, bytes.len())?;
+			Ok(bytes)
+		},
+		&|| Ok(()),
+	)
+}
+
 pub(in crate::assets) fn load_warm_mesh(
 	bytes: Vec<u8>,
 	source_fingerprint: String,

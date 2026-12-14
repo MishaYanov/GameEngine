@@ -36,6 +36,7 @@ fn saved_navigation_uses_committed_gate_state_without_rebaking() {
 					max: [0.0, 2.0],
 					floor_y: 0.0,
 					ceiling_y: 3.0,
+					surface: None,
 				},
 				WalkableCell {
 					id: key("hall"),
@@ -43,6 +44,7 @@ fn saved_navigation_uses_committed_gate_state_without_rebaking() {
 					max: [4.0, 2.0],
 					floor_y: 0.0,
 					ceiling_y: 3.0,
+					surface: None,
 				},
 			],
 			gates: vec![NavigationGate {

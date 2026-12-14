@@ -222,6 +222,7 @@ impl EditorWorkspace {
 		// The replacement owns a fresh journal and scene revision sequence. A
 		// new workspace generation also forces existing viewport caches to resync.
 		self.generation = NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed);
+		self.additive_scenes = Default::default();
 		self.workspace_kind = next_kind;
 		self.saved_files = saved_files;
 		self.scene_path = scene_path;

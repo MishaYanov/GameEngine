@@ -167,6 +167,34 @@ describe('desktop close review', () => {
         expect(invoke).not.toHaveBeenCalledWith('editor_open_project', expect.anything());
     });
 
+    it('passes a recent project straight to workspace review without opening the picker', async () => {
+        const review = vi.spyOn(EditorWorkspace.prototype, 'reviewProjectNavigation')
+            .mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        const useNative = vi.mocked(invoke).getMockImplementation()!;
+        vi.mocked(invoke).mockImplementation((command, payload, options) =>
+            command === 'editor_open_project'
+                ? Promise.reject(new Error('Project could not be found'))
+                : useNative(command, payload, options));
+        const fixture = TestBed.createComponent(Editor);
+        await fixture.whenStable();
+        const header = fixture.debugElement.query(By.directive(EditorHeader)).componentInstance as EditorHeader;
+        const manifestPath = 'D:/Projects/Recent/project.json';
+
+        header.openProjectRequested.emit(manifestPath);
+        await vi.waitFor(() => expect(review).toHaveBeenCalledOnce());
+        await fixture.whenStable();
+        expect(invoke).not.toHaveBeenCalledWith('editor_open_project', expect.anything());
+
+        header.openProjectRequested.emit(manifestPath);
+        await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('editor_open_project', {
+            manifestPath, expectedRevision: null, discardUnsaved: false,
+        }));
+        await fixture.whenStable();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelector('.open-error')?.textContent).toContain('Project could not be found');
+        expect(invoke).not.toHaveBeenCalledWith('choose_project_manifest', undefined);
+    });
+
     it('keeps File → Exit available if registering the title-bar listener fails', async () => {
         const useNative = vi.mocked(invoke).getMockImplementation()!;
         vi.mocked(invoke).mockImplementation((command, payload, options) =>

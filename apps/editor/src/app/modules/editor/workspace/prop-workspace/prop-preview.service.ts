@@ -117,6 +117,7 @@ export class PropPreviewService {
         const document = this.props.document();
         const snapshot = this.editor.snapshot();
         if (!document || !snapshot) return null;
+        if (document.kind === 'source' && document.draft.variant?.recovery) return null;
         const generation = this.viewport.state()?.workspace_generation ??
             (document.kind === 'source' ? document.draft.workspace_generation : null);
         if (generation === null) return null;

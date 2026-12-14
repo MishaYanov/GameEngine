@@ -50,10 +50,11 @@ impl EditorWorkspace {
 		request: NestedPropPlacementDto,
 	) -> Result<PrefabSourceDraftDto, String> {
 		let mut next = self.editable_prop_draft(id, expected_revision)?.clone();
+		next.require_standalone()?;
 		let source = self.checked_nested_prop(&request.asset_id, &request.fingerprint)?;
 		let target = PinnedAssetVersion {
 			asset_id: request.asset_id,
-			fingerprint: request.fingerprint,
+			fingerprint: source.fingerprint.clone(),
 		};
 		let placement = NestedPlacement {
 			id: PlacementId::generate(),
@@ -83,12 +84,19 @@ impl EditorWorkspace {
 			.by_id(asset_id)
 			.filter(|entry| entry.kind == AssetKind::Prefab)
 			.ok_or("The selected nested Prop is no longer registered")?;
-		let source = self.prefab_source(&asset.path)?;
-		if &source.source_id != asset_id || source.fingerprint != fingerprint {
+		let loaded = load_prefab_source(&self.asset_root, &asset.path)?;
+		if loaded.source_id.as_ref() != Some(asset_id)
+			|| (loaded.fingerprint != fingerprint && loaded.file_fingerprint != fingerprint)
+		{
 			return Err(
 				"The selected nested Prop changed. Refresh Assets and select it again.".into(),
 			);
 		}
-		Ok(source)
+		Ok(LinkedPrefabSource {
+			source_id: asset_id.clone(),
+			path: loaded.path,
+			fingerprint: loaded.fingerprint,
+			prefab: loaded.prefab,
+		})
 	}
 }

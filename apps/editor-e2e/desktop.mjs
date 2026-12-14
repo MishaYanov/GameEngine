@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process';
-import {cp, mkdir, mkdtemp, realpath, stat, writeFile} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readFile, realpath, stat, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -93,12 +93,19 @@ function visibleClickPoint(selector, label) {
 class WebView {
     #socket;
     #pending = new Map();
+    #exceptions = [];
     #nextId = 0;
 
     constructor(socket) {
         this.#socket = socket;
         socket.addEventListener('message', ({data}) => {
             const message = JSON.parse(data);
+            if (message.method === 'Runtime.exceptionThrown') {
+                const details = message.params.exceptionDetails;
+                if (this.#exceptions.length < 8) {
+                    this.#exceptions.push(details.exception?.description ?? details.text);
+                }
+            }
             const pending = this.#pending.get(message.id);
             if (!pending) return;
             this.#pending.delete(message.id);
@@ -113,6 +120,12 @@ class WebView {
             }
             this.#pending.clear();
         });
+    }
+
+    assertHealthy() {
+        if (this.#exceptions.length) {
+            throw new Error('Unhandled Editor WebView exception: ' + this.#exceptions.join('\n'));
+        }
     }
 
     send(method, params = {}) {
@@ -194,6 +207,20 @@ class WebView {
     }
 }
 
+export async function copyEditorSample(project) {
+    const fixture = process.env.GAME_ENGINE_EDITOR_E2E_STOCK_FIXTURE;
+    await cp(fixture || join(packageDirectory, 'release', 'samples', 'cinder-oath'), project, {
+        recursive: true, force: false, errorOnExist: true,
+    });
+    if (fixture) {
+        const path = join(project, 'project.json');
+        const manifest = JSON.parse(await readFile(path, 'utf8'));
+        // Retain the authored scenes, assets and controls for the engine-only Editor.
+        delete manifest.gameplay_module;
+        await writeFile(path, JSON.stringify(manifest));
+    }
+}
+
 export async function withEditor(name, action, {environment = {}, openSample = true} = {}) {
     if (process.platform !== 'win32' || !packageDirectory) throw new Error('Choose a Windows Editor package');
     const executable = await realpath(join(resolve(packageDirectory), 'game-engine-editor.exe'));
@@ -206,11 +233,7 @@ export async function withEditor(name, action, {environment = {}, openSample = t
     const project = join(root, 'project');
     const paths = Object.fromEntries(['appdata', 'local', 'temp', 'webview', 'config', 'logs'].map(key => [key, join(root, key)]));
     await Promise.all(Object.values(paths).map(path => mkdir(path)));
-    if (openSample) {
-        await cp(join(packageRoot, 'release', 'samples', 'cinder-oath'), project, {
-            recursive: true, force: false, errorOnExist: true,
-        });
-    }
+    if (openSample) await copyEditorSample(project);
 
     const port = await allocatePort();
     const child = spawn(executable, [], {
@@ -234,6 +257,7 @@ export async function withEditor(name, action, {environment = {}, openSample = t
     let view;
     try {
         view = new WebView(await connectWebView(port, child));
+        if (process.env.GAME_ENGINE_EDITOR_E2E_STRICT === '1') await view.send('Runtime.enable');
         await view.waitFor('document.body.innerText.includes("Open Existing Project")', 'project setup');
         if (openSample) {
             await view.invoke('editor_open_project', {
@@ -245,6 +269,10 @@ export async function withEditor(name, action, {environment = {}, openSample = t
                 'the project workspace');
         }
         await action({view, root, project, pid: child.pid});
+        if (process.env.GAME_ENGINE_EDITOR_E2E_STRICT === '1') {
+            view.assertHealthy();
+            if (child.exitCode !== null || child.signalCode !== null) throw new Error('The Editor exited during the test');
+        }
     } catch (error) {
         if (view) {
             await Promise.allSettled([
@@ -258,6 +286,7 @@ export async function withEditor(name, action, {environment = {}, openSample = t
         view?.close();
         stop();
         await Promise.race([exited, delay(2500)]);
+        if (child.exitCode === null && child.signalCode === null) throw new Error('The disposable Editor did not exit');
     }
 }
 

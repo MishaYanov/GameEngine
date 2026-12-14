@@ -42,3 +42,44 @@ jobs:
           }
         }
       }
+  - script: |
+      pipelineJob('game-engine-editor-desktop') {
+        description('Build and qualify the production Windows Editor on an interactive Windows Vulkan worker. Retains test results only.')
+        triggers { scm('H/2 * * * *') }
+        parameters {
+          choiceParam('SUITE', ['Core', 'Release'], 'Release includes a ten-minute authoring soak.')
+          choiceParam('PROFILE', ['standard', 'demo'], 'Select the portable Editor profile to qualify.')
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('https://github.com/MishaYanov/GameEngine.git') }
+                branch('*/main')
+              }
+            }
+            scriptPath('ci/jenkins/Jenkinsfile.windows-editor-ui')
+            lightweight(true)
+          }
+        }
+      }
+      pipelineJob('game-engine-editor-desktop-branch') {
+        description('Manual qualification of a trusted branch from the engine repository.')
+        parameters {
+          stringParam('GIT_REF', 'refs/heads/main', 'Full branch ref in the engine repository. Use trusted branches only.')
+          choiceParam('SUITE', ['Core', 'Release'], 'Release includes a ten-minute authoring soak.')
+          choiceParam('PROFILE', ['standard', 'demo'], 'Select the portable Editor profile to qualify.')
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('https://github.com/MishaYanov/GameEngine.git') }
+                branch('$GIT_REF')
+              }
+            }
+            scriptPath('ci/jenkins/Jenkinsfile.windows-editor-ui')
+            lightweight(false)
+          }
+        }
+      }

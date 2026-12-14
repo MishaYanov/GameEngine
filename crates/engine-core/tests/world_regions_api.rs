@@ -11,7 +11,7 @@ use engine_core::{
 	game_session::GameSession,
 	input::{GameInputBinding, InputProfile},
 	project::{
-		BehaviorSpace, BehaviorSpec, ProjectData, RegionBounds, WorldRegion, WorldResidency,
+		BehaviorSpace, BehaviorSpec, ProjectData, RegionBounds, RegionControl, WorldRegion, WorldResidency,
 		WorldResidencyLimits,
 	},
 	scene_catalog::{SceneDescriptor, SceneId},
@@ -126,6 +126,48 @@ impl Fixture {
 		assert_eq!(candidate.added_entities().len(), 1);
 		simulation.commit_region_change(candidate).unwrap();
 	}
+}
+
+#[test]
+fn explicit_region_input_loads_and_unloads_without_replacing_the_world() {
+	let mut fixture = Fixture::new();
+	let region = fixture.ids[2].clone();
+	fixture.project.region_controls.push(RegionControl {
+		scene: region.clone(),
+		load_action: "load_annex".into(),
+		unload_action: "unload_annex".into(),
+	});
+	fixture.project.input_profile = Some(InputProfile {
+		actions: [("load_annex", Key::L), ("unload_annex", Key::U)].into_iter().map(|(id, key)| {
+			GameInputBinding { id: id.into(), key, animation_parameter: None }
+		}).collect(),
+		..Default::default()
+	});
+	let world = fixture.project.startup_scene_id.clone();
+	let mut editor = EditorSession::for_project((*fixture.world).clone(), fixture.project.clone()).unwrap();
+	editor.execute_command(EditorCommandRequest {
+		expected_revision: editor.revision(), command: EditorCommandDto::StartPlay,
+	}).unwrap();
+	let player = editor.scene_entity_handle(&world, &key("player")).unwrap();
+	assert!(editor.requested_regions().unwrap().is_empty());
+	assert!(editor.prepare_region_attach(&region, Arc::clone(&fixture.regions[2])).is_err());
+
+	editor.set_game_keyboard_input_from_codes(&HashSet::from(["KeyL".into()])).unwrap();
+	editor.tick(0.1).unwrap();
+	assert!(editor.requested_regions().unwrap().contains(&region));
+	let attach = editor.prepare_region_attach(&region, Arc::clone(&fixture.regions[2])).unwrap();
+	editor.commit_region_change(attach).unwrap();
+	assert!(editor.scene_entity_handle(&region, &key("gate-2")).is_some());
+	assert!(editor.scene_entity_handle(&world, &key("gate-2")).is_none());
+	assert!(!editor.can_detach_region(&region));
+
+	editor.set_game_keyboard_input_from_codes(&HashSet::from(["KeyU".into()])).unwrap();
+	editor.tick(0.1).unwrap();
+	assert!(editor.requested_regions().unwrap().is_empty());
+	let detach = editor.prepare_region_detach(&region).unwrap();
+	editor.commit_region_change(detach).unwrap();
+	assert!(editor.scene_entity_handle(&region, &key("gate-2")).is_none());
+	assert_eq!(editor.scene_entity_handle(&world, &key("player")).unwrap(), player);
 }
 
 #[test]

@@ -1,0 +1,52 @@
+:host {
+    display: block;
+}
+
+.additive-scenes {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.scene-add,
+li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.runtime-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.5rem;
+}
+
+.runtime-actions label {
+    display: grid;
+    gap: 0.25rem;
+}
+
+editor-search-picker,
+.path {
+    flex: 1 1 10rem;
+    min-width: 0;
+}
+
+.path {
+    overflow-wrap: anywhere;
+}
+
+ul {
+    display: grid;
+    gap: 0.35rem;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.error {
+    color: var(--editor-danger-text, currentColor);
+    margin: 0;
+}

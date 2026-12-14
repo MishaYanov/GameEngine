@@ -6,7 +6,7 @@ pub(crate) use movement::RegionMovementGuard;
 pub use state::WorldRegionState;
 use state::{RegionDelta, RegionObjectState, RegionStateView, region_save_version};
 
-use super::SimulationSession;
+use super::{SimulationSession, input::InputFrame};
 use crate::{
 	EntityKey, SceneData,
 	animation::{AnimationBank, PreparedAnimationBindings},
@@ -117,6 +117,17 @@ pub(super) struct WorldRegions {
 	resident: BTreeMap<String, ResidentRegion>,
 	saved: BTreeMap<String, RegionDelta>,
 	state_revision: u64,
+	pub(super) requested: HashSet<SceneId>,
+}
+
+impl WorldRegions {
+	pub(super) fn owns(&self, primary: &SceneId, scene: &SceneId, key: &EntityKey) -> bool {
+		if scene == primary {
+			!self.resident.values().any(|region| region.originals.contains_key(key))
+		} else {
+			self.resident.get(scene.as_str()).is_some_and(|region| region.originals.contains_key(key))
+		}
+	}
 }
 
 struct ResidentRegion {
@@ -167,6 +178,47 @@ enum RegionChange {
 }
 
 impl SimulationSession {
+	pub fn requested_regions(&self) -> &HashSet<SceneId> {
+		&self.regions.requested
+	}
+
+	/// Resolve a scene-qualified reference only while its scene owns a live object.
+	pub fn scene_entity_handle(
+		&self,
+		scene_id: &SceneId,
+		key: &EntityKey,
+	) -> Option<crate::runtime_lifecycle::RuntimeEntityHandle> {
+		self.regions.owns(&self.scene_id, scene_id, key).then(|| self.runtime_handle(key)).flatten()
+	}
+
+	pub fn region_streaming_focus(&self) -> Option<[f32; 3]> {
+		self.streaming_focus().or_else(|| {
+			self.project.regions_for(&self.scene_id)
+				.any(|region| self.project.has_region_control(&region.scene))
+				.then(|| self.camera().position)
+		})
+	}
+
+	pub(super) fn stage_region_controls(
+		&self,
+		input: &InputFrame,
+		staged: &mut Option<HashSet<SceneId>>,
+	) {
+		for control in &self.project.region_controls {
+			let unload = input.action_pressed(&control.unload_action);
+			let load = input.action_pressed(&control.load_action);
+			if !(unload || load) || self.region_spec(&control.scene).is_err() {
+				continue;
+			}
+			let requests = staged.get_or_insert_with(|| self.regions.requested.clone());
+			if unload {
+				requests.remove(&control.scene);
+			} else {
+				requests.insert(control.scene.clone());
+			}
+		}
+	}
+
 	pub fn resident_regions(&self) -> Vec<SceneId> {
 		self.regions
 			.resident
@@ -234,6 +286,9 @@ impl SimulationSession {
 		resolve: impl FnOnce(&SceneData) -> Result<PreparedAnimationBindings, String>,
 	) -> Result<PreparedRegionChange, String> {
 		self.region_spec(scene_id)?.validate_content(&region)?;
+		if self.project.has_region_control(scene_id) && !self.regions.requested.contains(scene_id) {
+			return Err("This additive scene has no active load request".into());
+		}
 		if self.regions.resident.contains_key(scene_id.as_str()) {
 			return Err("Region is already resident".into());
 		}
@@ -297,14 +352,13 @@ impl SimulationSession {
 	/// Check whether any live actor or foreign child is keeping a resident region loaded.
 	/// Preparation checks the same conditions before building the detach transaction.
 	pub fn can_detach_region(&self, scene_id: &SceneId) -> bool {
-		self.region_spec(scene_id).is_ok_and(|spec| {
-			self.region_for_retirement(spec, spec.release_distance)
-				.is_ok()
-		})
+		self.region_spec(scene_id)
+			.is_ok_and(|spec| self.region_for_detach(spec).is_ok())
 	}
 
 	pub fn can_reclaim_region(&self, scene_id: &SceneId) -> bool {
 		self.project.residency_for(&self.scene_id).is_configured()
+			&& !self.project.has_region_control(scene_id)
 			&& self
 				.region_spec(scene_id)
 				.is_ok_and(|spec| self.region_for_reclaim(spec).is_ok())
@@ -315,7 +369,7 @@ impl SimulationSession {
 		scene_id: &SceneId,
 	) -> Result<PreparedRegionChange, String> {
 		let spec = self.region_spec(scene_id)?;
-		let region = self.region_for_retirement(spec, spec.release_distance)?;
+		let region = self.region_for_detach(spec)?;
 		self.prepare_region_retirement(spec, region)
 	}
 
@@ -327,6 +381,9 @@ impl SimulationSession {
 	) -> Result<PreparedRegionChange, String> {
 		if !self.project.residency_for(&self.scene_id).is_configured() {
 			return Err("Early region retirement requires configured residency limits".into());
+		}
+		if self.project.has_region_control(scene_id) {
+			return Err("An explicitly loaded region must be explicitly unloaded".into());
 		}
 		let spec = self.region_spec(scene_id)?;
 		let region = self.region_for_reclaim(spec)?;
@@ -524,6 +581,23 @@ impl SimulationSession {
 
 	fn region_for_reclaim(&self, spec: &WorldRegion) -> Result<&ResidentRegion, &'static str> {
 		let region = self.region_for_retirement(spec, spec.preload_distance)?;
+		self.require_unoccupied_region(spec)?;
+		Ok(region)
+	}
+
+	fn region_for_detach(&self, spec: &WorldRegion) -> Result<&ResidentRegion, &'static str> {
+		if self.project.has_region_control(&spec.scene) {
+			if self.regions.requested.contains(&spec.scene) {
+				return Err("This additive scene is still requested");
+			}
+			let region = self.region_for_retirement(spec, 0.0)?;
+			self.require_unoccupied_region(spec)?;
+			return Ok(region);
+		}
+		self.region_for_retirement(spec, spec.release_distance)
+	}
+
+	fn require_unoccupied_region(&self, spec: &WorldRegion) -> Result<(), &'static str> {
 		let overlaps = |key: &EntityKey| {
 			self.collisions.body_bounds(key).is_ok_and(|body| {
 				(0..3).all(|axis| {
@@ -533,9 +607,9 @@ impl SimulationSession {
 			})
 		};
 		if self.characters.keys().any(overlaps) || self.controlled_targets.iter().any(overlaps) {
-			return Err("Cannot reclaim a region while a gameplay collider overlaps it");
+			return Err("Cannot retire a region while a gameplay collider overlaps it");
 		}
-		Ok(region)
+		Ok(())
 	}
 
 	fn region_entity_position(&self, key: &EntityKey) -> Option<[f32; 3]> {

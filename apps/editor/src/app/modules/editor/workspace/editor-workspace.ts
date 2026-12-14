@@ -330,6 +330,7 @@ export class EditorWorkspace {
             .every(name => names.has(name));
     });
     protected readonly sceneContext = computed(() => `${this.editorService.workspaceGeneration()}:${this.editorService.snapshot()?.active_scene_id ?? ''}`);
+    protected readonly terrainTargetCell = linkedSignal({source: this.sceneContext, computation: (): SceneId | null => null});
     private readonly editRevision = computed(() => {
         const snapshot = this.editorService.snapshot();
         return snapshot?.mode === 'edit' ? snapshot.revision : null;
@@ -368,6 +369,9 @@ export class EditorWorkspace {
     );
     private readonly sceneSwitch = inject(SceneSwitchService);
     protected readonly canOpenWorldCell = this.sceneSwitch.canSwitch;
+    protected readonly worldTerrainAvailable = computed(() => this.editorService.capabilities()?.component_types
+        ?.some(component => component.kind === 'terrain_tile') === true);
+    protected readonly cellOpenError = this.sceneSwitch.error;
     protected readonly worldRevealError = signal<string | null>(null);
     protected readonly activeRegion = computed(() => {
         const snapshot = this.editorService.snapshot();
@@ -468,8 +472,8 @@ export class EditorWorkspace {
         if (this.editorService.playing() && id !== 'game.stop' && id !== 'workspace.find-asset' && id !== 'workspace.toggle-assets') return 'Stop Play to use this command';
         if (id === 'workspace.ask-agent' && this.workspaceView.uiView()) return 'Open the Scene or Prop workspace';
         if (id === 'game.stop') return 'Start Play first';
-        if (id === 'document.save') return 'The current scene has no unsaved changes';
-        if (id === 'document.save-all') return 'No unsaved scene or project changes';
+        if (id === 'document.save') return 'The active document has no unsaved changes';
+        if (id === 'document.save-all') return 'No unsaved changes ready to save';
         if (id === 'document.undo' || id === 'document.redo') return 'No matching edit in history';
         if (id.startsWith('selection.')) return 'Requires a selection or an editable scene';
         const action = EDITOR_ACTIONS[id];
@@ -539,7 +543,15 @@ export class EditorWorkspace {
                 return;
             }
         }
-        if (id && (id === 'palette.open' || id === 'workspace.toggle-assets' || this.workspaceView.activeViewKind() === 'scene-viewport') && this.dispatchEditorAction(id)) {
+        if (id === 'document.save' && (this.workspaceView.animationView() || this.workspaceView.animatorView())) {
+            if (event.target instanceof HTMLElement && event.target.matches('input,select,textarea')) event.target.blur();
+            this.saveActiveAnimationDocument();
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (id && (id === 'palette.open' || id === 'workspace.toggle-assets' || id === 'document.save-all' ||
+            this.workspaceView.activeViewKind() === 'scene-viewport') && this.dispatchEditorAction(id)) {
             event.preventDefault();
             event.stopPropagation();
         }
@@ -551,9 +563,21 @@ export class EditorWorkspace {
             if (!this.propWorkspace.confirmingClose()) this.runPropAction(id);
             return;
         }
+        if (id === 'document.save' && this.workspaceView.animationView()) {
+            this.saveActiveAnimationDocument();
+            return;
+        }
         if (this.workspaceView.activeViewKind() !== 'scene-viewport') return;
         const state = this.viewportEditor.state();
         if (state?.settings.view === 'scene' && state.focused && state.gesture === null) this.dispatchEditorAction(id);
+    }
+
+    private saveActiveAnimationDocument(): void {
+        if (this.workspaceView.animatorView()) {
+            if (this.animatorWorkspace.dirty()) void this.animatorWorkspace.save();
+        } else if (this.animationPreview.hasDirty()) {
+            void this.animationPreview.saveDraft();
+        }
     }
 
     private readonly pendingFrame = signal<{
@@ -1166,6 +1190,19 @@ export class EditorWorkspace {
 
     protected async openWorldCell(sceneId: SceneId): Promise<void> {
         await this.revealWorldTarget(sceneId);
+    }
+
+    protected async editWorldTerrain(cellId: SceneId): Promise<void> {
+        const generation = this.editorService.workspaceGeneration();
+        const snapshot = this.editorService.snapshot();
+        const cell = snapshot?.project.world_regions?.find(region => region.scene === cellId);
+        if (!cell || !snapshot || !this.worldTerrainAvailable() || !this.canOpenWorldCell()) return;
+        this.cancelWorldFrame();
+        if (snapshot.active_scene_id !== cell.world && !await this.sceneSwitch.request(cell.world)) return;
+        const current = () => generation === this.editorService.workspaceGeneration() &&
+            this.editorService.snapshot()?.active_scene_id === cell.world;
+        if (!current() || !await this.requestWorkspaceView('scene-viewport') || !current()) return;
+        this.terrainTargetCell.set(cellId);
     }
 
     protected async revealWorldObject({hit, ask}: {

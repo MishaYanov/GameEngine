@@ -1,5 +1,7 @@
 @if (prop.document(); as document) {
     <section aria-label="Prop Workspace" class="prop-document">
+        @let variantInfo = variant();
+        @let recovery = variantInfo?.recovery;
         <header>
             <nav aria-label="Prop location">
                 <span>{{ document.kind === 'source' ? 'Assets' : 'Scene' }}</span>
@@ -16,7 +18,7 @@
                     @if (draft.draft_revision !== undefined) {
                         <button (click)="prop.editDraft({type: 'undo'})" [disabled]="!draft.can_undo || !prop.canEditDraft()" type="button">Undo Prop</button>
                         <button (click)="prop.editDraft({type: 'redo'})" [disabled]="!draft.can_redo || !prop.canEditDraft()" type="button">Redo Prop</button>
-                        <button (click)="prop.saveDraft()" [disabled]="!draft.dirty || !prop.canEditDraft()" type="button">Save Prop</button>
+                        <button (click)="prop.saveDraft()" [disabled]="!draft.dirty || !prop.canEditDraft() || !!recovery" type="button">Save Prop</button>
                     }
                 }
                 @if (sourceInAssets(); as assetId) {
@@ -52,8 +54,12 @@
             </div>
         </header>
         <div class="prop-heading">
-            <h2 #heading tabindex="-1">{{ document.kind === 'source' ? 'Prop source' : 'Pinned Prop instance' }}</h2>
+            <h2 #heading tabindex="-1">{{ variantInfo ? 'Prop variant' : document.kind === 'source' ? 'Prop source' : 'Pinned Prop instance' }}</h2>
             <small [title]="document.path">{{ document.path }}</small>
+            @if (variantInfo) {
+                <span>Base Prop {{ variantInfo.base_path }}</span>
+                <button type="button" (click)="showSourceInAssets(variantInfo.base_asset_id)">Show Base in Assets</button>
+            }
             @if (prop.draft()?.dirty) {
                 <small role="status">Unsaved Prop changes</small>
             }
@@ -61,6 +67,10 @@
         @if (prop.error(); as message) {
             <p role="alert">{{ message }}</p>
         }
+        @if (recovery) {
+            <editor-prop-variant-recovery [review]="recovery" [editable]="prop.canEditDraft()"
+                                          (resolved)="prop.editDraft($event)"/>
+        } @else {
         @if (preview.environmentError(); as message) {
             <p role="alert">{{ message }}</p>
         }
@@ -83,6 +93,7 @@
                                     [attr.aria-pressed]="prop.selectedObject()?.key === object.key" [attr.data-prop-object]="object.key" type="button">
                                 <editor-icon name="object"/>
                                 {{ object.name }}
+                                @if (variantInfo) { <small>{{ localChildren().has(object.key) ? 'Added here' : 'Inherited' }}</small> }
                             </button>
                             @if (placementsByParent().get(object.key); as placements) {
                                 <ul class="objects nested-objects" [attr.aria-label]="'Nested Props of ' + object.name">
@@ -124,11 +135,13 @@
                         <button (click)="openSelectedSource()" [disabled]="!placementAsset()?.fingerprint || !prop.canOpenNested()"
                                 title="Open the current source in its own draft. The saved placement version is kept."
                                 type="button">Open Nested Source</button>
-                        @if (newerFingerprint()) {
+                        @if (!variantInfo && newerFingerprint()) {
                             <button (click)="reviewPlacementRefresh()" [disabled]="!prop.canEditDraft() || prop.nestedReviewPending()" type="button">Review Refresh…</button>
                         }
-                        <button (click)="prop.reorderPlacement(-1)" [disabled]="!mayReorder(-1)" type="button">Move Placement Up</button>
-                        <button (click)="prop.reorderPlacement(1)" [disabled]="!mayReorder(1)" type="button">Move Placement Down</button>
+                        @if (!variantInfo) {
+                            <button (click)="prop.reorderPlacement(-1)" [disabled]="!mayReorder(-1)" type="button">Move Placement Up</button>
+                            <button (click)="prop.reorderPlacement(1)" [disabled]="!mayReorder(1)" type="button">Move Placement Down</button>
+                        }
                     </div>
                     @if (prop.atNestedDepthLimit()) {
                         <p>Go back to a parent Prop to open a different source. You can keep four Prop drafts open.</p>
@@ -149,10 +162,12 @@
                             </div>
                         </section>
                     }
-                    @if (placementEditable(); as placementObject) {
-                        <prop-object-editor [object]="placementObject" [objects]="document.objects"
-                                            [disabled]="!prop.canEditDraft()" [requireParent]="true" [maxNameBytes]="256"
-                                            (edited)="prop.editPlacement($event)"/>
+                    @if (!variantInfo) {
+                        @if (placementEditable(); as placementObject) {
+                            <prop-object-editor [object]="placementObject" [objects]="document.objects"
+                                                [disabled]="!prop.canEditDraft()" [requireParent]="true" [maxNameBytes]="256"
+                                                (edited)="prop.editPlacement($event)"/>
+                        }
                     }
                     @if (placementBindings().length) {
                         <h4>Placement bindings</h4>
@@ -198,7 +213,16 @@
                             }
                         </section>
                     }
-                    @if (prop.draft()?.draft_revision !== undefined) {
+                    @if (variantInfo) {
+                        @let local = localChildren().has(object.key);
+                        <editor-prop-variant-structure [object]="object" [removedChildren]="removedChildren()"/>
+                        <editor-prop-variant-object [object]="object" [overrides]="variantInfo.overrides" [local]="local"
+                                                    [disabled]="!prop.canEditDraft()" (edited)="prop.editDraft($event)"/>
+                        <dl class="properties">
+                            <dt>Parent</dt><dd>{{ parentName() }} · {{ local ? 'Local' : 'Inherited' }}</dd>
+                            <dt>Active in Play</dt><dd>{{ object.active === false ? 'No' : 'Yes' }} · {{ local ? 'Local' : 'Inherited' }}</dd>
+                        </dl>
+                    } @else if (prop.draft()?.draft_revision !== undefined) {
                         <prop-object-editor [object]="object" [objects]="document.objects" [disabled]="!prop.canEditDraft()"
                                             (edited)="prop.editObject($event)"/>
                         <button (click)="beginNested()" [disabled]="!prop.canEditDraft() || !!nestedParent()" type="button">Add Nested Prop…</button>
@@ -211,7 +235,7 @@
                     </dl>
                     }
                     @if (authoringComponents().length || (document.kind === 'source' && authoringTypes().length)) {
-                        <editor-component-editor [components]="authoringComponents()"
+                        <editor-component-editor [components]="authoringComponents()" [componentOrigins]="componentOrigins()"
                             [types]="document.kind === 'source' ? authoringTypes() : []"
                             [entities]="document.objects" [scriptTypes]="scriptTypes()" [scriptSlots]="nestedOuterSlots()"
                             [ownerKey]="object.key" [contextKey]="componentContext()"
@@ -224,10 +248,38 @@
                             [pending]="prop.draftPending()" [acknowledged]="prop.draft()?.draft_revision ?? 0"
                             (actionRequested)="prop.editComponent(object.key, $event)"/>
                     }
+                    @if (componentOverrides().length || structuralComponentOverrides().length) {
+                        <section aria-label="Component overrides">
+                            <h4>Component overrides</h4>
+                            <ul>
+                                @for (change of structuralComponentOverrides(); track change.component_id) {
+                                    <li>
+                                        <span>{{ change.label }} · {{ change.value ? 'Local' : 'Removed here' }}</span>
+                                        <button type="button" [disabled]="!prop.canEditDraft()"
+                                                (click)="prop.editDraft({type: 'variant_revert_component', source_entity: change.source_entity, component_id: change.component_id})">
+                                            {{ change.value ? 'Revert ' : 'Restore ' }}{{ change.label }}
+                                        </button>
+                                    </li>
+                                }
+                                @for (override of componentOverrides(); track override.target.property.kind) {
+                                    <li>
+                                        <span>{{ override.label }} · {{ override.removed ? 'Removed here' : 'Overridden' }}</span>
+                                        <button type="button" [disabled]="!prop.canEditDraft()"
+                                                (click)="prop.editDraft({type: 'revert_variant_override', target: override.target})">
+                                            {{ override.removed ? 'Restore ' : 'Revert ' }}{{ override.label }}
+                                        </button>
+                                    </li>
+                                }
+                            </ul>
+                        </section>
+                    }
                     @if (managedElsewhere().length) {
                         <ul aria-label="Other components">
                             @for (component of managedElsewhere(); track component.id) {
-                                <li class="component-type">{{ componentLabel(component) }} · {{ component.enabled ? 'Enabled' : 'Disabled' }}</li>
+                                <li class="component-type">
+                                    {{ componentLabel(component) }} · {{ component.enabled ? 'Enabled' : 'Disabled' }}
+                                    @if (componentOrigins()?.get(component.id); as origin) { · {{ origin }} }
+                                </li>
                             }
                         </ul>
                     }
@@ -251,6 +303,7 @@
                                            (reviewRequested)="prop.reviewNested($event.assetId, $event.fingerprint)"
                                            (placementRequested)="placeNested($event)" (cancelled)="endNested()"/>
             }
+        }
         }
     </section>
 }

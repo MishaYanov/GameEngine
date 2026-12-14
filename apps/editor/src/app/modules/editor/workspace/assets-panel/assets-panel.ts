@@ -65,14 +65,14 @@ const ASSET_ICONS: Readonly<Record<AssetEntry['kind'], EditorIconName>> = {
     scene: 'layers', model: 'cube', prefab: 'layers', audio_clip: 'audio', game_audio: 'audio',
     animation_clip: 'play', animator_graph: 'graph', controls_graph: 'graph', input_actions: 'graph',
     sky_panorama: 'image', texture: 'image', rust_script: 'script', ui_document: 'layers',
-    water_recipe: 'object', terrain_drainage: 'graph', biome_rule: 'layers', probe_grid: 'graph',
+    water_recipe: 'object', terrain_tile: 'terrain', terrain_drainage: 'graph', biome_rule: 'layers', probe_grid: 'graph',
 };
 
 const ASSET_LABELS: Readonly<Record<AssetEntry['kind'], string>> = {
     scene: 'Scene', model: 'Model', prefab: 'Prop', audio_clip: 'Audio Clip', game_audio: 'Game Audio',
     animation_clip: 'Animation Clip', animator_graph: 'Animator', controls_graph: 'Controls Graph',
     input_actions: 'Input Actions', sky_panorama: 'Sky Panorama', texture: 'Texture', rust_script: 'Rust Script', ui_document: 'UI Document',
-    water_recipe: 'Water Recipe', terrain_drainage: 'Terrain Drainage', biome_rule: 'Biome Rule', probe_grid: 'Probe Grid',
+    water_recipe: 'Water Recipe', terrain_tile: 'Terrain Tile', terrain_drainage: 'Terrain Drainage', biome_rule: 'Biome Rule', probe_grid: 'Probe Grid',
 };
 
 const FILE_GUIDANCE: Partial<Record<AssetEntry['kind'], string>> = {

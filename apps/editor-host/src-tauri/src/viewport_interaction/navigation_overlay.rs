@@ -1,8 +1,8 @@
 use renderer::{EditorLine, EditorVisuals, MAX_EDITOR_LINES};
 use runtime::{
+	SceneData,
 	npc_navigation::{NavigationAgent, NavigationPortalState},
 	scene_data::ValidatedScene,
-	SceneData,
 };
 use std::{
 	cell::RefCell,
@@ -89,11 +89,17 @@ fn debug_lines(validated: ValidatedScene<'_>) -> Vec<EditorLine> {
 		};
 		lines.push(debug_line(portal.edge, color, 2.6));
 	}
-	for cell in debug.cells.iter().take((LINE_BUDGET - lines.len()) / 4) {
+	for cell in &debug.cells {
+		if lines.len() + cell.corners.len() > LINE_BUDGET {
+			break;
+		}
 		let color = if cell.fits { OPEN_CELL } else { LOW_CELL };
-		for edge in 0..4 {
+		for edge in 0..cell.corners.len() {
 			lines.push(debug_line(
-				[cell.corners[edge], cell.corners[(edge + 1) % 4]],
+				[
+					cell.corners[edge],
+					cell.corners[(edge + 1) % cell.corners.len()],
+				],
 				color,
 				1.25,
 			));

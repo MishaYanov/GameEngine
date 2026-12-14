@@ -5,7 +5,8 @@ use engine_core::{
 	components::{
 		ComponentId, InputActionsRef, NO_MESH_PATH, NativeBehaviorComponent, NativeBehaviorSpec,
 		ParticleBurstSettings, ParticleEmitterSettings, PlayerControllerComponent,
-		PlayerControllerSettings, PlayerMovementSpace, ProjectileLauncherSettings,
+		ParticleSpriteBlend, ParticleSpritePlayback, ParticleSpriteSheet, PlayerControllerSettings,
+		PlayerMovementSpace, ProjectileLauncherSettings,
 		ProjectileSettings,
 	},
 	editor::PrefabData,
@@ -157,6 +158,14 @@ fn launcher_prop_and_impact_sprite_run_from_the_staged_assets() {
 					count: 3,
 					settings: ParticleEmitterSettings {
 						sprite_asset_id: Some(sprite.clone()),
+						sprite_blend: ParticleSpriteBlend::Alpha,
+						sprite_sheet: Some(ParticleSpriteSheet {
+							columns: 2,
+							rows: 2,
+							frame_count: 4,
+							frames_per_second: 24.0,
+							playback: ParticleSpritePlayback::Once,
+						}),
 						speed: 0.,
 						gravity: 0.,
 						..Default::default()
@@ -197,7 +206,7 @@ fn launcher_prop_and_impact_sprite_run_from_the_staged_assets() {
 	let loaded = SceneData::from_json(&fs::read_to_string(assets.join(SCENE)).unwrap()).unwrap();
 	let mut session = GameSession::with_factory_for_scene(
 		Arc::new(game),
-		project.startup_scene_id,
+		project.startup_scene_id.clone(),
 		Arc::new(loaded),
 		Arc::new(ConfiguredBehaviorFactory),
 	)
@@ -236,6 +245,26 @@ fn launcher_prop_and_impact_sprite_run_from_the_staged_assets() {
 			.iter()
 			.all(|sample| sample.sprite_asset_id.as_deref() == Some(&sprite))
 	);
+	assert!(samples.iter().all(|sample| sample.sprite_blend == ParticleSpriteBlend::Alpha
+		&& sample.sprite_frame.is_some_and(|frame| frame.rows == 2 && frame.columns == 2)));
+
+	let mut impossible = prefab;
+	let NativeBehaviorSpec::Projectile { settings } =
+		&mut impossible.entities[0].native_behaviors[0].behavior
+	else {
+		unreachable!("fixture contains a projectile")
+	};
+	settings.impact.as_mut().unwrap().settings.sprite_sheet.as_mut().unwrap().rows = 3;
+	let impossible = impossible.to_json().unwrap().into_bytes();
+	fs::write(root.join(PROP), &impossible).unwrap();
+	let changed = AssetCatalog {
+		assets: vec![record(AssetId::generate(), PROP, AssetKind::Prefab, &impossible),
+			record(sprite, SPRITE, AssetKind::Texture, PNG)],
+		..Default::default()
+	};
+	fs::write(root.join("asset-catalog.json"), changed.to_json().unwrap()).unwrap();
+	let error = compiler::prepare_project(&project, &root).err().expect("grid must fit its sprite");
+	assert!(error.contains("too small for a 2×3 frame grid"), "{error}");
 }
 
 fn object(id: &str) -> EntityData {

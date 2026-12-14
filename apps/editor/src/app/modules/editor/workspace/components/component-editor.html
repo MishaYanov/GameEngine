@@ -13,6 +13,7 @@
                         <editor-icon name="expand"/>{{ label(component) }}
                     </button>
                 </h4>
+                @if (componentOrigins()?.get(component.id); as origin) { <small class="binding">{{ origin }}</small> }
                 <button type="button" class="favorite" [attr.aria-label]="'Favorite ' + label(component)"
                         title="Keep this component type at the top"
                         [attr.aria-pressed]="favoriteKinds().includes(component.data.kind)"
@@ -464,6 +465,7 @@
 						    <label class="check"><input type="checkbox" [formField]="fields.tint"/>Override material color</label>
 						</editor-property>
 						@if (draft().tint) {
+							<p>Tint multiplies the original material. Apply the changes, then Save All to keep them.</p>
 							<div class="channel-grid">
 								@for (channel of colors; track channel) {
 									<editor-property [property]="'color.' + channel" [defaultValue]="defaults().color[channel]">

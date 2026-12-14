@@ -63,6 +63,33 @@ const EDITOR_STATE_INTERVAL: Duration = Duration::from_millis(50);
 const SCENE_LOAD_INTERVAL: Duration = Duration::from_millis(75);
 const STATUS_INTERVAL: Duration = Duration::from_millis(500);
 
+fn scene_camera_frame_period(refresh_millihertz: Option<u32>) -> Duration {
+	refresh_millihertz
+		.filter(|&refresh| refresh > 60_000)
+		.map_or(FRAME, |refresh| {
+			Duration::from_secs_f64(1000.0 / f64::from(refresh))
+		})
+}
+
+fn scene_camera_step(
+	last_step: &mut Option<Instant>,
+	now: Instant,
+	moving: bool,
+	frame_period: Duration,
+) -> Option<Duration> {
+	if !moving {
+		*last_step = None;
+		return None;
+	}
+	// A tap that starts and ends within one event batch still gets a camera step.
+	let elapsed = last_step.map_or(frame_period, |last| now.duration_since(last));
+	if elapsed < frame_period {
+		return None;
+	}
+	*last_step = Some(now);
+	Some(elapsed)
+}
+
 fn pending_editor_publication(
 	current_revision: u64,
 	published_revision: u64,
@@ -142,6 +169,10 @@ impl PlayInstall<'_> {
 #[cfg(test)]
 #[path = "../../tests/unit/viewport/windows/action_context_tests.rs"]
 mod action_context_tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/viewport/windows/scene_camera_tests.rs"]
+mod scene_camera_tests;
 
 #[derive(Clone, Copy)]
 struct Wake;
@@ -250,6 +281,7 @@ struct RenderPacket {
 	warming: crate::editor::scene_warming::WarmingContext,
 	animations: Option<runtime::animation::AnimationBank>,
 	animation_preview: Option<(runtime::EntityKey, Arc<runtime::animation::AnimationPose>)>,
+	particle_preview: Option<Arc<()>>,
 	document: Option<Arc<runtime::SceneData>>,
 	game_camera: Option<Camera>,
 	authored_ui: Option<game_ui::UiFrame>,
@@ -411,6 +443,7 @@ struct Worker {
 	last_tick: Option<Instant>,
 	profile_pending_update_us: Option<u64>,
 	last_camera_tick: Option<Instant>,
+	scene_camera_frame: Duration,
 	next_frame: Instant,
 	next_exposure_frame: Option<Instant>,
 	redraw_retry: Option<Instant>,
@@ -471,6 +504,7 @@ impl Worker {
 			last_tick: None,
 			profile_pending_update_us: None,
 			last_camera_tick: None,
+			scene_camera_frame: FRAME,
 			next_frame: now,
 			next_exposure_frame: None,
 			redraw_retry: None,
@@ -515,6 +549,36 @@ impl Worker {
 			&& self.bounds.width > 0.0
 			&& self.bounds.height > 0.0
 			&& !self.occluded
+	}
+	fn advance_scene_camera(&mut self, now: Instant) -> bool {
+		let moving = self.interaction.needs_camera_tick()
+			&& self.active()
+			&& !self.failed
+			&& !self.bounds.popover_blocks_input()
+			&& self.native_keyboard_focused();
+		let Some(elapsed) = scene_camera_step(
+			&mut self.last_camera_tick,
+			now,
+			moving,
+			self.scene_camera_frame,
+		) else {
+			return false;
+		};
+		self.interaction.camera_tick(elapsed.as_secs_f32());
+		self.dirty = true;
+		true
+	}
+	fn request_dirty_redraw(&mut self, now: Instant) {
+		if self.dirty
+			&& self.active()
+			&& !self.failed
+			&& self.redraw_retry.is_none_or(|deadline| now >= deadline)
+		{
+			self.dirty = false;
+			if let Some(window) = self.window.as_ref() {
+				window.request_redraw();
+			}
+		}
 	}
 	fn flush_fly_motion(&mut self) {
 		let delta = std::mem::take(&mut self.pending_fly_motion);
@@ -905,10 +969,7 @@ impl Worker {
 		{
 			return;
 		}
-		let starts_scene_fly = kind == "pointer_down"
-			&& button.as_deref() == Some("right")
-			&& position.is_some()
-			&& !self.interaction.captured();
+		let was_flying = self.interaction.is_flying();
 		let primary_button = match (kind, button.as_deref()) {
 			("pointer_down", Some("left")) => Some(true),
 			("pointer_up", Some("left")) => Some(false),
@@ -950,7 +1011,15 @@ impl Worker {
 				}
 			}
 		}
-		if starts_scene_fly {
+		if !was_flying && self.interaction.is_flying() {
+			let refresh = self
+				.window
+				.as_ref()
+				.and_then(|window| window.current_monitor())
+				.and_then(|monitor| monitor.refresh_rate_millihertz());
+			self.scene_camera_frame = scene_camera_frame_period(refresh);
+			// Make the first relative mouse movement eligible as soon as it arrives.
+			self.last_motion = Instant::now() - self.scene_camera_frame;
 			self.seed_scene_fly_keys();
 		}
 		self.dirty |= before != self.interaction.revision()
@@ -958,6 +1027,10 @@ impl Worker {
 			|| matches!(kind, "key_down" | "key_up" | "pointer_down" | "pointer_up")
 				&& self.interaction.game_keyboard_active();
 		self.update_capture();
+		let now = Instant::now();
+		if self.advance_scene_camera(now) {
+			self.request_dirty_redraw(now);
+		}
 		self.publish_editor(kind != "pointer_move");
 		if let Some(click) = self
 			.interaction
@@ -1148,7 +1221,15 @@ impl Worker {
 		repeat: bool,
 		delta: Option<[f64; 2]>,
 	) {
-		if self.prop_navigation.is_some() {
+		// Isolated Animation and Prop views keep input local to the viewport,
+		// but the workspace still owns keyboard saves for their documents.
+		let save_shortcut = kind == "key_down"
+			&& code.as_deref() == Some("KeyS")
+			&& !repeat
+			&& !self.modifiers.alt_key()
+			&& !self.modifiers.shift_key()
+			&& (self.modifiers.control_key() != self.modifiers.super_key());
+		if self.prop_navigation.is_some() && !save_shortcut {
 			return;
 		}
 		if self.interaction.preview_active()
@@ -1407,15 +1488,28 @@ impl ApplicationHandler<Wake> for Worker {
 				self.emit_input(kind, None, None, false, Some(delta));
 			}
 			WindowEvent::ModifiersChanged(modifiers) => {
+				let shift_changed = self.modifiers.shift_key() != modifiers.state().shift_key();
 				self.modifiers = modifiers.state();
+				if shift_changed && self.interaction.is_flying() && self.native_keyboard_focused() {
+					self.interaction
+						.reconcile_fly_shift(self.modifiers.shift_key());
+				}
 			}
 			WindowEvent::KeyboardInput {
 				event,
 				is_synthetic: false,
 				..
-			} if (self.prop_navigation.is_some() || self.interaction.keyboard_focused())
-				&& self.native_keyboard_focused() =>
-			{
+			} if self.native_keyboard_focused() => {
+				if self.prop_navigation.is_none() && !self.interaction.keyboard_focused() {
+					if self.interaction.settings.view != bridge::viewport::ViewportView::Scene {
+						return;
+					}
+					// The embedded child can regain focus without a Winit focus-gain event.
+					self.focus_keyboard();
+					if !self.interaction.keyboard_focused() {
+						return;
+					}
+				}
 				self.flush_fly_motion();
 				if self.authored_ui_key(event.physical_key, event.state, event.repeat) {
 					return;
@@ -1464,8 +1558,13 @@ impl ApplicationHandler<Wake> for Worker {
 		self.refresh_game_camera();
 		let edit_regions_loading = self.poll_edit_region_preview();
 		let gamepad_deadline = self.poll_gamepad(now);
+		let motion_frame = if self.interaction.is_flying() {
+			self.scene_camera_frame
+		} else {
+			FRAME
+		};
 		if (self.pending_motion.is_some() || self.pending_fly_motion != [0.0; 2])
-			&& now.duration_since(self.last_motion) >= FRAME
+			&& now.duration_since(self.last_motion) >= motion_frame
 		{
 			self.last_motion = now;
 			if self.pending_motion.take().is_some() {
@@ -1474,6 +1573,7 @@ impl ApplicationHandler<Wake> for Worker {
 			}
 			self.flush_fly_motion();
 		}
+		self.advance_scene_camera(Instant::now());
 		let ticking = self
 			.shared
 			.lock()
@@ -1494,21 +1594,15 @@ impl ApplicationHandler<Wake> for Worker {
 			})
 			.unwrap_or(false);
 		let ticking = ticking && self.active() && !self.failed;
-		let camera_ticking = self.interaction.needs_camera_tick() && self.active() && !self.failed;
-		let camera_advanced = camera_ticking && now >= self.next_frame;
-		if camera_advanced {
-			let elapsed = self
-				.last_camera_tick
-				.replace(now)
-				.map_or(FRAME.as_secs_f32(), |last| {
-					now.duration_since(last).as_secs_f32()
-				});
-			self.interaction.camera_tick(elapsed);
-			self.dirty = true;
-		}
-		if !camera_ticking {
-			self.last_camera_tick = None;
-		}
+		let (particles_ticking, particles_changed) = self.shared.lock().ok()
+			.and_then(|mut slot| {
+				slot.as_mut().map(|workspace| workspace.tick_particle_preview(
+					self.active() && !self.failed && self.interaction.settings.view == bridge::viewport::ViewportView::Scene,
+					(now >= self.next_frame).then_some(now),
+				))
+			})
+			.unwrap_or_default();
+		self.dirty |= particles_changed;
 		if ticking && now >= self.next_frame {
 			let elapsed = self
 				.last_tick
@@ -1529,9 +1623,9 @@ impl ApplicationHandler<Wake> for Worker {
 			self.next_frame = now + FRAME;
 		} else if !ticking {
 			self.last_tick = None;
-			if camera_advanced {
+			if particles_ticking && now >= self.next_frame {
 				self.next_frame = now + FRAME;
-			} else if !camera_ticking {
+			} else if !particles_ticking {
 				self.next_frame = now;
 			}
 		}
@@ -1552,16 +1646,7 @@ impl ApplicationHandler<Wake> for Worker {
 		if sky_deadline.is_some_and(|deadline| now >= deadline) {
 			self.dirty = true;
 		}
-		if self.dirty
-			&& self.active()
-			&& !self.failed
-			&& self.redraw_retry.is_none_or(|deadline| now >= deadline)
-		{
-			self.dirty = false;
-			if let Some(window) = self.window.as_ref() {
-				window.request_redraw();
-			}
-		}
+		self.request_dirty_redraw(now);
 		if now.duration_since(self.last_status) >= STATUS_INTERVAL {
 			let status = self.status.lock().ok().map(|status| status.clone());
 			if let Some(status) = status {
@@ -1573,11 +1658,13 @@ impl ApplicationHandler<Wake> for Worker {
 			self.last_status = now;
 			self.status_pending = false;
 		}
-		let mut deadline = if ticking || camera_ticking {
-			Some(self.next_frame)
-		} else {
-			None
-		};
+		let mut deadline = (ticking || particles_ticking).then_some(self.next_frame);
+		if let Some(camera) = self
+			.last_camera_tick
+			.map(|last| last + self.scene_camera_frame)
+		{
+			deadline = Some(deadline.map_or(camera, |deadline| deadline.min(camera)));
+		}
 		if let Some(audio) = self.scene_audio.refill_deadline() {
 			deadline = Some(deadline.map_or(audio, |deadline| deadline.min(audio)));
 		}
@@ -1595,7 +1682,7 @@ impl ApplicationHandler<Wake> for Worker {
 			deadline = Some(deadline.map_or(gamepad, |deadline| deadline.min(gamepad)));
 		}
 		if self.pending_motion.is_some() || self.pending_fly_motion != [0.0; 2] {
-			let motion = self.last_motion + FRAME;
+			let motion = self.last_motion + motion_frame;
 			deadline = Some(deadline.map_or(motion, |deadline| deadline.min(motion)));
 		}
 		if self.status_pending {

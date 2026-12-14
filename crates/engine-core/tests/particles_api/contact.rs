@@ -87,6 +87,33 @@ fn rain_does_not_spawn_under_a_roof_even_when_it_could_never_reach_it() {
 }
 
 #[test]
+fn edit_preview_reuses_collision_and_seed_without_mutating_scene() {
+	let entity = rain(4., 2, false);
+	let settings = entity.particle_emitter.as_ref().unwrap().settings.clone();
+	let document = scene(vec![entity, roof(2.4), terrain()]);
+	let session = EditorSession::new(document).unwrap();
+	let mut preview = session.prepare_particle_preview(&key("rain"), &settings).unwrap();
+	let scene_before = session.authored_document().to_json().unwrap();
+	let mut play = simulator(session.authored_document().entities.clone());
+	for _ in 0..24 {
+		preview.step();
+		play.tick(STEP).unwrap();
+	}
+	let visible: Vec<_> = preview.samples().collect();
+	assert_eq!(visible, play.particles().collect::<Vec<_>>());
+	assert_eq!(visible.len(), 4);
+	assert!(visible.iter().all(|particle| particle.position[1] >= 2.5));
+
+	preview.restart(&settings).unwrap();
+	for _ in 0..24 {
+		preview.step();
+	}
+	assert_eq!(preview.samples().collect::<Vec<_>>(), visible);
+	assert_eq!(session.authored_document().to_json().unwrap(), scene_before);
+	assert!(!session.is_playing());
+}
+
+#[test]
 fn static_triangle_roof_suppresses_rain_inside_its_actual_footprint_and_keeps_a_gap() {
 	// A triangle leaves its lower-right AABB corner open after a quarter turn.
 	let mut mesh = StaticTriMeshData::new(

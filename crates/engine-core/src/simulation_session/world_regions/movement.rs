@@ -42,7 +42,7 @@ impl RegionMovementGuard {
 		regions: &WorldRegions,
 	) -> Self {
 		let barriers = project
-			.regions_for(scene)
+			.proximity_regions_for(scene)
 			.filter(|region| !regions.resident.contains_key(region.scene.as_str()))
 			.map(|region| region.bounds)
 			.collect();

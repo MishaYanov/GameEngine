@@ -1,26 +1,49 @@
-//! Read-only geometry for the cells sharing a boundary with the edited cell.
+//! Reference geometry for the working Scene viewport.
 
 use super::{GpuState, Worker};
 use bridge::viewport::{NeighborPreviewStateDto, ViewportView};
 use renderer::{EditorLine, EditorVisuals};
 use runtime::{
+	SceneData,
 	project::RegionBounds,
 	scene::Scene,
 	scene_catalog::SceneId,
 	scene_io,
 	scene_prefetch::{PrefetchKey, ScenePrefetch},
 };
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 const MAX_NEIGHBORS: usize = 4;
 const MAX_PREVIEW_PARTS: usize = 8192;
 const EDGE_TOLERANCE_METRES: f32 = 0.01;
 
+#[derive(Clone)]
+enum PreviewSource {
+	Saved(PathBuf),
+	Draft(Arc<SceneData>),
+}
+
+impl PartialEq for PreviewSource {
+	fn eq(&self, other: &Self) -> bool {
+		match (self, other) {
+			(Self::Saved(left), Self::Saved(right)) => left == right,
+			(Self::Draft(left), Self::Draft(right)) => Arc::ptr_eq(left, right),
+			_ => false,
+		}
+	}
+}
+
 #[derive(Clone, PartialEq)]
 struct Neighbor {
 	id: SceneId,
-	path: PathBuf,
-	bounds: RegionBounds,
+	source: PreviewSource,
+	bounds: Option<RegionBounds>,
+}
+
+impl Neighbor {
+	fn additive(&self) -> bool {
+		matches!(self.source, PreviewSource::Draft(_))
+	}
 }
 
 #[derive(PartialEq)]
@@ -28,7 +51,7 @@ struct PreviewScope {
 	generation: u64,
 	asset_generation: u64,
 	scene: SceneId,
-	active_bounds: RegionBounds,
+	active_bounds: Option<RegionBounds>,
 	regions: Vec<Neighbor>,
 }
 
@@ -39,7 +62,7 @@ pub(super) struct EditRegionPreview {
 	pending: Option<PrefetchKey>,
 	scenes: Vec<(SceneId, Scene)>,
 	parts: usize,
-	error: Option<String>,
+	errors: Vec<(SceneId, String)>,
 }
 
 impl EditRegionPreview {
@@ -51,70 +74,105 @@ impl EditRegionPreview {
 			pending: None,
 			scenes: Vec::new(),
 			parts: 0,
-			error: None,
+			errors: Vec::new(),
 		})
 	}
 
 	fn poll(&mut self, gpu: &mut GpuState) -> bool {
-		if let Some(key) = self.pending.as_ref() {
-			let Some(result) = self.worker.take_confirmed(key) else {
+		if let Some(key) = self.pending.clone() {
+			let Some(result) = self.worker.take_confirmed(&key) else {
 				return true;
 			};
-			let result = result.and_then(|loaded| {
-				let (scene, _) =
-					scene_io::instantiate(&loaded.document.data, &mut gpu.assets, &gpu.renderer)?;
-				let count = scene.try_render_objects()?.len();
-				if self.parts.saturating_add(count) > MAX_PREVIEW_PARTS {
-					return Err(format!(
-						"Neighbor previews support up to {MAX_PREVIEW_PARTS} mesh parts"
-					));
-				}
-				self.parts += count;
-				self.scenes.push((key.scene.clone(), scene));
-				Ok(())
-			});
+			let result =
+				result.and_then(|loaded| self.install(gpu, &key.scene, &loaded.document.data));
 			if let Err(error) = result {
-				self.error = Some(format!("{}: {error}", key.scene.as_str()));
+				self.errors.push((key.scene, error));
 				gpu.assets.prune_unused();
 			}
 			self.pending = None;
 		}
-		if let Some(region) = self.scope.regions.get(self.next) {
-			let key = PrefetchKey {
-				asset_root: gpu.asset_root.clone(),
-				scene: region.id.clone(),
-				source_generation: self.scope.generation,
-			};
+		if let Some(region) = self.scope.regions.get(self.next).cloned() {
 			self.next += 1;
-			if self.worker.confirm(key.clone(), region.path.clone()) {
-				self.pending = Some(key);
-			} else {
-				self.error = Some(format!("Could not queue neighbor {}", region.id.as_str()));
+			match region.source {
+				PreviewSource::Saved(path) => {
+					let key = PrefetchKey {
+						asset_root: gpu.asset_root.clone(),
+						scene: region.id.clone(),
+						source_generation: self.scope.generation,
+					};
+					if self.worker.confirm(key.clone(), path) {
+						self.pending = Some(key);
+					} else {
+						self.errors
+							.push((region.id, "Could not queue the preview".into()));
+					}
+				}
+				PreviewSource::Draft(data) => {
+					if let Err(error) = self.install(gpu, &region.id, &data) {
+						self.errors.push((region.id, error));
+						gpu.assets.prune_unused();
+					}
+				}
 			}
 		}
 		self.pending.is_some() || self.next < self.scope.regions.len()
 	}
 
-	fn status(&self) -> NeighborPreviewStateDto {
+	fn install(
+		&mut self,
+		gpu: &mut GpuState,
+		id: &SceneId,
+		data: &SceneData,
+	) -> Result<(), String> {
+		let (scene, _) = scene_io::instantiate(data, &mut gpu.assets, &gpu.renderer)?;
+		let count = scene.try_render_objects()?.len();
+		if self.parts.saturating_add(count) > MAX_PREVIEW_PARTS {
+			return Err(format!(
+				"Scene previews support up to {MAX_PREVIEW_PARTS} mesh parts"
+			));
+		}
+		self.parts += count;
+		self.scenes.push((id.clone(), scene));
+		Ok(())
+	}
+
+	fn status(
+		&self,
+		enabled: bool,
+		includes: impl Fn(&Neighbor) -> bool,
+	) -> NeighborPreviewStateDto {
+		let selected = |id: &SceneId| {
+			self.scope
+				.regions
+				.iter()
+				.any(|region| &region.id == id && includes(region))
+		};
 		let loading = self
 			.pending
 			.iter()
-			.map(|key| key.scene.as_str().to_owned())
+			.map(|key| &key.scene)
 			.chain(
 				self.scope.regions[self.next..]
 					.iter()
-					.map(|region| region.id.as_str().to_owned()),
+					.map(|region| &region.id),
 			)
+			.filter(|id| selected(id))
+			.map(|id| id.as_str().to_owned())
 			.collect();
 		NeighborPreviewStateDto {
-			enabled: true,
+			enabled,
 			loading,
 			loaded: self
 				.scenes
 				.iter()
+				.filter(|(id, _)| selected(id))
 				.map(|(id, _)| id.as_str().to_owned())
 				.collect(),
-			error: self.error.clone(),
+			error: self
+				.errors
+				.iter()
+				.find(|(id, _)| selected(id))
+				.map(|(id, error)| format!("{}: {error}", id.as_str())),
 		}
 	}
 
@@ -122,13 +180,16 @@ impl EditRegionPreview {
 		self.scope.generation == generation && scene_id == Some(&self.scope.scene)
 	}
 
-	pub(super) fn scenes(&self) -> impl Iterator<Item=&Scene> {
+	pub(super) fn scenes(&self) -> impl Iterator<Item = &Scene> {
 		self.scenes.iter().map(|(_, scene)| scene)
 	}
 
 	pub(super) fn append_boundaries(&self, visuals: &mut EditorVisuals, y: f32) {
-		for bounds in std::iter::once(self.scope.active_bounds)
-			.chain(self.scope.regions.iter().map(|region| region.bounds))
+		for bounds in self
+			.scope
+			.active_bounds
+			.into_iter()
+			.chain(self.scope.regions.iter().filter_map(|region| region.bounds))
 		{
 			let [left, bottom, north] = bounds.min;
 			let [right, top, south] = bounds.max;
@@ -156,19 +217,26 @@ impl EditRegionPreview {
 }
 
 impl Worker {
-	/// Poll the saved neighboring cells independently of the authored scene and Play.
+	/// Poll saved world neighbors and retained, explicitly shown scene documents.
 	pub(super) fn poll_edit_region_preview(&mut self) -> bool {
 		let enabled = self.interaction.neighbor_preview_enabled();
-		let scope =
-			(enabled && self.active() && self.interaction.settings.view == ViewportView::Scene)
-				.then(|| self.edit_region_preview_scope())
-				.flatten();
+		let scope = (self.active() && self.interaction.settings.view == ViewportView::Scene)
+			.then(|| self.edit_region_preview_scope(enabled))
+			.flatten();
 		let mut status = NeighborPreviewStateDto {
 			enabled,
 			..Default::default()
 		};
+		let additive_enabled = scope
+			.as_ref()
+			.is_some_and(|scope| scope.regions.iter().any(Neighbor::additive));
+		let mut additive = NeighborPreviewStateDto {
+			enabled: additive_enabled,
+			..Default::default()
+		};
 		let Some(gpu) = self.gpu.as_mut() else {
 			self.interaction.update_neighbor_preview(status);
+			self.interaction.update_additive_preview(additive);
 			return false;
 		};
 		let mut preview = gpu.edit_regions.take();
@@ -179,8 +247,10 @@ impl Worker {
 			{
 				if let Err(error) = gpu.renderer.wait_idle() {
 					gpu.edit_regions = preview;
-					status.error = Some(error);
+					status.error = enabled.then(|| error.clone());
+					additive.error = additive_enabled.then_some(error);
 					self.interaction.update_neighbor_preview(status);
+					self.interaction.update_additive_preview(additive);
 					return false;
 				}
 			}
@@ -190,21 +260,26 @@ impl Worker {
 			if let Some(scope) = scope {
 				match EditRegionPreview::new(scope) {
 					Ok(next) => preview = Some(next),
-					Err(error) => status.error = Some(error),
+					Err(error) => {
+						status.error = enabled.then(|| error.clone());
+						additive.error = additive_enabled.then_some(error);
+					}
 				}
 			}
 		}
 		let loading = preview.as_mut().is_some_and(|preview| {
 			let active = preview.poll(gpu);
-			status = preview.status();
+			status = preview.status(enabled, |region| region.bounds.is_some());
+			additive = preview.status(additive_enabled, Neighbor::additive);
 			active
 		});
 		gpu.edit_regions = preview;
 		self.dirty |= self.interaction.update_neighbor_preview(status);
+		self.dirty |= self.interaction.update_additive_preview(additive);
 		loading
 	}
 
-	fn edit_region_preview_scope(&self) -> Option<PreviewScope> {
+	fn edit_region_preview_scope(&self, neighbors_enabled: bool) -> Option<PreviewScope> {
 		let gpu = self.gpu.as_ref()?;
 		let guard = self.shared.lock().ok()?;
 		let workspace = guard.as_ref()?;
@@ -218,30 +293,54 @@ impl Worker {
 		}
 		let scene = session.active_scene_id();
 		let project = session.project();
-		let active = project
-			.world_regions
-			.iter()
-			.find(|region| &region.scene == scene)?;
-		let mut regions = project
-			.regions_for(&active.world)
-			.filter(|neighbor| {
-				&neighbor.scene != scene && touches_edge(active.bounds, neighbor.bounds)
+		let active = neighbors_enabled
+			.then(|| {
+				project
+					.world_regions
+					.iter()
+					.find(|region| &region.scene == scene)
 			})
-			.filter_map(|region| {
-				Some(Neighbor {
-					id: region.scene.clone(),
-					path: PathBuf::from(project.scene_path(&region.scene).ok()?),
-					bounds: region.bounds,
+			.flatten();
+		let mut regions: Vec<_> = workspace
+			.additive_scene_documents()
+			.into_iter()
+			.map(|(id, data)| Neighbor {
+				id,
+				source: PreviewSource::Draft(data),
+				bounds: None,
+			})
+			.collect();
+		if let Some(active) = active {
+			let mut neighbors: Vec<_> = project
+				.regions_for(&active.world)
+				.filter(|neighbor| {
+					&neighbor.scene != scene && touches_edge(active.bounds, neighbor.bounds)
 				})
-			})
-			.collect::<Vec<_>>();
-		regions.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
-		regions.truncate(MAX_NEIGHBORS);
+				.collect();
+			neighbors.sort_by(|first, second| first.scene.as_str().cmp(second.scene.as_str()));
+			for neighbor in neighbors.into_iter().take(MAX_NEIGHBORS) {
+				if let Some(reference) = regions
+					.iter_mut()
+					.find(|region| region.id == neighbor.scene)
+				{
+					reference.bounds = Some(neighbor.bounds);
+				} else if let Ok(path) = project.scene_path(&neighbor.scene) {
+					regions.push(Neighbor {
+						id: neighbor.scene.clone(),
+						source: PreviewSource::Saved(path.into()),
+						bounds: Some(neighbor.bounds),
+					});
+				}
+			}
+		}
+		if active.is_none() && regions.is_empty() {
+			return None;
+		}
 		Some(PreviewScope {
 			generation: workspace.generation,
 			asset_generation: workspace.scene_warming.context().asset_generation,
 			scene: scene.clone(),
-			active_bounds: active.bounds,
+			active_bounds: active.map(|region| region.bounds),
 			regions,
 		})
 	}
@@ -255,7 +354,7 @@ fn touches_edge(a: RegionBounds, b: RegionBounds) -> bool {
 	let overlap = |axis: usize| a.max[axis].min(b.max[axis]) - a.min[axis].max(b.min[axis]);
 	overlap(1) > 0.0
 		&& ((shared(0) && overlap(2) > EDGE_TOLERANCE_METRES)
-		|| (shared(2) && overlap(0) > EDGE_TOLERANCE_METRES))
+			|| (shared(2) && overlap(0) > EDGE_TOLERANCE_METRES))
 }
 
 #[cfg(test)]

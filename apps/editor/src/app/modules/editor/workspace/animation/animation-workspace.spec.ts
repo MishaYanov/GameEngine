@@ -630,8 +630,11 @@ describe('Animation workspace', () => {
         end.value = '4';
         end.dispatchEvent(new Event('input'));
         await fixture.whenStable();
-        button('Save Clip').click();
+        expect(workspace.hasDirty()).toBe(true);
+        expect(workspace.draftPath()).toBe('lever-turn.clip.json');
+        expect(await workspace.saveDraft()).toBe(true);
         await fixture.whenStable();
+        expect(workspace.hasDirty()).toBe(false);
         expect(saveAuthoredClip).toHaveBeenCalledWith('lever-turn.clip.json', expect.objectContaining({
             name: 'Lever Turn', duration_ticks: 1000,
             owner: {kind: 'scene', scene_id: 'arena'},
@@ -649,6 +652,9 @@ describe('Animation workspace', () => {
         expect(root.querySelector('.clip-file')?.textContent).toContain('lever-turn.clip.json');
         const trackInput = root.querySelector<HTMLInputElement>('.track-choice [role="combobox"]')!;
         expect(trackInput.value).toBe('Position · Lever');
+        const trackRows = [...root.querySelectorAll('button.track-label')];
+        expect(trackRows.map(row => row.textContent?.trim())).toEqual(['Position · Lever', 'Rotation · Lever']);
+        expect(root.querySelectorAll('.key-track .ruler-key')).toHaveLength(4);
         await pickAnimationOption(fixture, 'Track', 'Rotation · Lever');
         expect(trackInput.value).toBe('Rotation · Lever');
         expect(root.querySelector('input[aria-label="End position X"]')).toBeNull();

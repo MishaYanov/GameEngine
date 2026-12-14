@@ -121,6 +121,10 @@ pub enum EditorCommandDto {
 	RemoveScene {
 		scene_id: SceneId,
 	},
+	MoveSceneObjects {
+		scene_id: SceneId,
+		keys: Vec<EntityKey>,
+	},
 	SetStartupScene {
 		scene_id: SceneId,
 	},
@@ -527,6 +531,8 @@ pub struct EditorCapabilitiesDto {
 	pub scene_warming_supported: bool,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub scene_verification_supported: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub additive_scene_authoring: bool,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub biome_authoring: bool,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -450,6 +450,7 @@ impl Worker {
 	pub(super) fn seed_scene_fly_keys(&mut self) {
 		if !self.active()
 			|| self.failed
+			|| self.bounds.popover_blocks_input()
 			|| !self.interaction.is_flying()
 			|| !self.native_keyboard_focused()
 		{

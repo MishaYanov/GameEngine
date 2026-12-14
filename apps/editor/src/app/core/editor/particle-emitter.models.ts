@@ -3,8 +3,27 @@ import {parseF32} from './authoring-number';
 
 export type ParticleSimulationSpace = 'world' | 'object';
 export type ParticleEmissionDirection = 'up' | 'down';
+export type ParticleSpriteBlend = 'cutout' | 'alpha';
+export type ParticleSpritePlayback = 'once' | 'loop';
 
 export const MAX_PARTICLE_LIFETIME_KEYS = 8;
+export const MAX_PARTICLE_SHEET_AXIS = 16;
+export const MAX_PARTICLE_SHEET_FPS = 60;
+
+export interface ParticleSpriteSheet {
+    readonly columns: number;
+    readonly rows: number;
+    readonly frame_count: number;
+    readonly frames_per_second: number;
+    readonly playback: ParticleSpritePlayback;
+}
+
+export interface ParticleVariation {
+    readonly speed: number;
+    readonly lifetime: number;
+    readonly size: number;
+    readonly rotation_degrees: number;
+}
 
 export interface ParticleLifetimeKey {
     readonly time: number;
@@ -27,6 +46,9 @@ export interface ParticleEmitterSettings {
     readonly lifetime_curve?: readonly ParticleLifetimeKey[];
     readonly seed: number;
     readonly sprite_asset_id?: string;
+    readonly sprite_blend?: ParticleSpriteBlend;
+    readonly sprite_sheet?: ParticleSpriteSheet;
+    readonly variation?: ParticleVariation;
     readonly linger_on_despawn?: boolean;
     readonly pool_capacity?: number;
     readonly collision?: {readonly layers: number; readonly mask: number; readonly require_open_sky: boolean};
@@ -148,10 +170,26 @@ export const PARTICLE_NUMBER_FIELDS = [
 
 export type ParticleNumberKey = typeof PARTICLE_NUMBER_FIELDS[number]['key'];
 
+export function validParticleSpriteSheet(value: unknown): value is ParticleSpriteSheet {
+    return isRecord(value) && Object.keys(value).length === 5 &&
+        typeof value['columns'] === 'number' && uint(value['columns'], 1, MAX_PARTICLE_SHEET_AXIS) &&
+        typeof value['rows'] === 'number' && uint(value['rows'], 1, MAX_PARTICLE_SHEET_AXIS) &&
+        uint(value['frame_count'], 1, value['columns'] * value['rows']) &&
+        inRange(value['frames_per_second'], 1, MAX_PARTICLE_SHEET_FPS) &&
+        (value['playback'] === 'once' || value['playback'] === 'loop');
+}
+
+export function validParticleVariation(value: unknown): value is ParticleVariation {
+    return isRecord(value) && Object.keys(value).length === 4 &&
+        inRange(value['speed'], 0, 1) && inRange(value['lifetime'], 0, 1) &&
+        inRange(value['size'], 0, 1) && inRange(value['rotation_degrees'], 0, 180);
+}
+
 export function validParticleEmitterSettings(value: unknown): value is ParticleEmitterSettings {
     if (!isRecord(value) || Object.keys(value).some(key => key !== 'color' &&
         key !== 'sprite_asset_id' && key !== 'linger_on_despawn' && key !== 'spawn_radius' &&
         key !== 'simulation_space' && key !== 'emission_direction' && key !== 'pool_capacity' && key !== 'collision' && key !== 'lifetime_curve' &&
+        key !== 'sprite_blend' && key !== 'sprite_sheet' && key !== 'variation' &&
         !PARTICLE_NUMBER_FIELDS.some(field => field.key === key))) return false;
     const color = value['color'];
     const collision = value['collision'];
@@ -171,6 +209,10 @@ export function validParticleEmitterSettings(value: unknown): value is ParticleE
         (value['emission_direction'] === undefined || value['emission_direction'] === 'up' ||
             value['emission_direction'] === 'down') &&
         (value['sprite_asset_id'] === undefined || validInputActionsId(value['sprite_asset_id'])) &&
+        (value['sprite_blend'] === undefined || value['sprite_blend'] === 'cutout' || value['sprite_blend'] === 'alpha') &&
+        (value['sprite_sheet'] === undefined || (value['sprite_asset_id'] !== undefined &&
+            validParticleSpriteSheet(value['sprite_sheet']))) &&
+        (value['variation'] === undefined || validParticleVariation(value['variation'])) &&
         (value['lifetime_curve'] === undefined || validParticleLifetimeCurve(value['lifetime_curve'])) &&
         (value['linger_on_despawn'] === undefined || typeof value['linger_on_despawn'] === 'boolean');
 }

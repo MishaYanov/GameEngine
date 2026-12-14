@@ -109,5 +109,167 @@ whitespace check passed.
 ## Current next acceptance work
 
 1. Verify the final candidate across the connected Castle route in both hosts, focusing on camera clipping, torch motion, the Great Hall landing, and the rear inner tower. Correlate the rear-wall sample with acquisition and submission fence readiness.
-2. Finish the partial production workflows. Priorities are pack-level import presets, Castle-scale geometry navigation, visual pose diagnostics, reusable effects under route load, localization and save migration, and third-party authoring and importer extensions.
+2. Finish the partial production workflows. Priorities are Castle-scale geometry navigation, visual pose diagnostics, reusable effects under route load, localization and save migration, and third-party authoring and importer extensions.
 3. Run reproducibility and independent Windows installer checks. Build and qualify the missing multiplayer and 2D authoring subsystems, and qualify each additional supported platform on target hardware.
+
+## Core 3D authoring parity
+
+The December 12 scope uses Unity 6.0 as a reference for Windows 3D creation from scene authoring
+through a standalone export. Each increment needs an Editor workflow and a check in the shared
+runtime or exported Player where the authored data affects gameplay.
+
+Scene Information now edits a selected object's rigid body through the existing undoable project
+command. This adds body type, mass, gravity scale, friction, restitution, damping, and dynamic
+continuous collision to the Editor. Initial velocities and existing hinges carry through edits.
+The first slice is local on `main` over `390ebe6`.
+
+All 170 focused Angular tests and 13 Rust physics tests passed. The production frontend built and
+the [native workflow](../../apps/editor-e2e/rigid-body-authoring.test.mjs) authored a fixed floor and
+dynamic crate, saved and reopened them, settled the crate in Play, restored the scene on Stop, and
+started the exported standalone Player. The disposable debug Player needed the known Windows
+smoke-test stack workaround (`-C link-arg=/STACK:8388608`).
+
+Scene Information now also adds, edits, and removes a hinge between two authored rigid bodies.
+The author sets local anchors, a shared axis, degree limits, and an optional motor. Matching
+anchors uses the current body transforms. The [native hinge workflow](../../apps/editor-e2e/hinge-authoring.test.mjs)
+saved and reopened a motorized door, verified rotation about the authored pivot in Play, and
+started the exported standalone Player. Both native physics workflows, all 174 focused Angular
+tests, and all 15 focused Rust physics tests passed. The changes are local on `main` over `390ebe6`.
+
+Assets now reviews and imports a pack of static GLB models using one destination folder and
+optional name prefix. Review lists each source and destination and blocks the whole pack if
+any file fails. Apply requires the same workspace revision and unchanged input files, then
+publishes the pack to the asset catalog in one transaction. The current standalone import
+and reimport paths remain available.
+
+The [Windows GLB pack workflow](../../apps/editor-e2e/glb-pack-authoring.test.mjs) rejected a pack
+containing both valid and broken inputs without publishing files. It imported two valid models,
+placed them in the scene, and verified their IDs after save, reopen, and Play. The exported
+Player started after the source project and the external input folder were renamed. All 163
+focused Angular tests and 55 focused Rust asset tests passed. The batch work is local on
+`main` over `390ebe6`.
+
+Assets can now create a Prop variant from a saved base asset. Variant files store a base asset
+ID and sparse property overrides. The isolated Prop workspace can edit and revert names, local
+transforms, and supported component values. Variants can inherit from other variants. Reopened
+drafts inherit current base values, while placed links retain their reviewed source and can adopt
+changes through the existing linked Prop update workflow. Export resolves variant assets for
+the standalone Player. The [Windows variant test](../../apps/editor-e2e/prefab-variant.test.mjs)
+created a variant in Assets, saved an override, changed the base, verified the combined result
+after reopen and started the exported Player.
+
+Scene Information can also derive draft navigation cells from selected box floors and active
+solid, world-aligned box collision. It cuts out blockers and reduces headroom under overhangs
+while retaining the gate and follower definitions for review. The
+[Windows navigation replay](../../apps/editor-e2e/navigation-qualification.test.mjs) recorded a
+follower detouring around a wall and reaching its goal. The exported Player replay matched after
+the original source project was moved.
+
+The GLB pack dialog now saves, updates, loads, and removes named presets through the project
+manifest. Applying a saved preset sets the destination folder and name prefix for the pack.
+Changing the preset invalidates the previous pack review. Save All preserves the named list.
+The [Windows GLB pack workflow](../../apps/editor-e2e/glb-pack-authoring.test.mjs) reapplies saved
+settings before import and checks the saved preset after reopen.
+
+The combined production frontend built successfully. All three named native Windows cases
+passed on the final package. Focused results also include 13 native Prop workspace tests,
+37 runtime/compiler prefab and asset tests, 14 Rust navigation tests, 13 Rust preset/pack tests,
+and the Angular variant, navigation, and saved-preset suites. The work remains local on
+`main` over `390ebe6`.
+
+| Workflow | Next acceptance |
+| --- | --- |
+| Physics authoring | Add Scene-view editing handles for hinge pivots and limits, then verify the edited geometry with a rotated pair in Play. [Unity Hinge Joint](https://docs.unity.com/en-us/engine/6000.0/manual/physics-section/physics-overview/joints-section/class-hinge-joint) |
+| Asset imports and Inspector | Extend mixed-value editing to common component fields and qualify reimport beyond static GLBs. [Unity Presets](https://docs.unity.com/en-us/engine/6000.0/manual/assets-and-media/presets) |
+| Props | Review all blocking inherited changes in deeper variant chains and qualify recovery across a shared linked-instance update. [Unity prefab variants](https://docs.unity.com/en-us/engine/6000.0/manual/working-with-gameobjects/prefabs/prefab-variants) |
+| Navigation | Qualify sloped clearance and live gate routing over a Castle-scale route. [Unity AI Navigation](https://docs.unity3d.com/Packages/com.unity.ai.navigation@2.0/manual/index.html) |
+| Multi-scene authoring | Extend explicitly loaded regions to additional active components and add authoring for reusable scene-qualified bindings. [Unity multi-scene editing](https://docs.unity.com/en-us/engine/6000.0/manual/working-with-scenes/multi-scene-editing) |
+| Animation, effects, and game UI | Finish the existing pose diagnostics and reusable effects work, then verify an exported sequence with animation, audio, and subtitles. Exercise controller navigation, remapping, and versioned save migration in a playable build. |
+| Packaging and diagnostics | Reproduce a clean Windows build and verify installation on separate hardware. Measure input-to-present latency and frame pacing in a small Scene and the Castle route, then attribute spikes to input handling, host work, or GPU work. |
+
+### December 13 Core 3D follow-through
+
+Prop variants record added children, removed inherited subtrees, and added, removed, or replaced
+components against stable source IDs. The isolated Prop workspace identifies inherited and local
+content and exposes restoration controls. The [Windows variant workflow](../../apps/editor-e2e/prefab-variant.test.mjs)
+verified that the base file stayed byte-for-byte identical during variant edits and confirmed saved
+overrides after reopen and standalone export.
+
+Assets offers reviewed batch reimport for static GLBs. It matches native picker selections to their
+recorded source paths, checks references and fingerprints, and uses the existing per-asset publication
+path. The review must pass for every file. Publication stops at the first failure and reports completed,
+failed, and skipped rows. A later failure leaves earlier successful updates in place.
+The [Windows pack workflow](../../apps/editor-e2e/glb-pack-authoring.test.mjs) verified rejection of
+a malformed replacement and then reimported two placed models with stable asset and mesh IDs.
+The reopened scene and independent export used the replacement files.
+
+Scene Information can derive walkable cells from selected horizontal rectangular Static Triangle
+Mesh faces and flat Terrain Tile patches. Mesh rectangles require both triangles and the bake skips
+slopes. Existing box blockers and higher selected surfaces reduce clearance. The shared character
+motor now keeps contact at coplanar mesh-to-terrain seams. The [Windows navigation workflows](../../apps/editor-e2e/navigation-qualification.test.mjs)
+verified a follower traversing both surfaces and a separate follower avoiding a box blocker. Both
+recordings matched independent exported Player replays.
+
+The Additive Scene View in Scene Information can display up to five registered scenes. Switching
+the active edit target keeps unsaved drafts and separate scene histories. The composition is scoped
+to the current Editor session. Scene selection, picking, lighting, and Play use the active scene.
+The [Windows additive workflow](../../apps/editor-e2e/additive-scene-authoring.test.mjs) rendered
+both scenes with identical entity keys, switched the edit target, verified that drafts caused no
+file changes, and saved both edited scene files without changing the project manifest.
+Shared scene references, cross-scene parenting, and runtime additive composition remain open.
+
+The production frontend built. All five packaged Windows cases and 1,138 Angular tests passed.
+The complete native host unit suite passed 218 tests with one ignored. The work remains local on
+`main` over `390ebe6`.
+
+### Core 3D recovery, uneven navigation, and additive Play
+
+The Prop workspace opens a variant with a stale override in a recovery state. The author can
+discard the affected edit or select a compatible inherited replacement. Repairs are undoable,
+preserve independent overrides, and recheck the base before saving the variant. Newly authored
+component overrides record their inherited provenance so a later base deletion can be reported.
+[Windows recovery workflow](../../apps/editor-e2e/prefab-variant-recovery.test.mjs)
+
+Collision-derived navigation supports planar polygon cells for irregular mesh triangles and
+uneven heightfield triangles. The planner uses the plane height at the query point and along
+shared portals, with step and clearance limits. Legacy rectangular cells remain supported.
+[Windows navigation workflows](../../apps/editor-e2e/navigation-qualification.test.mjs)
+
+The batch GLB reimport dialog can review and apply only failed and skipped files from a partial
+run. A new review checks current sources and keeps earlier successes visible. The qualification
+fixture used four distinct GLBs placed in a scene and referenced by a linked Prop. It induced a
+partial failure and verified that retry advanced each model exactly once, preserving stable asset
+and mesh IDs. The exported Player ran with both original source directories unavailable.
+[Windows reimport workflow](../../apps/editor-e2e/glb-pack-authoring.test.mjs)
+
+Additive Scene View can move the selected objects and their descendants to a reference scene,
+preserving world transforms and recording a single undo across both drafts. Transfer checks
+reject references whose target would change when ownership changes. Scene Information can bind
+named gameplay actions to load and unload an authored world region during Play. The existing
+streaming path enforces resident limits and defers retirement while gameplay occupants need the
+region. Gameplay modules can resolve a live reference by scene ID and entity key. Native input
+loaded and unloaded the region in Editor Play and in an independent export. The Player redraw
+scheduler now keeps polling after a new request, including when an otherwise idle scene would sleep.
+[Windows editing workflow](../../apps/editor-e2e/additive-scene-authoring.test.mjs) · [Windows runtime workflow](../../apps/editor-e2e/runtime-additive-scene.test.mjs)
+
+The two native navigation recordings matched their standalone Player replays. The slope route
+crossed an irregular mesh, crested a terrain patch, and reached the authored downhill goal.
+Six packaged Windows workflows passed. The production frontend built and all 1,139 Angular
+tests passed. The native Editor host passed 221 tests with one ignored. Player unit tests passed
+109 with 11 ignored. Region and multi-scene integration suites passed 32 tests with one ignored.
+The work is local on `main` over `390ebe6`.
+
+### Editor motion and frame pacing
+
+A disposable debug Editor build used the RTX 4070 on Windows with Vulkan validation and
+resource inventory enabled. Both runs used the same Editor binary. Six physical W/S trials in
+each scene timed the first sustained change in composited viewport pixels. The median observed
+upper bound was 12.4 ms in a seven-cube scene and 120.0 ms in the 15,142-entity Castle scene.
+The native present gap p95 was 17.3 ms across 212 small-scene intervals and 117.0 ms across 34
+Castle intervals. The pixel sampling cadence was approximately 16.6 ms. These are composited
+pixel observations rather than physical display scanout times.
+
+Castle's first frame took 225.5 s, including 221.0 s between native GPU preparation starting
+and scene installation. During Castle flight, median scene preparation was 27.6 ms and median
+command recording was 24.3 ms. Queue-present calls were 69 µs at p95. Prioritize verifying the
+scene preparation and command recording costs on an optimized build before changing input routing.

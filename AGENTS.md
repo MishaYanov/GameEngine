@@ -12,6 +12,16 @@ Read [.agents/rules/project.md](.agents/rules/project.md) before changing this p
 skills are indexed in [.agents/README.md](.agents/README.md). For editor code, also
 follow [apps/editor/AGENTS.md](apps/editor/AGENTS.md). Load only the skill needed for the current task.
 
+# Temporary build and test files
+
+Check available space before building or testing. Put temporary compiler and frontend output, caches, test projects,
+test exports, installer staging, and temporary package copies in a task-owned directory on D:. Prefer focused checks
+that fit the available space.
+
+Before reporting work complete, remove the task's temporary files and verify the directory is gone. Keep only the
+requested deliverables and the verification summary. Preserve live projects, original assets, and the installed
+Editor and Player. If files are still in use or deletion fails, report exactly what remains and why.
+
 # Project handoffs
 
 For work that spans chats, contributors, or multiple areas of the repo, start

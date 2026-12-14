@@ -5,7 +5,7 @@ use crate::{
 	simulation_session::{PreparedRegionChange, SimulationSession, WorldRegionState},
 	world::WorldChange,
 };
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 impl EditorSession {
 	pub fn resident_regions(&self) -> Vec<SceneId> {
@@ -17,6 +17,22 @@ impl EditorSession {
 
 	pub fn streaming_focus(&self) -> Option<[f32; 3]> {
 		self.play.as_ref()?.active().streaming_focus()
+	}
+
+	pub fn region_streaming_focus(&self) -> Option<[f32; 3]> {
+		self.play.as_ref()?.active().region_streaming_focus()
+	}
+
+	pub fn requested_regions(&self) -> Option<&HashSet<SceneId>> {
+		Some(self.play.as_ref()?.active().requested_regions())
+	}
+
+	pub fn scene_entity_handle(
+		&self,
+		scene_id: &SceneId,
+		key: &crate::EntityKey,
+	) -> Option<crate::runtime_lifecycle::RuntimeEntityHandle> {
+		self.play.as_ref()?.active().scene_entity_handle(scene_id, key)
 	}
 
 	pub fn can_detach_region(&self, scene_id: &SceneId) -> bool {

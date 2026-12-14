@@ -120,6 +120,15 @@ pub struct WorldRegion {
 	pub release_distance: f32,
 }
 
+/// Explicit gameplay input for an optional additive scene. It starts unloaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionControl {
+	pub scene: SceneId,
+	pub load_action: String,
+	pub unload_action: String,
+}
+
 impl WorldRegion {
 	pub const MAX_ENTITIES: usize = MAX_CELL_ENTITIES;
 
@@ -357,6 +366,15 @@ impl ProjectData {
 			.filter(move |region| &region.world == world)
 	}
 
+	pub fn has_region_control(&self, scene: &SceneId) -> bool {
+		self.region_controls.iter().any(|control| &control.scene == scene)
+	}
+
+	pub fn proximity_regions_for(&self, world: &SceneId) -> impl Iterator<Item = &WorldRegion> {
+		self.regions_for(world)
+			.filter(|region| !self.has_region_control(&region.scene))
+	}
+
 	pub(crate) fn validate_world_regions(&self) -> Result<(), String> {
 		if self.world_regions.len() > MAX_REGIONS {
 			return Err(format!("Project exceeds {MAX_REGIONS} world regions"));
@@ -387,6 +405,21 @@ impl ProjectData {
 		}
 		if self.world_residency.len() > MAX_REGIONS {
 			return Err("Project exceeds 256 world residency entries".into());
+		}
+		if self.region_controls.len() > MAX_REGIONS {
+			return Err(format!("Project exceeds {MAX_REGIONS} region controls"));
+		}
+		let mut controlled = HashSet::new();
+		for control in &self.region_controls {
+			if !cells.contains(&control.scene) || !controlled.insert(&control.scene) {
+				return Err("Region controls require distinct registered region scenes".into());
+			}
+			if control.load_action == control.unload_action
+				|| !crate::input::valid_game_action_id(&control.load_action)
+				|| !crate::input::valid_game_action_id(&control.unload_action)
+			{
+				return Err("Region controls require different valid load and unload action IDs".into());
+			}
 		}
 		let worlds: HashSet<_> = self
 			.world_regions

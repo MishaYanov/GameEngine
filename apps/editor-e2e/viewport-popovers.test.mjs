@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import test from 'node:test';
 import {packageDirectory, withEditor} from './desktop.mjs';
+import {writeEnvironmentAcousticsFixture} from './environment-acoustics-fixture.mjs';
 
 const nativePointer = fileURLToPath(new URL('./native-pointer.py', import.meta.url));
 const status = 'window.__TAURI_INTERNALS__.invoke("editor_viewport_status")';
@@ -48,6 +49,59 @@ async function gesture(view, selector, dx = 0, dy = 0) {
     });
     await view.send('Input.dispatchMouseEvent', {type: 'mouseReleased', button: 'left', clickCount: 1, ...end});
 }
+
+test('Particle Designer keeps the Scene geometry and native viewport stable during preview', {
+    skip: !desktop, timeout: 100_000,
+}, () => withEditor('particle-preview-layout', async ({pid, view, root}) => {
+    const manifestPath = await writeEnvironmentAcousticsFixture(join(root, 'particle-project'));
+    await view.invoke('editor_open_project', {manifestPath, expectedRevision: null, discardUnsaved: false});
+    await view.evaluate('location.replace("/editor"); true');
+    await view.resize(1680, 960);
+    await view.waitFor(status + '.then(s => s.visible && s.draw_calls > 0)', 'the native Scene');
+    const {revision} = await view.invoke('editor_snapshot');
+    await view.invoke('editor_execute_incremental', {request: {expected_revision: revision,
+        command: {type: 'select', keys: ['rain']}}});
+    const geometry = `(() => {
+        const bounds = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+        return ['scene-viewport .surface', 'scene-entities-panel app-drawer', '.workspace-authoring-drawer'].map(bounds);
+    })()`;
+    const before = await view.evaluate(geometry);
+    assert.ok(before.every(panel => panel.width > 0));
+    await view.click('editor-scene-component-inspector button, editor-component-editor button', {label: 'Edit Particles…'});
+    const dialog = 'editor-particle-designer dialog[open]';
+    const overlay = await view.waitFor(`document.querySelector(${JSON.stringify(dialog)})?.getBoundingClientRect().toJSON()`,
+        'Particle Designer modal');
+    const viewport = before[0];
+    const {width, height} = await native(pid, 'info');
+    const intersection = [(Math.max(viewport.left, overlay.left) + Math.min(viewport.right, overlay.right)) / 2,
+        (Math.max(viewport.top, overlay.top) + Math.min(viewport.bottom, overlay.bottom)) / 2];
+    const outside = viewport.left + 8 < overlay.left ? viewport.left + 8 : viewport.right - 8;
+    assert.ok(outside < overlay.left || outside > overlay.right);
+    const points = [Math.round((intersection[0] - viewport.left) * width / viewport.width),
+        Math.round((intersection[1] - viewport.top) * height / viewport.height),
+        Math.round((outside - viewport.left) * width / viewport.width), Math.round(height / 2)];
+    const clipped = await waitForRegion(pid, points, false);
+    assert.equal(clipped.viewport_visible, true);
+    for (const action of ['Pause', 'Play', 'Restart']) {
+        await view.click(dialog + ' .preview button', {label: action});
+        assert.deepEqual(await view.evaluate(geometry), before);
+        assert.equal((await view.invoke('editor_viewport_status')).visible, true);
+    }
+    const leftEdge = Math.max(viewport.left, overlay.left) + 12;
+    const oldEdge = [Math.round((leftEdge - viewport.left) * width / viewport.width), points[1], ...points.slice(2)];
+    await waitForRegion(pid, oldEdge, false);
+    await gesture(view, dialog + ' .drag-handle', 95, 0);
+    await view.waitFor(`document.querySelector(${JSON.stringify(dialog)})?.getBoundingClientRect().left > ${overlay.left + 50}`,
+        'the moved Particle Designer');
+    await waitForRegion(pid, oldEdge, true);
+    assert.deepEqual(await view.evaluate(geometry), before);
+    await native(pid, 'click', points[2], points[3]);
+    assert.deepEqual((await view.invoke('editor_snapshot')).selection, ['rain']);
+    await view.click(dialog + ' button', {label: 'Close'});
+    await view.waitFor(`!document.querySelector(${JSON.stringify(dialog)})`, 'a closed Particle Designer');
+    assert.equal((await waitForRegion(pid, points, true)).viewport_visible, true);
+    assert.deepEqual(await view.evaluate(geometry), before);
+}, {openSample: false}));
 
 test('Floating Scene tools clip only their footprints, steer the native camera and restore placement', {
     skip: !desktop, timeout: 100_000,

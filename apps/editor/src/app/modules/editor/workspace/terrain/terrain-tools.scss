@@ -42,6 +42,13 @@ button:disabled, fieldset:disabled { color: var(--color-text-disabled); }
 :is(input, select, button):focus-visible { outline: 2px solid var(--color-action); outline-offset: -2px; }
 
 p { margin: var(--space-1) 0; }
+.terrain-context, .terrain-save-hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.terrain-context { border-block-end: 1px solid var(--color-border); padding-block-end: var(--space-1); }
+.terrain-context strong { color: var(--color-text); }
 .terrain-error { color: var(--color-danger); }
 
 .terrain-header { padding: 1px 2px; }
@@ -61,7 +68,12 @@ p { margin: var(--space-1) 0; }
   background: var(--color-selected);
   box-shadow: inset 3px 0 var(--color-selection-edge);
 }
-:host(.expanded-tool) .terrain-header { position: sticky; top: 0; background: var(--color-pane); z-index: 1; }
+:host(.expanded-tool) .terrain-bar { position: sticky; top: 0; background: var(--color-pane); z-index: 1; }
+.terrain-stroke-controls {
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+}
+.terrain-stroke-controls button + button { margin-inline-start: var(--space-1); }
 fieldset { border: 0; padding: 8px 2px; gap: 8px; }
 legend { font-weight: 600; color: var(--color-text); }
 label { color: var(--color-text-secondary); font-size: var(--font-size-sm); align-content: end; }

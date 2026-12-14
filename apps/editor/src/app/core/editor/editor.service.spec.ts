@@ -1287,6 +1287,70 @@ describe('EditorService native command and viewport queues', () => {
         expect(service.modelAssets()).toEqual([asset]);
     });
 
+    it('reviews only native-selected pack files and publishes through the approved token and exact scope', async () => {
+        const asset = {name: 'Arch', path: 'props/ruins_arch.glb', kind: 'model' as const};
+        const review = {review_id: 'approved', files: [{source_name: 'arch.glb', destination_path: asset.path,
+            bytes: 4712, mesh_count: 1, error: null}]};
+        const next = snapshot(2);
+        vi.mocked(invoke)
+            .mockResolvedValueOnce(snapshot(1))
+            .mockResolvedValueOnce(['arch.glb'])
+            .mockResolvedValueOnce(review)
+            .mockResolvedValueOnce({operation_id: 'pack-import', assets: [asset], snapshot: next});
+        const service = TestBed.inject(EditorService);
+        await service.openProject('project.json');
+        const scope = {workspaceGeneration: service.workspaceGeneration(), nativeGeneration: 19, revision: 1};
+        expect(await service.chooseExternalGlbPack(scope)).toEqual(['arch.glb']);
+        expect(invoke).toHaveBeenLastCalledWith('editor_choose_external_glb_pack', {expectedGeneration: 19});
+        const preset = {destination_folder: 'props', name_prefix: 'ruins_'};
+        const reviewed = await service.reviewExternalGlbPack(preset, scope);
+        expect(reviewed).toEqual(review);
+        expect(invoke).toHaveBeenLastCalledWith('editor_review_external_glb_pack', {preset, expectedGeneration: 19, expectedRevision: 1});
+
+        const imported = await service.importExternalGlbPack(reviewed.review_id!, scope);
+        expect(imported.assets).toEqual([asset]);
+        expect(service.snapshot()).toBe(next);
+        expect(invoke).toHaveBeenLastCalledWith('editor_import_external_glb_pack', {
+            reviewId: 'approved', expectedGeneration: 19, expectedRevision: 1,
+        });
+    });
+
+    it('retains newer workspace state while returning individual batch reimport results', async () => {
+        const newer = snapshot(7);
+        const reviewed = {review_id: 'reimports', files: [
+            {source_name: 'column.glb', destination_path: 'props/column.glb', error: null},
+            {source_name: 'arch.glb', destination_path: 'props/arch.glb', error: null},
+        ]};
+        const result = {snapshot: snapshot(6), retry_id: 'retry', results: [
+            {asset_id: 'column', path: 'props/column.glb', status: 'reimported', error: null},
+            {asset_id: 'arch', path: 'props/arch.glb', status: 'failed', error: 'Scene changed'},
+        ]};
+        vi.mocked(invoke).mockResolvedValueOnce(newer).mockResolvedValueOnce(reviewed).mockResolvedValueOnce(result);
+        const service = TestBed.inject(EditorService);
+        await service.openProject('project.json');
+        const scope = {workspaceGeneration: service.workspaceGeneration(), nativeGeneration: 19, revision: 7};
+        expect(await service.reviewGlbReimports(scope)).toEqual(reviewed);
+        expect(invoke).toHaveBeenLastCalledWith('editor_review_glb_reimports', {expectedGeneration: 19, expectedRevision: 7});
+        expect(await service.applyGlbReimports('reimports', scope)).toEqual(result);
+        expect(invoke).toHaveBeenLastCalledWith('editor_apply_glb_reimports', {
+            reviewId: 'reimports', expectedGeneration: 19, expectedRevision: 7,
+        });
+        expect(service.snapshot()).toBe(newer);
+
+        vi.mocked(invoke).mockResolvedValueOnce({...reviewed, files: [reviewed.files[1]]});
+        const retry = await service.reviewGlbReimports(scope, result.retry_id);
+        expect(retry.files).toHaveLength(1);
+        expect(invoke).toHaveBeenLastCalledWith('editor_review_glb_reimports', {
+            expectedGeneration: 19, expectedRevision: 7, retryId: 'retry',
+        });
+        vi.mocked(invoke).mockRejectedValueOnce(new Error('Asset operation belongs to a different open project'));
+        await expect(service.applyGlbReimports('second-token', scope)).rejects.toThrow('different open project');
+        expect(invoke).toHaveBeenLastCalledWith('editor_apply_glb_reimports', {
+            reviewId: 'second-token', expectedGeneration: 19, expectedRevision: 7,
+        });
+        expect(service.snapshot()).toBe(newer);
+    });
+
     it('places a published primitive with its current revision and the exact workspace and scene', async () => {
         const asset = {name: 'Plane', path: 'models/primitives/v1/plane.glb', asset_id: 'plane-id', kind: 'model'};
         vi.mocked(invoke)

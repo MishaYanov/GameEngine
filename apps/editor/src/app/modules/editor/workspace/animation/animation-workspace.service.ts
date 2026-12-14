@@ -72,6 +72,13 @@ interface ScrubPreview {
     readonly seconds: number;
 }
 
+interface AnimationDraftSaver {
+    readonly dirty: () => boolean;
+    readonly path: () => string | null;
+    readonly save: () => Promise<boolean>;
+    readonly error: () => string | null;
+}
+
 /** Retains at most one native aperture and one in-flight seek for the Animation tab. */
 @Injectable()
 export class AnimationWorkspaceService {
@@ -100,6 +107,9 @@ export class AnimationWorkspaceService {
     private nextSeek: ScrubPreview | null = null;
     private request = 0;
     private readonly draftReviewers = new Set<() => Promise<boolean>>();
+    private readonly draftSavers = signal<readonly AnimationDraftSaver[]>([]);
+    private readonly saveFailure = signal<string | null>(null);
+    private frameId: number | null = null;
     private readonly savedClipOpening = signal(false);
     private readonly savedClipError = signal<string | null>(null);
 
@@ -107,6 +117,11 @@ export class AnimationWorkspaceService {
     readonly authoredClipReveal = this.authoredReveal.asReadonly();
     readonly authoredOpening = this.savedClipOpening.asReadonly();
     readonly authoredOpenError = this.savedClipError.asReadonly();
+    readonly hasDirty = computed(() => this.draftSavers().some(draft => draft.dirty()));
+    readonly draftPath = computed(() => this.draftSavers().find(draft => draft.dirty())?.path() ?? null);
+    readonly saveError = this.saveFailure.asReadonly();
+    readonly playing = signal(false);
+    readonly looping = signal(false);
     readonly scope = signal<'scene' | 'prop'>('scene');
     readonly library = signal<'imported' | 'authored'>('imported');
     readonly authoredReady = signal(false);
@@ -366,9 +381,29 @@ export class AnimationWorkspaceService {
         return object ? `object:${object.key}` : placement ? `placement:${placement.id}` : null;
     }
 
-    registerDraftReview(review: () => Promise<boolean>): () => void {
+    registerDraftReview(review: () => Promise<boolean>, draft?: AnimationDraftSaver): () => void {
         this.draftReviewers.add(review);
-        return () => this.draftReviewers.delete(review);
+        if (draft) this.draftSavers.update(items => [...items, draft]);
+        return () => {
+            this.draftReviewers.delete(review);
+            if (draft) this.draftSavers.update(items => items.filter(item => draft !== item));
+        };
+    }
+
+    async saveDraft(): Promise<boolean> {
+        const generation = this.editor.workspaceGeneration();
+        this.saveFailure.set(null);
+        for (const draft of this.draftSavers().filter(item => item.dirty())) {
+            if (generation !== this.editor.workspaceGeneration() || !this.draftSavers().includes(draft)) {
+                this.saveFailure.set('The workspace changed before the Animation Clip could be saved.');
+                return false;
+            }
+            if (!await draft.save()) {
+                this.saveFailure.set(draft.error() ?? 'Finish editing the Animation Clip before saving.');
+                return false;
+            }
+        }
+        return true;
     }
 
     async reviewNavigation(): Promise<boolean> {
@@ -404,6 +439,34 @@ export class AnimationWorkspaceService {
         this.time.set(seconds);
         this.nextSeek = {preview, generation: owner.generation, seconds};
         void this.drainSeeks();
+    }
+
+    togglePlayback(): void {
+        if (this.playing()) {
+            this.stopPlayback();
+            return;
+        }
+        const preview = this.preview();
+        if (!preview || preview.duration_seconds <= 0) return;
+        const duration = preview.duration_seconds;
+        const from = this.time() >= duration ? 0 : this.time();
+        let start: number | null = null;
+        this.playing.set(true);
+        const tick = (now: number) => {
+            if (!this.playing() || !this.isActive(preview)) return this.stopPlayback();
+            start ??= now;
+            const time = from + (now - start) / 1000;
+            this.seek(this.looping() ? time % duration : Math.min(duration, time));
+            if (!this.looping() && time >= duration) this.stopPlayback();
+            else this.frameId = requestAnimationFrame(tick);
+        };
+        this.frameId = requestAnimationFrame(tick);
+    }
+
+    stopPlayback(): void {
+        if (this.frameId !== null) cancelAnimationFrame(this.frameId);
+        this.frameId = null;
+        this.playing.set(false);
     }
 
     async frame(): Promise<void> {
@@ -559,6 +622,7 @@ export class AnimationWorkspaceService {
     }
 
     private releasePreview(): void {
+        this.stopPlayback();
         const token = this.pin()?.token;
         this.pin.set(null);
         if (token) this.closeToken(token);

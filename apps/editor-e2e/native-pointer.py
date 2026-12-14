@@ -111,6 +111,24 @@ def post(message, buttons, x, y):
         raise C.WinError(C.get_last_error())
     time.sleep(0.12)
 
+def settle_viewport_cursor(x, y):
+    if not (0 <= x < width and 0 <= y < height and belongs_to_test(user.GetForegroundWindow())):
+        raise RuntimeError('The test requires an in-bounds point in the foreground Editor')
+    user.ClientToScreen.argtypes = (W.HWND, C.POINTER(W.POINT))
+    user.WindowFromPoint.argtypes = (W.POINT,)
+    user.WindowFromPoint.restype = W.HWND
+    user.SetCursorPos.argtypes = (C.c_int, C.c_int)
+    point = W.POINT(x, y)
+    if (not user.ClientToScreen(target, C.byref(point)) or user.WindowFromPoint(point) != target
+            or not belongs_to_test(user.GetForegroundWindow())):
+        raise RuntimeError('The test point is covered or outside the disposable viewport')
+    if not user.SetCursorPos(point.x, point.y):
+        raise C.WinError(C.get_last_error())
+    # Flush real movement before a posted button message; the viewport reads the last cursor event.
+    time.sleep(.2)
+    if not belongs_to_test(user.GetForegroundWindow()) or user.WindowFromPoint(point) != target:
+        raise RuntimeError('The disposable viewport changed during the test gesture')
+
 class MouseInput(C.Structure):
     _fields_ = [('dx', W.LONG), ('dy', W.LONG), ('mouseData', W.DWORD),
                 ('dwFlags', W.DWORD), ('time', W.DWORD), ('dwExtraInfo', W.WPARAM)]
@@ -223,6 +241,35 @@ def transform_tool_key(key):
     for message, transition in ((0x0100, 0), (0x0101, 3 << 30)):
         if not user.PostMessageW(target, message, key, flags | transition):
             raise C.WinError(C.get_last_error())
+
+
+def save_clip_from_viewport():
+    foreground_editor()
+    center = (width // 2, height // 2)
+    post(0x0200, 0, *center)
+    post(0x0201, 1, *center)
+    post(0x0202, 0, *center)
+    info = GuiThreadInfo(size=C.sizeof(GuiThreadInfo))
+    if (not belongs_to_test(user.GetForegroundWindow()) or not belongs_to_test(target) or
+            not user.GetGUIThreadInfo(0, C.byref(info)) or info.focus != target):
+        raise RuntimeError('The disposable Animation viewport must own focus for Ctrl+S')
+    user.GetAsyncKeyState.argtypes = (C.c_int,)
+    user.GetAsyncKeyState.restype = C.c_short
+    if any(user.GetAsyncKeyState(key) < 0 for key in (0x11, 0x53)):
+        raise RuntimeError('Release Control and S before starting the disposable save test')
+
+    # Send one bounded chord so the Control state reaches Winit's modifiers event.
+    chords = [(0x1D, False), (0x1F, False), (0x1F, True), (0x1D, True)]
+    events = (Input * len(chords))(*[
+        Input(1, InputData(key=KeyInput(0, scan, 0x0008 | (0x0002 if up else 0), 0, 0)))
+        for scan, up in chords
+    ])
+    count = user.SendInput(len(events), events, C.sizeof(Input))
+    if count != len(events):
+        if count:
+            releases = (Input * 2)(events[2], events[3])
+            user.SendInput(len(releases), releases, C.sizeof(Input))
+        raise C.WinError(C.get_last_error())
 
 
 def visible_editor_menus():
@@ -374,6 +421,10 @@ elif ACTION == 'transform-tool':
     if len(ARGUMENTS) != 1:
         raise ValueError('Expected one Scene transform shortcut')
     transform_tool_key(ARGUMENTS[0])
+elif ACTION == 'save-clip':
+    if ARGUMENTS:
+        raise ValueError('Ctrl+S takes no input arguments')
+    save_clip_from_viewport()
 elif ACTION == 'player-route-close':
     if not belongs_to_test(target):
         raise RuntimeError('The Player route window changed')
@@ -401,8 +452,25 @@ elif ACTION == 'flight-held-keys':
     if len(ARGUMENTS) != 2:
         raise ValueError('Expected the client coordinates for flight capture')
     hold_forward_and_shift(*ARGUMENTS)
-elif ACTION in ('click', 'drag', 'right-click', 'right-drag'):
-    right = ACTION.startswith('right-')
+elif ACTION == 'left-release':
+    if len(ARGUMENTS) != 2:
+        raise ValueError('Expected two client coordinates for the unpaired release')
+    post(0x0202, 0, *ARGUMENTS)
+elif ACTION == 'capture-loss':
+    if len(ARGUMENTS) != 2:
+        raise ValueError('Expected two client coordinates for capture loss')
+    post(0x0200, 0, *ARGUMENTS)
+    post(0x0201, 1, *ARGUMENTS)
+    try:
+        if not belongs_to_test(target) or title(target) != 'Game Engine viewport':
+            raise RuntimeError('The target viewport changed before capture loss')
+        if not user.PostMessageW(target, 0x0215, 0, 0):  # WM_CAPTURECHANGED, no new owner.
+            raise C.WinError(C.get_last_error())
+        time.sleep(.15)
+    finally:
+        post(0x0202, 0, *ARGUMENTS)
+elif ACTION in ('click', 'drag', 'right-click', 'right-drag', 'context-click', 'viewport-drag'):
+    right = ACTION.startswith('right-') or ACTION == 'context-click'
     drag = ACTION.endswith('drag')
     expected = 4 if drag else 2
     if len(ARGUMENTS) != expected:
@@ -412,10 +480,14 @@ elif ACTION in ('click', 'drag', 'right-click', 'right-drag'):
     if not (0 <= end_x < min(width, 32768) and 0 <= end_y < min(height, 32768)):
         raise ValueError('Gesture would leave the native client rectangle')
     down_message, up_message, button = (0x0204, 0x0205, 2) if right else (0x0201, 0x0202, 1)
+    if ACTION in ('context-click', 'viewport-drag'):
+        settle_viewport_cursor(x, y)
     post(0x0200, 0, x, y)
     post(down_message, button, x, y)
     try:
         if drag:
+            if ACTION == 'viewport-drag':
+                settle_viewport_cursor(end_x, end_y)
             post(0x0200, button, end_x, end_y)
     finally:
         post(up_message, 0, end_x, end_y)

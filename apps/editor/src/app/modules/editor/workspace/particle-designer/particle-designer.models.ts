@@ -5,6 +5,9 @@ import {
     type ParticleCollisionDraft, particleCollisionDraft, particleCollisionSettings,
     type ParticleMotionDraft,
     type ParticleLifetimeKey,
+    type ParticleSpriteBlend,
+    type ParticleSpritePlayback,
+    type ParticleVariation,
     particleMotionSettings,
     type ParticleNumberKey,
     type ParticleSpawnDraft,
@@ -12,12 +15,24 @@ import {
     particleSpawnRadius,
     validParticleEmitterSettings,
     validParticleLifetimeCurve,
+    validParticleSpriteSheet,
+    validParticleVariation,
 } from '../../../../core/editor/particle-emitter.models';
 import {parseF32} from '../../../../core/editor/authoring-number';
 
 export type ParticleLifetimeKeyDraft = Record<'time' | 'size_scale' | 'red' | 'green' | 'blue' | 'opacity', string>;
 
 export type ParticleDraft = Record<ParticleNumberKey | 'color' | 'sprite_asset_id', string> & {
+    sprite_blend: ParticleSpriteBlend;
+    sheet: {
+        enabled: boolean;
+        columns: string;
+        rows: string;
+        frame_count: string;
+        frames_per_second: string;
+        playback: ParticleSpritePlayback;
+    };
+    variation: Record<keyof ParticleVariation, string>;
     linger_on_despawn: boolean;
     spawn: ParticleSpawnDraft;
     motion: ParticleMotionDraft;
@@ -26,6 +41,13 @@ export type ParticleDraft = Record<ParticleNumberKey | 'color' | 'sprite_asset_i
     lifetime_keys: readonly ParticleLifetimeKeyDraft[];
 };
 export const PARTICLE_FIELDS = PARTICLE_NUMBER_FIELDS;
+
+export const PARTICLE_VARIATION_FIELDS = [
+    {key: 'speed', label: 'Launch speed (%)', max: 100},
+    {key: 'lifetime', label: 'Lifetime (%)', max: 100},
+    {key: 'size', label: 'Size (%)', max: 100},
+    {key: 'rotation_degrees', label: 'Rotation (degrees)', max: 180},
+] as const;
 
 export const PARTICLE_PRESETS = [
     {
@@ -83,6 +105,21 @@ export function draftFromSettings(settings: ParticleEmitterSettings): ParticleDr
         seed: String(settings.seed),
         color: colorToHex(settings.color),
         sprite_asset_id: settings.sprite_asset_id ?? '',
+        sprite_blend: settings.sprite_blend ?? 'cutout',
+        sheet: {
+            enabled: settings.sprite_sheet !== undefined,
+            columns: String(settings.sprite_sheet?.columns ?? 4),
+            rows: String(settings.sprite_sheet?.rows ?? 4),
+            frame_count: String(settings.sprite_sheet?.frame_count ?? 16),
+            frames_per_second: String(settings.sprite_sheet?.frames_per_second ?? 24),
+            playback: settings.sprite_sheet?.playback ?? 'once',
+        },
+        variation: {
+            speed: percentDraft(settings.variation?.speed),
+            lifetime: percentDraft(settings.variation?.lifetime),
+            size: percentDraft(settings.variation?.size),
+            rotation_degrees: String(settings.variation?.rotation_degrees ?? 0),
+        },
         linger_on_despawn: settings.linger_on_despawn ?? false,
         spawn: particleSpawnDraft(settings.spawn_radius),
         motion: particleMotionDraft(settings),
@@ -115,8 +152,10 @@ export function settingsFromDraft(
     const spawnRadius = particleSpawnRadius(draft.spawn);
     const physics = particleCollisionSettings(draft.physics);
     const lifetime_curve = draft.use_curve ? lifetimeCurveFromDraft(draft.lifetime_keys) : undefined;
+    const sheet = draft.sprite_asset_id && draft.sheet.enabled ? spriteSheetFromDraft(draft.sheet) : undefined;
+    const variation = particleVariationFromDraft(draft.variation);
     if (!physics || spawnRadius === null || lifetime_curve === null || PARTICLE_FIELDS.some(field => draftFieldError(draft, field)) ||
-        !/^#[a-f0-9]{6}$/i.test(draft.color)) return null;
+        sheet === null || variation === null || !/^#[a-f0-9]{6}$/i.test(draft.color)) return null;
     const color = draft.color.toLowerCase();
     const channel = (index: number) => Number.parseInt(color.slice(index, index + 2), 16) / 255;
     const settings: ParticleEmitterSettings = {
@@ -133,9 +172,39 @@ export function settingsFromDraft(
         ...physics,
         ...(lifetime_curve ? {lifetime_curve} : {}),
         ...(draft.sprite_asset_id === '' ? {} : {sprite_asset_id: draft.sprite_asset_id}),
+        ...(draft.sprite_asset_id && draft.sprite_blend === 'alpha' ? {sprite_blend: 'alpha'} : {}),
+        ...(sheet ? {sprite_sheet: sheet} : {}),
+        ...(Object.values(variation).some(amount => amount !== 0) ? {variation} : {}),
         ...(draft.linger_on_despawn ? {linger_on_despawn: true} : {}),
     };
     return validParticleEmitterSettings(settings) ? settings : null;
+}
+
+export function spriteSheetFromDraft(draft: ParticleDraft['sheet']) {
+    const sheet = {
+        columns: Number(draft.columns),
+        rows: Number(draft.rows),
+        frame_count: Number(draft.frame_count),
+        frames_per_second: Number(draft.frames_per_second),
+        playback: draft.playback,
+    };
+    return validParticleSpriteSheet(sheet) ? sheet : null;
+}
+
+export function particleVariationFromDraft(draft: ParticleDraft['variation']): ParticleVariation | null {
+    const parse = (key: keyof ParticleVariation) => {
+        const value = draft[key].trim();
+        if (!value) return null;
+        const number = Number(value);
+        return Math.fround(key === 'rotation_degrees' ? number : number / 100);
+    };
+    const variation = {speed: parse('speed'), lifetime: parse('lifetime'), size: parse('size'),
+        rotation_degrees: parse('rotation_degrees')};
+    return validParticleVariation(variation) ? variation : null;
+}
+
+function percentDraft(amount = 0): string {
+    return String(Number((amount * 100).toPrecision(9)));
 }
 
 export function sameParticleSettings(first: ParticleEmitterSettings, second: ParticleEmitterSettings): boolean {
@@ -145,6 +214,14 @@ export function sameParticleSettings(first: ParticleEmitterSettings, second: Par
         first.simulation_space === second.simulation_space &&
         (first.emission_direction ?? 'up') === (second.emission_direction ?? 'up') &&
         first.sprite_asset_id === second.sprite_asset_id && first.pool_capacity === second.pool_capacity &&
+        (first.sprite_blend ?? 'cutout') === (second.sprite_blend ?? 'cutout') &&
+        first.sprite_sheet?.columns === second.sprite_sheet?.columns &&
+        first.sprite_sheet?.rows === second.sprite_sheet?.rows &&
+        first.sprite_sheet?.frame_count === second.sprite_sheet?.frame_count &&
+        Math.fround(first.sprite_sheet?.frames_per_second ?? 0) === Math.fround(second.sprite_sheet?.frames_per_second ?? 0) &&
+        first.sprite_sheet?.playback === second.sprite_sheet?.playback &&
+        PARTICLE_VARIATION_FIELDS.every(({key}) =>
+            Math.fround(first.variation?.[key] ?? 0) === Math.fround(second.variation?.[key] ?? 0)) &&
         first.collision?.layers === second.collision?.layers && first.collision?.mask === second.collision?.mask &&
         first.collision?.require_open_sky === second.collision?.require_open_sky &&
         sameCurve(first.lifetime_curve, second.lifetime_curve) &&

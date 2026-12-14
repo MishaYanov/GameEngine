@@ -1,4 +1,4 @@
-import {afterNextRender, Component, DestroyRef, effect, ElementRef, inject, input, signal} from '@angular/core';
+import {afterNextRender, Component, DestroyRef, effect, ElementRef, inject, input, signal, untracked} from '@angular/core';
 import type {ParticleEmitterSettings} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
@@ -67,10 +67,10 @@ export class ParticleInspectorPreview {
             if (!snapshot || snapshot.mode !== 'edit') return;
             let current = true;
             cleanup(() => { current = false; });
-            void editor.particleSprite(id, editor.workspaceGeneration(), snapshot.revision).then(sprite => {
+            void untracked(() => editor.particleSprite(id, editor.workspaceGeneration(), snapshot.revision)).then(sprite => {
                 if (current) this.sprite.set(sprite);
             }, () => {
-                if (current) this.message.set('Sprite unavailable. Showing particle motion only.');
+                if (current) this.message.set('Sprite unavailable. Check the PNG in project assets.');
             });
         });
     }

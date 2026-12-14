@@ -15,13 +15,17 @@ impl SceneEditor {
 	}
 
 	pub fn streaming_focus(&self) -> Option<[f32; 3]> {
-		self.session.as_ref()?.streaming_focus()
+		self.session.as_ref()?.region_streaming_focus()
 	}
 
 	pub fn resident_regions(&self) -> Vec<SceneId> {
 		self.session
 			.as_ref()
 			.map_or_else(Vec::new, |session| session.resident_regions())
+	}
+
+	pub fn requested_regions(&self) -> Option<&std::collections::HashSet<SceneId>> {
+		self.session.as_ref()?.requested_regions()
 	}
 
 	pub fn can_detach_region(&self, scene_id: &SceneId) -> bool {

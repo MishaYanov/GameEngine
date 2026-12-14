@@ -1,5 +1,5 @@
 //! Saved-asset previews never touch the live renderer or its GPU budget.
-use super::{trusted_window, EditorState, PrefabData};
+use super::{trusted_window, EditorState};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use glam::Mat4;
 use image::{codecs::png::PngEncoder, ImageEncoder, RgbaImage};
@@ -7,7 +7,7 @@ use runtime::{
 	asset_catalog::{AssetCatalog, AssetKind, PersistentAsset},
 	assets::{
 		gltf_loader::load_mesh_in_root,
-		project_assets::{asset_path, load_catalog},
+		project_assets::{asset_path, load_catalog, load_prefab_source},
 	},
 	scene_data::EntityData,
 	SceneData,
@@ -107,7 +107,11 @@ fn preview(
 			load_mesh_in_root(&file, root, 0).map_err(|e| e.to_string())?,
 			&[(Mat4::IDENTITY, None)],
 		),
-		AssetKind::Prefab | AssetKind::Scene => {
+		AssetKind::Prefab => {
+			let source = load_prefab_source(root, path)?;
+			gather(root, &catalog, &source.prefab.expanded_entities()?, &mut studio);
+		}
+		AssetKind::Scene => {
 			let mut source = String::new();
 			File::open(&file)
 				.map_err(|e| e.to_string())?
@@ -117,12 +121,7 @@ fn preview(
 			if source.len() as u64 > MAX_DOCUMENT_BYTES {
 				return Ok(None);
 			}
-			let entities = if kind == AssetKind::Prefab {
-				PrefabData::from_json(&source)?.entities
-			} else {
-				SceneData::from_json(&source)?.entities
-			};
-			gather(root, &catalog, &entities, &mut studio);
+			gather(root, &catalog, &SceneData::from_json(&source)?.entities, &mut studio);
 		}
 		_ => return Ok(None),
 	}

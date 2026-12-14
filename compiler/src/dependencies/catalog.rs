@@ -18,14 +18,15 @@ impl Closure<'_> {
 		self.record_png_revision(asset, bridge::weathering_mask::read)
 	}
 
-	pub(super) fn record_particle_sprite(&mut self, id: &AssetId) -> Result<(), String> {
-		if self.verified_png_textures.contains(id) {
-			return Ok(());
+	pub(super) fn record_particle_sprite(&mut self, id: &AssetId) -> Result<[u32; 2], String> {
+		if let Some(dimensions) = self.verified_png_textures.get(id) {
+			return Ok(*dimensions);
 		}
-		bridge::particle_sprite::read_project(self.root, id)?;
+		let (_, image) = bridge::particle_sprite::read_project(self.root, id)?;
+		let dimensions = [image.width, image.height];
 		self.record_expected(id, AssetKind::Texture)?;
-		self.verified_png_textures.insert(id.clone());
-		Ok(())
+		self.verified_png_textures.insert(id.clone(), dimensions);
+		Ok(dimensions)
 	}
 	pub(super) fn record_expected(&mut self, id: &AssetId, kind: AssetKind) -> Result<(), String> {
 		if self
@@ -326,15 +327,15 @@ impl Closure<'_> {
 		asset: PersistentAsset,
 		read: impl FnOnce(&Path, &PersistentAsset) -> Result<(Vec<u8>, SpriteImage), String>,
 	) -> Result<(), String> {
-		if self.verified_png_textures.contains(&asset.id) {
+		if self.verified_png_textures.contains_key(&asset.id) {
 			return Ok(());
 		}
 		let relative = self.key(Path::new(&asset.path))?;
 		self.check_budget(&relative, asset.bytes)?;
-		let (bytes, _) = read(self.root, &asset)?;
+		let (bytes, image) = read(self.root, &asset)?;
 		self.record_bytes(relative, &bytes)?;
 		self.ids.insert(asset.id.clone());
-		self.verified_png_textures.insert(asset.id);
+		self.verified_png_textures.insert(asset.id, [image.width, image.height]);
 		Ok(())
 	}
 

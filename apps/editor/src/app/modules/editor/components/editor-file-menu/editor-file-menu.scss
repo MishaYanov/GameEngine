@@ -4,7 +4,8 @@
 
 .file-trigger,
 .file-menu a,
-.file-menu button {
+.file-menu button,
+.open-recent summary {
   min-height: var(--space-7);
   padding: var(--space-1) var(--space-2);
   border: 0;
@@ -21,7 +22,7 @@
 }
 
 .file-trigger:hover,
-.file-menu :is(a, button:enabled):hover {
+.file-menu :is(a, button:enabled, summary):hover {
   background: var(--color-control-hover);
 }
 
@@ -31,7 +32,7 @@
 }
 
 .file-trigger:active,
-.file-menu :is(a, button:enabled):active {
+.file-menu :is(a, button:enabled, summary):active {
   background: var(--color-control-pressed);
 }
 
@@ -62,6 +63,35 @@
 
 .file-menu button:disabled {
   color: var(--color-text-disabled);
+}
+
+.open-recent summary {
+  cursor: pointer;
+}
+
+.open-recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-block-size: min(16rem, 45dvh);
+  overflow: auto;
+}
+
+.open-recent button {
+  display: grid;
+  width: 100%;
+  max-inline-size: min(28rem, 65vw);
+  padding-inline-start: var(--space-4);
+}
+
+.open-recent :is(span, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-recent small {
+  opacity: .8;
 }
 
 .file-menu hr {

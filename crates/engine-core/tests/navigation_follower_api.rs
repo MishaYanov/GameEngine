@@ -2,21 +2,24 @@ mod support;
 
 use engine_core::{
 	Key, SceneData,
+	asset_catalog::AssetId,
 	character_controller::{CharacterControllerComponent, CharacterControllerSettings},
-	components::ComponentId,
+	collider::{HeightfieldData, StaticTriMeshData},
+	components::{ComponentId, NO_MESH_PATH, TerrainTileComponent, TerrainTileSettings},
 	input::{GameInputBinding, InputProfile},
 	npc_navigation::{
 		NAVIGATION_SCHEMA_VERSION, NavigationBake, NavigationFollower,
 		NavigationFollowerStatus as Status, NavigationGate, SceneNavigation, WalkableCell,
+		collision_floor_cells, collision_floor_cells_with_terrain,
 	},
 	project::ProjectData,
 	scene_catalog::SceneId,
 	scene_data::{ColliderData, EntityData},
 	simulation_session::{
 		ActionWriter, GameModule, GameModuleFactory, InputFrame, SimulationAction,
-		SimulationSession,
+		SimulationSession, resolve_default_gameplay,
 	},
-	world::RuntimeWorld,
+	world::{PreparedTerrainColliders, RuntimeWorld},
 };
 use std::sync::{
 	Arc,
@@ -31,6 +34,7 @@ fn cell(name: &str, min: [f32; 2], max: [f32; 2], floor_y: f32) -> WalkableCell 
 		max,
 		floor_y,
 		ceiling_y: 3.0,
+		surface: None,
 	}
 }
 
@@ -139,6 +143,238 @@ fn saved_follower_crosses_a_step_and_stops_at_its_destination() {
 	}
 	assert_eq!(position(&play), endpoint);
 	assert_eq!(authored.entities[0].transform.position, [-2.0, 0.4501, 0.0]);
+}
+
+#[test]
+fn reopened_collision_layout_routes_a_follower_around_a_solid_blocker() {
+	let (project, mut authored) = fixture(false, true);
+	let cells = collision_floor_cells(
+		&authored,
+		&[key("upper-floor"), key("lower-floor")],
+		3.0,
+		None,
+	)
+	.unwrap();
+	let followers = authored
+		.navigation
+		.as_ref()
+		.unwrap()
+		.source()
+		.followers
+		.clone();
+	authored.navigation = Some(
+		SceneNavigation::new(NavigationBake {
+			schema_version: NAVIGATION_SCHEMA_VERSION,
+			cells,
+			gates: Vec::new(),
+			followers,
+		})
+		.unwrap(),
+	);
+	let reopened = SceneData::from_json(&authored.to_json().unwrap()).unwrap();
+	assert_eq!(reopened.navigation, authored.navigation);
+	let mut play = SimulationSession::new(project, Arc::new(reopened)).unwrap();
+	let mut detour = false;
+	for _ in 0..300 {
+		tick(&mut play);
+		detour |= position(&play)[2].abs() > 1.2;
+	}
+	assert!(detour, "the follower went around the solid wall");
+	assert_eq!(
+		play.navigation_follower_status(&key("npc")),
+		Some(Status::Arrived)
+	);
+	let [x, y, z] = position(&play);
+	assert!(
+		(x - 2.0).abs() < 0.11 && (y - 0.63).abs() < 0.02 && z.abs() < 0.11,
+		"{x}, {y}, {z}"
+	);
+}
+
+#[test]
+fn reopened_navigation_follower_crosses_from_mesh_to_prepared_terrain() {
+	follow_mesh_and_terrain(false);
+}
+
+#[test]
+fn follower_stays_grounded_on_an_irregular_mesh_and_over_a_terrain_crest() {
+	follow_mesh_and_terrain(true);
+}
+
+#[test]
+fn grounded_follower_arrives_at_a_goal_on_a_static_mesh_slope() {
+	let (project, mut authored) = fixture(false, false);
+	authored.entities[0].transform.position = [-2.0, -0.26, -1.0];
+	authored.entities[1].transform.position = [2.0, 0.8, -1.0];
+	authored.entities.truncate(2);
+	let mesh = StaticTriMeshData::new(
+		vec![
+			[-4.0, -1.6, -2.0],
+			[4.0, 1.6, -2.0],
+			[-4.0, -1.6, 2.0],
+			[4.0, 1.6, 2.0],
+		],
+		vec![0, 2, 3, 0, 3, 1],
+	)
+	.unwrap();
+	authored.entities.push(
+		entity("slope", [0.0; 3]).with_collider(Some(ColliderData::StaticTriMesh(Box::new(mesh)))),
+	);
+	let cells = collision_floor_cells(&authored, &[key("slope")], 3.0, None).unwrap();
+	let followers = authored
+		.navigation
+		.as_ref()
+		.unwrap()
+		.source()
+		.followers
+		.clone();
+	authored.navigation = Some(
+		SceneNavigation::new(NavigationBake {
+			schema_version: NAVIGATION_SCHEMA_VERSION,
+			cells,
+			gates: Vec::new(),
+			followers,
+		})
+		.unwrap(),
+	);
+	let mut play = SimulationSession::new(project, Arc::new(authored)).unwrap();
+	for frame in 0..300 {
+		let before = position(&play);
+		assert_eq!(
+			play.tick(1.0 / 60.0)
+				.unwrap_or_else(|error| panic!("step {frame} from {before:?}: {error}"))
+				.steps,
+			1
+		);
+	}
+	let [x, y, z] = position(&play);
+	assert_eq!(
+		play.navigation_follower_status(&key("npc")),
+		Some(Status::Arrived),
+		"{x}, {y}, {z}"
+	);
+	assert!((x - 2.0).abs() < 0.11 && (z + 1.0).abs() < 0.11 && y > 1.25);
+}
+
+fn follow_mesh_and_terrain(uneven: bool) {
+	let (project, mut authored) = fixture(false, false);
+	let initial_floor = if uneven { -0.5 } else { 0.0 };
+	let goal = if uneven {
+		[3.0, 0.375, 0.0]
+	} else {
+		[2.0, 0.0, 0.0]
+	};
+	// Spawn above the uphill corner of the box as well as the floor at its center.
+	authored.entities[0].transform.position[1] =
+		initial_floor + 0.451 + if uneven { 0.052 } else { 0.0 };
+	authored.entities[1].transform.position = goal;
+	let mesh = StaticTriMeshData::new(
+		vec![
+			[-4.0, if uneven { -1.0 } else { 0.0 }, -2.0],
+			[0.0, 0.0, -2.0],
+			[-4.0, initial_floor, 2.0],
+			[0.0, 0.0, 2.0],
+		],
+		vec![0, 2, 3, 0, 3, 1],
+	)
+	.unwrap();
+	authored.entities[3] = entity("lower-floor", [0.0; 3])
+		.with_collider(Some(ColliderData::StaticTriMesh(Box::new(mesh))));
+	let mut tile =
+		EntityData::new(key("upper-floor"), "Terrain", NO_MESH_PATH).with_renderable(false);
+	tile.transform.position = [0.0, 0.0, -2.0];
+	let tile_asset = AssetId::new("fae4e991-86f4-4525-b496-44acf35c5f25").unwrap();
+	tile.terrain_tile = Some(Box::new(TerrainTileComponent {
+		id: ComponentId::new("terrain").unwrap(),
+		enabled: true,
+		settings: TerrainTileSettings {
+			asset_id: tile_asset.clone(),
+			max_walkable_slope_degrees: 45.0,
+			interaction: Default::default(),
+		},
+	}));
+	authored.entities[4] = tile;
+	let terrain = PreparedTerrainColliders::new([(
+		key("upper-floor"),
+		tile_asset,
+		HeightfieldData {
+			columns: 5,
+			rows: 5,
+			cell_size: [1.0; 2],
+			offset: [0.0; 3],
+			heights: if uneven {
+				[0.0, 0.25, 0.5, 0.375, 0.25].repeat(5)
+			} else {
+				vec![0.0; 25]
+			}
+			.into(),
+			diagonals: vec![0; 16].into(),
+			max_walkable_slope_degrees: 45.0,
+			interaction: Default::default(),
+		},
+	)])
+	.unwrap();
+	let floors = [key("lower-floor"), key("upper-floor")];
+	let cells =
+		collision_floor_cells_with_terrain(&authored, &floors, 3.0, None, &terrain).unwrap();
+	assert_eq!(cells.len(), if uneven { 4 } else { 2 });
+	let followers = authored
+		.navigation
+		.as_ref()
+		.unwrap()
+		.source()
+		.followers
+		.clone();
+	authored.navigation = Some(
+		SceneNavigation::new(NavigationBake {
+			schema_version: NAVIGATION_SCHEMA_VERSION,
+			cells,
+			gates: Vec::new(),
+			followers,
+		})
+		.unwrap(),
+	);
+	let reopened = SceneData::from_json(&authored.to_json().unwrap()).unwrap();
+	assert_eq!(reopened.navigation, authored.navigation);
+	let factory = resolve_default_gameplay(&project).unwrap();
+	let scene = project.startup_scene_id.clone();
+	let mut play = SimulationSession::with_factory_for_scene_and_terrain(
+		project,
+		scene,
+		Arc::new(reopened),
+		factory.as_ref(),
+		terrain,
+	)
+	.unwrap();
+	let mut peak = f32::NEG_INFINITY;
+	for frame in 0..360 {
+		let before = position(&play);
+		assert_eq!(
+			play.tick(1.0 / 60.0)
+				.unwrap_or_else(|error| panic!("step {frame} from {before:?}: {error}"))
+				.steps,
+			1
+		);
+		let position = position(&play);
+		peak = peak.max(position[1]);
+		assert!(
+			position[1] > initial_floor + 0.43,
+			"follower lost its floor at step {frame}: {position:?}"
+		);
+	}
+	if uneven {
+		assert!(peak > 0.92, "the follower climbed the terrain crest");
+	}
+	let [x, y, z] = position(&play);
+	assert_eq!(
+		play.navigation_follower_status(&key("npc")),
+		Some(Status::Arrived),
+		"position at the end of the route: {x}, {y}, {z}"
+	);
+	assert!(
+		(x - goal[0]).abs() < 0.11 && (y - goal[1] - 0.45).abs() < 0.02 && z.abs() < 0.11,
+		"{x}, {y}, {z}"
+	);
 }
 
 #[derive(Clone, Default)]

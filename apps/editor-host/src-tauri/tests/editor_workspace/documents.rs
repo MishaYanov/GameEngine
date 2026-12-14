@@ -1,5 +1,96 @@
 use super::*;
 
+#[test]
+fn additive_view_switches_the_edit_target_and_keeps_separate_unsaved_drafts() {
+	let (fixture, project, second) = two_scene_project();
+	let main = project.startup_scene_id.clone();
+	let main_path = fixture.0.join("scenes/main.json");
+	let second_path = fixture.0.join("scenes/second.json");
+	let manifest_path = fixture.0.parent().unwrap().join("project.json");
+	let saved = [&main_path, &second_path, &manifest_path].map(|path| fs::read(path).unwrap());
+	let mut workspace = fixture.open();
+	let revision = workspace.backend.session().revision();
+	assert!(
+		workspace
+			.set_additive_scene(revision + 1, second.clone(), true)
+			.is_err()
+	);
+	workspace
+		.set_additive_scene(revision, second.clone(), true)
+		.unwrap();
+	assert_eq!(workspace.backend.session().revision(), revision);
+	assert_eq!(workspace.additive_scene_documents()[0].0, second);
+	let key = workspace.backend.session().authored_document().entities[0]
+		.key
+		.as_str()
+		.to_owned();
+	run(
+		&mut workspace,
+		Command::Rename {
+			key: key.clone(),
+			name: "Main draft".into(),
+		},
+	);
+	workspace.with_viewport_update(|workspace| {
+		run(
+			workspace,
+			Command::SwitchScene {
+				scene_id: second.clone(),
+			},
+		)
+	});
+	assert_eq!(workspace.backend.session().active_scene_id(), &second);
+	assert_eq!(
+		workspace.backend.session().authored_document().entities[0].name,
+		"Second original"
+	);
+	let references = workspace.additive_scene_documents();
+	assert_eq!(references[0].0, main);
+	assert_eq!(references[0].1.entities[0].name, "Main draft");
+	run(
+		&mut workspace,
+		Command::Rename {
+			key,
+			name: "Second draft".into(),
+		},
+	);
+	let revision = workspace.backend.session().revision();
+	assert!(
+		workspace
+			.set_additive_scene(revision, second.clone(), false)
+			.is_err()
+	);
+	workspace
+		.set_additive_scene(revision, main.clone(), false)
+		.unwrap();
+	assert!(workspace.additive_scene_documents().is_empty());
+	assert_eq!(
+		workspace
+			.backend
+			.session()
+			.scene_document(&main)
+			.unwrap()
+			.entities[0]
+			.name,
+		"Main draft"
+	);
+	assert_eq!(
+		workspace
+			.backend
+			.session()
+			.scene_document(&second)
+			.unwrap()
+			.entities[0]
+			.name,
+		"Second draft"
+	);
+	assert_eq!(workspace.backend.session().project(), &project);
+	assert_eq!(
+		[&main_path, &second_path, &manifest_path].map(|path| fs::read(path).unwrap()),
+		saved
+	);
+}
+
 #[cfg(windows)]
 #[test]
 fn unsaved_scene_case_alias_is_rejected_without_mutation_or_files() {

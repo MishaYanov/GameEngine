@@ -22,6 +22,8 @@ dialog::backdrop {
   background: var(--color-dialog-backdrop);
 }
 
+dialog[data-viewport-clip-modal]::backdrop { background: transparent; }
+
 dialog[open] {
   display: flex;
   flex-direction: column;

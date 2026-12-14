@@ -9,12 +9,14 @@ fn evidence_directory(label: &str) -> PathBuf {
 		.duration_since(std::time::UNIX_EPOCH)
 		.unwrap()
 		.as_nanos();
-	let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-		.join("../../target")
-		.join(format!(
-			"camera-native-{label}-{}-{nonce}",
-			std::process::id()
-		));
+	let root = std::env::var_os("GAME_NATIVE_CAMERA_EVIDENCE_DIR").map_or_else(
+		|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+		PathBuf::from,
+	);
+	let dir = root.join(format!(
+		"camera-native-{label}-{}-{nonce}",
+		std::process::id()
+	));
 	fs::create_dir_all(&dir).unwrap();
 	dir
 }
@@ -822,6 +824,9 @@ fn particle_batch_is_submitted_as_one_world_draw_and_can_be_cleared() {
 			color: [1.0, 0.3, 0.1],
 			opacity: 1.0,
 			sprite_asset_id: None,
+			sprite_blend: Default::default(),
+			sprite_frame: None,
+			rotation_radians: 0.0,
 			sprite_down: None,
 		};
 		ParticleDraw::prepare(
@@ -831,7 +836,7 @@ fn particle_batch_is_submitted_as_one_world_draw_and_can_be_cleared() {
 			&[particle.clone(), particle.clone()],
 			None,
 		)
-			.unwrap();
+		.unwrap();
 		let batch = draw.iter().flat_map(ParticleDraw::objects).next().unwrap();
 		let status = renderer.draw(&camera, &[batch]).unwrap();
 		let stats = renderer.last_metrics();
@@ -868,26 +873,33 @@ fn particle_batch_is_submitted_as_one_world_draw_and_can_be_cleared() {
 #[test]
 #[ignore = "requires native Windows Vulkan and LunarG screenshot layer"]
 fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
-	use runtime::particle_draw::{ParticleDraw, ParticleSample};
+	use runtime::components::ParticleSpriteBlend;
+	use runtime::particle_draw::{ParticleDraw, ParticleSample, ParticleSpriteFrame};
 
 	const CHILD: &str = "GAME_NATIVE_PARTICLE_CAPTURE";
 	if let Some(directory) = std::env::var_os(CHILD).map(PathBuf::from) {
 		let source = directory.join("source.png");
 		let asset_root = directory.join("assets");
 		fs::create_dir(&asset_root).unwrap();
-		image::RgbaImage::from_fn(16, 16, |_, row| {
-			image::Rgba([255, 255, 255, if row < 8 { 0 } else { 255 }])
+		image::RgbaImage::from_fn(32, 16, |column, row| {
+			let alpha = match (column < 16, row < 8) {
+				(true, true) => 0,
+				(true, false) => 255,
+				(false, true) => 64,
+				(false, false) => 128,
+			};
+			image::Rgba([255, 255, 255, alpha])
 		})
-			.save(&source)
-			.unwrap();
+		.save(&source)
+		.unwrap();
 		let texture = runtime::assets::project_assets::prepare_particle_sprite_import(
 			&asset_root,
 			&source,
 			"effect.png",
 		)
-			.unwrap()
-			.publish()
-			.unwrap();
+		.unwrap()
+		.publish()
+		.unwrap();
 		with_native_window(|events| {
 			let window = Arc::new(
 				events
@@ -915,6 +927,9 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 				color: [0., 1., 0.],
 				opacity: 1.0,
 				sprite_asset_id: None,
+				sprite_blend: ParticleSpriteBlend::Cutout,
+				sprite_frame: None,
+				rotation_radians: 0.0,
 				sprite_down: None,
 			};
 			let sprite = ParticleSample {
@@ -923,6 +938,13 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 				color: [1., 0., 0.],
 				opacity: 1.0,
 				sprite_asset_id: Some(Arc::new(texture.id)),
+				sprite_blend: ParticleSpriteBlend::Cutout,
+				sprite_frame: Some(ParticleSpriteFrame {
+					columns: 2,
+					rows: 1,
+					index: 0,
+				}),
+				rotation_radians: 0.0,
 				sprite_down: None,
 			};
 			let second = ParticleSample {
@@ -937,7 +959,7 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 				&[sprite.clone(), solid.clone(), second],
 				Some(&mut assets),
 			)
-				.unwrap();
+			.unwrap();
 			let objects: Vec<_> = draw.iter().flat_map(ParticleDraw::objects).collect();
 			assert_eq!(
 				objects
@@ -953,11 +975,43 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 			assert_eq!(renderer.last_metrics().triangles, 6);
 			renderer.wait_idle().unwrap();
 
-			let faded = ParticleSample { opacity: 0.25, ..sprite };
-			ParticleDraw::prepare(&mut draw, &renderer, &camera, &[faded, solid], Some(&mut assets)).unwrap();
-			let objects: Vec<_> = draw.iter().flat_map(ParticleDraw::objects).collect();
-			assert_eq!(renderer.draw(&camera, &objects).unwrap(), renderer::DrawStatus::Rendered);
-			renderer.wait_idle().unwrap();
+			let faded = ParticleSample {
+				opacity: 0.25,
+				..sprite.clone()
+			};
+			let soft = ParticleSample {
+				sprite_frame: Some(ParticleSpriteFrame {
+					columns: 2,
+					rows: 1,
+					index: 1,
+				}),
+				sprite_blend: ParticleSpriteBlend::Alpha,
+				..sprite
+			};
+			let half_soft = ParticleSample {
+				opacity: 0.5,
+				..soft.clone()
+			};
+			let behind = ParticleSample {
+				position: [0.0, 0.0, -0.5],
+				..soft.clone()
+			};
+			for sample in [faded, soft, half_soft, behind] {
+				ParticleDraw::prepare(
+					&mut draw,
+					&renderer,
+					&camera,
+					&[sample, solid.clone()],
+					Some(&mut assets),
+				)
+				.unwrap();
+				let objects: Vec<_> = draw.iter().flat_map(ParticleDraw::objects).collect();
+				assert_eq!(
+					renderer.draw(&camera, &objects).unwrap(),
+					renderer::DrawStatus::Rendered
+				);
+				renderer.wait_idle().unwrap();
+			}
 		});
 		return;
 	}
@@ -973,7 +1027,7 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 		.env("LOCALAPPDATA", &directory)
 		.env("VK_INSTANCE_LAYERS", "VK_LAYER_LUNARG_screenshot")
 		.env("VK_SCREENSHOT_DIR", &directory)
-		.env("VK_SCREENSHOT_FRAMES", "0,1")
+		.env("VK_SCREENSHOT_FRAMES", "0,1,2,3,4")
 		.output()
 		.unwrap();
 	assert!(
@@ -988,7 +1042,7 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 		.filter(|path| path.extension().is_some_and(|extension| extension == "ppm"))
 		.collect();
 	captures.sort_unstable();
-	assert_eq!(captures.len(), 2);
+	assert_eq!(captures.len(), 5);
 	let image = image::open(&captures[0]).unwrap().to_rgb8();
 	let above = image.get_pixel(160, 100).0;
 	let below = image.get_pixel(160, 140).0;
@@ -1003,5 +1057,29 @@ fn particle_png_keeps_top_row_orientation_and_alpha_cutout() {
 	let faded = image::open(&captures[1]).unwrap().to_rgb8();
 	assert_eq!(faded.get_pixel(160, 100).0, above);
 	let pixel = faded.get_pixel(160, 140).0;
-	assert!(pixel[0] > 80 && pixel[1] > 150 && pixel[2] < 25, "quarter-opacity red should blend over the green diamond: {pixel:?}");
+	assert!(
+		pixel[0] > 80 && pixel[1] > 150 && pixel[2] < 25,
+		"quarter-opacity red should blend over the green diamond: {pixel:?}"
+	);
+	let alpha = image::open(&captures[2]).unwrap().to_rgb8();
+	let quarter_texel = alpha.get_pixel(160, 100).0;
+	let half_texel = alpha.get_pixel(160, 140).0;
+	assert!(
+		quarter_texel
+			.into_iter()
+			.zip(pixel)
+			.all(|(original, control)| original.abs_diff(control) < 5)
+	);
+	assert!(half_texel[0] > quarter_texel[0] && half_texel[1] < quarter_texel[1]);
+	let filtered_edge = alpha.get_pixel(160, 119).0;
+	assert!(filtered_edge[0] > quarter_texel[0] && filtered_edge[0] < half_texel[0]);
+	let multiplied = image::open(&captures[3])
+		.unwrap()
+		.to_rgb8()
+		.get_pixel(160, 100)
+		.0;
+	assert!(multiplied[0] > 60 && multiplied[0] < quarter_texel[0]);
+	assert!(multiplied[1] > quarter_texel[1]);
+	let occluded = image::open(&captures[4]).unwrap().to_rgb8();
+	assert_eq!(occluded.get_pixel(160, 100).0, above);
 }

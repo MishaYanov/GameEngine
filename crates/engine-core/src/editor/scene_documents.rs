@@ -404,6 +404,7 @@ impl EditorSession {
 		project.scenes.remove(&id).map_err(|e| e.to_string())?;
 		project.behaviors.retain(|b| b.scene_id != id);
 		project.world_regions.retain(|region| region.scene != id && region.world != id);
+		project.region_controls.retain(|control| project.world_regions.iter().any(|region| region.scene == control.scene));
 		project.world_lods.retain(|lod| lod.world != id && lod.canopy.as_ref().is_none_or(|canopy| canopy.scene != id));
 		project.world_residency.retain(|residency| project.world_regions.iter().any(|region| region.world == residency.world));
 		project

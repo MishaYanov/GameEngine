@@ -6,6 +6,7 @@ import {ViewportEditorService} from '../../../../core/editor/viewport-editor.ser
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import {SceneEditingService} from '../scene-editing.service';
+import {GlbPackImport} from './glb-pack-import';
 
 type FileAction = 'import' | 'import-audio' | 'import-sprite' | 'move' | 'prefab' | 'rust-script';
 
@@ -43,7 +44,7 @@ engine_script_sdk::export_script!(Behavior);
 
 @Component({
     selector: 'editor-asset-authoring',
-    imports: [EditorDialog, EditorIcon, FormField],
+    imports: [EditorDialog, EditorIcon, FormField, GlbPackImport],
     templateUrl: './asset-authoring.html',
     styleUrls: ['../game-settings/settings.scss', './asset-authoring.scss'],
 })
@@ -51,6 +52,7 @@ export class AssetAuthoring {
     readonly opening = input(false);
     readonly selected = input<ModelAsset | null>(null);
     readonly selectedScript = input<ProjectAssetFile | null>(null);
+    readonly defaultFolder = input('');
     protected readonly editor = inject(EditorService);
     private readonly viewport = inject(ViewportEditorService, {optional: true});
     private readonly editing = inject(SceneEditingService, {optional: true});
@@ -68,7 +70,8 @@ export class AssetAuthoring {
     protected readonly available = computed(() => this.editor.nativeAvailable && !!this.editor.snapshot() &&
         this.editor.snapshot()?.mode === 'edit' && !this.opening() && !this.pending() &&
         (this.editing?.ready() ?? (!this.editor.busy() && !this.editor.snapshot()?.transaction)));
-    protected readonly availableAssetScope = computed(() => this.available() && this.scope() !== null);
+    protected readonly assetScope = computed(() => this.scope());
+    protected readonly availableAssetScope = computed(() => this.available() && this.assetScope() !== null);
     protected readonly selectedGlb = computed(() => (this.selected()?.kind ?? 'model') === 'model' &&
         /\.glb$/i.test(this.selected()?.path ?? ''));
     protected readonly canReimport = computed(() => this.availableAssetScope() && this.selectedGlb() &&

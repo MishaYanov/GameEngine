@@ -19,6 +19,7 @@ import type {SceneAcoustics} from './scene-acoustics.models';
 import type {EnvironmentLibrary} from './environment-profiles.models';
 import type {WorldResidency} from './world-residency.models';
 import type {MeshVisibilitySettings} from './mesh-visibility.models';
+import type {SavedGlbPackPreset} from './glb-pack-import.models';
 
 export type {ParticleEmitterComponent, ParticleEmitterSettings} from './particle-emitter.models';
 
@@ -60,6 +61,8 @@ export interface ProjectData {
     readonly behavior_definitions: readonly { readonly id: string; readonly settings: BehaviorSettings }[];
     readonly input_profile?: GameInputProfile | null;
     readonly physics_layers?: PhysicsLayers | null;
+    readonly rigid_body_scenes?: readonly import('./rigid-body.models').RigidBodyScene[];
+    readonly static_glb_import_presets?: readonly SavedGlbPackPreset[];
     readonly gameplay_module?: string | null;
     readonly game_hud?: string | null;
     readonly game_pause_ui?: string | null;
@@ -68,6 +71,7 @@ export interface ProjectData {
     readonly sequences?: SequenceLibrary;
     readonly environment?: EnvironmentLibrary;
     readonly world_regions?: readonly WorldRegion[];
+    readonly region_controls?: readonly {readonly scene: SceneId; readonly load_action: string; readonly unload_action: string}[];
     readonly world_residency?: readonly WorldResidency[];
     readonly visibility?: MeshVisibilitySettings;
 }
@@ -317,6 +321,7 @@ export type EditorCommand =
 }
     | { readonly type: 'switch_scene'; readonly scene_id: SceneId }
     | { readonly type: 'remove_scene'; readonly scene_id: SceneId }
+    | { readonly type: 'move_scene_objects'; readonly scene_id: SceneId; readonly keys: readonly EntityKey[] }
     | { readonly type: 'set_startup_scene'; readonly scene_id: SceneId }
     | { readonly type: 'change_scene_path'; readonly scene_id: SceneId; readonly asset_path: string }
     | { readonly type: 'set_project'; readonly project: ProjectData }
@@ -561,6 +566,7 @@ export interface EditorCapabilities {
     readonly embedded_viewport_supported: boolean;
     readonly scene_warming_supported?: boolean;
     readonly scene_verification_supported?: boolean;
+    readonly additive_scene_authoring?: boolean;
     readonly document_recovery_supported?: boolean;
     readonly asset_thumbnails?: boolean;
     readonly incremental_commands?: boolean;
@@ -607,9 +613,10 @@ export interface ProjectAssetFile {
     readonly path: string;
     readonly kind: 'animation_clip' | 'animator_graph' | 'controls_graph' | 'input_actions' |
         'sky_panorama' | 'texture' | 'game_audio' | 'rust_script' | 'ui_document' | 'water_recipe' | 'terrain_drainage' |
-        'biome_rule' | 'probe_grid';
+        'biome_rule' | 'probe_grid' | 'terrain_tile';
     readonly asset_id?: string | null;
     readonly script_descriptor?: import('./object-scripts.models').ScriptDescriptor;
+    readonly terrain_layers?: readonly string[];
 }
 
 export interface RustScriptDocument {

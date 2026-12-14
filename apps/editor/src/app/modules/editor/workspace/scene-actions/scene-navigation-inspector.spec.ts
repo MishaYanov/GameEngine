@@ -79,4 +79,34 @@ describe('Scene navigation', () => {
             schema_version: 1, cells: [cell], gates: [], followers: [],
         }}, 3, 8);
     });
+
+    it('replaces draft cells from collision and keeps follower and gate references for review', async () => {
+        const first = {id: 'manual-left', min: [-4, -2], max: [0, 2], floor_y: 0, ceiling_y: 3};
+        const second = {id: 'manual-right', min: [0, -2], max: [4, 2], floor_y: 0, ceiling_y: 3};
+        const gates = [{entity: 'door', cells: [first.id, second.id]}];
+        const followers = [{actor: 'guard', destination: 'goal'}];
+        const authored = {schema_version: 1, cells: [first, second], gates, followers};
+        const cells = [
+            {...first, id: 'box-layout/0/0', surface: [[-4, 0, -2], [0, 1, -2], [0, 1, 2], [-4, 0, 2]]},
+            {...second, id: 'box-layout/1/0', floor_y: 1},
+        ];
+        const navigationFloorCells = vi.fn(async () => cells);
+        const execute = vi.fn();
+        TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {
+            capabilities: () => ({commands: [{name: 'set_scene_navigation'}]}),
+            workspaceGeneration: () => 3,
+            snapshot: () => ({active_scene_id: 'valley', revision: 8, selection: ['floor'], document: {navigation: authored}}),
+            navigationFloorCells, execute,
+        }}]});
+        const fixture = TestBed.createComponent(SceneNavigationInspector);
+        fixture.componentRef.setInput('editable', true);
+        await fixture.whenStable();
+        const root: HTMLElement = fixture.nativeElement;
+        [...root.querySelectorAll('button')].find(button => button.textContent === 'Replace Draft Cells from Collision')!.click();
+        await fixture.whenStable();
+        expect(navigationFloorCells).toHaveBeenCalledExactlyOnceWith(3, true);
+        expect(JSON.parse(root.querySelector('textarea')!.value)).toEqual({...authored, cells});
+        expect(root.querySelector('[role=status]')?.textContent).toContain('Update the gate cell references before baking');
+        expect(execute).not.toHaveBeenCalled();
+    });
 });

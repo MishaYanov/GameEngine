@@ -167,7 +167,8 @@ impl EditorWorkspace {
 			}
 		};
 		let document = preview_document(entities)?;
-		let editable_source = matches!(owner, PreviewOwner::Source { .. });
+		let editable_source = matches!(&owner, PreviewOwner::Source { draft_id, .. }
+			if !self.prop_draft_is_variant(draft_id));
 		let state = PropPreviewStateDto {
 			token: runtime::asset_catalog::AssetId::generate().as_str().into(),
 			workspace_generation: generation,

@@ -41,6 +41,8 @@ export class EditorDialog {
     readonly submitLabel = input('Apply');
     readonly closeLabel = input('Close');
     readonly closeBlocked = input(false);
+    /** Keep an embedded native viewport visible outside this dialog's rectangle. */
+    readonly clipViewport = input(false);
     readonly closeAttempted = output<void>();
     readonly submitted = output<void>();
     readonly closed = output<void>();
@@ -53,6 +55,9 @@ export class EditorDialog {
     protected readonly expanded = computed(
         () => this.settings().expandable && this.settings().expanded,
     );
+    protected readonly viewportClipPosition = computed(() => this.clipViewport()
+        ? this.expanded() ? 'expanded' : `${this.settings().x},${this.settings().y}`
+        : null);
     protected readonly pending = computed(
         () =>
             this.form()?.().pending() ||

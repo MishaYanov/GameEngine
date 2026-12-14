@@ -342,6 +342,7 @@ impl GameApp {
 			|| self.world_streaming.as_ref().is_some_and(|stream| {
 			self.editor.streaming_focus().is_some() && {
 				stream.waiting()
+						|| self.editor.requested_regions().is_some_and(|requested| stream.requested_regions_changed(requested))
 					|| self.editor.play_status().is_some_and(|status| {
 					!stream.has_scope(&status.run_id, status.scene_generation)
 				})

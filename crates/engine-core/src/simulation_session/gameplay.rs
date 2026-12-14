@@ -240,12 +240,19 @@ pub struct GameplayContext<'a> {
 	pub trigger_overlaps: TriggerView<'a>,
 	pub(super) lifecycle: &'a crate::runtime_lifecycle::RuntimeLifecycle,
 	pub(super) rigid_bodies: Option<&'a crate::rigid_body_scene::BoundPhysics>,
+	pub(super) primary_scene: &'a SceneId,
+	pub(super) regions: &'a super::world_regions::WorldRegions,
 }
 
 impl GameplayContext<'_> {
 	/// Resolve an actor within the world this fixed step is planning against.
 	pub fn runtime_handle(&self, key: &EntityKey) -> Option<RuntimeEntityHandle> {
 		self.lifecycle.handle(key)
+	}
+
+	/// Resolve a gameplay reference whose scene must currently own the object.
+	pub fn scene_entity_handle(&self, scene: &SceneId, key: &EntityKey) -> Option<RuntimeEntityHandle> {
+		self.regions.owns(self.primary_scene, scene, key).then(|| self.lifecycle.handle(key)).flatten()
 	}
 
 	pub fn rigid_body_state(&self, key: &EntityKey) -> Option<crate::dynamic_physics::RigidBodyState> {

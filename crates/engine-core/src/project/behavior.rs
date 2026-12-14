@@ -226,6 +226,7 @@ impl ProjectData {
 		self.validate_world_lods()?;
 		self.validate_biome_assignments()?;
 		self.visibility.validate()?;
+		static_glb_import::validate_presets(&self.static_glb_import_presets)?;
 		let mut definitions = HashMap::with_capacity(self.behavior_definitions.len());
 		if let Some(settings) = &self.gameplay_settings {
 			validate_gameplay_payload(settings)?;

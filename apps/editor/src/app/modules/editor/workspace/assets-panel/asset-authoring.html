@@ -9,6 +9,14 @@
             <editor-icon name="cube"/> Import GLB…
         </button>
         <button type="button" popovertarget="asset-import-options" popovertargetaction="hide"
+                [disabled]="!availableAssetScope() || glbPack.busy()" (click)="glbPack.chooseFiles(importTrigger)">
+            <editor-icon name="cube"/> Import Static GLB Pack…
+        </button>
+        <button type="button" popovertarget="asset-import-options" popovertargetaction="hide"
+                [disabled]="!availableAssetScope() || glbPack.busy()" (click)="glbPack.chooseFiles(importTrigger, true)">
+            <editor-icon name="refresh"/> Reimport GLB Pack…
+        </button>
+        <button type="button" popovertarget="asset-import-options" popovertargetaction="hide"
                 [disabled]="!availableAssetScope()" (click)="chooseImport('wav', importTrigger)">
             <editor-icon name="audio"/> Import Audio Clip…
         </button>
@@ -90,3 +98,4 @@
     }
     <button dialog-actions type="button" [disabled]="!available() || !validPath()" (click)="apply()">Apply Asset Operation</button>
 </editor-dialog>
+<editor-glb-pack-import #glbPack [available]="availableAssetScope()" [assetScope]="assetScope" [defaultFolder]="defaultFolder()"/>

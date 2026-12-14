@@ -10,6 +10,7 @@ impl EditorWorkspace {
 		fingerprint: &str,
 	) -> Result<PrefabSourceDraftDto, String> {
 		let mut next = self.editable_prop_draft(id, expected_revision)?.clone();
+		next.require_standalone()?;
 		let document = PrefabData::from_json(next.history.document())?;
 		let placement = document
 			.composition

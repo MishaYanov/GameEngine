@@ -638,6 +638,55 @@ fn invalid_or_cancelled_model_placement_never_creates_authored_entities() {
 }
 
 #[test]
+fn linked_prop_cursor_placement_is_reviewed_and_undoable() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	select(&mut workspace, &["entity-0"]);
+	let mut view = controller(&mut workspace);
+	view.action(
+		ViewportActionDto::Orient { orientation: ViewportOrientation::Top },
+		&mut workspace,
+		EXTENT,
+	).unwrap();
+	view.action(ViewportActionDto::SetSnap { enabled: true }, &mut workspace, EXTENT).unwrap();
+	let before = workspace.backend.session().authored_document();
+	let revision = workspace.backend.session().revision();
+	let generation = workspace.generation;
+	let path = "door.json";
+	let source = workspace.create_linked_prefab_source(path, BTreeMap::new(), revision).unwrap();
+	let begin = |draft_id: &str| ViewportActionDto::BeginLinkedPlacement {
+		path: path.into(),
+		draft_id: runtime::asset_catalog::AssetId::new(draft_id).unwrap(),
+		bindings: BTreeMap::new(),
+		expected_generation: generation,
+		expected_revision: revision,
+	};
+
+	view.action(begin(&source.draft_id), &mut workspace, EXTENT).unwrap();
+	view.action(ViewportActionDto::CancelPlacement, &mut workspace, EXTENT).unwrap();
+	assert_eq!(workspace.backend.session().authored_document(), before);
+	assert!(view.action(begin(&source.draft_id), &mut workspace, EXTENT).is_err());
+	let reviewed = workspace.open_prefab_source(path, revision).unwrap();
+	view.action(begin(&reviewed.draft_id), &mut workspace, EXTENT).unwrap();
+	let cursor = [522.0, 329.0];
+	send(&mut view, &mut workspace, event("pointer_move", cursor, None));
+	let snapped = view.state().placement.unwrap().position.unwrap();
+	assert_eq!(workspace.backend.session().authored_document(), before);
+	send(&mut view, &mut workspace, event("pointer_up", cursor, Some("left")));
+	assert!(view.state().placement.is_some());
+	assert_eq!(workspace.backend.session().authored_document(), before);
+	click(&mut view, &mut workspace, cursor, false, false);
+	assert!(view.state().placement.is_none());
+	assert!(view.state().error.is_none());
+	let after = workspace.backend.session().authored_document();
+	let root = after.entities.iter().find(|entity| entity.linked_prefab.is_some()).unwrap();
+	assert_eq!(root.transform.position, snapped);
+	assert_eq!(root.linked_prefab.as_ref().unwrap().source.source_id, source.asset_id);
+	command(&mut workspace, Command::Undo);
+	assert_eq!(workspace.backend.session().authored_document(), before);
+}
+
+#[test]
 fn resizing_reprojects_an_active_placement_and_preserves_the_submitted_position() {
 	let fixture = Fixture::new(1);
 	let mut workspace = fixture.open();

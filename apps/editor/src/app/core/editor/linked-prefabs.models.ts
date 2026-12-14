@@ -79,10 +79,20 @@ export interface PrefabSourceDraft {
 	readonly dirty?: boolean;
 	readonly can_undo?: boolean;
 	readonly can_redo?: boolean;
+	readonly variant?: PrefabVariantMetadata;
 }
 
 export type PropDraftEdit =
     | { readonly type: 'apply'; readonly prefab: PrefabSourceDocument }
+    | { readonly type: 'set_variant_override'; readonly target: PrefabVariantOverrideTarget; readonly value: LinkedPrefabValue }
+    | { readonly type: 'revert_variant_override'; readonly target: PrefabVariantOverrideTarget }
+    | { readonly type: 'variant_add_child'; readonly parent: EntityKey; readonly name: string }
+    | { readonly type: 'variant_remove_subtree' | 'variant_restore_subtree'; readonly source_entity: EntityKey }
+    | { readonly type: 'variant_put_component'; readonly source_entity: EntityKey; readonly component: ComponentRecord }
+    | { readonly type: 'variant_remove_component' | 'variant_revert_component'; readonly source_entity: EntityKey;
+        readonly component_id: string }
+    | { readonly type: 'resolve_variant_conflict'; readonly target: VariantRecoveryTarget;
+        readonly replacement: VariantRecoveryDestination | null }
     | { readonly type: 'undo' | 'redo' | 'discard' };
 
 export interface PrefabSourceValidation {
@@ -155,6 +165,74 @@ export type LinkedPrefabProperty =
 export interface LinkedPrefabOverrideTarget {
     readonly source_entity: EntityKey;
     readonly property: LinkedPrefabProperty;
+}
+
+const variantComponentKinds = [
+    'mesh_renderer', 'collider', 'character_controller', 'animation', 'particle_emitter', 'light',
+] as const;
+export type PrefabVariantComponentKind = (typeof variantComponentKinds)[number];
+export type PrefabVariantPropertyKind =
+    'name' | 'transform_position' | 'transform_rotation' | 'transform_scale' | PrefabVariantComponentKind;
+
+export function isVariantComponentKind(kind: string): kind is PrefabVariantComponentKind {
+    return variantComponentKinds.some(supported => supported === kind);
+}
+
+export interface PrefabVariantOverrideTarget {
+    readonly source_entity: EntityKey;
+    readonly property: {readonly kind: PrefabVariantPropertyKind};
+}
+
+export interface PrefabVariantOverride {
+    readonly target: PrefabVariantOverrideTarget;
+    readonly value: LinkedPrefabValue;
+}
+
+export interface PrefabVariantComponentChange {
+    readonly source_entity: EntityKey;
+    readonly component_id: string;
+    readonly value: ComponentRecord | null;
+}
+
+export type VariantRecoveryTarget =
+    | {readonly kind: 'property'; readonly target: PrefabVariantOverrideTarget}
+    | {readonly kind: 'component'; readonly source_entity: EntityKey; readonly component_id: string}
+    | {readonly kind: 'added_child' | 'removed_child'; readonly source_entity: EntityKey};
+
+export interface VariantRecoveryDestination {
+    readonly source_entity: EntityKey;
+    readonly component_id?: string;
+}
+
+export interface VariantRecovery {
+    readonly target: VariantRecoveryTarget;
+    readonly reason: string;
+    readonly choices: readonly {readonly label: string; readonly destination: VariantRecoveryDestination}[];
+}
+
+export interface RemovedVariantChild {
+    readonly key: EntityKey;
+    readonly name: string;
+    readonly parent: EntityKey | null;
+}
+
+export interface PrefabVariantMetadata {
+    readonly base_asset_id: string;
+    readonly base_fingerprint: string;
+    readonly base_path: string;
+    readonly overrides: readonly PrefabVariantOverride[];
+    readonly recovery?: VariantRecovery;
+    readonly structure?: {
+        readonly added_entities?: readonly Pick<PrefabSourceEntity, 'key'>[];
+        readonly removed_entities?: readonly EntityKey[];
+        readonly components?: readonly PrefabVariantComponentChange[];
+    };
+    readonly removed_children?: readonly RemovedVariantChild[];
+    readonly removed_components?: readonly {
+        readonly source_entity: EntityKey;
+        readonly component_id: string;
+        readonly kind: ComponentRecord['data']['kind'];
+    }[];
 }
 
 export interface LinkedPrefabOverride {

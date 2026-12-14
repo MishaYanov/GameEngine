@@ -6,6 +6,9 @@
                 <dt>Active scene ID</dt>
                 <dd>{{ snapshot.active_scene_id }}</dd>
             </dl>
+            @if (informationOpen() && editor.capabilities()?.additive_scene_authoring === true) {
+                <editor-scene-additive-inspector [editable]="available()"/>
+            }
             @if (cameraRoleSupported() || skyRoleSupported()) {
                 <fieldset [disabled]="!available()" class="gameplay-roles">
                     <legend>Scene roles</legend>
@@ -29,6 +32,8 @@
             }
             @if (informationOpen()) {
                 <editor-scene-navigation-inspector [editable]="available()"/>
+                <editor-scene-rigid-body-inspector [editable]="available()"/>
+                <editor-scene-hinge-inspector [editable]="available()"/>
             }
             @if (informationOpen() && editor.capabilities()?.environment_profiles === true) {
                 <editor-environment-profiles [editable]="available()"/>

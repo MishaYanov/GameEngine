@@ -9,7 +9,11 @@ import {
     type UiWidgetPreview
 } from './ui-document.models';
 import {type AudioClipDetails, readAudioClipDetails} from './audio-clip.models';
-import {type SceneNavigationCell, validNavigationCell} from './npc-navigation.models';
+import {
+    type GlbPackImportResult, type GlbPackPreset, type GlbPackReview, type GlbReimportResult, type GlbReimportReview,
+    readGlbPackFiles, readGlbPackReview, readGlbReimportReview,
+} from './glb-pack-import.models';
+import {MAX_NAVIGATION_CELLS, type SceneNavigationCell, validNavigationCell} from './npc-navigation.models';
 import {readSkyPanoramas, type SkyPanoramaAsset, type SkyPanoramaScope} from './sky.models';
 import {
     type ControlActionSample,
@@ -168,6 +172,11 @@ export interface ProjectOpenOptions {
     readonly expectedGeneration?: number;
     readonly expectedRevision?: number | null;
     readonly discardUnsaved?: boolean;
+}
+
+export interface AdditiveEditorScenes {
+    readonly scene_ids: readonly SceneId[];
+    readonly max_scenes: number;
 }
 
 export interface WorkspaceAssetScope {
@@ -416,7 +425,7 @@ export class EditorService {
         return result;
     }
 
-    async navigationFloorCells(clearanceHeight: number): Promise<readonly SceneNavigationCell[]> {
+    async navigationFloorCells(clearanceHeight: number, clipObstacles = false): Promise<readonly SceneNavigationCell[]> {
         const generation = this.workspaceGeneration();
         const captured = this.snapshot();
         const requireFloorSelection = (revision: number) => {
@@ -432,9 +441,11 @@ export class EditorService {
         requireFloorSelection(scope.revision);
         const result = await this.native<unknown>('editor_navigation_floor_cells', {
             clearanceHeight, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+            ...(clipObstacles ? {clipObstacles} : {}),
         });
         requireFloorSelection(scope.revision);
-        if (!Array.isArray(result) || result.length < 1 || result.length > 256 || !result.every(validNavigationCell)) {
+        const cellLimit = clipObstacles ? MAX_NAVIGATION_CELLS : 256;
+        if (!Array.isArray(result) || result.length < 1 || result.length > cellLimit || !result.every(validNavigationCell)) {
             throw new Error('Could not read the derived navigation cells.');
         }
         return result;
@@ -451,6 +462,30 @@ export class EditorService {
             expectedGeneration,
             expectedModeRevision
         });
+    }
+
+    async additiveScenes(generation: number): Promise<AdditiveEditorScenes> {
+        const scope = await this.authoringScope(generation);
+        const result = await this.native<AdditiveEditorScenes>('editor_get_additive_scenes', {
+            expectedGeneration: scope.nativeGeneration,
+        });
+        this.requireGeneration(generation);
+        return result;
+    }
+
+    async setAdditiveScene(sceneId: SceneId, visible: boolean, generation: number, revision: number): Promise<AdditiveEditorScenes> {
+        const scope = await this.authoringScope(generation);
+        return this.enqueue('editor_set_additive_scene', async () => {
+            this.requireGeneration(generation);
+            if (scope.revision !== revision || this.snapshotState()?.revision !== revision) {
+                throw new Error('The active scene changed. Try updating the additive view again.');
+            }
+            const result = await this.native<AdditiveEditorScenes>('editor_set_additive_scene', {
+                sceneId, visible, expectedGeneration: scope.nativeGeneration, expectedRevision: revision,
+            });
+            this.requireGeneration(generation);
+            return result;
+        }, false, generation);
     }
 
     switchScene(sceneId: SceneId, expectedGeneration?: number, expectedRevision?: number): Promise<EditorSnapshot> {
@@ -1217,6 +1252,36 @@ export class EditorService {
         return this.chooseExternalAssetSource('editor_choose_external_glb', scope);
     }
 
+    async chooseExternalGlbPack(scope: Pick<WorkspaceAssetScope, 'workspaceGeneration' | 'nativeGeneration'>): Promise<readonly string[] | null> {
+        return readGlbPackFiles(await this.chooseExternalAssetSource<unknown>('editor_choose_external_glb_pack', scope));
+    }
+
+    reviewExternalGlbPack(preset: GlbPackPreset, scope: WorkspaceAssetScope): Promise<GlbPackReview> {
+        return this.workspaceAssetOperation('editor_review_external_glb_pack', {preset}, scope, readGlbPackReview);
+    }
+
+    importExternalGlbPack(reviewId: string, scope: WorkspaceAssetScope): Promise<GlbPackImportResult> {
+        return this.mutateAsset<GlbPackImportResult>('editor_import_external_glb_pack', {reviewId}, scope);
+    }
+
+    reviewGlbReimports(scope: WorkspaceAssetScope, retryId?: string): Promise<GlbReimportReview> {
+        return this.workspaceAssetOperation('editor_review_glb_reimports', retryId ? {retryId} : {}, scope, readGlbReimportReview);
+    }
+
+    applyGlbReimports(reviewId: string, scope: WorkspaceAssetScope): Promise<GlbReimportResult> {
+        const operation = 'editor_apply_glb_reimports';
+        return this.enqueue(operation, async () => {
+            this.requireGeneration(scope.workspaceGeneration);
+            const result = await this.native<GlbReimportResult>(operation, {
+                reviewId, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+            });
+            this.requireGeneration(scope.workspaceGeneration);
+            if (result.snapshot.revision >= (this.snapshotState()?.revision ?? 0)) this.accept(result.snapshot);
+            this.invalidateAssetCatalog();
+            return result;
+        }, false, scope.workspaceGeneration);
+    }
+
     chooseExternalWav(scope: Pick<WorkspaceAssetScope, 'workspaceGeneration' | 'nativeGeneration'>): Promise<string | null> {
         return this.chooseExternalAssetSource('editor_choose_external_wav', scope);
     }
@@ -1229,15 +1294,16 @@ export class EditorService {
         return this.chooseExternalAssetSource('editor_choose_particle_png', scope);
     }
 
-    private async chooseExternalAssetSource(
-        operation: 'editor_choose_external_glb' | 'editor_choose_external_wav' | 'editor_choose_external_sky_png' | 'editor_choose_particle_png',
+    private async chooseExternalAssetSource<T = string>(
+        operation: 'editor_choose_external_glb' | 'editor_choose_external_glb_pack' | 'editor_choose_external_wav' |
+            'editor_choose_external_sky_png' | 'editor_choose_particle_png',
         scope: Pick<WorkspaceAssetScope, 'workspaceGeneration' | 'nativeGeneration'>,
-    ): Promise<string | null> {
+    ): Promise<T | null> {
         const generation = scope.workspaceGeneration;
         this.requireGeneration(generation);
         const current = () => !this.destroyed && generation === this.workspaceGeneration();
         try {
-            const source = await this.native<string | null>(operation, {expectedGeneration: scope.nativeGeneration});
+            const source = await this.native<T | null>(operation, {expectedGeneration: scope.nativeGeneration});
             return current() ? source : null;
         } catch (cause) {
             if (!current()) throw this.clientError(operation, cause);
@@ -1405,12 +1471,12 @@ export class EditorService {
         return this.mutateAsset('editor_move_asset', {assetId, destinationPath}, scope);
     }
 
-    private mutateAsset(
+    private mutateAsset<T extends Pick<AssetOperation, 'snapshot'> = AssetOperation>(
         operation: string, args: Record<string, unknown>, scope: WorkspaceAssetScope,
-    ): Promise<AssetOperation> {
+    ): Promise<T> {
         return this.enqueue(operation, async () => {
             this.requireGeneration(scope.workspaceGeneration);
-            const result = await this.native<AssetOperation>(operation, {
+            const result = await this.native<T>(operation, {
                 ...args, expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
             });
             this.requireGeneration(scope.workspaceGeneration);
@@ -1451,6 +1517,23 @@ export class EditorService {
 
     openPrefabSource(path: string, expectedGeneration?: number, expectedRevision?: number): Promise<PrefabSourceDraft> {
         return this.prefabDraftOperation('editor_prefab_source_open', {path}, expectedGeneration, expectedRevision);
+    }
+
+    createPrefabVariant(
+        baseAssetId: string, expectedBaseFingerprint: string, destinationPath: string, scope: WorkspaceAssetScope,
+    ): Promise<PrefabSourceSave> {
+        const operation = 'editor_create_prefab_variant';
+        return this.enqueue(operation, async () => {
+            this.requireGeneration(scope.workspaceGeneration);
+            const result = await this.native<PrefabSourceSave>(operation, {
+                baseAssetId, expectedBaseFingerprint, destinationPath,
+                expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+            });
+            this.requireGeneration(scope.workspaceGeneration);
+            this.accept(result.snapshot);
+            this.invalidateAssetCatalog();
+            return result;
+        }, true, scope.workspaceGeneration);
     }
 
     createLinkedPrefabSource(

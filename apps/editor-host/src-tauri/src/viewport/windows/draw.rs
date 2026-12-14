@@ -191,6 +191,8 @@ impl Worker {
 					};
 					self.particle_samples.clear();
 					self.particle_samples.extend(session.particles());
+					let particle_preview = scene_id.as_ref()
+						.and_then(|_| workspace.append_particle_preview(&mut self.particle_samples));
 					let exposure_key = {
 						use std::hash::{Hash, Hasher};
 						let mut hash = std::hash::DefaultHasher::new();
@@ -219,6 +221,7 @@ impl Worker {
 						warmed,
 						animations: session.animations().cloned(),
 						animation_preview,
+						particle_preview,
 						document,
 						authored_ui: if settings.view == bridge::viewport::ViewportView::Game
 							&& !self.interaction.preview_active()
@@ -263,6 +266,7 @@ impl Worker {
 			warming,
 			animations,
 			animation_preview,
+			particle_preview,
 			mut document,
 			game_camera,
 			authored_ui,
@@ -718,13 +722,24 @@ impl Worker {
 		if editor_shading.is_some() {
 			visibility.excluded_meshes = self.interaction.hidden_meshes();
 		}
-		ParticleDraw::prepare(
+		if let Err(error) = ParticleDraw::prepare(
 			&mut gpu.particle_draw,
 			&gpu.renderer,
 			&uniform,
 			&self.particle_samples,
 			Some(&mut gpu.assets),
-		)?;
+		) {
+			let Some(token) = &particle_preview else {
+				return Err(error);
+			};
+			let stopped = self.shared.lock().map_err(|_| "Editor document lock is poisoned")?
+				.as_mut().is_some_and(|workspace| workspace.stop_particle_preview(token));
+			if stopped {
+				self.interaction.report(format!("Particle preview stopped: {error}"));
+			}
+			self.particle_samples.clear();
+			ParticleDraw::prepare(&mut gpu.particle_draw, &gpu.renderer, &uniform, &[], None)?;
+		}
 		if let (Some(frame), Some(rect)) = (authored_ui, game_rect) {
 			if let Err(error) = frame.prepare(gpu, rect, warming.asset_generation, &self.shared) {
 				if gpu.authored_ui.report_error(error.clone()) {

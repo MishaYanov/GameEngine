@@ -2,7 +2,7 @@ mod support;
 use engine_core::{
 	command::{EditorCommandDto as Command, EditorCommandRequest},
 	editor::EditorSession,
-	project::{BehaviorSpace, BehaviorSpec, PhysicsLayers, ProjectData},
+	project::{BehaviorSpace, BehaviorSpec, PhysicsLayers, ProjectData, StaticGlbImportPreset},
 	simulation_session::SimulationSession,
 };
 use std::sync::Arc;
@@ -26,6 +26,152 @@ fn configure(mut project: ProjectData) -> ProjectData {
 		space: BehaviorSpace::World,
 	});
 	project
+}
+
+#[test]
+fn static_glb_import_presets_round_trip_and_follow_project_history() {
+	let data = scene(vec![entity("actor", [0.0; 3])]);
+	let mut editor = EditorSession::new(data.clone()).unwrap();
+	let original = editor.project().clone();
+	let source = original.to_json().unwrap();
+	assert!(!source.contains("static_glb_import_presets"));
+	assert_eq!(ProjectData::from_json(&source).unwrap(), original);
+
+	let mut first = original.clone();
+	first.static_glb_import_presets = vec![
+		StaticGlbImportPreset {
+			name: "Forest Props".into(),
+			destination_folder: "props/forest".into(),
+			name_prefix: "forest_".into(),
+		},
+		StaticGlbImportPreset {
+			name: "Assets Root".into(),
+			destination_folder: String::new(),
+			name_prefix: String::new(),
+		},
+	];
+	run(
+		&mut editor,
+		Command::SetProject {
+			project: first.clone(),
+		},
+	);
+	assert!(editor.snapshot().unwrap().dirty);
+	assert_eq!(
+		ProjectData::from_json(&editor.project().to_json().unwrap()).unwrap(),
+		first
+	);
+
+	let mut second = first.clone();
+	second.static_glb_import_presets.remove(0);
+	second.static_glb_import_presets[0].name_prefix = "root-".into();
+	run(
+		&mut editor,
+		Command::SetProject {
+			project: second.clone(),
+		},
+	);
+	run(&mut editor, Command::Undo);
+	assert_eq!(editor.project(), &first);
+	let revision = editor.revision();
+	let mut invalid = first.clone();
+	invalid.static_glb_import_presets[1].name = "forest props".into();
+	let error = editor
+		.execute_command(EditorCommandRequest {
+			expected_revision: revision,
+			command: Command::SetProject { project: invalid },
+		})
+		.unwrap_err();
+	assert!(
+		error
+			.to_string()
+			.contains("Duplicate static GLB import preset")
+	);
+	assert_eq!(editor.revision(), revision);
+	assert_eq!(editor.project(), &first);
+	run(&mut editor, Command::Redo);
+	assert_eq!(editor.project(), &second);
+	assert_eq!(editor.authored_document().as_ref(), &data);
+}
+
+#[test]
+fn static_glb_import_presets_validate_project_wire_and_bounds() {
+	let data = scene(vec![entity("actor", [0.0; 3])]);
+	let mut project = ProjectData::for_scene("Presets", "main.json", &data).unwrap();
+	let legacy = serde_json::json!({
+		"schema_version": 2,
+		"name": project.name,
+		"scenes": project.scenes,
+		"startup_scene_id": project.startup_scene_id,
+	});
+	assert!(
+		ProjectData::from_json(&legacy.to_string())
+			.unwrap()
+			.static_glb_import_presets
+			.is_empty()
+	);
+	let mut version_two = legacy;
+	version_two["static_glb_import_presets"] = serde_json::json!([]);
+	assert!(
+		ProjectData::from_json(&version_two.to_string())
+			.unwrap_err()
+			.contains("schema version 3")
+	);
+
+	project.static_glb_import_presets = (0..32)
+		.map(|index| StaticGlbImportPreset {
+			name: format!("Preset {index}"),
+			destination_folder: "nested/folder".into(),
+			name_prefix: "a".repeat(32),
+		})
+		.collect();
+	assert!(project.validate().is_ok());
+	let first = project.static_glb_import_presets[0].clone();
+	project.static_glb_import_presets.push(first.clone());
+	assert!(project.validate().unwrap_err().contains("up to 32"));
+	project.static_glb_import_presets = vec![first];
+	for folder in [
+		"/absolute",
+		"../escape",
+		"props//nested",
+		"props/.",
+		"C:/absolute",
+		"props\\nested",
+	] {
+		project.static_glb_import_presets[0].destination_folder = folder.into();
+		assert!(
+			project.validate().unwrap_err().contains("asset-relative"),
+			"{folder}"
+		);
+	}
+	project.static_glb_import_presets[0]
+		.destination_folder
+		.clear();
+	for prefix in ["with spaces", "é", &"a".repeat(33)] {
+		project.static_glb_import_presets[0].name_prefix = prefix.into();
+		assert!(
+			project.validate().unwrap_err().contains("Name prefix"),
+			"{prefix}"
+		);
+	}
+	project.static_glb_import_presets[0].name_prefix.clear();
+	for name in ["", " padded ", "line\nbreak", &"é".repeat(65)] {
+		project.static_glb_import_presets[0].name = name.into();
+		assert!(
+			project.validate().unwrap_err().contains("preset names"),
+			"{name}"
+		);
+	}
+	project.static_glb_import_presets[0].name = "É".repeat(64);
+	let mut other = project.static_glb_import_presets[0].clone();
+	other.name = other.name.to_lowercase();
+	project.static_glb_import_presets.push(other);
+	let invalid = serde_json::to_string(&project).unwrap();
+	assert!(
+		ProjectData::from_json(&invalid)
+			.unwrap_err()
+			.contains("Duplicate static GLB import preset")
+	);
 }
 
 #[test]

@@ -30,7 +30,7 @@ export class EditorHeader {
     readonly opening = input(false);
     readonly availableObjectActions = input<readonly ObjectMenuAction[]>([]);
     readonly objectActionsEnabled = input(true);
-    readonly openProjectRequested = output<void>();
+    readonly openProjectRequested = output<string | void>();
     readonly projectSetupRequested = output<ProjectTemplate>();
     readonly sceneInformationRequested = output<void>();
     readonly newSceneRequested = output<void>();

@@ -77,6 +77,7 @@ pub struct StaticTriMeshData {
 impl StaticTriMeshData {
 	pub const MAX_VERTICES: usize = 4096;
 	pub const MAX_TRIANGLES: usize = 4096;
+	pub(crate) const MAX_WALKABLE_SLOPE_DEGREES: f32 = 45.0;
 
 	pub fn new(vertices: Vec<[f32; 3]>, indices: Vec<u32>) -> Result<Self, String> {
 		let value = Self {

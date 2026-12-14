@@ -7,7 +7,9 @@
         @if (workspace.graph(); as graph) {
             <header class="actions">
                 <strong [title]="document.asset.path">{{ document.asset.path }}</strong>
-                @if (workspace.dirty()) { <span role="status">Unsaved changes</span> }
+                <span class="animator-save-state" role="status">
+                    {{ workspace.pending() ? 'Working…' : workspace.dirty() ? 'Unsaved Animator' : 'Saved' }}
+                </span>
                 <button type="button" (click)="workspace.undo()" [disabled]="!workspace.canUndo()">Undo</button>
                 <button type="button" (click)="workspace.redo()" [disabled]="!workspace.canRedo()">Redo</button>
                 <button type="button" (click)="workspace.save()" [disabled]="!workspace.canSave()">Save Animator</button>
@@ -21,7 +23,7 @@
                         (selectedItem)="workspace.select($event)" (canvasEdited)="canvasEdit($event)"/>
                 }
                 <div class="outline">
-                    <fieldset [disabled]="workspace.pending()" class="outline-group">
+                    <fieldset [disabled]="workspace.pending() || checkingClip()" class="outline-group">
                         <legend>States</legend>
                         <div class="field-row">
                             <label>New state name <input #stateNameInput maxlength="96" (keydown.enter)="addState(graph, stateNameInput.value)"></label>
@@ -47,14 +49,27 @@
                                     <input #editStateName [value]="state.name" maxlength="96"
                                         (change)="updateState(state, {name: editStateName.value.trim()})">
                                 </label>
-                                <label>Clip
-                                    <select #selectedClip [value]="clipKey(state.clip)" (change)="chooseClip(state, selectedClip.value)">
-                                        @for (choice of clipChoices(); track clipKey(choice.clip)) {
-                                            <option [value]="clipKey(choice.clip)">{{ choice.label }}</option>
-                                        }
-                                    </select>
-                                </label>
-                                <button type="button" [disabled]="reviewingClips()" (click)="reviewClips(state)">Load Clips</button>
+                                <editor-search-picker label="Clip" placeholder="Find a clip…" [options]="clipOptions()"
+                                    [value]="clipKey(state.clip)" [resultLimit]="40" [disabled]="workspace.pending() || checkingClip()"
+                                    (focusin)="ensureClips(state)" (picked)="chooseClip(state, $event)"/>
+                                @if (updatedClip(); as updated) {
+                                    <p role="status">This state uses an earlier revision of {{ updated.label }}.</p>
+                                    <button type="button" (click)="chooseClip(state, clipKey(updated.clip))">Use Updated Clip</button>
+                                }
+                                <button type="button" [disabled]="reviewingClips() || !clipSourceReady()" (click)="reviewClips(state)">
+                                    {{ state.clip.kind === 'imported' ? 'Load GLB Clips' : 'Load Authored Clips' }}
+                                </button>
+                                @if (reviewingClips()) {
+                                    <p role="status">Loading clips…</p>
+                                } @else if (!clipSourceReady()) {
+                                    <p role="status">Open an editable project to load clips.</p>
+                                } @else if (reviewedClips(); as clips) {
+                                    <p role="status">
+                                        @if (clips.length === 0) { No clips found for this source. }
+                                        @else if (clips.length === 1) { 1 clip available from this source. }
+                                        @else { {{ clips.length }} clips available from this source. }
+                                    </p>
+                                }
                                 <label><input #looping type="checkbox" [checked]="state.looping"
                                     (change)="updateState(state, {looping: looping.checked})"> Loop clip</label>
                                 <button type="button" [disabled]="state.id === graph.entry"
@@ -91,6 +106,11 @@
                         </ol>
                         @if (selectedEdge(); as edge) {
                             <div class="fields" aria-label="Selected transition">
+                                <strong>{{ stateName(graph, edge.from) }} → {{ stateName(graph, edge.to) }}</strong>
+                                <p class="transition-summary">
+                                    {{ edge.exit_after_ticks === undefined ? 'When the condition matches' : 'After ' + edge.exit_after_ticks + ' ticks when the condition matches' }}
+                                    · {{ edge.blend_ticks === 0 ? 'Immediate switch' : 'Blend over ' + edge.blend_ticks + ' ticks' }}
+                                </p>
                                 <label>Source state
                                     <select #sourceState [value]="edge.from" (change)="updateEdge(edge, {from: sourceState.value})">
                                         @for (state of graph.states; track state.id) { <option [value]="state.id">{{ state.name }}</option> }
@@ -164,17 +184,21 @@
                     </fieldset>
                 </div>
             </div>
-            @if (workspace.runtimeDigest(); as digest) {
-                <footer class="digest">Runtime digest <code>{{ digest }}</code></footer>
+            @if (workspace.issues().length) {
+                <p class="failure" role="status">{{ workspace.issues()[0].message }}</p>
             }
         }
     } @else if (workspace.pending()) {
         <p role="status">Opening Animator…</p>
     } @else {
         <div class="empty">
-            <p>Choose an Animator asset.</p>
+            <h2>Animator graphs</h2>
             @if (assets.error(); as error) { <p role="alert">{{ error }}</p> }
             @if (assets.pending()) { <p role="status">Loading Animators…</p> }
+            @if (!assets.pending() && !assets.assets().length && !assets.error()) {
+                <p>To create a graph, select an animated object in Scene and use Animator Assets in its Inspector.</p>
+                <button type="button" (click)="workspace.close()">Return to Scene</button>
+            }
             <button type="button" [disabled]="assets.pending()" (click)="assets.refresh()">Refresh Animators</button>
             <ul aria-label="Animator assets">
                 @for (asset of assets.assets(); track asset.id) {

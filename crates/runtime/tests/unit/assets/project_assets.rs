@@ -4,6 +4,316 @@ use super::*;
 struct Fixture(PathBuf);
 
 #[test]
+fn prefab_variant_inherits_current_base_and_reverts_explicit_properties() {
+	use engine_core::{
+		EntityKey,
+		components::NO_MESH_PATH,
+		linked_prefab::{LinkedPrefabOverrideTarget, LinkedPrefabProperty, LinkedPrefabValue},
+		scene_data::EntityData,
+	};
+	let fixture = Fixture::new();
+	let root = fixture.root();
+	let key = EntityKey::new("prop").unwrap();
+	let mut prefab = PrefabData {
+		schema_version: 3,
+		entities: vec![EntityData::new(key.clone(), "Base", NO_MESH_PATH).with_renderable(false)],
+		gameplay: None,
+		reference_slots: Default::default(),
+		composition: Default::default(),
+	};
+	let base = prepare_prefab(&root, "base.json", &prefab)
+		.unwrap()
+		.publish()
+		.unwrap();
+	let name = LinkedPrefabOverrideTarget {
+		source_entity: key.clone(),
+		property: LinkedPrefabProperty::Name,
+	};
+	let position = LinkedPrefabOverrideTarget {
+		source_entity: key,
+		property: LinkedPrefabProperty::TransformPosition,
+	};
+	let mut middle = PrefabVariant::new(base.id.clone());
+	middle
+		.set_override(name.clone(), LinkedPrefabValue::Name("Middle".into()))
+		.unwrap();
+	let middle_asset = prepare_new_prefab_variant(&root, "middle.json", &middle)
+		.unwrap()
+		.publish()
+		.unwrap();
+	assert_eq!(middle_asset.dependencies, vec![base.id.clone()]);
+	let mut leaf = PrefabVariant::new(middle_asset.id.clone());
+	leaf.set_override(position, LinkedPrefabValue::Vector([10.0, 0.0, 0.0]))
+		.unwrap();
+	let leaf_asset = prepare_new_prefab_variant(&root, "leaf.json", &leaf)
+		.unwrap()
+		.publish()
+		.unwrap();
+	let original = load_prefab_source(&root, "leaf.json").unwrap();
+	assert_eq!(original.prefab.entities[0].name, "Middle");
+	assert_eq!(
+		original.prefab.entities[0].transform.position,
+		[10.0, 0.0, 0.0]
+	);
+	assert_eq!(
+		original.variant.unwrap().inherited.entities[0]
+			.transform
+			.position,
+		[0.0; 3]
+	);
+	assert!(prepare_new_prefab_variant(&root, "middle.json", &leaf).is_err());
+	assert!(prepare_prefab(&root, "middle.json", &prefab).is_err());
+	assert!(prepare_prefab_variant(&root, "base.json", &leaf).is_err());
+
+	prefab.entities[0].name = "Updated base".into();
+	prefab.entities[0].transform.position = [1.0, 2.0, 3.0];
+	prefab.entities[0].transform.scale = [2.0; 3];
+	prepare_prefab(&root, "base.json", &prefab)
+		.unwrap()
+		.publish()
+		.unwrap();
+	prepare_move(&root, &base.id, "renamed.json")
+		.unwrap()
+		.publish()
+		.unwrap();
+	let updated = load_prefab_source(&root, "leaf.json").unwrap();
+	assert_eq!(updated.source_id.as_ref(), Some(&leaf_asset.id));
+	assert_eq!(updated.file_fingerprint, original.file_fingerprint);
+	assert_ne!(updated.fingerprint, original.fingerprint);
+	assert_eq!(updated.prefab.entities[0].name, "Middle");
+	assert_eq!(updated.prefab.entities[0].transform.scale, [2.0; 3]);
+	assert_eq!(
+		updated.prefab.entities[0].transform.position,
+		[10.0, 0.0, 0.0]
+	);
+	assert_eq!(
+		load_prefab_source(&root, "middle.json")
+			.unwrap()
+			.variant
+			.unwrap()
+			.base_path,
+		"renamed.json"
+	);
+
+	let catalog_before = fs::read(root.join(CATALOG_FILE)).unwrap();
+	let middle_before = fs::read(root.join("middle.json")).unwrap();
+	let cycle = PrefabVariant::new(leaf_asset.id);
+	let error = prepare_prefab_variant(&root, "middle.json", &cycle)
+		.err()
+		.unwrap();
+	assert!(error.contains("Cyclic prefab variant"), "{error}");
+	assert_eq!(fs::read(root.join(CATALOG_FILE)).unwrap(), catalog_before);
+	assert_eq!(fs::read(root.join("middle.json")).unwrap(), middle_before);
+
+	assert!(middle.revert_override(&name));
+	let saved = prepare_prefab_variant(&root, "middle.json", &middle)
+		.unwrap()
+		.publish()
+		.unwrap();
+	assert_eq!(saved.id, middle_asset.id);
+	let reverted = load_prefab_source(&root, "leaf.json").unwrap();
+	assert_eq!(reverted.prefab.entities[0].name, "Updated base");
+	assert_eq!(
+		reverted.prefab.entities[0].transform.position,
+		[10.0, 0.0, 0.0]
+	);
+}
+
+#[test]
+fn reviewed_reimport_requires_the_same_destination_and_unique_recorded_source() {
+	let fixture = Fixture::new();
+	let root = fixture.root();
+	let source = fixture.source("source.glb", "Mesh", 1.0).canonicalize().unwrap();
+	let replacement = fixture.source("replacement.glb", "Mesh", 1.0).canonicalize().unwrap();
+	assert_eq!(fs::read(&source).unwrap(), fs::read(&replacement).unwrap());
+	let imported = prepare_import(&root, &source, "model.glb").unwrap().publish().unwrap();
+
+	let prepare = || prepare_reimport(&root, &imported.id, Some(&source), &imported.fingerprint, &HashSet::new()).unwrap();
+	let approved = prepare();
+	assert!(approved.validate_reviewed_glb_source(&source, "model.glb").is_ok());
+	drop(approved);
+
+	prepare_move(&root, &imported.id, "moved.glb").unwrap().publish().unwrap();
+	let moved = prepare();
+	assert!(moved.validate_reviewed_glb_source(&source, "model.glb").unwrap_err().contains("destination changed"));
+	assert!(moved.validate_reviewed_glb_source(&source, "moved.glb").is_ok());
+	drop(moved);
+
+	prepare_reimport(&root, &imported.id, Some(&replacement), &imported.fingerprint, &HashSet::new())
+		.unwrap().publish().unwrap();
+	assert!(prepare().validate_reviewed_glb_source(&source, "moved.glb").unwrap_err().contains("source assignment changed"));
+
+	let other = prepare_import(&root, &replacement, "other.glb").unwrap().publish().unwrap();
+	assert_ne!(other.id, imported.id);
+	let ambiguous = prepare_reimport(&root, &imported.id, Some(&replacement), &imported.fingerprint, &HashSet::new()).unwrap();
+	assert!(ambiguous.validate_reviewed_glb_source(&replacement, "moved.glb").unwrap_err().contains("source assignment changed"));
+}
+
+#[test]
+fn static_glb_pack_review_publishes_all_models_with_their_prepared_ids() {
+	let fixture = Fixture::new();
+	let root = fixture.root();
+	fs::create_dir(root.join("props")).unwrap();
+	let first = fixture
+		.source("first.glb", "First", 1.0)
+		.canonicalize()
+		.unwrap();
+	let second = fixture
+		.source("second.glb", "Second", 2.0)
+		.canonicalize()
+		.unwrap();
+	let existing = prepare_import(&root, &first, "existing.glb")
+		.unwrap()
+		.publish()
+		.unwrap();
+	let catalog_before = fs::read(root.join(CATALOG_FILE)).unwrap();
+	let preset = StaticGlbPackPreset {
+		destination_folder: "props".into(),
+		name_prefix: "pack_".into(),
+	};
+	let review = review_static_glb_pack(&root, &[first.clone(), second.clone()], &preset).unwrap();
+	assert_eq!(review.files.len(), 2);
+	assert_eq!(review.files[0].source_name, "first.glb");
+	assert_eq!(review.files[0].destination_path, "props/pack_first.glb");
+	assert!(
+		review
+			.files
+			.iter()
+			.all(|row| row.error.is_none() && row.mesh_count == Some(1))
+	);
+	let prepared = review.plan.unwrap().prepare().unwrap();
+	let reviewed_assets: Vec<_> = prepared.entries().cloned().collect();
+	assert_eq!(fs::read_dir(root.join("props")).unwrap().count(), 0);
+	assert_eq!(fs::read(root.join(CATALOG_FILE)).unwrap(), catalog_before);
+	assert_eq!(prepared.publish().unwrap(), reviewed_assets);
+	let catalog = load_catalog(&root).unwrap();
+	assert_eq!(catalog.assets.len(), 3);
+	assert_eq!(catalog.by_id(&existing.id), Some(&existing));
+	for (asset, source) in reviewed_assets.iter().zip([first, second]) {
+		assert_eq!(catalog.by_id(&asset.id), Some(asset));
+		assert!(asset.meshes[0].identity.is_some());
+		assert_eq!(
+			fs::read(root.join(&asset.path)).unwrap(),
+			fs::read(source).unwrap()
+		);
+	}
+}
+
+#[test]
+fn static_glb_pack_preview_reports_invalid_and_duplicate_files_without_writes() {
+	let fixture = Fixture::new();
+	let root = fixture.root();
+	let first = fixture
+		.source("first.glb", "First", 1.0)
+		.canonicalize()
+		.unwrap();
+	let existing = prepare_import(&root, &first, "reserved.glb")
+		.unwrap()
+		.publish()
+		.unwrap();
+	prepare_move(&root, &existing.id, "existing.glb")
+		.unwrap()
+		.publish()
+		.unwrap();
+	let catalog_before = fs::read(root.join(CATALOG_FILE)).unwrap();
+	let invalid = fixture.0.join("invalid.glb");
+	fs::write(&invalid, b"not glb").unwrap();
+	let reserved = fixture
+		.source("RESERVED.glb", "Alias", 3.0)
+		.canonicalize()
+		.unwrap();
+	fs::create_dir(fixture.0.join("duplicate")).unwrap();
+	let duplicate = fixture
+		.source("duplicate/FIRST.glb", "Duplicate", 2.0)
+		.canonicalize()
+		.unwrap();
+	let preset = StaticGlbPackPreset {
+		destination_folder: String::new(),
+		name_prefix: String::new(),
+	};
+	let review = review_static_glb_pack(
+		&root,
+		&[first.clone(), invalid.canonicalize().unwrap()],
+		&preset,
+	)
+	.unwrap();
+	assert!(review.plan.is_none());
+	assert!(review.files[0].error.is_none());
+	assert!(
+		review.files[1]
+			.error
+			.as_deref()
+			.unwrap()
+			.contains("binary .glb")
+	);
+	let review = review_static_glb_pack(&root, &[first, duplicate, reserved], &preset).unwrap();
+	assert!(review.plan.is_none());
+	assert!(
+		review.files[..2].iter().all(|row| row
+			.error
+			.as_deref()
+			.unwrap()
+			.contains("one selected file"))
+	);
+	assert!(
+		review.files[2]
+			.error
+			.as_deref()
+			.unwrap()
+			.contains("historical alias")
+	);
+	assert!(!root.join("first.glb").exists());
+	assert!(!root.join("invalid.glb").exists());
+	assert!(!root.join("RESERVED.glb").exists());
+	assert_eq!(fs::read(root.join(CATALOG_FILE)).unwrap(), catalog_before);
+}
+
+#[test]
+fn static_glb_pack_rejects_changed_sources_and_rolls_back_on_late_collision() {
+	let fixture = Fixture::new();
+	let root = fixture.root();
+	let first = fixture
+		.source("first.glb", "First", 1.0)
+		.canonicalize()
+		.unwrap();
+	let second = fixture
+		.source("second.glb", "Second", 2.0)
+		.canonicalize()
+		.unwrap();
+	let sources = [first.clone(), second.clone()];
+	let preset = StaticGlbPackPreset {
+		destination_folder: String::new(),
+		name_prefix: String::new(),
+	};
+	let reviewed = review_static_glb_pack(&root, &sources, &preset)
+		.unwrap()
+		.plan
+		.unwrap();
+	fixture.source("second.glb", "Second", 4.0);
+	assert!(
+		reviewed
+			.prepare()
+			.err()
+			.unwrap()
+			.contains("source changed after review")
+	);
+	assert!(!root.join("first.glb").exists());
+	assert!(!root.join(CATALOG_FILE).exists());
+
+	let prepared = review_static_glb_pack(&root, &sources, &preset)
+		.unwrap()
+		.plan
+		.unwrap()
+		.prepare()
+		.unwrap();
+	fs::write(root.join("second.glb"), b"occupant").unwrap();
+	assert!(prepared.publish().is_err());
+	assert!(!root.join("first.glb").exists());
+	assert!(!root.join(CATALOG_FILE).exists());
+	assert_eq!(fs::read(root.join("second.glb")).unwrap(), b"occupant");
+}
+
+#[test]
 fn audio_clip_reopens_and_moves_with_its_identity_and_duration() {
 	let fixture = Fixture::new();
 	let wave = include_bytes!("../../../../../projects/cinder-oath/assets/audio/blade-hit.wav");
@@ -478,7 +788,10 @@ fn stale_candidate_conflicts_and_invalid_source_leave_authored_assets_untouched(
 	fs::remove_file(root.join("model.glb")).unwrap();
 	fs::write(&source, b"not a GLB").unwrap();
 	assert!(prepare_import(&root, &source, "model.glb").is_err());
-	let files = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().file_name()).collect::<Vec<_>>();
+	let files = fs::read_dir(&root)
+		.unwrap()
+		.map(|entry| entry.unwrap().file_name())
+		.collect::<Vec<_>>();
 	assert_eq!(files, [catalog_lock::CATALOG_LOCK]);
 	let source = f.source("valid.glb", "Triangle", 1.);
 	let first = prepare_import(&root, &source, "one.glb").unwrap();
@@ -506,7 +819,7 @@ fn migration_ignores_registered_scenes_and_camera_component_scene_files() {
 		root.join("registered-scene.json"),
 		r#"{"schema_version":8,"bindings":{},"entities":[]}"#,
 	)
-		.unwrap();
+	.unwrap();
 	let mut scenes = SceneCatalog::default();
 	scenes
 		.insert(
@@ -522,7 +835,7 @@ fn migration_ignores_registered_scenes_and_camera_component_scene_files() {
 		root.join("malformed-prefab.json"),
 		r#"{"schema_version":3,"entities":[],"unexpected":true}"#,
 	)
-		.unwrap();
+	.unwrap();
 	assert!(
 		migrate_project_catalog(&root, &scenes)
 			.unwrap_err()

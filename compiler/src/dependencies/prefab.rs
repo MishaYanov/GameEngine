@@ -6,9 +6,10 @@ use engine_core::{
 	asset_catalog::{AssetKind, CATALOG_FILE},
 	components::{ScriptIssue, ScriptReference},
 	editor::PrefabData,
+	linked_prefab::PrefabVariant,
 };
 
-use super::{Closure, HashSet, Path, PathBuf, ProjectData, Read, checked_asset_path, fs};
+use super::{Closure, Digest, HashSet, Path, PathBuf, ProjectData, Read, Sha256, checked_asset_path, fs};
 
 impl Closure<'_> {
 	pub(super) fn prefab(&mut self, relative: &Path) -> Result<(), String> {
@@ -63,8 +64,7 @@ impl Closure<'_> {
 
 	fn prefab_contents(&mut self, relative: &Path) -> Result<(), String> {
 		let bytes = self.file(relative)?;
-		let mut prefab =
-			PrefabData::from_json(std::str::from_utf8(&bytes).map_err(|error| error.to_string())?)?;
+		let mut prefab = self.resolve_prefab(relative, &bytes)?;
 		if let Some(gameplay) = &prefab.gameplay {
 			let keys: HashSet<_> = prefab.entities.iter().map(|entity| &entity.key).collect();
 			for key in gameplay.entity_references.values() {
@@ -104,6 +104,21 @@ impl Closure<'_> {
 		self.entities(&prefab.entities)?;
 		self.generate(relative.to_path_buf(), prefab.to_json()?.into_bytes())?;
 		Ok(())
+	}
+
+	pub(super) fn resolve_prefab(&mut self, relative: &Path, bytes: &[u8]) -> Result<PrefabData, String> {
+		let path = relative.to_str().ok_or("Prefab path is not Unicode")?.replace('\\', "/");
+		let source_id = self.catalog.by_path(&path).map(|asset| asset.id.clone());
+		let source = bridge::runtime_prefab::resolve_source_bytes(source_id, &path, bytes, |id| {
+			let asset = self.catalog.by_id(id).filter(|asset| asset.kind == AssetKind::Prefab)
+				.ok_or_else(|| format!("Prefab variant base {} is missing or is not a Prop", id.as_str()))?.clone();
+			let bytes = self.file_for_kind(Path::new(&asset.path), Some(AssetKind::Prefab))?;
+			if bytes.len() as u64 != asset.bytes || format!("{:x}", Sha256::digest(&bytes)) != asset.fingerprint {
+				return Err(format!("Prefab variant base {} changed outside its catalog revision", asset.path));
+			}
+			Ok((asset.path, bytes))
+		})?;
+		Ok(source.prefab)
 	}
 }
 
@@ -256,11 +271,13 @@ pub(super) fn prefab_paths_excluding(
 		let recognizable = serde_json::from_slice::<serde_json::Value>(&bytes)
 			.ok()
 			.is_some_and(|value| {
-				value.is_object()
+				(value.get("schema_version").and_then(serde_json::Value::as_u64) == Some(u64::from(PrefabVariant::SCHEMA_VERSION))
+					&& value.get("base_asset_id").is_some())
+					|| (value.is_object()
 					&& value.get("schema_version").is_some()
 					&& value.get("entities").is_some()
 					&& value.get("camera").is_none()
-					&& value.get("bindings").is_none()
+					&& value.get("bindings").is_none())
 			});
 		if strict_prefab_folder || recognizable {
 			result.push(relative.to_owned());

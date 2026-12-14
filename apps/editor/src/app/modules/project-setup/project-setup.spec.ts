@@ -74,6 +74,7 @@ describe('Project setup', () => {
         expect(root.querySelector('h1')?.textContent).toContain('Open or create a project');
         expect(root.querySelector('h2')?.textContent).toContain('Create a project');
         expect(root.querySelector('.open-existing')?.textContent).toContain('Open Existing Project');
+        expect(root.querySelector('.reopen-last-project')).toBeNull();
         expect(root.querySelectorAll('input').length).toBe(2);
         expect(root.querySelector<HTMLSelectElement>('#project-template')?.value).toBe('blank');
         expect(root.querySelector('#project-template option[value="cinder_oath"]')).toBeNull();
@@ -104,8 +105,10 @@ describe('Project setup', () => {
         expect(invoke).not.toHaveBeenCalled();
     });
 
-    it('reviews the retained native revision after a launcher reload before reopening a recent project', async () => {
-        TestBed.inject(RecentProjectsService).remember(created.manifestPath, 'Demo', Promise.resolve(null));
+    it('reopens the latest project from startup with the retained native revision and discard check', async () => {
+        const history = TestBed.inject(RecentProjectsService);
+        history.remember('D:\\Projects\\Older\\project.json', 'Older', Promise.resolve(null));
+        history.remember(created.manifestPath, 'Demo', Promise.resolve(null));
         restoreWorkspace.mockImplementationOnce(async () => {
             current.set(session({dirty: true}));
             workspaceGeneration.set(8);
@@ -113,9 +116,19 @@ describe('Project setup', () => {
         });
         const fixture = TestBed.createComponent(ProjectSetup);
         await fixture.whenStable();
-        (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.resume')!.click();
+        const root = fixture.nativeElement as HTMLElement;
+        const reopen = root.querySelector<HTMLButtonElement>('.reopen-last-project')!;
+        expect(reopen.title).toBe('Reopen Demo');
+        expect(Array.from(root.querySelectorAll('.resume .identity strong'), item => item.textContent?.trim()))
+            .toEqual(['Demo', 'Older']);
+        reopen.click();
+        fixture.detectChanges();
+        expect(reopen.getAttribute('aria-disabled')).toBe('true');
+        reopen.click();
         await fixture.whenStable();
         expect(confirmDiscard).toHaveBeenCalledOnce();
+        expect(chooseManifest).not.toHaveBeenCalled();
+        expect(openProject).toHaveBeenCalledOnce();
         expect(openProject).toHaveBeenCalledWith(created.manifestPath, {
             expectedGeneration: 8, expectedRevision: 4, discardUnsaved: true,
         });

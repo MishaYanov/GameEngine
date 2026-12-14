@@ -953,6 +953,7 @@ impl SimulationSession {
 		let mut pending_steps = 0;
 		let mut requested_scene = None;
 		let mut requested_route = None;
+		let mut requested_regions = None;
 		let initial_matrix_updates = self.world.matrix_updates();
 		let mut collision_candidates_remaining = Self::MAX_COLLISION_CANDIDATES_PER_TICK;
 		let mut progress_transaction = progress.transaction();
@@ -1132,6 +1133,8 @@ impl SimulationSession {
 						trigger_overlaps: triggers.view(),
 						lifecycle: &lifecycle,
 						rigid_bodies: rigid_bodies.as_ref(),
+						primary_scene: &self.scene_id,
+						regions: &self.regions,
 					},
 					&mut ActionWriter {
 						actions: &mut self.actions,
@@ -1146,6 +1149,9 @@ impl SimulationSession {
 				)?;
 				let route_input = (!scene_request_pending && !self.project.scene_routes.is_empty())
 					.then(|| step_input.action_presses.clone());
+				if !sequence_gates_input && !scene_request_pending && !step_input.action_presses.is_empty() {
+					self.stage_region_controls(step_input, &mut requested_regions);
+				}
 				let owner = step_input.local_player().map(|target| &target.key);
 				let mut acknowledged = HashSet::new();
 				for action in &self.actions {
@@ -1981,6 +1987,9 @@ impl SimulationSession {
 		outcome.progress_revision = progress.view().revision();
 		self.clock = clock;
 		self.tick += u64::from(steps);
+		if let Some(requested) = requested_regions {
+			self.regions.requested = requested;
+		}
 		outcome.tick = self.tick;
 		outcome.steps = steps;
 		outcome.pending_steps = pending_steps;

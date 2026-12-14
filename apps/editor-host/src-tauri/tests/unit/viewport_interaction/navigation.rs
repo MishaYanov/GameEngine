@@ -336,6 +336,45 @@ fn scene_fly_accepts_keys_already_held_when_right_button_takes_focus() {
 }
 
 #[test]
+fn scene_walk_recovers_a_held_direction_and_shift_and_clears_them_on_blur() {
+	let fixture = Fixture::new(1);
+	let mut workspace = fixture.open();
+	let mut controller = controller(&mut workspace);
+	focus_keyboard(&mut controller, &mut workspace);
+
+	let mut walk = key("Backquote");
+	walk.modifiers.shift = true;
+	send(&mut controller, &mut workspace, walk.clone());
+	assert!(controller.persistent_fly());
+	let start = controller.camera.position();
+	controller.seed_fly_keys(["KeyW".into(), "ShiftRight".into()]);
+	controller.camera_tick(0.05);
+	assert!((controller.camera.position().distance(start) - 0.75).abs() < 1.0e-5);
+
+	controller
+		.set_keyboard_focus(false, &mut workspace)
+		.unwrap();
+	focus_keyboard(&mut controller, &mut workspace);
+	send(&mut controller, &mut workspace, walk);
+	assert!(!controller.needs_camera_tick());
+
+	controller.reconcile_fly_shift(true);
+	assert!(!controller.needs_camera_tick());
+	let mut repeated_direction = key("KeyW");
+	repeated_direction.repeat = true;
+	send(&mut controller, &mut workspace, repeated_direction);
+	let start = controller.camera.position();
+	controller.camera_tick(0.05);
+	assert!((controller.camera.position().distance(start) - 0.75).abs() < 1.0e-5);
+
+	send(&mut controller, &mut workspace, key("ShiftLeft"));
+	controller.reconcile_fly_shift(false);
+	let start = controller.camera.position();
+	controller.camera_tick(0.05);
+	assert!((controller.camera.position().distance(start) - 0.25).abs() < 1.0e-5);
+}
+
+#[test]
 fn scene_fly_shift_accelerates_after_a_continuous_hold_and_resets_at_idle() {
 	let fixture = Fixture::new(1);
 	let mut workspace = fixture.open();
@@ -411,6 +450,14 @@ fn scene_context_menu_discards_long_outside_modified_stale_and_play_input() {
 	let mut modified = down.clone();
 	modified.modifiers.shift = true;
 	send(&mut controller, &mut workspace, modified);
+	send(&mut controller, &mut workspace, up.clone());
+	assert!(controller.take_context_click().is_none());
+
+	focus_keyboard(&mut controller, &mut workspace);
+	send(&mut controller, &mut workspace, down.clone());
+	assert!(controller.tracking_context_press());
+	controller.reconcile_fly_shift(true);
+	controller.reconcile_fly_shift(false);
 	send(&mut controller, &mut workspace, up.clone());
 	assert!(controller.take_context_click().is_none());
 

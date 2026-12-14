@@ -383,13 +383,23 @@ impl EntityData {
 				|| self.asset_id.is_some()
 				|| self.mesh_index.is_some()
 				|| self.mesh_id.is_some()
-				|| self.material.is_some()
 				|| self.transform.rotation != [0.0; 3]
 				|| self.transform.scale != [1.0; 3])
 		{
 			return Err(format!(
 				"{component} must stand alone on a scene root with identity rotation and unit scale"
 			));
+		}
+		if let Some(component) = standalone
+			&& let Some(material) = &self.material
+		{
+			if self.water_surface.is_some() {
+				return Err("Water Surface uses the color in its water recipe".into());
+			}
+			if material.source_graph.is_some() || material.base_color_factor[3] != 1.0 {
+				return Err(format!("{component} only supports an opaque surface tint"));
+			}
+			material.validate()?;
 		}
 		for (type_id, id) in &self.component_ids {
 			if (type_id != MESH_TYPE && type_id != COLLIDER_TYPE)

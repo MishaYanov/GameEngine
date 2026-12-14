@@ -13,15 +13,17 @@
             </button>
         }
     </div>
-    @if (sceneActionsVisible()) {
-        @for (group of editGroups; track group.label) {
+    @for (group of editGroups; track group.label) {
+        @if (sceneActionsVisible() || group === editGroups[0]) {
             <div [attr.aria-label]="group.label" class="action-group" role="group">
                 @for (item of group.actions; track item.action) {
+                    @if (sceneActionsVisible() || item.action === 'saveAll') {
                     <button (click)="dispatch(item.action)" [disabled]="!canPerform(item.action)"
                             [attr.aria-label]="item.label" [attr.aria-keyshortcuts]="item.keys"
                             [title]="editTitle(item)" class="icon-action" type="button">
                         <editor-icon [name]="item.icon"/>
                     </button>
+                    }
                 }
             </div>
         }
@@ -33,10 +35,12 @@
             <editor-icon name="search"/>
         </button>
     </div>
-    @if (sceneActionsVisible() && unsaved() && !saveIssue()) {
+    @if (unsaved() && !saveIssue()) {
         <span class="save-state" role="status">Unsaved changes</span>
+    } @else if (saveNotice(); as message) {
+        <span class="save-state" role="status">{{ message }}</span>
     }
-    @if (editorService.savedFiles().length) {
+    @if (saveFiles().length) {
         <button class="save-summary" type="button" popovertarget="workspace-save-results"
                 [attr.aria-label]="saveSummary() + ', view Save All results'" [class.save-issue]="saveIssue()">
             <span role="status">{{ saveSummary() }}</span>
@@ -44,7 +48,7 @@
         </button>
         <section id="workspace-save-results" aria-label="Save All results" class="save-report" popover="auto">
             <ul>
-                @for (file of editorService.savedFiles(); track $index) {
+                @for (file of saveFiles(); track $index) {
                     <li>{{ file.path }} · {{ saveOutcomes[file.outcome] }}
                         @if (file.message) {
                             <p>{{ file.message }}</p>

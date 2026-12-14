@@ -15,11 +15,14 @@ import {particleAppearanceAt} from '../../../../core/editor/particle-emitter.mod
 import {ParticlePreview} from './particle-preview';
 
 const SPRITE_TINT_VARIANTS = 16;
-const CURVED_SPRITE_PREVIEW_SIZE = 96;
+const CURVED_SPRITE_PREVIEW_SIZE = 256;
 
 @Component({
     selector: 'editor-particle-preview',
-    template: '<canvas #canvas role="img" aria-label="Animated particle preview"></canvas>',
+    template: `
+        <canvas #canvas role="img" aria-label="Animated particle preview"></canvas>
+        @if (decodeError()) { <p role="status">{{ decodeError() }}</p> }
+    `,
     styles: `
         :host, canvas {
             display: block;
@@ -43,6 +46,7 @@ export class ParticlePreviewCanvas {
     private readonly document = inject(DOCUMENT);
     private readonly window = this.document.defaultView;
     private readonly spriteBitmap = signal<ImageBitmap | null>(null);
+    protected readonly decodeError = signal<string | null>(null);
     private spritePreview: HTMLCanvasElement | null = null;
     private spriteVariants = 1;
     private spriteTint = '';
@@ -60,7 +64,12 @@ export class ParticlePreviewCanvas {
         effect(onCleanup => {
             const sprite = this.sprite();
             this.spriteBitmap.set(null);
-            if (!sprite || typeof createImageBitmap !== 'function') return;
+            this.decodeError.set(null);
+            if (!sprite) return;
+            if (typeof createImageBitmap !== 'function') {
+                this.decodeError.set('This preview cannot decode sprites. Use Game Preview to view this emitter.');
+                return;
+            }
             let current = true;
             let bitmap: ImageBitmap | null = null;
             onCleanup(() => {
@@ -72,7 +81,9 @@ export class ParticlePreviewCanvas {
                     bitmap = decoded;
                     this.spriteBitmap.set(decoded);
                 } else decoded.close();
-            }, () => undefined);
+            }, () => {
+                if (current) this.decodeError.set('This PNG could not be decoded for the preview.');
+            });
         });
         afterRenderEffect(() => {
             const canvas = this.canvas().nativeElement;
@@ -113,7 +124,8 @@ export class ParticlePreviewCanvas {
         const variants = settings?.lifetime_curve ? SPRITE_TINT_VARIANTS : 1;
         const colors = Array.from({length: variants}, (_, index) => settings && variants > 1
             ? particleAppearanceAt(settings, index / (variants - 1)).color : settings?.color ?? [1, 1, 1]);
-        const tint = colors.join(',');
+        const alpha = settings?.sprite_blend === 'alpha';
+        const tint = `${alpha}:${colors.join(',')}`;
         if (bitmap === this.preparedBitmap && tint === this.spriteTint) return;
         this.preparedBitmap = bitmap;
         this.spriteTint = tint;
@@ -140,7 +152,7 @@ export class ParticlePreviewCanvas {
                 pixels[index] = red[source[index]];
                 pixels[index + 1] = green[source[index + 1]];
                 pixels[index + 2] = blue[source[index + 2]];
-                pixels[index + 3] = source[index + 3] < 128 ? 0 : 255;
+                pixels[index + 3] = alpha ? source[index + 3] : source[index + 3] < 128 ? 0 : 255;
             }
             context.putImageData(image, variant * width, 0);
         }
@@ -184,13 +196,17 @@ export class ParticlePreviewCanvas {
         const preview = this.preview;
         if (!preview) return;
         const {
-            gravity, lifetime_seconds: life, size, speed, spread_degrees: spread, lifetime_curve: curve,
-            spawn_radius: spawnRadius = 0, emission_direction: direction = 'up'
+            gravity, lifetime_seconds: baseLife, size, speed: baseSpeed, spread_degrees: spread, lifetime_curve: curve,
+            spawn_radius: spawnRadius = 0, emission_direction: direction = 'up', variation,
+            sprite_sheet: sheet, sprite_blend: blend, sprite_asset_id: spriteId,
         } = preview.settings;
+        if (spriteId && !this.spritePreview) return;
+        const life = baseLife * (1 + (variation?.lifetime ?? 0));
+        const speed = baseSpeed * (1 + (variation?.speed ?? 0));
         const launch = speed * Math.cos(spread * Math.PI / 180);
         const gravityAlongLaunch = direction === 'down' ? -gravity : gravity;
         const apex = gravityAlongLaunch < 0 ? Math.min(life, -speed / gravityAlongLaunch) : life;
-        const largestSize = size * Math.max(1, ...(curve ?? []).map(key => key.size_scale));
+        const largestSize = size * (1 + (variation?.size ?? 0)) * Math.max(1, ...(curve ?? []).map(key => key.size_scale));
         const furthestAlong = Math.max(largestSize * 2, speed * apex + gravityAlongLaunch * apex * apex / 2);
         const furthestAgainst = Math.min(0, launch * life + gravityAlongLaunch * life * life / 2);
         const top = direction === 'down' ? -furthestAgainst : furthestAlong;
@@ -229,20 +245,33 @@ export class ParticlePreviewCanvas {
             const side = Math.max(1, particle.size * scale);
             const radius = side / 2;
             context.globalAlpha = particle.opacity;
+            context.save();
+            context.translate(x, y);
+            context.rotate(particle.rotation);
             if (this.spritePreview) {
-                const tileWidth = this.spritePreview.width / this.spriteVariants;
-                const tile = Math.round(particle.time * (this.spriteVariants - 1));
-                context.drawImage(this.spritePreview, tile * tileWidth, 0, tileWidth, this.spritePreview.height,
-                    x - radius, y - radius, side, side);
+                const atlasWidth = this.spritePreview.width / this.spriteVariants;
+                const columns = sheet?.columns ?? 1;
+                const rows = sheet?.rows ?? 1;
+                const frameWidth = atlasWidth / columns;
+                const frameHeight = this.spritePreview.height / rows;
+                const longest = sheet || blend === 'alpha' ? Math.max(frameWidth, frameHeight) : 0;
+                const width = longest ? side * frameWidth / longest : side;
+                const height = longest ? side * frameHeight / longest : side;
+                const variant = Math.round(particle.time * (this.spriteVariants - 1));
+                context.imageSmoothingEnabled = blend === 'alpha';
+                context.drawImage(this.spritePreview, variant * atlasWidth + (particle.frame % columns) * frameWidth,
+                    Math.floor(particle.frame / columns) * frameHeight, frameWidth, frameHeight,
+                    -width / 2, -height / 2, width, height);
             } else {
                 context.fillStyle = `rgb(${particle.color.map(channel => Math.round(channel * 255)).join(' ')})`;
                 context.beginPath();
-                context.moveTo(x, y - radius);
-                context.lineTo(x + radius, y);
-                context.lineTo(x, y + radius);
-                context.lineTo(x - radius, y);
+                context.moveTo(0, -radius);
+                context.lineTo(radius, 0);
+                context.lineTo(0, radius);
+                context.lineTo(-radius, 0);
                 context.fill();
             }
+            context.restore();
         }
         context.globalAlpha = 1;
     }

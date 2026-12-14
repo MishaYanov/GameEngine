@@ -38,11 +38,16 @@
             <label class="time">
                 Clip time
                 <input #time type="range" min="0" [max]="preview.duration_seconds" step="any"
-                       [value]="animation.seconds()" (input)="animation.seek(time.valueAsNumber)"
+                       [value]="animation.seconds()" (input)="animation.stopPlayback(); animation.seek(time.valueAsNumber)"
                        [attr.aria-valuetext]="animation.seconds().toFixed(3) + ' seconds'"
                        [disabled]="preview.duration_seconds <= 0"/>
             </label>
             <div class="time-controls">
+                <button type="button" [disabled]="preview.duration_seconds <= 0" (click)="animation.togglePlayback()">
+                    {{ animation.playing() ? 'Pause Clip' : 'Play Clip' }}
+                </button>
+                <label><input type="checkbox" [checked]="animation.looping()"
+                              (change)="animation.looping.set(!animation.looping())"> Loop</label>
                 <output>{{ animation.seconds().toFixed(3) }} / {{ preview.duration_seconds.toFixed(3) }} s</output>
                 <button type="button" (click)="animation.frame()">Frame Animated Object</button>
             </div>

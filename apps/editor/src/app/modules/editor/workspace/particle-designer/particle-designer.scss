@@ -12,6 +12,15 @@
   margin-block: 0 .45rem;
 }
 
+@media (min-width: 680px) {
+  .preview {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    background: var(--color-pane);
+  }
+}
+
 fieldset {
   display: grid;
   gap: .45rem;
@@ -56,10 +65,38 @@ small {
   color: var(--color-danger);
 }
 
-.close-review {
-  margin-block-start: .6rem;
+.review-note {
+  padding: var(--space-2);
+  border-inline-start: var(--border-width) solid var(--color-action);
+  background: var(--color-chrome);
 }
 
+.import-row,
+.footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .55rem;
+}
+
+.variation,
+.module {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+}
+
+.variation > :not(summary),
+.module > :not(summary) {
+  margin-block-start: .45rem;
+}
+
+.module > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.subsection,
 .lifetime-curve {
   padding: var(--space-2);
 }

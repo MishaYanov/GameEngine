@@ -1,6 +1,8 @@
 mod support;
 #[path="particles_api/contact.rs"]
 mod contact;
+#[path = "particles_api/sprites.rs"]
+mod sprites;
 
 use engine_core::{
 	asset_catalog::AssetId,

@@ -14,6 +14,8 @@ import {canCastLocalShadow, validLightCone} from './lighting.models';
 import {validEnvironmentLibrary} from './environment-profiles.models';
 import {validWorldResidencies} from './world-residency.models';
 import {validSceneNavigation} from './npc-navigation.models';
+import {validRigidBodyScenes} from './rigid-body.models';
+import {validSavedGlbPackPresets} from './glb-pack-import.models';
 
 const maxSceneFolders = 1_024;
 const maxFolderDepth = 32;
@@ -220,6 +222,8 @@ function project(value: unknown): boolean {
                 record(scene) && typeof scene['id'] === 'string' && typeof scene['asset_path'] === 'string',
         ) && (value['environment'] === undefined || validEnvironmentLibrary(value['environment'],
             new Set(value['scenes'].map(scene => scene['id'] as string)), instances)) &&
+        (value['rigid_body_scenes'] === undefined || validRigidBodyScenes(value['rigid_body_scenes'])) &&
+        (value['static_glb_import_presets'] === undefined || validSavedGlbPackPresets(value['static_glb_import_presets'])) &&
         (value['world_residency'] === undefined || validWorldResidencies(value['world_residency'], value['world_regions']))
     );
 }

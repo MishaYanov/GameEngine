@@ -240,21 +240,57 @@ impl ViewportInteraction {
 			down("KeyW") - down("KeyS"),
 		)
 	}
-	/// Seed only on right-button capture, when prior movement key-down events
-	/// may have belonged to the WebView. Key-up events then own release.
+	/// Recover keys pressed before Fly or Walk started. Release events then
+	/// clear the held state as usual.
 	pub fn seed_fly_keys(&mut self, held: impl IntoIterator<Item=String>) {
 		if !self.focused || !self.is_flying() {
 			return;
 		}
 		self.keys = held.into_iter().collect();
-		let moving = self.fly_movement() != Vec3::ZERO;
-		if let Some(navigation) = self.navigation.as_mut().filter(|_| moving) {
+		let uses_camera = self.fly_movement() != Vec3::ZERO || self.fly_boost_held();
+		if let Some(navigation) = self.navigation.as_mut().filter(|_| uses_camera) {
 			navigation.context_press = None;
 		}
 	}
 
+	pub(super) fn hold_fly_key(&mut self, code: &str) {
+		if matches!(
+			code,
+			"KeyW" | "KeyA" | "KeyS" | "KeyD" | "KeyQ" | "KeyE" | "ShiftLeft" | "ShiftRight"
+		) && self.keys.insert(code.into())
+		{
+			if let Some(navigation) = self.navigation.as_mut() {
+				navigation.context_press = None;
+			}
+			self.reset_fly_boost_if_idle();
+		}
+	}
+
+	pub fn reconcile_fly_shift(&mut self, held: bool) {
+		if !self.focused {
+			return;
+		}
+		let Some(navigation) = self
+			.navigation
+			.as_mut()
+			.filter(|nav| nav.mode == NavigationMode::Fly)
+		else {
+			return;
+		};
+		navigation.fly_shift = held;
+		if held {
+			navigation.context_press = None;
+		} else {
+			self.keys.remove("ShiftLeft");
+			self.keys.remove("ShiftRight");
+		}
+		self.reset_fly_boost_if_idle();
+	}
+
 	fn fly_boost_held(&self) -> bool {
-		self.keys.contains("ShiftLeft") || self.keys.contains("ShiftRight")
+		self.navigation.as_ref().is_some_and(|nav| nav.fly_shift)
+			|| self.keys.contains("ShiftLeft")
+			|| self.keys.contains("ShiftRight")
 	}
 
 	pub(super) fn reset_fly_boost_if_idle(&mut self) {
@@ -293,19 +329,29 @@ impl ViewportInteraction {
 	}
 
 	pub fn captured(&self) -> bool {
-		self.navigation.is_some() || self.drag.is_some() || self.click.is_some()
+		self.navigation.is_some()
+			|| self.drag.is_some()
+			|| self.click.is_some()
+			|| self.terrain_drawing()
+			|| self.placement.as_ref().and_then(|placement| placement.linked.as_ref())
+				.is_some_and(|linked| linked.pressed)
 	}
 
 	pub fn cancel_pointer_gesture(
 		&mut self,
 		workspace: &mut EditorWorkspace,
 	) -> Result<bool, String> {
+		let placed_press = self.update_linked_placement_press(false);
+		let terrain = self.terrain_drawing();
+		if terrain {
+			self.cancel_terrain(workspace);
+		}
 		let pointer_navigation = self
 			.navigation
 			.as_ref()
 			.is_some_and(|navigation| navigation.button.is_some());
 		if self.drag.is_none() && self.click.is_none() && !pointer_navigation {
-			return Ok(false);
+			return Ok(terrain || placed_press);
 		}
 		if self.drag.is_some() {
 			self.cancel_transform(workspace)?;

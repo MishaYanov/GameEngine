@@ -7,7 +7,7 @@
             (exitRequested)="exitEditor()"
             [canExport]="workspace.canExport()"
             (exportRequested)="workspace.exportGame()"
-            (openProjectRequested)="openProject()"
+            (openProjectRequested)="openProject($event)"
             (objectActionRequested)="workspace.runObjectAction($event)"
             (sceneInformationRequested)="workspace.openSceneInformation()"
             (newSceneRequested)="workspace.openNewScene()"

@@ -12,7 +12,7 @@ import {ViewportEditorService} from '../../../../core/editor/viewport-editor.ser
 import type {InspectorSubject} from '../inspector-panel/inspector-subject';
 import {ScopedPaneRequests} from '../scoped-pane-request';
 import {WorkspaceDraftReview} from '../workspace-draft-review';
-import {EditorService} from '../../../../core/editor/editor.service';
+import {EditorService, type WorkspaceAssetScope} from '../../../../core/editor/editor.service';
 import {DEFAULT_PARTICLE_EMITTER, validParticleEmitterSettings} from '../../../../core/editor/particle-emitter.models';
 import {LAYOUT_PREFERENCES_STORAGE} from '../../../../shared/services/layout-preferences-storage';
 import {SceneEditingService} from '../scene-editing.service';
@@ -23,6 +23,7 @@ import {ParticlePreview} from './particle-preview';
 
 const emitter: ParticleEmitterComponent = {id: 'fixture-emitter', enabled: true, settings: DEFAULT_PARTICLE_EMITTER};
 const spriteAsset = 'f7f0837e-3fe5-4679-94ab-707cdf7323d2';
+const importedSprite = 'c2ba36a0-851c-4144-b1f7-e1057a649656';
 const entity: SceneEntity = {
     key: 'mist', name: 'Mist', model_path: '', renderable: false,
     transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
@@ -69,9 +70,24 @@ describe('Particle Designer', () => {
             document: {entities: [entity]},
         });
         const workspaceGeneration = signal(2);
+        const save = vi.fn(async () => snapshot());
         const inspectLinkedPropAddress = vi.fn(async (): Promise<LinkedPropAddress | null> => null);
-        const particleSprite = vi.fn(async () => new Blob());
+        const queueOccupancy = signal(0);
+        const particleSprite = vi.fn(async () => {
+            queueOccupancy();
+            return new Blob();
+        });
         const catalogueFiles = signal([{asset_id: spriteAsset, kind: 'texture', path: 'textures/mist.png'}]);
+        const chooseParticlePng = vi.fn(async (): Promise<string | null> => 'D:/source/New smoke.png');
+        const assets = vi.fn(async () => []);
+        const authoringScope = vi.fn(async (): Promise<WorkspaceAssetScope> => ({
+            workspaceGeneration: 2, nativeGeneration: 17, revision: snapshot().revision,
+        }));
+        const importParticleSprite = vi.fn(async (_source: string, path: string, _scope: WorkspaceAssetScope) => {
+            catalogueFiles.update(files => [...files, {asset_id: importedSprite, path, kind: 'texture'}]);
+            snapshot.update(current => ({...current, revision: current.revision + 1}));
+            return {asset: {asset_id: importedSprite}, snapshot: snapshot()};
+        });
         const execute = vi.fn(async (command: EditorCommand) => {
             if (command.type !== 'replace_component' || command.component.data.kind !== 'particle_emitter') {
                 throw new Error('Unexpected command');
@@ -88,8 +104,9 @@ describe('Particle Designer', () => {
                 {provide: LAYOUT_PREFERENCES_STORAGE, useValue: {load: vi.fn(async () => ({})), save: vi.fn()}},
                 {
                     provide: EditorService, useValue: {
-                        snapshot, workspaceGeneration, execute, inspectLinkedPropAddress,
-                        particleSprite, catalogueFiles
+                        snapshot, workspaceGeneration, execute, save, inspectLinkedPropAddress,
+                        particleSprite, catalogueFiles, nativeAvailable: true, chooseParticlePng,
+                        importParticleSprite, authoringScope, assets,
                     }
                 },
                 {provide: ViewportEditorService, useValue: {state: signal({workspace_generation: 17})}},
@@ -134,13 +151,30 @@ describe('Particle Designer', () => {
             snapshot,
             workspaceGeneration,
             execute,
+            save,
             button,
             click,
             changePreset,
             opener,
+            queueOccupancy,
             particleSprite,
+            chooseParticlePng,
+            importParticleSprite,
+            authoringScope,
+            catalogueFiles,
             inspectLinkedPropAddress, reviews: TestBed.inject(WorkspaceDraftReview)};
     }
+
+    it('writes the revision containing the particle draft when Save to Disk is used', async () => {
+        const p = await setup();
+        const preset = p.root.querySelector<HTMLSelectElement>('select')!;
+        const option = [...preset.options].find(item => item.value && item.value !== preset.value)!;
+        await p.changePreset(option.value);
+        await p.click('Save to Disk');
+        expect(p.execute).toHaveBeenCalledOnce();
+        expect(p.save).toHaveBeenCalledExactlyOnceWith(2, p.snapshot().revision);
+        expect(p.root.textContent).toContain('Particle settings saved to disk.');
+    });
 
     it('opens only the clicked emitter after review and rejects stale selection', async () => {
         const {session, snapshot, reviews} = await setup(false);
@@ -246,6 +280,68 @@ describe('Particle Designer', () => {
         expect(p.snapshot().document.entities[0].particle_emitter?.settings).toEqual({
             ...DEFAULT_PARTICLE_EMITTER, sprite_asset_id: spriteAsset, linger_on_despawn: true,
         });
+    });
+
+    it('keeps an assigned native sprite selected and previews it if the catalogue has no matching option', async () => {
+        const p = await setup(false);
+        p.catalogueFiles.set([]);
+        const settings = {...DEFAULT_PARTICLE_EMITTER, sprite_asset_id: spriteAsset};
+        p.snapshot.update(current => ({...current,
+            document: {entities: [{...entity, particle_emitter: {...emitter, settings}}]},
+        }));
+        expect(await p.session.openSelected(entity.key)).toBe(true);
+        await p.fixture.whenStable();
+        const picker = p.root.querySelector<HTMLSelectElement>('editor-particle-sprite-picker select')!;
+        expect(picker.value).toBe(spriteAsset);
+        expect(picker.selectedOptions[0]?.textContent).toBe('Assigned PNG');
+        expect(p.particleSprite).toHaveBeenCalledWith(spriteAsset, 2, 8);
+        expect(p.session.spritePreview()).toBeInstanceOf(Blob);
+        expect(p.session.dirty()).toBe(false);
+        p.queueOccupancy.set(1);
+        await p.fixture.whenStable();
+        expect(p.particleSprite).toHaveBeenCalledOnce();
+    });
+
+    it('imports a PNG at a free path, previews it and assigns it only when applied', async () => {
+        const p = await setup();
+        p.catalogueFiles.update(files => [...files, {asset_id: 'already-used', kind: 'texture', path: 'New-smoke.png'}]);
+        await p.click('Import sprite PNG…');
+        expect(p.chooseParticlePng).toHaveBeenCalledOnce();
+        expect(p.authoringScope).toHaveBeenCalledWith(2);
+        expect(p.importParticleSprite).toHaveBeenCalledExactlyOnceWith('D:/source/New smoke.png', 'New-smoke-2.png',
+            {workspaceGeneration: 2, nativeGeneration: 17, revision: 8});
+        expect(p.particleSprite).toHaveBeenCalledWith(importedSprite, 2, 9);
+        expect(p.root.querySelector('editor-particle-sprite-picker select')?.getAttribute('value') ??
+            p.root.querySelector<HTMLSelectElement>('editor-particle-sprite-picker select')?.value).toBe(importedSprite);
+        expect(p.execute).not.toHaveBeenCalled();
+        await p.click('Apply');
+        expect(p.snapshot().document.entities[0].particle_emitter?.settings).toEqual({
+            ...DEFAULT_PARTICLE_EMITTER, sprite_asset_id: importedSprite, sprite_blend: 'alpha',
+        });
+    });
+
+    it('leaves the draft clean on PNG dialog cancel and closes immediately', async () => {
+        const p = await setup();
+        p.chooseParticlePng.mockResolvedValueOnce(null);
+        await p.click('Import sprite PNG…');
+        expect(p.importParticleSprite).not.toHaveBeenCalled();
+        expect(p.session.dirty()).toBe(false);
+        await p.click('Close');
+        expect(p.root.querySelector('dialog[open]')).toBeNull();
+        expect(document.activeElement).toBe(p.opener);
+    });
+
+    it('ignores a PNG result if its workspace changes while the picker is open', async () => {
+        const p = await setup();
+        let select!: (file: string) => void;
+        p.chooseParticlePng.mockImplementationOnce(() => new Promise(resolve => { select = resolve; }));
+        const choosing = p.session.importSprite();
+        p.workspaceGeneration.set(3);
+        select('D:/source/stale.png');
+        await choosing;
+        expect(p.importParticleSprite).not.toHaveBeenCalled();
+        expect(p.session.draft().sprite_asset_id).toBe('');
+        expect(p.session.pending()).toBe(false);
     });
 
     it('assigns world-space emission and preserves its launch direction across presets', async () => {
@@ -450,5 +546,42 @@ describe('Particle preview step', () => {
         expect(particles).toHaveLength(192);
         expect([...grouped.positions()]).toEqual(particles);
         expect([...reseeded.positions()]).not.toEqual(particles);
+    });
+
+    it('plays a row-major grid from birth and holds the final frame or loops', () => {
+        const sprite_sheet = {columns: 2, rows: 2, frame_count: 3, frames_per_second: 60, playback: 'once'} as const;
+        const settings = {...DEFAULT_PARTICLE_EMITTER, sprite_asset_id: spriteAsset, sprite_sheet,
+            rate_per_second: 60, sprite_blend: 'alpha'} as const;
+        expect(validParticleEmitterSettings(settings)).toBe(true);
+        expect(validParticleEmitterSettings({...settings, sprite_sheet: {...sprite_sheet, frame_count: 5}})).toBe(false);
+        expect(settingsFromDraft(draftFromSettings(settings), settings.color)).toEqual(settings);
+        const once = new ParticlePreview(settings);
+        const loop = new ParticlePreview({...settings, sprite_sheet: {...sprite_sheet, playback: 'loop'}});
+        for (let step = 0; step < 6; step++) {
+            once.advance(1 / 60);
+            loop.advance(1 / 60);
+        }
+        expect([...once.positions()].map(particle => particle.frame)).toEqual([2, 2, 2, 2, 1, 0]);
+        expect([...loop.positions()].map(particle => particle.frame)).toEqual([2, 1, 0, 2, 1, 0]);
+    });
+
+    it('varies size and rotation deterministically without reseeding legacy motion', () => {
+        const settings = {...DEFAULT_PARTICLE_EMITTER, rate_per_second: 60, lifetime_seconds: 2,
+            variation: {speed: 0, lifetime: 0, size: .5, rotation_degrees: 45}};
+        const draft = draftFromSettings(settings);
+        expect(settingsFromDraft(draft, settings.color)).toEqual(settings);
+        const first = new ParticlePreview(settings);
+        const second = new ParticlePreview(settings);
+        const without = new ParticlePreview({...settings, variation: undefined});
+        for (let step = 0; step < 12; step++) {
+            first.advance(1 / 60);
+            second.advance(1 / 60);
+            without.advance(1 / 60);
+        }
+        expect([...first.positions()]).toEqual([...second.positions()]);
+        const positions = (preview: ParticlePreview) => [...preview.positions()].map(({x, y, z}) => [x, y, z]);
+        expect(positions(first)).toEqual(positions(without));
+        expect(new Set([...first.positions()].map(particle => particle.rotation)).size).toBeGreaterThan(1);
+        expect([...first.positions()].some(particle => Math.abs(particle.rotation) > 0)).toBe(true);
     });
 });

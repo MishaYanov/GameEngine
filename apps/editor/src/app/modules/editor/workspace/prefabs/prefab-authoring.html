@@ -5,6 +5,12 @@
                 [disabled]="!available() || !hasSelection()" (click)="beginCreate()">
             <editor-icon name="plus"/>
 		</button>
+        @if (isPrefab()) {
+            <button class="asset-icon-button" type="button" aria-label="Create Prop Variant…"
+                    title="Create Prop Variant…" [disabled]="!canCreateVariant()" (click)="beginVariant()">
+                <editor-icon name="layers"/>
+            </button>
+        }
         <button class="asset-icon-button" type="button" aria-label="Edit Prop Source…"
                 title="Edit selected Prop source…"
                 [disabled]="!available() || !isPrefab()" (click)="openSource(false)">
@@ -15,7 +21,7 @@
             <editor-icon name="link"/>
 		</button>
 	</div>
-	@if (!createOpen() && !linkOpen()) {
+	@if (!createOpen() && !linkOpen() && !variantOpen()) {
 		@if (error(); as message) {
 			<p role="alert" class="error">{{ message }}</p>
 		}
@@ -89,11 +95,26 @@
 			Create Prop Asset
 		</button>
 	</editor-dialog>
+    <editor-dialog [(open)]="variantOpen" (openChange)="!$event && closeVariant()"
+                   title="Create Prop Variant" [renderFields]="false" [closeBlocked]="pending()" [config]="{width: '36rem'}">
+        @if (variantBase(); as base) {
+            <p>Base Prop {{ base.path }}</p>
+            <fieldset [disabled]="pending()">
+                <legend>Variant asset</legend>
+                <label>Variant path
+                    <input [formField]="variantFields.path" autocomplete="off" placeholder="prop-variant.json"/>
+                </label>
+            </fieldset>
+        }
+        @if (error(); as message) { <p role="alert" class="error">{{ message }}</p> }
+        <button dialog-actions type="button" [disabled]="!available()" (click)="createVariant()">Create Variant</button>
+    </editor-dialog>
 	<editor-dialog
 		[(open)]="linkOpen"
 		(openChange)="!$event && closeLink()"
 		title="Place Linked Prop"
 		[renderFields]="false"
+		[closeBlocked]="pending()"
 		[config]="{ width: '40rem' }"
 	>
 		@if (link(); as source) {
@@ -119,6 +140,10 @@
 			(click)="instantiate()"
 		>
 			Place Linked Instance
+		</button>
+		<button dialog-actions type="button" [disabled]="!available() || !canLink() || !canPlaceInScene()"
+				(click)="placeInScene()" title="Pick a snapped point in Scene. Escape cancels placement.">
+			Place in Scene
 		</button>
 	</editor-dialog>
 }

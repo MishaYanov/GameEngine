@@ -4,12 +4,14 @@ import {
 } from '@angular/core';
 import {listen} from '@tauri-apps/api/event';
 import type {ComponentData, ComponentRecord} from '../../../../core/editor/editor-components';
+import type {SaveFileReport} from '../../../../core/editor/document-persistence.models';
 import type {EntityKey, ModelAsset, SceneEntity, SceneId, Transform} from '../../../../core/editor/editor.models';
 import {EditorService, type WorkspaceAssetScope} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import type {
     NestedPropPlacement, NestedPropPlacementRequest, NestedPropSource, PrefabSourceDraft, PropAddress, PropDraftEdit,
 } from '../../../../core/editor/linked-prefabs.models';
+import {isVariantComponentKind} from '../../../../core/editor/linked-prefabs.models';
 import {readPrefabSource} from '../prefabs/prefab-source-values';
 import {SceneEditingService} from '../scene-editing.service';
 import {WorkspaceViewService} from '../scene-viewport/workspace-view.service';
@@ -70,6 +72,10 @@ interface PropObjectRecord {
 
 export function canEditPropComponent(kind: ComponentData['kind']): boolean {
     return kind === 'audio_source' || kind === 'script' || kind === 'mesh_renderer' || kind === 'collider';
+}
+
+export function canEditVariantComponent(kind: ComponentData['kind']): boolean {
+    return canEditPropComponent(kind) || isVariantComponentKind(kind);
 }
 
 /** Owns the isolated Prop document and retained draft trail for nested source navigation. */
@@ -136,6 +142,9 @@ export class PropWorkspaceService {
     });
     readonly canEditDraft = computed(() => this.draft()?.draft_revision !== undefined && this.draftCommandsReady());
     readonly canResolveClose = this.draftCommandsReady;
+    readonly dirtySourcePaths = computed(() => this.sourceTabs()
+        .filter(tab => tab.draft.dirty)
+        .map(tab => tab.draft.path));
     readonly document = computed<PropWorkspaceDocument | null>(() => {
         const tab = this.tab();
         if (!tab) return null;
@@ -187,7 +196,9 @@ export class PropWorkspaceService {
         const document = this.document(), object = this.selectedObject(), scope = this.inspectorScope();
         const snapshot = this.editor.snapshot();
         if (!document || !object || !scope || !snapshot) return null;
-        if (document.kind === 'source') return sourceInspectorSubject(document.draft, object.key, scope, this.canEditDraft());
+        if (document.kind === 'source') return sourceInspectorSubject(
+            document.draft, object.key, scope, this.canEditDraft() && !document.draft.variant,
+        );
         if (document.scope.sceneId !== snapshot.active_scene_id) return null;
         if (object.key === document.root) return sceneInspectorSubject(snapshot, object.key, scope, false);
         const target = this.inspectorTarget();
@@ -414,6 +425,7 @@ export class PropWorkspaceService {
     }
 
     editDraft(edit: PropDraftEdit): Promise<boolean> {
+        if (edit.type === 'apply' && this.draft()?.variant) return Promise.resolve(false);
         return this.runDraft((draft, revision, generation) => this.editor.editPropDraft(draft.draft_id, revision, edit, generation));
     }
 
@@ -422,10 +434,14 @@ export class PropWorkspaceService {
         const entity = draft?.prefab.entities.find(entity => entity.key === key);
         if (!draft || !entity || this.selectedObject()?.key !== key || !this.canEditDraft()) return Promise.resolve(false);
         try {
-            const change = checkedComponentChange(entity.components, intent,
-                record => canEditPropComponent(record.data.kind));
+            const variant = draft.variant;
+            const change = checkedComponentChange(entity.components, intent, record => variant
+                ? canEditVariantComponent(record.data.kind) : canEditPropComponent(record.data.kind));
             if (!change) return Promise.resolve(true);
             const {id, next} = change;
+            if (variant) return this.editDraft(next
+                ? {type: 'variant_put_component', source_entity: key, component: next}
+                : {type: 'variant_remove_component', source_entity: key, component_id: id});
             let components: readonly ComponentRecord[];
             if (!next) components = entity.components.filter(component => component.id !== id);
             else if (intent.kind === 'add') components = [...entity.components, next];
@@ -444,6 +460,27 @@ export class PropWorkspaceService {
             this.editor.savePropDraft(draft.draft_id, revision, generation), target);
         if (saved) void this.editor.assets(true).catch(() => undefined);
         return saved;
+    }
+
+    async saveDirtySources(): Promise<readonly SaveFileReport[]> {
+        const reports: SaveFileReport[] = [];
+        for (const source of this.sourceTabs().filter(tab => tab.draft.dirty)) {
+            const current = this.sourceTab(source.draft.draft_id);
+            const path = source.draft.path;
+            if (!current || current.scope.generation !== this.editor.workspaceGeneration() ||
+                !this.draftCommandsReady()) {
+                reports.push({path, outcome: 'blocked', message: 'Open the Prop and finish its current edit before saving.'});
+                continue;
+            }
+            const saved = await this.runDraft((draft, revision, generation) =>
+                this.editor.savePropDraft(draft.draft_id, revision, generation), current);
+            reports.push(saved ? {path, outcome: 'written', message: null} :
+                {path, outcome: 'failed', message: this.error() ?? 'The Prop draft changed before it could be saved.'});
+        }
+        if (reports.some(report => report.outcome === 'written')) {
+            await this.editor.assets(true).catch(() => undefined);
+        }
+        return reports;
     }
 
     async reviewNavigation(): Promise<boolean> {

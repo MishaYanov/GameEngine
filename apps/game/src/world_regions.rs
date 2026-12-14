@@ -5,11 +5,12 @@ use runtime::world_streaming::{RegionApplyError, WorldStreaming, WorldStreamingV
 
 impl GameApp {
 	pub(super) fn update_world_streaming(&mut self, allow_retry: bool) -> Result<(), String> {
-		let (Some(stream), Some(status), Some(focus), Some(project)) = (
+		let (Some(stream), Some(status), Some(focus), Some(project), Some(requested)) = (
 			&mut self.world_streaming,
 			self.editor.play_status(),
 			self.editor.streaming_focus(),
 			self.editor.project(),
+			self.editor.requested_regions(),
 		) else {
 			self.world_streaming_status = None;
 			if let Some(stream) = &mut self.world_streaming {
@@ -18,6 +19,7 @@ impl GameApp {
 			return Ok(());
 		};
 		stream.enter_world(&status.run_id, status.scene_generation);
+		stream.set_requested_regions(requested);
 		let previous_budget_status = budget_status(stream);
 		if allow_retry && self.world_streaming_status.is_some() && self.input.just_pressed(Key::F8) {
 			stream.retry_failed();

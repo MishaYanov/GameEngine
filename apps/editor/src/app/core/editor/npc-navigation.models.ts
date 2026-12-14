@@ -2,7 +2,7 @@ import type {EntityKey} from './editor.models';
 
 export const SCENE_NAVIGATION_COMMAND = 'set_scene_navigation';
 export const MAX_NAVIGATION_BYTES = 2 * 1024 * 1024;
-const MAX_NAVIGATION_CELLS = 2048;
+export const MAX_NAVIGATION_CELLS = 2048;
 const MAX_NAVIGATION_GATES = 16384;
 const MAX_NAVIGATION_FOLLOWERS = 16;
 
@@ -12,6 +12,7 @@ export interface SceneNavigationCell {
     readonly max: readonly [number, number];
     readonly floor_y: number;
     readonly ceiling_y: number;
+    readonly surface?: readonly (readonly [number, number, number])[] | null;
 }
 
 export interface SceneNavigationGate {
@@ -65,7 +66,13 @@ export function validNavigationCell(value: unknown): value is SceneNavigationCel
     const floor = value['floor_y'];
     const ceiling = value['ceiling_y'];
     return validId(value['id']) && pair(min) && pair(max) && min[0] < max[0] && min[1] < max[1] &&
-        coordinate(floor) && coordinate(ceiling) && floor < ceiling;
+        coordinate(floor) && coordinate(ceiling) && floor < ceiling &&
+        (value['surface'] == null || validSurface(value['surface']));
+}
+
+function validSurface(value: unknown): boolean {
+    return Array.isArray(value) && value.length >= 3 && value.length <= 8
+        && value.every(point => Array.isArray(point) && point.length === 3 && point.every(coordinate));
 }
 
 function validGate(value: unknown): value is SceneNavigationGate {

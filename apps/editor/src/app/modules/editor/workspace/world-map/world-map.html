@@ -129,7 +129,28 @@
                     <editor-icon name="openFolder"/>
                     Open Selected Cell
                 </button>
+                @if (terrainAvailable() && !playing() && selection(); as cell) {
+                    <button (click)="terrainRequested.emit(cell.scene)" [disabled]="!openAvailable()" type="button">
+                        <editor-icon name="terrain"/>
+                        Edit Terrain
+                    </button>
+                }
             </header>
+            @if (!playing()) {
+                <p class="cell-help">
+                    Currently editing <strong>{{ activeSceneId() ? label(activeSceneId()!) : 'no scene' }}</strong>.
+                    @if (selection(); as cell) {
+                        @if (cell.scene !== activeSceneId()) {
+                            Open {{ label(cell.scene) }} to edit its objects.
+                        } @else {
+                            Open Selected Cell returns to the cell’s objects.
+                        }
+                        @if (terrainAvailable()) { Edit Terrain opens the world scene using the selected cell’s bounds. }
+                    } @else {
+                        Select a cell and choose Open Selected Cell to edit it.
+                    }
+                </p>
+            }
             <div aria-label="Choose a world cell" class="cell-list" role="group">
                 @for (item of map.cells; track item.cell.scene) {
                     <button (click)="chooseCell(item.cell)" (dblclick)="openCell(item.cell.scene)"
@@ -142,6 +163,9 @@
                 }
             </div>
             @if (playError(); as error) {
+                <p class="world-error" role="alert">{{ error }}</p>
+            }
+            @if (cellOpenError(); as error) {
                 <p class="world-error" role="alert">{{ error }}</p>
             }
             @if (streaming(); as stream) {

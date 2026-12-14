@@ -81,10 +81,10 @@ export class Editor {
         }
     }
 
-    protected async openProject(): Promise<void> {
+    protected async openProject(manifestPath?: string | void): Promise<void> {
         if (this.destroyed || !this.canOpenProject()) return;
         this.openError.set(null);
-        this.openMessage.set(OpenMessages.CREATING);
+        this.openMessage.set(manifestPath === undefined ? OpenMessages.CREATING : OpenMessages.OPENING);
         const generation = this.editorService.workspaceGeneration();
         const sceneId = this.editorService.snapshot()?.active_scene_id;
         let manifest: string | null;
@@ -94,7 +94,7 @@ export class Editor {
                 throw new Error('The native scene viewport is unavailable on this platform.');
             }
             if (this.destroyed) return;
-            manifest = await this.editorService.chooseProjectManifest();
+            manifest = manifestPath ?? await this.editorService.chooseProjectManifest();
         } catch (error: unknown) {
             if (!this.destroyed) this.openError.set(error instanceof Error ? error.message : String(error));
             return;

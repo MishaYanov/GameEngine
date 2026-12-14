@@ -191,18 +191,20 @@ void main() {
 		return;
 	}
 	vec2 colorUv = inUv;
-	if ((modelData.flags.x & (2u | 4u | 8u)) != 0u) {
-		// Keep bitmap text and overlays on texel centers, even when the same
-		// texture is also used by a smoothly filtered world material.
+	bool particleOpacity = (modelData.flags.x & (1u << 30)) != 0u;
+	bool alphaTest = (modelData.flags.x & 256u) != 0u;
+	bool bitmap = (modelData.flags.x & (2u | 8u)) != 0u;
+	bool legacyVertexColor = (modelData.flags.x & 4u) != 0u && (!particleOpacity || alphaTest);
+	if (bitmap || legacyVertexColor) {
+		// Legacy cutout sprites and bitmap text keep their original point sampling.
 		vec2 size = vec2(textureSize(textureSampler, 0));
 		colorUv = (floor(inUv * size) + 0.5) / size;
 	}
 	vec4 texel = texture(textureSampler, colorUv);
 	outColor = texel * inTint;
-	if ((modelData.flags.x & 256u) != 0u) {
+	if (alphaTest) {
 		bool maskedMaterial = (modelData.flags.x & 512u) != 0u;
 		float cutoff = maskedMaterial ? uintBitsToFloat(modelData.flags.w) : 0.5;
-		bool particleOpacity = (modelData.flags.x & (1u << 30)) != 0u;
 		if ((particleOpacity ? texel.a : outColor.a) < cutoff) discard;
 		if (particleOpacity) outColor.a = inTint.a;
 		else if (maskedMaterial) outColor.a = 1.0;

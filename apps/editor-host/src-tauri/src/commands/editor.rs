@@ -32,6 +32,8 @@ mod mcp_access;
 pub use mcp_access::*;
 mod asset_authoring;
 pub use asset_authoring::*;
+mod particle_preview;
+pub use particle_preview::*;
 mod asset_thumbnail;
 pub use asset_thumbnail::*;
 mod workspace_tools;
@@ -111,6 +113,8 @@ mod world_edit;
 pub use world_edit::*;
 mod world_canopy;
 pub use world_canopy::*;
+mod additive_scenes;
+pub use additive_scenes::*;
 mod scene_verification;
 pub use scene_verification::*;
 mod scene_diagnostics;
@@ -220,6 +224,7 @@ fn capabilities(demo_project: bool) -> EditorCapabilitiesDto {
 		embedded_viewport_supported: cfg!(target_os = "windows"),
 		scene_warming_supported: cfg!(target_os = "windows"),
 		scene_verification_supported: true,
+		additive_scene_authoring: cfg!(target_os = "windows"),
 		biome_authoring: true,
 		pbr_materials: true,
 		probe_grid_baking: true,
@@ -369,6 +374,8 @@ pub struct ModelAssetDto {
 	meshes: Vec<ModelMeshDto>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	script_descriptor: Option<runtime::components::ScriptDescriptor>,
+	#[serde(skip_serializing_if = "Vec::is_empty")]
+	terrain_layers: Vec<runtime::asset_catalog::AssetId>,
 }
 
 #[derive(Serialize)]
@@ -413,6 +420,11 @@ impl ModelAssetDto {
 			mesh_count: (asset.kind == runtime::asset_catalog::AssetKind::Model)
 				.then_some(asset.meshes.len()),
 			script_descriptor: None,
+			terrain_layers: if asset.kind == runtime::asset_catalog::AssetKind::TerrainTile {
+				asset.dependencies.clone()
+			} else {
+				Vec::new()
+			},
 			meshes: asset
 				.meshes
 				.iter()
@@ -444,6 +456,7 @@ impl ModelAssetDto {
 			mesh_count: None,
 			meshes: Vec::new(),
 			script_descriptor: None,
+			terrain_layers: Vec::new(),
 		}
 	}
 }

@@ -26,6 +26,26 @@
     >
         {{ opening() ? 'Opening…' : 'Open Project…' }}
     </button>
+    @if (nativeAvailable && recentProjects()[0]; as latest) {
+        <button type="button" [disabled]="!canOpen()" [title]="latest.name + ' · ' + latest.manifest"
+                (click)="fileMenu.hidePopover(); fileTrigger.focus(); openProjectRequested.emit(latest.manifest)">
+            Reopen Last Project
+        </button>
+        <details class="open-recent">
+            <summary>Open Recent</summary>
+            <ul aria-label="Recent projects">
+                @for (project of recentProjects(); track project.manifest) {
+                    <li>
+                        <button type="button" [disabled]="!canOpen()" [title]="project.manifest"
+                                (click)="fileMenu.hidePopover(); fileTrigger.focus(); openProjectRequested.emit(project.manifest)">
+                            <span>{{ project.name }}</span>
+                            <small>{{ project.manifest }}</small>
+                        </button>
+                    </li>
+                }
+            </ul>
+        </details>
+    }
     <button
             (click)="fileMenu.hidePopover(); fileTrigger.focus(); settingsRequested.emit()"
             [disabled]="!canOpenSettings()"

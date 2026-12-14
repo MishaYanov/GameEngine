@@ -10,6 +10,7 @@
         (pointermove)="moveDrag($event)"
         (pointerup)="finishDrag($event)"
         [attr.aria-labelledby]="titleId"
+        [attr.data-viewport-clip-modal]="viewportClipPosition()"
         [class.expanded]="expanded()"
         [style.--dialog-height]="settings().height === 'auto' ? 'fit-content' : settings().height"
         [style.--dialog-max-height]="settings().maxHeight"
