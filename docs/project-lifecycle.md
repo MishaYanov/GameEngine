@@ -109,6 +109,9 @@ drafts together with each scene's transient selection. Snapshots now include `ac
 - `switch_scene` requires Edit mode and no open transaction. It retains dirty drafts and the outgoing selection, then
   activates the incoming document with that scene's retained selection. The incoming selection is validated before
   activation. Navigation is not itself a history edit.
+- `move_scene_objects` validates the source and destination together, detaches selected roots from parents
+  that stay behind, and commits both drafts in one history entry. A move must keep linked placements
+  intact and preserve reference targets. [Edit scenes together](editor-workspace.md#edit-scenes-together).
 - `set_startup_scene` changes which scene the player starts with; it does not switch the editor's active scene.
 - `remove_scene` requires an inactive, nonstartup, clean scene. It removes catalog membership and that scene's
   configured behaviors, without deleting its disk file. History may retain its document for undo.

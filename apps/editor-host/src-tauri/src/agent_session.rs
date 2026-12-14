@@ -24,6 +24,7 @@ const WORKER_DEADLINE: Duration = Duration::from_secs(210);
 
 #[derive(Clone)]
 pub(crate) struct AgentTicket {
+	pub(crate) approved_designs: Vec<(String, String)>,
 	id: String,
 	generation: u64,
 	page: u64,
@@ -61,6 +62,7 @@ impl AgentSessions {
 			previous.cancel();
 		}
 		let ticket = AgentTicket {
+			approved_designs: Vec::new(),
 			id: id.to_owned(),
 			generation,
 			page: self.page.load(Ordering::Acquire),
@@ -180,7 +182,7 @@ fn drive_worker(
 	is_current: &impl Fn() -> bool,
 	deliver: &impl Fn(Value) -> bool,
 ) -> io::Result<Option<Value>> {
-	let mut child = start_child(&resources, project_root, &request)?;
+	let mut child = start_child(&resources, project_root, &request, &ticket.approved_designs)?;
 	let mut input = child.0.stdin.take().ok_or_else(unavailable)?;
 	let output = child.0.stdout.take().ok_or_else(unavailable)?;
 	let (control, commands) = mpsc::sync_channel::<WorkerInput>(1);
@@ -264,6 +266,7 @@ fn start_child(
 	resources: &AgentResources,
 	project_root: Option<&Path>,
 	request: &AgentRequest,
+	designs: &[(String, String)],
 ) -> io::Result<OwnedChild> {
 	let mut command = Command::new(&resources.executable);
 	command
@@ -281,6 +284,11 @@ fn start_child(
 		.stderr(Stdio::null());
 	if let Some(root) = project_root {
 		command.arg("--project-root").arg(root);
+		if !designs.is_empty() {
+			command
+				.arg("--approved-designs")
+				.arg(serde_json::to_string(designs)?);
+		}
 	}
 	#[cfg(windows)]
 	{

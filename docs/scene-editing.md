@@ -46,7 +46,8 @@ explicit Link/Update workflows. Open a nested source in Prop Workspace to edit i
 
 ## Colliders and interaction settings
 
-The selected entity supports None, Box and Sphere, local offset, positive local half extents/radius, Blocking/Sensor
+The Collider Inspector supports Box, Sphere, Oriented Box, Compound, Convex Hull and Static Triangle Mesh
+geometry. A simple Box or Sphere accepts a local offset, positive half extents or radius, Blocking/Sensor
 mode, membership layers and detection masks. Numeric drafts keep incomplete text local, coalesce valid previews,
 commit on Enter/blur and cancel on Escape or an invalid final value. Type, mode and filter changes are atomic edits;
 queued filter intents rebase the latest collider so they preserve dimensions and other bits. Selection/scene/project
@@ -60,9 +61,16 @@ accept the other's membership. Sensors produce overlaps but never block kinemati
 
 The optional Colliders Scene overlay shows selected effective shapes, using dashed pink sensor outlines and continuous
 cyan blocking outlines. It is editor-only, cached and bounded; errors and omitted outlines are reported without
-failing scene rendering. Boxes use transformed world AABBs, and spheres conservatively enclose hierarchy scale/shear.
-This is not an oriented-box/rigid-body solver. Sensor contacts feed fixed-step Enter/Stay/Exit trigger delivery and
-native component behavior. Sensor enter and exit edges use the native trigger lifecycle.
+failing scene rendering. Ordinary boxes use world-axis-aligned bounds. Use Oriented Box for a rotated shape.
+Sensor contacts feed fixed-step Enter/Stay/Exit trigger delivery and native component behavior.
+
+[Scene rigid bodies and hinges](authoring-objects.md#connect-a-door-to-a-frame-with-a-hinge) opt selected
+scene roots into the fixed-step solver. Dynamic bodies follow the solver. Gameplay can drive the pose of
+a Kinematic body. Fixed bodies provide stationary collision surfaces. All three accept Oriented Box,
+Sphere, Compound or Convex Hull colliders. Only Fixed bodies also accept an unrotated Box or Static
+Triangle Mesh. A scene supports up to 128 bodies, 128 hinges and 256 solver shapes including compound
+parts. Keep Character Controllers, linked Prop members, Terrain Tiles and water surfaces outside these
+body bindings. Project settings store the bindings under `rigid_body_scenes`.
 
 ## Multi-scene documents and native adapter
 

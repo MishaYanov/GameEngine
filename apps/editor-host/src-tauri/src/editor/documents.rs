@@ -756,7 +756,7 @@ pub(super) fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
 	}
 	Ok(bytes)
 }
-fn replace_project_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn replace_project_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
 	let mut temporary = None;
 	for id in 0..128 {
 		let candidate = path.with_file_name(format!(

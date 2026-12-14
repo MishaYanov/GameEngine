@@ -149,6 +149,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-log",
+ "tempfile",
  "windows-sys 0.52.0",
  "winit",
 ]

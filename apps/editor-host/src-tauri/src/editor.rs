@@ -5,6 +5,10 @@ pub(crate) mod additive_scenes;
 pub(crate) mod agent_context;
 #[path = "editor/agent_proposals.rs"]
 pub(crate) mod agent_proposals;
+#[path = "editor/game_builder.rs"]
+pub(crate) mod game_builder;
+#[path = "editor/builder_design.rs"]
+pub(crate) mod builder_design;
 #[path = "editor/asset_sources.rs"]
 pub(crate) mod asset_sources;
 #[path = "editor/assets.rs"]
@@ -43,6 +47,8 @@ pub(crate) mod terrain;
 pub(crate) mod water;
 #[path = "editor/watershed.rs"]
 pub(crate) mod watershed;
+#[path = "editor/world_builder.rs"]
+pub(crate) mod world_builder;
 #[path = "editor/world_canopy.rs"]
 pub(crate) mod world_canopy;
 #[path = "editor/world_edit.rs"]
@@ -103,6 +109,9 @@ pub struct EditorWorkspace {
 	pub(crate) diagnostic_geometry:
 		Option<(u64, std::sync::Weak<[crate::viewport_tools::PickTarget]>)>,
 	agent_proposals: agent_proposals::AgentProposals,
+	pub(crate) design_sharing: builder_design::DesignSharing,
+	pub(crate) builder_proposals: std::sync::Mutex<game_builder::Proposals>,
+	pub(crate) world_jobs: world_builder::Jobs,
 	project_object_index: Arc<std::sync::Mutex<project_object_index::ProjectObjectIndex>>,
 	pub(crate) animation_preview: Option<crate::animation_preview::AnimationPreview>,
 	pub(crate) animation_preview_request: u64,
@@ -630,6 +639,9 @@ impl EditorWorkspace {
 			prefab_source_drafts: Default::default(),
 			asset_sources: Default::default(),
 			agent_proposals: Default::default(),
+			design_sharing: Default::default(),
+			builder_proposals: Default::default(),
+			world_jobs: Default::default(),
 			project_object_index: Default::default(),
 			generation: NEXT_WORKSPACE.fetch_add(1, Ordering::Relaxed),
 			scene_verification_gate: Default::default(),

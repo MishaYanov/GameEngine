@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn create_camera(data: &mut SceneData) -> Result<EntityKey, String> {
+pub(in crate::editor) fn create_camera(data: &mut SceneData) -> Result<EntityKey, String> {
 	if data.entities.len() >= MAX_SCENE_ENTITIES {
 		return Err("Scene entity limit reached; remove entities before creating a Camera".into());
 	}

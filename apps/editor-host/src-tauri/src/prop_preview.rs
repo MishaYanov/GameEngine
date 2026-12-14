@@ -19,6 +19,7 @@ use std::{
 };
 
 enum PreviewOwner {
+	World(Arc<tempfile::TempDir>),
 	Source {
 		draft_id: String,
 		fingerprint: String,
@@ -99,6 +100,7 @@ impl PropPreview {
 			return false;
 		}
 		match &self.owner {
+			PreviewOwner::World(_) => self.frame.state.revision == workspace.backend.session().revision(),
 			PreviewOwner::Source {
 				draft_id,
 				fingerprint,
@@ -114,6 +116,38 @@ impl PropPreview {
 }
 
 impl EditorWorkspace {
+	pub(crate) fn world_review_directory(&self) -> Option<Arc<tempfile::TempDir>> {
+		match &self.prop_preview.as_ref()?.owner {
+			PreviewOwner::World(dir) => Some(dir.clone()),
+			_ => None,
+		}
+	}
+
+	pub(crate) fn close_world_view(&mut self) {
+		if self.world_review_directory().is_some() { self.prop_preview = None; }
+	}
+
+	pub(crate) fn open_world_view(&mut self, document: SceneData, dir: tempfile::TempDir) -> Result<(), String> {
+		if self.prop_preview_active() && self.world_review_directory().is_none() {
+			return Err("Close the current Prop or animation preview first".into());
+		}
+		let revision = self.backend.session().revision();
+		self.prop_preview = Some(PropPreview {
+			owner: PreviewOwner::World(Arc::new(dir)),
+			environment: None,
+			display: PropPreviewDisplay::default(),
+			frame: PropPreviewFrame {
+				state: PropPreviewStateDto {
+					token: runtime::asset_catalog::AssetId::generate().as_str().into(),
+					workspace_generation: self.generation, revision, request_id: 0, selection: None,
+				},
+				document: Arc::new(document), frame_request: 0, content_revision: revision,
+				editable_source: false, pose: None, visual_pose: None,
+			},
+		});
+		Ok(())
+	}
+
 	pub(crate) fn open_prop_preview(
 		&mut self,
 		target: PropPreviewTargetDto,
@@ -428,7 +462,7 @@ impl EditorWorkspace {
 			.owner
 		{
 			PreviewOwner::Source { draft_id, .. } => Ok(draft_id.clone()),
-			PreviewOwner::Instance { .. } => Err("Open the Prop source to edit its objects".into()),
+			PreviewOwner::Instance { .. } | PreviewOwner::World(_) => Err("Open the Prop source to edit its objects".into()),
 		}
 	}
 

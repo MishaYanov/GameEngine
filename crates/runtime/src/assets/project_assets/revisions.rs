@@ -25,6 +25,10 @@ pub struct PreparedAssetRevisions {
 }
 
 impl PreparedAssetRevisions {
+	pub(super) fn staged_files(&self) -> impl Iterator<Item=(&PersistentAsset, &[u8])> {
+		self.revisions.iter().map(|r| (&r.asset,r.bytes.as_slice()))
+	}
+
 	/// Entries are in input order and may be used to validate the prospective scene.
 	pub fn entries(&self) -> impl ExactSizeIterator<Item = &PersistentAsset> {
 		self.revisions.iter().map(|revision| &revision.asset)

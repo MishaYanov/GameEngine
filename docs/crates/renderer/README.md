@@ -33,21 +33,22 @@ changes do not implement two frames in flight.
 
 | Data               | Layout                                                                                 |
 |--------------------|----------------------------------------------------------------------------------------|
-| Vertex             | 32 bytes: position offset0/location0, UV offset12/location1, normal offset20/location2 |
+| Vertex             | 56 bytes with position, UV, normal, tangent and normal-map UV at locations 0, 1, 2, 8, 9 |
 | InstanceData       | 80-byte model matrix+tint, binding1, locations3–7, per-instance input rate             |
-| ModelPushConstants | 96 bytes: model0, factor64, flags80                                                    |
+| ModelPushConstants | 112 bytes with model, color, flags and emissive data at offsets 0, 64, 80, 96                                                    |
 | Camera             | Descriptor set0/binding0                                                               |
-| Lighting           | Descriptor set0/binding1, up to16 validated directional/point lights                   |
+| Lighting           | Descriptor set0/binding1, up to 16 directional, point or spot lights                   |
 | Texture            | Descriptor set1/binding0                                                               |
 | Skin influences    | Separate 24-byte stream: four u16 joints then four f32 weights                         |
 | Skin palettes      | Descriptor set2/binding0 storage, at most 64 × 128 matrices                             |
 
-Flags retain unlit/font/vertex-color/depth-free behavior and add the frame-batcher instanced-input bit. Per-instance
-tint combines entity/material values; normals use inverse transpose with finite fallback for collapsed transforms. Basic
-directional/point lighting is not PBR, shadows, or every glTF material feature.
+Per-instance tint combines entity and material values. Normals use the inverse transpose with a finite
+fallback for collapsed transforms. See [lighting and shadows](../../graphics-and-assets.md#lights-instancing-and-gpu-metrics)
+for scene configuration. Particle sprites use a dedicated opacity flag. Soft transparency multiplies
+sampled alpha by the particle opacity, while cutout sprites discard samples below their threshold.
 
-The separate skinned vertex shader preserves this static vertex contract and the 96-byte push layout. `flags.x`
-continues to carry material/draw bits; `flags.y/z` select palette base/count. Per-frame palette storage is written
+The skinned vertex shader uses the same model, color and flag offsets. `flags.x` carries
+material and draw bits. `flags.y/z` select the palette base and count. Per-frame palette storage is written
 after frame completion. Skinned draws use their own palettes/material primitives and are excluded from ordinary
 opaque static instancing. Conservative joint-envelope bounds follow the accepted CPU pose. These source contracts
 and layout tests are separate from native image/resource acceptance; see

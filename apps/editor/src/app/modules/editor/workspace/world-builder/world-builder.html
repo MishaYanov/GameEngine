@@ -1,0 +1,139 @@
+<header class="row">
+    <button type="button" (click)="closed.emit()" [disabled]="actions.busy() && !actions.generating()" title="Return to World Map">‹ Map</button>
+    <strong>World Builder</strong><span aria-hidden="true" class="muted">/</span>
+    <span class="muted grow">{{sceneTitle()}}</span>
+    @if (state.draft() && state.status()) {
+        @if (!viewing() && !actions.generating()) {
+            <button type="button" [disabled]="locked() || !state.history().past().length" title="Undo drawing changes" (click)="state.historyStep(false)">Undo</button>
+            <button type="button" [disabled]="locked() || !state.history().future().length" title="Redo drawing changes" (click)="state.historyStep(true)">Redo</button>
+            <button type="button" [disabled]="actions.busy()" (click)="actions.preview()" class="primary">Generate World</button>
+            <button type="button" [disabled]="actions.busy()" (click)="playRequested.emit()" title="Play the applied scene">Play Test</button>
+        } @else if (viewing()) {
+            <button type="button" (click)="actions.toggleView()">Close 3D</button>
+        }
+    }
+</header>
+@if (state.error()) { <p role="alert">{{state.error()}}</p> }
+@if (state.notice()) { <p role="status">{{state.notice()}}</p> }
+@if (actions.generating()) {
+    <div role="status" class="row progress"><progress aria-label="Generating preview"></progress> Preparing preview…
+        <button type="button" (click)="actions.cancel()">Cancel preview</button>
+    </div>
+}
+@if (state.draft() && state.status(); as status) {
+    @let world = state.recipe();
+    @if (!viewing()) {
+        <fieldset class="row tools" aria-label="Drawing tools" [disabled]="locked() || !world.layers.length">
+            <button type="button" class="outline-toggle" [attr.aria-pressed]="showOutline()" (click)="showOutline.set(!showOutline())">Layers</button>
+            @for (tool of tools; track tool) {
+                <button type="button" (click)="state.useTool(tool)" [attr.aria-pressed]="tool === state.tool()">{{title(tool)}}</button>
+            }
+            <select class="grow" aria-label="Drawing bucket" #paint (change)="state.paint.set(paint.value)" [value]="state.paint()">
+                <option value="" [selected]="!state.paint()">Inherit · {{state.byId(state.layer()?.bucket ?? '')?.name ?? 'Unassigned'}}</option>
+                @for (b of world.buckets; track b.id) {
+                    <option [value]="b.id" [selected]="b.id === state.paint()">{{b.name}}</option>
+                }
+            </select>
+            <button type="button" (click)="reroll()" [disabled]="!state.drawing() || state.pin()?.fixed">Reroll selection</button>
+        </fieldset>
+    }
+    <div class="work" [class.show-outline]="showOutline()" [class.viewing]="viewing()">
+        @if (!viewing()) {
+            <aside class="outline" aria-label="World layers and buckets">
+                <fieldset [disabled]="locked()">
+                    <section>
+                        <h3 class="row"><span class="grow">Layers</span>
+                            <button type="button" aria-label="Add layer" [disabled]="world.layers.length >= 64" (click)="state.addLayer()">+</button>
+                        </h3>
+                        @for (row of layers(); track row.layer.id; let i = $index) {
+                            @let layer = row.layer;
+                            <div class="row layer">
+                                <input type="checkbox" [attr.aria-label]="'Enable ' + layer.name" [checked]="layer.enabled" (change)="visible(layer)"/>
+                                <button type="button" class="list grow" [attr.aria-pressed]="layer === state.layer()"
+                                        (click)="selectLayer(layer)" [title]="layer.name">{{layer.name}} · {{row.shapes.length}}</button>
+                            </div>
+                            @if (layer === state.layer()) {
+                                <div class="drawings">
+                                    @for (shape of row.shapes; track shape.id) {
+                                        <button type="button" class="list" [attr.aria-pressed]="state.drawingId() === shape.id"
+                                                (click)="selectDrawing(shape)" [title]="shape.id">{{title(shape.kind)}} · {{shape.id}}</button>
+                                    }
+                                </div>
+                            }
+                        }
+                    </section>
+                    <section>
+                        <h3>Buckets</h3>
+                        @for (b of world.buckets; track b.id) {
+                            <button type="button" class="list" (click)="state.chooseBucket(b); showOutline.set(false)"
+                                    [title]="b.kind + ' · ' + b.name" [attr.aria-pressed]="state.paint() === b.id">
+                                <span class="swatch" [style.background]="palette[b.kind]"></span>{{b.name}}
+                            </button>
+                        }
+                    </section>
+                </fieldset>
+            </aside>
+            <editor-world-drawing [review]="actions.review()" [disabled]="locked() || !world.layers.length"/>
+        }
+        <aside aria-label="World settings" class="settings">
+            <nav aria-label="World Builder pages">
+                @for (page of pages; track page) {
+                    <button type="button" [attr.aria-pressed]="state.page() === page" (click)="state.page.set(page)">{{page}}</button>
+                }
+            </nav>
+            <fieldset [disabled]="actions.busy() || (state.page() !== 'Review' && locked())">
+                @switch (state.page()) {
+                    @case ('World') {
+                        <section>
+                            <h3>Start a draft</h3>
+                            <div class="row">
+                                <button type="button" (click)="state.preset(false); actions.resetReview()">Empty</button>
+                                <button type="button" (click)="state.preset(true); actions.resetReview()">Forest Clearing</button>
+                            </div>
+                            @if (status.current) {
+                                <button type="button" class="list" (click)="state.load(status.current); actions.resetReview()">Reload applied world</button>
+                            }
+                            <p>Choose a bucket, draw on the map and generate a preview. Apply updates the generated content in {{sceneTitle()}}.</p>
+                        </section>
+                        <section>
+                            <label>Name<input #name maxlength="120" [value]="world.name" (change)="state.change({name: name.value})"/></label>
+                            <label>Seed<input #seed type="number" min="0" max="4294967295" [value]="world.seed" (change)="state.change({seed: +seed.value})"/></label>
+                            <div class="range">
+                                @for (key of boundLabels; track key; let i = $index) {
+                                    <label>{{key}}<input #bound type="number" [value]="world.bounds[i]" (change)="changeBound(i, +bound.value)"/></label>
+                                }
+                            </div>
+                            <label>Grid (m)<input type="number" #grid min=".01" step=".5" [value]="world.grid" (change)="state.change({grid: +grid.value})"/></label>
+                            <label><input type="checkbox" #terrain [checked]="world.terrain" (change)="state.change({terrain: terrain.checked})"/>Generate terrain</label>
+                            @if (world.terrain) {
+                                <label>Tile size (m)<input #size type="number" min=".1" [value]="world.tile_size" (change)="state.change({tile_size: +size.value})"/></label>
+                                <label>Erosion passes<input #erosion type="number" min="0" max="128" [value]="world.erosion" (change)="state.change({erosion: +erosion.value})"/></label>
+                                <p>Fit whole tiles in the bounds. Grid spacing must divide each tile evenly.</p>
+                            }
+                        </section>
+                        <section>
+                            <button type="button" (click)="configureGame()" [disabled]="!status.current">Set up player in Game Builder</button>
+                            <p>Apply your world before setting up gameplay. Save a blueprint to reuse this draft.</p>
+                        </section>
+                    }
+                    @case ('Inspector') { <editor-world-inspector/> }
+                    @case ('Buckets') { <editor-world-buckets/> }
+                    @case ('Library') { <editor-world-library/> }
+                    @case ('Review') { <editor-world-review/> }
+                }
+            </fieldset>
+        </aside>
+    </div>
+    <footer class="row">
+        <span class="grow">{{world.drawings.length}} {{world.drawings.length === 1 ? 'drawing' : 'drawings'}} · {{world.pins.length}}
+            {{world.pins.length === 1 ? 'override' : 'overrides'}} {{state.history().dirty() ? '· Unsaved draft' : ''}}</span>
+        @if (status.pending) { <button type="button" (click)="state.page.set('Review')">MCP proposal</button> }
+        @if (actions.review() && actions.stale()) { <span class="warning">Preview out of date</span> }
+        <button type="button" [disabled]="actions.busy() || viewing()" (click)="actions.preview()">Preview</button>
+        <button type="button" (click)="state.page.set('Library')">Blueprints</button>
+    </footer>
+} @else if (actions.busy()) {
+    <section role="status">Opening World Builder…</section>
+} @else {
+    <section><button type="button" (click)="actions.refresh()">Retry</button></section>
+}

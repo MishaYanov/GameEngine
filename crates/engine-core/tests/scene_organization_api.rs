@@ -31,6 +31,7 @@ fn organized_scene() -> SceneData {
 		entity("support", [1.0, 0.0, 0.0]).with_parent(Some(key("floor1"))),
 	]);
 	scene.organization = SceneOrganization {
+		world_revision: None,
 		folders: vec![
 			folder("floor", "Floor", None),
 			folder("spares", "Spare tiles", Some("floor")),

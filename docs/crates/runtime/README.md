@@ -5,7 +5,7 @@ supplies shared asset/model/GPU-scene adapters and GraphicsProbe; Angular owns p
 
 ## EditorSession: the Angular domain boundary
 
-`runtime::editor::EditorSession` owns schema-4 authored/saved scene data, persistent-key multi-selection, snapping, a temporary
+`runtime::editor::EditorSession` owns schema-8 authored/saved scene data, persistent-key multi-selection, snapping, a temporary
 Play copy, revisions, transactions, and bounded patch history. `execute(EditorCommandRequest)` validates
 expected_revision and returns an authoritative bridge snapshot. `CommandFactory::capabilities()` advertises
 intent/categories/undoability/Play availability without assigning physical keys.
@@ -133,8 +133,8 @@ local dimensions/offset and accept optional interaction settings: sensor false, 
 Cached and stateless overlap/movement paths use the same symmetric pair filter. Either sensor disables blocking for
 that pair while leaving eligible overlaps detectable; `Contact.sensor` classifies sensor contacts and defaults false
 for legacy input. Metadata-only changes refresh cached interaction records without requiring a geometry rebuild.
-Filtered and sensor candidates still count toward collision work budgets. Enter/Stay/Exit lifecycle events are not
-implemented. [Authoring and transform semantics](../../scene-editing.md#colliders-and-interaction-settings).
+Filtered and sensor candidates still count toward collision work budgets. The fixed-step trigger tracker emits
+Enter, Stay and Exit events. [Authoring and transform semantics](../../scene-editing.md#colliders-and-interaction-settings).
 
 `MovementTarget::{AllControlled, Entity(key)}` routes normalized movement through `set_targeted_input`. SceneEditor
 starts Play with `AllControlled`; `set_play_input_target(target, input)` validates a selected controlled entity, clears
@@ -165,6 +165,11 @@ bounded pending requests and simulation-tick timers. Hosts prepare CPU/native pr
 stop catch-up at each request boundary, and drain retained steps with `tick(0)` after admission. Despawn, runtime
 transition, restart and Stop retire the relevant ownership and resources without changing authored documents.
 
+Use `SimulationSession::scene_entity_handle(scene_id, key)` to resolve a reference in a persistent
+world or one of its [additive regions](../../editor-workspace.md#load-a-region-with-gameplay-actions).
+It returns `None` when the scene no longer owns a live object at that key. Resolve it again after
+the region returns.
+
 Ownership records and their entity/owner/component indexes share one `Arc` across unchanged tick snapshots.
 Structural writes use copy-on-write, keeping failed candidates isolated. Indexed queries avoid repeated ownership
 scans; spawning and removal still validate/rebuild scene state. This is a source-level optimization, not a measured
@@ -174,18 +179,18 @@ frame-time claim. See the [workspace architecture](../../architecture.md).
 
 | Module                          | Current role                                                                            |
 |---------------------------------|-----------------------------------------------------------------------------------------|
-| scene_data / scene_io           | Schema-4 parse/migration/validation, hierarchy/world matrices, bounded CPU/GPU load/save |
-| editor/prefab / linked_prefab   | Canonical schema-3 prefabs, copied placement and linked source versions/typed overrides |
+| scene_data / scene_io           | Schema-8 parse/migration/validation, hierarchy/world matrices, bounded CPU/GPU load/save |
+| editor/prefab / linked_prefab   | Flat Props (3), nested Props (4), variants (5), copied and linked placements |
 | assets/scene_import             | Selected static glTF scene traversal and node/mesh metadata                             |
 | assets/asset_manager, model     | CPU metadata plus cached selected-mesh GPU resources                                    |
 | camera / editor camera commands | View state and validated frame/orbit/pan/dolly intent                                   |
 | simulation / collision          | Default 60 Hz bounded steps; conservative overlap/swept movement foundation             |
 | bounds / picking / visibility   | World-aware bounds, nearest-box picking, conservative frustum selection                 |
 
-Schema 4 stores transform-only nodes, parents, typed mesh/material, collider and native behavior components, plus up to 16 scene lights.
+Schema 8 stores transform-only nodes, parents, typed mesh/material, collider and native behavior components, plus up to 16 scene lights.
 Full static scene import remains separate from the bounded skinned-animation path added in M9. Morph playback remains
-unsupported. Collision is not full physics. Model resources
-still contain Vulkan types, so the asset/GPU-scene side is not backend-independent.
+unsupported. Selected roots can use [rigid bodies and hinges](../../scene-editing.md#colliders-and-interaction-settings).
+Model resources still contain Vulkan types.
 
 ## Legacy and compatibility APIs
 

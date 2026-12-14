@@ -24,6 +24,10 @@ use std::{
 use tauri::{Emitter, State, WebviewWindow};
 mod agent_context;
 pub use agent_context::*;
+mod game_builder;
+pub use game_builder::*;
+mod world_builder;
+pub use world_builder::*;
 mod agent_proposals;
 pub use agent_proposals::*;
 mod agent_session;

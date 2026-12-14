@@ -1,0 +1,81 @@
+<section>
+    <h3>Bucket editor</h3>
+    <label>New type
+        <select #kind>
+            @for (type of kinds; track type) { <option [value]="type">{{title(type)}}</option> }
+        </select>
+    </label>
+    <button type="button" (click)="create(kinds[kind.selectedIndex])" [disabled]="state.recipe().buckets.length >= 64">New bucket</button>
+</section>
+@if (state.bucket(); as b) {
+    <section>
+        <label>Active bucket
+            <select #active [value]="b.id" (change)="state.chooseBucket(state.recipe().buckets[active.selectedIndex])">
+                @for (bucket of state.recipe().buckets; track bucket.id) {
+                    <option [value]="bucket.id" [selected]="bucket.id === b.id">{{bucket.name}} · {{title(bucket.kind)}}</option>
+                }
+            </select>
+        </label>
+        <label>Name<input #name [value]="b.name" maxlength="120" (change)="state.patchBucket({name: name.value})"/></label>
+        <div class="row">
+            <button type="button" class="primary" (click)="actions.saveBucket()">Save bucket</button>
+            <button type="button" [disabled]="state.recipe().buckets.length >= 64" (click)="copy()">Duplicate</button>
+            <button type="button" [disabled]="used()" title="Remove this bucket from the draft after clearing its assignments" (click)="remove()">Remove</button>
+        </div>
+        <details class="reference">
+            <summary>Bucket reference for design docs</summary>
+            <small>[[bucket:{{state.recipe().id}}/{{b.id}}]]</small>
+        </details>
+    </section>
+    <section class="drop" (dragover)="over($event)" (drop)="drop($event)">
+        <h3>{{b.entries.length}} / 8 entries</h3>
+        <p>Choose a source below or drag it here. Higher weights make an asset more likely.</p>
+        @for (item of b.entries; track item.id; let i = $index) {
+            @let source = kindsById().get(item.asset);
+            <details>
+                <summary [class.warning]="!source">{{source?.name || 'Missing · ' + item.asset}} · {{(100 * item.weight / (total() || 1)).toFixed(0)}}%</summary>
+                @if (source?.path) {
+                    <editor-asset-thumbnail [path]="source!.path!" icon="cube"/>
+                }
+                <div class="row">
+                    <button type="button" [attr.aria-pressed]="replace() === item.id" (click)="replace.set(replace() === item.id ? '' : item.id)">Replace source</button>
+                    <button type="button" (click)="removeEntry(item)">Remove entry</button>
+                </div>
+                <label>Weight<input type="number" #weight min=".000001" step="any" [value]="item.weight" (change)="update(item,{weight:+weight.value})"/></label>
+                @if (source?.meshes?.length) {
+                    <label>Mesh<select #mesh [value]="item.mesh" (change)="update(item, {mesh: mesh.value})">
+                        @for (slot of source?.meshes; track slot.id) {
+                            <option [value]="slot.id" [selected]="slot.id === item.mesh">{{slot.name || slot.index}}</option>
+                        }
+                    </select></label>
+                }
+                @if (!isTexture()) {
+                    <editor-world-range label="Scale" [min]=".001" [max]="100" [values]="item.scale" (changed)="update(item,{scale:$event})"/>
+                    <editor-world-range label="Yaw °" [values]="item.yaw" (changed)="update(item,{yaw:$event})"/>
+                    <label>Radius (m)<input type="number" min="0" step=".1" #radius [value]="item.radius" (change)="update(item,{radius:+radius.value})"/></label>
+                }
+                @if (b.kind === 'walls') {
+                    <label>Module<select #role [value]="item.role" (change)="update(item,{role:role.value})">
+                        @for (key of ['body','corner','gate','end']; track key) {
+                            <option [selected]="item.role === key" [value]="key">{{title(key)}}</option>
+                        }
+                    </select></label>
+                    <label>Length (m)<input #length type="number" min=".05" step=".1" [value]="item.length" (change)="update(item,{length:+length.value})"/></label>
+                }
+            </details>
+        }
+    </section>
+    <section>
+        <h3>{{replace() ? 'Choose replacement' : 'Add a source'}}</h3>
+        <label>Filter<input #filter type="search" [value]="query()" (input)="query.set(filter.value)"/></label>
+        <div class="choices">
+            @for (item of filtered(); track item.id) {
+                <button type="button" class="list" draggable="true" (dragstart)="drag($event, item.id)"
+                        [disabled]="b.entries.length >= 8 && !replace()" [title]="item.path ?? item.name" (click)="add(item.id)">
+                    @if (item.path) { <editor-asset-thumbnail [path]="item.path" icon="cube"/> }
+                    {{item.name}}
+                </button>
+            } @empty { <small>No compatible sources.</small> }
+        </div>
+    </section>
+}

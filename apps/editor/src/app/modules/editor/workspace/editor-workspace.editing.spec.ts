@@ -7,6 +7,7 @@ import axe from 'axe-core';
 import {vi} from 'vitest';
 import type {EditorActionId} from '../../../core/editor/editor-actions';
 import {EditorService} from '../../../core/editor/editor.service';
+import {defaultDraft} from './game-builder/game-builder.models';
 import type {
     CameraComponentSettings,
     Collider,
@@ -339,6 +340,17 @@ describe('Workspace live editing flow', () => {
             if (operation === 'editor_layout_preferences_project_scope') return 'a'.repeat(64);
             if (operation === 'editor_authoring_scope') {
                 return {workspace_generation: authoringGeneration, revision: nativeState.revision};
+            }
+            if (operation === 'editor_game_builder') {
+                if ((args as {request: {action: string}}).request.action === 'blueprints') return [];
+                return {player: false, camera: false, input: false, spawn: false, map: false, lighting: true, npc: false, objective: false,
+                    player_key: null, allow_proposals: false, pending: null, current: defaultDraft()};
+            }
+            if (operation === 'editor_world_builder') {
+                if ((args as {request: {action: string}}).request.action === 'library') return {worlds: [], buckets: []};
+                const recipe = {id: 'test', name: 'Hill', bounds: [-24,-16,8,16], grid: 2, tile_size:32, seed:1, terrain:true,
+                    layers: [{id:'ground', enabled:true, bucket:'', name:'Ground'}], drawings:[], pins: [], buckets:[]};
+                return {forest: recipe, current: recipe, allow_proposals: false, pending:null};
             }
             if (operation === 'editor_ensure_primitive') {
                 const request = args as { kind: string; expectedGeneration: number; expectedRevision: number };
@@ -2021,6 +2033,46 @@ describe('Workspace live editing flow', () => {
         expect(input('Position X').matches(':disabled')).toBe(false);
         expect(input('Position X').valueAsNumber).toBe(3);
         expect(fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Scene');
+    });
+
+    it('opens World Builder from a blank map and hands off the ground point after Game Builder becomes ready', async () => {
+        await fixture.debugElement.injector.get(ViewportEditorService).start();
+        const root: HTMLElement = fixture.nativeElement;
+        const click = async (selector: string, label: string) => {
+            const find = () => [...root.querySelectorAll<HTMLButtonElement>(selector)].find(b => b.textContent?.trim() === label);
+            await vi.waitFor(() => expect(find()).toBeDefined());
+            find()!.click();
+            await fixture.whenStable();
+        };
+        await click('[role="tab"]', 'World');
+        await click('editor-world-map button:enabled', 'World Builder');
+        await click('editor-world-builder button:enabled', 'Set up player in Game Builder');
+        const step = 'editor-game-builder editor-builder-step .axes input';
+        await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>(step)?.valueAsNumber).toBe(-8));
+        expect(root.querySelector<HTMLInputElement>('[aria-label="Include Map"]')?.checked).toBe(false);
+        expect(root.querySelector<HTMLInputElement>('[aria-label="Include NPC follower"]')?.checked).toBe(false);
+        expect(root.querySelector('editor-game-builder')?.textContent).toContain('Review changes (4)');
+    });
+
+    it('opens Game Builder alongside the current scene without changing selection and restores it after Play', async () => {
+        await fixture.debugElement.injector.get(ViewportEditorService).start();
+        await selectRobot();
+        const root: HTMLElement = fixture.nativeElement;
+        const viewport = root.querySelector('scene-viewport');
+        const trigger = root.querySelector<HTMLButtonElement>('.drawer-mode-switch [aria-label="Game Builder"]')!;
+        trigger.click();
+        await vi.waitFor(() => expect(root.querySelector('editor-game-builder')?.textContent).toContain('1 / 6 ready'));
+        const builder = root.querySelector<HTMLElement>('editor-game-builder')!;
+        expect(trigger.getAttribute('aria-pressed')).toBe('true');
+        expect(root.ownerDocument.activeElement).toBe(builder.querySelector('h2'));
+        expect(root.querySelector('scene-viewport')).toBe(viewport);
+        expect(editor.selection()).toEqual(['robot']);
+        action('Play').click();
+        await vi.waitFor(() => expect(root.querySelector('editor-runtime-inspector')).not.toBeNull());
+        expect(builder.hidden).toBe(true);
+        action('Stop').click();
+        await vi.waitFor(() => expect(builder.hidden).toBe(false));
+        expect(root.querySelector('editor-game-builder')).toBe(builder);
     });
 
     it('shares the Inspector size and viewport with Agent and restores Agent after Play', async () => {

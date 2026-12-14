@@ -8,23 +8,53 @@ use std::{
 	process::Command,
 	time::{Duration, Instant},
 };
-struct Fixture(PathBuf);
-pub(crate) fn test_directory(label: &str) -> PathBuf {
+
+pub(crate) struct TestDirectory(PathBuf);
+
+impl std::ops::Deref for TestDirectory {
+	type Target = Path;
+
+	fn deref(&self) -> &Path {
+		&self.0
+	}
+}
+
+impl Drop for TestDirectory {
+	fn drop(&mut self) {
+		if let Err(error) = fs::remove_dir_all(&self.0)
+			&& !std::thread::panicking()
+		{
+			panic!("Cannot remove test directory {}: {error}", self.0.display());
+		}
+	}
+}
+
+pub(crate) fn test_directory(label: &str) -> TestDirectory {
 	static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-	// Windows sandbox Temp may disallow atomic file replacement. Keep isolated
-	// persistence/child-Cargo fixtures in the writable checkout instead.
-	let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-		.join("../../../target")
+	// Windows sandbox Temp may disallow atomic file replacement. Keep each
+	// fixture under the configured Cargo target or the workspace target.
+	let root = std::env::var_os("CARGO_TARGET_DIR")
+		.map(PathBuf::from)
+		.filter(|path| path.is_absolute() && path.is_dir())
+		.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target"))
 		.canonicalize()
 		.unwrap();
-	let path = root.join(format!(
-		"qa-admin-{label}-{}-{}",
-		std::process::id(),
-		NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-	));
-	fs::create_dir(&path).unwrap();
-	path
+	loop {
+		let path = root.join(format!(
+			"qa-admin-{label}-{}-{}",
+			std::process::id(),
+			NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+		));
+		match fs::create_dir(&path) {
+			Ok(()) => return TestDirectory(path),
+			Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+			Err(error) => panic!("Cannot create test directory {}: {error}", path.display()),
+		}
+	}
 }
+
+struct Fixture(TestDirectory);
+
 impl Fixture {
 	fn new() -> Self {
 		Self(test_directory("service"))
@@ -49,11 +79,6 @@ impl Fixture {
 		serde_json::to_writer(&mut file, entry).unwrap();
 		file.write_all(b"\n").unwrap();
 		path
-	}
-}
-impl Drop for Fixture {
-	fn drop(&mut self) {
-		let _ = fs::remove_dir_all(&self.0);
 	}
 }
 pub(super) fn record(session: &str, sequence: u64) -> LogEntry {

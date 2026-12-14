@@ -75,7 +75,7 @@ fn ensure_jump_binding(project: &mut ProjectData, jump_action: &str) -> Result<(
 	profile.validate()
 }
 
-pub(super) fn set_local_player(
+pub(in crate::editor) fn set_local_player(
 	data: &mut SceneData,
 	key: Option<&EntityKey>,
 ) -> Result<(), String> {

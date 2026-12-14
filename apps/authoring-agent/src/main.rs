@@ -24,6 +24,7 @@ use std::{
 const MAX_BUNDLE_BYTES: u64 = 8 * 1024;
 
 struct Options {
+	approved_designs: Vec<(String, String)>,
 	resource_root: PathBuf,
 	project_root: Option<PathBuf>,
 	scope: WorkerScope,
@@ -37,10 +38,12 @@ impl Options {
 		let mut project_id = None;
 		let mut generation = None;
 		let mut protocol_version = None;
+		let mut designs = None;
 		while let Some(flag) = args.next() {
 			let value = args.next().ok_or("Agent worker option needs a value")?;
 			let target = match flag.to_str() {
 				Some("--resources") => &mut resources,
+				Some("--approved-designs") => &mut designs,
 				Some("--project-root") => &mut project,
 				Some("--project-id") => &mut project_id,
 				Some("--workspace-generation") => &mut generation,
@@ -75,7 +78,18 @@ impl Options {
 			.ok_or("Agent worker requires a workspace generation")?;
 		let scope =
 			WorkerScope::new(project_id, generation).ok_or("Invalid Agent project scope")?;
+		let approved_designs: Vec<(String, String)> = designs
+			.map(|s| {
+				serde_json::from_str(s.to_str().ok_or("Invalid design grant")?)
+					.map_err(|_| "Invalid design grant")
+			})
+			.transpose()?
+			.unwrap_or_default();
+		if approved_designs.len() > 20 {
+			return Err("Too many approved designs");
+		}
 		Ok(Self {
+			approved_designs,
 			resource_root,
 			project_root,
 			scope,
@@ -92,7 +106,7 @@ struct References {
 impl References {
 	fn open(engine_help: &Path, options: &Options) -> Result<Self, &'static str> {
 		let project_manifest = options.project_root.as_deref().and_then(|root| {
-			let sources = [
+			let mut sources = [
 				("project", "project.json"),
 				("project-knowledge", "agent-knowledge.md"),
 			]
@@ -100,6 +114,15 @@ impl References {
 			.map(|(id, path)| ApprovedSource::new(CorpusId::ActiveProject, id, path))
 			.collect::<Result<Vec<_>, _>>()
 			.ok()?;
+			for (id, hash) in &options.approved_designs {
+				if let Ok(source) = ApprovedSource::new(
+					CorpusId::ActiveProject,
+					format!("design-{id}"),
+					format!("authoring/design/{id}.md"),
+				) {
+					sources.push(source.with_hash(hash.clone()));
+				}
+			}
 			EngineHelp::manifest_with_sources(
 				engine_help,
 				Some((options.scope.project_id(), root)),

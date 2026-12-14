@@ -273,3 +273,68 @@ Castle's first frame took 225.5 s, including 221.0 s between native GPU preparat
 and scene installation. During Castle flight, median scene preparation was 27.6 ms and median
 command recording was 24.3 ms. Queue-present calls were 69 µs at p95. Prioritize verifying the
 scene preparation and command recording costs on an optimized build before changing input routing.
+
+## Core 3D review and verification
+
+On 2026-12-14, the review started from a clean local `main` at `0d3ffc1`. The follow-up changes
+are in the working tree. Acceptance covers correct scene ownership during pending edits, multiple
+regions per input, unchanged terrain routes, verified file reads and the developer guides.
+
+- The [additive inspector](../../apps/editor/src/app/modules/editor/workspace/scene-actions/scene-additive-inspector.ts)
+  keeps reads and edits with the current visit to a scene. A previous visit cannot clear a newer
+  request or show a stale result.
+- The [shared scheduler](../../crates/runtime/src/world_streaming.rs) checks borrowed session data
+  without building the gameplay status. The Editor and Player keep polling after one unload or a
+  failed load so the other requested regions can finish. The Player retains the retry prompt for
+  a failed region when another succeeds.
+- [GLB imports](../../crates/runtime/src/assets/project_assets.rs) recheck the chosen path and use a
+  bounded, verified file handle. Mesh checks use the captured bytes. The Windows Jenkins job skips
+  workspace cleanup scripts and reporting if checkout failed.
+- [Navigation](../../crates/engine-core/src/npc_navigation.rs) skips distant footprint comparisons
+  and redundant polygon calculations. The work limits and seam tolerance still apply.
+
+### Navigation measurements
+
+Five paired Release runs on Windows 10.0.26300 and an i7-13700K alternated baseline and changed
+binaries. The 21 × 21 terrain samples alternate 0 and 0.25 m heights at 2 m spacing. All ten runs
+matched the hash of the 800 cells, the debug geometry with 1,160 portals and both paths.
+Each run warmed each operation three times and measured 21 builds or 201 queries. Values below
+are medians of the five run medians in milliseconds.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Extract collision surfaces | 7.461 | 1.259 |
+| Bake navigation graph | 18.448 | 1.097 |
+| Find a four-cell path | 0.526 | 0.012 |
+| Find a 40-cell path | 1.321 | 0.440 |
+
+These CPU results apply to the terrain fixture. Castle camera pacing still requires a separate
+optimized Editor capture. All 27 focused Release navigation tests and five runs of the standard
+608-entity CPU performance check passed.
+
+### Checks and remaining work
+
+- `python -B test_all.py` passed 2,024 Rust workspace tests, 1,142 Editor tests, 17 Dashboard tests
+  and 167 Python tests. Rust documentation completed with zero runnable doctests. The standard run
+  ignored 44 opt-in Rust tests. The production Angular build and bundle isolation checks passed.
+- Twelve Windows desktop cases passed together on the disposable debug hosts with the production
+  UI. The run covered additive editing, GLB pack recovery, structural Prop variants and repair,
+  rigid bodies, hinges, navigation, Particle Designer and bundled Player export. The first attempt
+  at the variant export timed out during process cleanup. The harness now waits up to ten seconds
+  for process exit without holding a finished Node worker open.
+- Two opt-in Windows Vulkan tests passed separately. The hidden Player used in-process W and S to
+  load and unload two regions in a single session. The grid case visited 49 regions twice,
+  presented 14 checkpoint frames and stayed within eight resident regions.
+- The Windows foreground checks stopped two interactive cases before keyboard input. Repeat
+  `runtime-additive-scene.test.mjs` and the **Native Scene flight** case in
+  `native-viewport.test.mjs` on a foreground desktop with the
+  [test package and fixture paths](../../docs/testing.md#core-3d-authoring-checks). Set
+  `GAME_ENGINE_EDITOR_E2E_PHYSICAL_INPUT=1` and `GAME_ENGINE_EDITOR_E2E_ALLOW_FOCUS_WAIT=1`.
+  Unit coverage passed for the initial camera step, held-key capture and Shift acceleration.
+- The 18 updated Engine Developer guides are listed in the [site checkpoint](../../docs-site/docs-state.json).
+  The site rebuilt and checked 30 pages. All eight site tests passed. The Windows Jenkins change
+  received static checks. Running Jenkins and the Unix-only directory redirect test remains open.
+- The first aggregate left 16 Dashboard fixtures outside the requested target. Those run-specific
+  directories were removed. The Dashboard tests now own their temporary directories and honor an
+  existing absolute Cargo target. The focused rerun passed 42 tests with one ignored and left no
+  new Dashboard directories.

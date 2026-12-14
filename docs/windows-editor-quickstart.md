@@ -107,7 +107,7 @@ The export contains the saved project and the same Windows Player that ships wit
    **Collider**. A Plane starts with a thin Box collider. Resize the Plane from **Transform** to make a floor.
 3. Choose **Objects → Capsule** to add a capsule-shaped mesh. Use **Add Component → Collider** for its collision
    shape. Use **Objects → Player Controller** if the project needs a controllable player object, then assign the local
-   player through **Inspector → Scene roles**. Use **Controls** to edit the project's input layouts.
+   player through **Inspector → Scene roles**. Choose **Project → Controls and Input Layouts…** to edit bindings.
 4. Choose **New Folder…** in Hierarchy. Click and hold an object's row, then drop it on the folder row. Open the
    object's Inspector card to edit its binding or launch its dedicated workspace. For example, choose **Open
    Animation** on an Animation card to open the bound clip.
@@ -119,6 +119,7 @@ The export contains the saved project and the same Windows Player that ships wit
    **Project** for physics layers and input layouts. Choose **Save All** and **Play** to check the result.
    [Author scene lights](authoring-objects.md#add-a-point-or-directional-light)
 
-You can import your own models through **Objects → Models… → Import GLB…**. Confirm the asset operation, then select
+Import a model through **Assets → Import → Import GLB…**. Confirm the asset operation, then select
 the model and choose **Add to Scene**. Select the object in Hierarchy and choose **Frame Selection** to position the
-viewport around it. [Editor workspace and authoring tools](editor-workspace.md) · [Scene editing](scene-editing.md)
+viewport around it. For several models, use [GLB packs](graphics-and-assets.md#import-or-reimport-a-glb-pack).
+[Editor workspace and authoring tools](editor-workspace.md) · [Scene editing](scene-editing.md)

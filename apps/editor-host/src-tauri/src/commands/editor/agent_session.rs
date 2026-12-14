@@ -2,14 +2,14 @@
 
 use super::*;
 use crate::{
-	agent_session::{AGENT_SESSION_EVENT, ReserveError, run_agent_worker},
+	agent_session::{run_agent_worker, ReserveError, AGENT_SESSION_EVENT},
 	editor::agent_context::{
 		AgentContextError, AgentContextErrorCode, AgentContextRequest, InspectorAddress,
 	},
 	release_resources::AgentResources,
 };
 use authoring_agent::session::{
-	AgentRequest, MAX_REQUEST_ID_BYTES, RequestScope, SelectionSnapshot,
+	AgentRequest, RequestScope, SelectionSnapshot, MAX_REQUEST_ID_BYTES,
 };
 
 #[derive(serde::Deserialize)]
@@ -111,15 +111,29 @@ pub async fn editor_agent_session_start(
 				.as_ref()
 				.ok_or_else(|| AgentContextError::new(Stale, "The authoring workspace changed"))?;
 			validate_agent_workspace(workspace, generation, request.revision)?;
-			sessions
-				.reserve(&request.id, generation)
-				.map_err(|error| match error {
-					ReserveError::Busy => AgentContextError::new(
-						Unsupported,
-						"Stop the active answer before asking another question",
-					),
-					ReserveError::Unavailable => unavailable(),
-				})?
+			let approved_designs = workspace
+				.shared_design_ids()
+				.map_err(|_| unavailable())?
+				.into_iter()
+				.filter_map(|id| {
+					workspace
+						.shared_design_hash(&id)
+						.ok()
+						.map(|hash| (id, hash))
+				})
+				.collect();
+			let mut ticket =
+				sessions
+					.reserve(&request.id, generation)
+					.map_err(|error| match error {
+						ReserveError::Busy => AgentContextError::new(
+							Unsupported,
+							"Stop the active answer before asking another question",
+						),
+						ReserveError::Unavailable => unavailable(),
+					})?;
+			ticket.approved_designs = approved_designs;
+			ticket
 		};
 		let worker_request = AgentRequest {
 			id: request.id,
@@ -146,8 +160,12 @@ pub async fn editor_agent_session_start(
 					worker_request,
 					|| {
 						shared.lock().is_ok_and(|slot| {
-							slot.as_ref()
-								.is_some_and(|workspace| workspace.generation == generation)
+							slot.as_ref().is_some_and(|workspace| {
+								workspace.generation == generation
+									&& workspace
+										.design_sharing
+										.still_shared(&worker_ticket.approved_designs)
+							})
 						})
 					},
 					|event| {

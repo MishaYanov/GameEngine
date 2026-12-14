@@ -45,11 +45,19 @@ commands. It provides multi-key selection, grouped transactions and bounded patc
 Save/reload reject an active transaction; commit/cancel is explicit. Authored content is separate from the temporary
 Play copy and saving never implicitly adopts simulated changes.
 
-Canonical Prop files use schema 4 and accept older supported prefab documents. They retain bounded entity subtrees, typed
-components, optional legacy gameplay data and explicit external reference slots. Copy export detaches external
-roots; copy instantiation creates new keys and remaps parents as one edit. Linked instances separately retain a
+Flat Prop sources save as schema 3. Nested sources use schema 4 to store their placements and pinned
+child versions. Both preserve bounded entity trees, typed components and explicit external reference slots.
+Only flat sources accept legacy gameplay data. Copy export detaches external roots. Instantiating
+a copy creates new keys and remaps parents as one edit. Linked instances separately retain a
 source identity/version and typed overrides with explicit update/revert/unpack. See the
 [linked Prop workflow](authoring-objects.md#reuse-a-group-as-a-prop).
+
+A [Prop variant](authoring-objects.md#create-a-prop-variant) uses schema 5. Its `base_asset_id`
+identifies the base. The document stores property `overrides` and optional `structure` changes
+for added children, removed branches and component edits. A removed inherited component keeps its
+identity with a null value. Base resolution accepts up to 16 variant levels and 64 MiB across the
+chain. Cycles are rejected. The host checks the draft and base versions before saving. Repair
+invalid targets in the Prop Workspace before use.
 
 Native SceneEditor delegates authored edits/history to the core session. Scene/EntityId and GPU snapshots remain
 resource adapters; transient IDs are not persistent scene/entity identities.

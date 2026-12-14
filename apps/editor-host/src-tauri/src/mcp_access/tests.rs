@@ -24,7 +24,10 @@ fn live_workspace_grants_allow_bounded_inspection_and_reject_old_tokens() {
 	let Response::Ok(discovered) = call(&first_grant, Operation::List).unwrap() else {
 		panic!("authorized discovery failed");
 	};
-	assert_eq!(discovered.as_array().unwrap().len(), 6);
+	assert_eq!(
+		discovered.as_array().unwrap().len(),
+		6 + wire::BUILDER_READS.len() + wire::BUILDER_PROPOSALS.len()
+	);
 	assert_eq!(discovered[0]["annotations"]["readOnlyHint"], true);
 	assert_eq!(discovered[1]["name"], "assets.query");
 	assert!(matches!(
@@ -112,7 +115,10 @@ fn live_workspace_grants_allow_bounded_inspection_and_reject_old_tokens() {
 
 	if let Some(worker) = std::env::var_os("GAME_ENGINE_TEST_MCP_WORKER") {
 		let replies = external_client(Path::new(&worker), &first_grant);
-		assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 6);
+		assert_eq!(
+			replies[1]["result"]["tools"].as_array().unwrap().len(),
+			6 + wire::BUILDER_READS.len() + wire::BUILDER_PROPOSALS.len()
+		);
 		assert_eq!(
 			replies[2]["result"]["structuredContent"]["selection"]["entity_key"],
 			"lab-player"
@@ -297,6 +303,401 @@ fn expiry_and_webview_reload_retire_the_grant() {
 }
 
 #[test]
+fn game_builder_waits_for_the_complete_client_frame() {
+	let fixture = ProjectFixture::new("camera-room");
+	let shared = Arc::new(Mutex::new(Some(open(&fixture))));
+	let access = Arc::new(Access::default());
+	let exit = Arc::new(EditorExitState::default());
+	let grant = issue(&access, &shared, &exit);
+	let mut stream = TcpStream::connect(wire::address(grant.port)).unwrap();
+	let packet = serde_json::to_vec(&Request {
+		token: grant.token,
+		operation: Operation::Call {
+			name: "setup.profiles".into(),
+			arguments: json!({}),
+		},
+	})
+	.unwrap();
+	stream.write_all(&packet).unwrap();
+	// The terminator may be delivered separately, after the listener accepts.
+	thread::sleep(Duration::from_millis(100));
+	stream.write_all(b"\n").unwrap();
+	let mut reader = BufReader::new(DeadlineRead::new(&stream, Duration::from_secs(2)));
+	let bytes = read_frame(&mut reader, wire::MAX_RESPONSE_BYTES)
+		.unwrap()
+		.expect("complete response");
+	assert!(matches!(
+		serde_json::from_slice::<Response>(&bytes),
+		Ok(Response::Ok(_))
+	));
+}
+
+#[test]
+fn game_builder_external_approval_is_scoped_and_never_applies_directly() {
+	let fixture = ProjectFixture::new("camera-room");
+	let shared = Arc::new(Mutex::new(Some(open(&fixture))));
+	let access = Arc::new(Access::default());
+	let exit = Arc::new(EditorExitState::default());
+	let grant = issue(&access, &shared, &exit);
+	let before = tool(&grant, "setup.inspect", json!({}));
+	assert_eq!(before["allow_proposals"], false);
+	let draft = json!({"steps":["lighting"]});
+	let review = tool(&grant, "setup.preview", json!({"draft":draft}));
+	let arguments =
+		json!({"draft":draft,"preview_hash":review["preview_hash"],"summary":"Check lighting"});
+	let send = || {
+		call(
+			&grant,
+			Operation::Call {
+				name: "setup.propose".into(),
+				arguments: arguments.clone(),
+			},
+		)
+	};
+	assert!(matches!(send(), Some(Response::ToolError(_))));
+	{
+		let mut slot = shared.lock().unwrap();
+		let w = slot.as_mut().unwrap();
+		w.game_builder(crate::editor::game_builder::BuilderRequest {
+			expected_generation: w.generation,
+			expected_revision: w.backend.session().revision(),
+			action: "proposals".into(),
+			data: json!({"allow":true}),
+		})
+		.unwrap();
+		let doc = w
+			.builder_design(
+				json!({"action":"save","id":"brief","kind":"game","markdown":"# Courtyard\nA hidden orchard"}),
+				false,
+			)
+			.unwrap();
+		assert!(w
+			.builder_design(json!({"action":"read","id":"brief"}), true)
+			.is_err());
+		w.builder_design(
+			json!({"action":"share","id":"brief","shared":true,"expected_hash":doc["hash"]}),
+			false,
+		)
+		.unwrap();
+	}
+	let hit = tool(&grant, "design.search", json!({"query":"orchard"}));
+	assert_eq!(hit["hits"][0]["id"], "brief");
+	assert!(
+		matches!(send(), Some(Response::ToolError(_))),
+		"A newly shared document expires the old preview"
+	);
+	let review = tool(&grant, "setup.preview", json!({"draft":draft}));
+	let arguments =
+		json!({"draft":draft,"preview_hash":review["preview_hash"],"summary":"Check lighting"});
+	let send = || {
+		call(
+			&grant,
+			Operation::Call {
+				name: "setup.propose".into(),
+				arguments: arguments.clone(),
+			},
+		)
+	};
+	assert!(matches!(send(), Some(Response::Ok(_))));
+	assert!(matches!(send(), Some(Response::ToolError(_))));
+	assert_eq!(
+		tool(&grant, "setup.inspect", json!({}))["revision"],
+		before["revision"]
+	);
+	let pending = || {
+		shared
+			.lock()
+			.unwrap()
+			.as_ref()
+			.unwrap()
+			.builder_status(true)
+			.unwrap()["pending"]
+			.clone()
+	};
+	assert_eq!(pending()["summary"], "Check lighting");
+	assert!(access.revoke(grant.workspace_generation, &grant.token));
+	assert_eq!(pending(), Value::Null);
+}
+
+#[test]
+fn world_builder_live_agent_preview_and_cited_approval_are_scoped() {
+	use crate::editor::game_builder::BuilderRequest;
+	let fixture = ProjectFixture::new("camera-room");
+	let editor = open(&fixture);
+	let recipe = runtime::editor::world_builder::forest();
+	let saved = editor
+		.world_library_action("save_world", json!({"recipe":recipe}))
+		.unwrap();
+	let trees = recipe.buckets.iter().find(|b| b.id == "trees").unwrap();
+	editor
+		.world_library_action("save_bucket", json!({"bucket":trees}))
+		.unwrap();
+	let doc=editor.builder_design(json!({"action":"save","kind":"level","id":"trail","markdown":"# Forest\n## Layout\nPreserve the gate."}),false).unwrap();
+	editor
+		.builder_design(
+			json!({"action":"share","shared":true,"id":"trail","expected_hash":doc["hash"]}),
+			false,
+		)
+		.unwrap();
+	let generation = editor.generation;
+	let revision = editor.backend.session().revision();
+	let shared = Arc::new(Mutex::new(Some(editor)));
+	let access = Arc::new(Access::default());
+	let exit = Arc::new(EditorExitState::default());
+	let grant = issue(&access, &shared, &exit);
+
+	assert_eq!(
+		tool(&grant, "world.inspect", json!({}))["worlds"][0]["id"],
+		recipe.id
+	);
+	assert_eq!(
+		tool(&grant, "world.buckets.list", json!({}))["buckets"][0]["id"],
+		"trees"
+	);
+	assert_eq!(
+		tool(&grant, "world.buckets.read", json!({"id":"trees"}))["bucket"]["entries"][1]["asset"],
+		"starter:pine"
+	);
+	let drawings = tool(&grant, "world.drawings.list", json!({"world_id":recipe.id}));
+	assert_eq!(drawings["total"], recipe.drawings.len());
+	let ring = tool(
+		&grant,
+		"world.drawings.read",
+		json!({"world_id":recipe.id,"id":"woodland","ring":1}),
+	);
+	assert_eq!(ring["points_total"], 4);
+	assert_eq!(ring["world_hash"], saved["hash"]);
+	let input = json!({"world_id":recipe.id,"expected_hash":saved["hash"],
+		"edits":[{"op":"library_bucket","id":"trees"},{"op":"reroll","drawing":"woodland"}],
+		"citations":[{"id":"trail","hash":doc["hash"],"line":3}]});
+	let send = |name: &str, arguments: Value| {
+		call(
+			&grant,
+			Operation::Call {
+				name: name.to_owned(),
+				arguments,
+			},
+		)
+	};
+	assert!(matches!(
+		send("world.apply", json!({})),
+		Some(Response::ToolError(_))
+	));
+	let mut invalid = input.clone();
+	invalid["citations"][0]["line"] = json!(999);
+	assert!(matches!(
+		send("world.preview", invalid),
+		Some(Response::ToolError(_))
+	));
+	let started = tool(&grant, "world.preview", input);
+	let until = Instant::now() + Duration::from_secs(20);
+	let state = loop {
+		thread::sleep(Duration::from_millis(100));
+		let report = tool(
+			&grant,
+			"world.preview.status",
+			json!({"job_id":started["job_id"]}),
+		);
+		if report["state"] != "pending" {
+			break report;
+		}
+		assert!(Instant::now() < until, "world preview timed out");
+	};
+	assert_eq!(state["state"], "ready", "{state}");
+	assert!(state["placements"].as_array().unwrap().len() <= 24);
+	let submit = json!({"job_id":started["job_id"],"summary":"Preserve the trail and move unpinned trees","preview_hash":state["preview_hash"]});
+	assert!(matches!(
+		send("world.propose", submit.clone()),
+		Some(Response::ToolError(_))
+	));
+	shared
+		.lock()
+		.unwrap()
+		.as_mut()
+		.unwrap()
+		.game_builder(BuilderRequest {
+			expected_generation: generation,
+			expected_revision: revision,
+			action: "proposals".into(),
+			data: json!({"allow":true}),
+		})
+		.unwrap();
+	let mut stale = submit.clone();
+	stale["preview_hash"] = json!("stale");
+	assert!(matches!(
+		send("world.propose", stale),
+		Some(Response::ToolError(_))
+	));
+	let receipt = tool(&grant, "world.propose", submit);
+	let id = receipt["id"].as_str().unwrap();
+	let hash = state["preview_hash"].as_str().unwrap();
+	{
+		let mut slot = shared.lock().unwrap();
+		let w = slot.as_mut().unwrap();
+		let pending = w.world_builder_status().unwrap()["pending"].clone();
+		assert_eq!(pending["id"], id);
+		assert_eq!(pending["citations"][0]["id"], "trail");
+		assert_eq!(w.builder_status(true).unwrap()["pending"], Value::Null);
+		let reviewed: runtime::editor::world_builder::WorldRecipe =
+			serde_json::from_value(pending["world"].clone()).unwrap();
+		assert_eq!(
+			reviewed
+				.drawings
+				.iter()
+				.find(|d| d.id == "woodland")
+				.unwrap()
+				.reroll,
+			1
+		);
+		let mut desktop = |action: &str, data: Value| {
+			w.world_builder(BuilderRequest {
+				expected_generation: generation,
+				expected_revision: revision,
+				action: action.into(),
+				data,
+			})
+			.unwrap()
+		};
+		let local = desktop("preview", json!({"recipe":pending["world"]}));
+		assert_ne!(local["job_id"], started["job_id"]);
+		let until = Instant::now() + Duration::from_secs(20);
+		loop {
+			let result = desktop("poll", json!({"job_id":local["job_id"]}));
+			if result["state"] != "pending" {
+				assert_eq!(result["state"], "ready", "{result}");
+				assert_eq!(result["preview_hash"], hash);
+				break;
+			}
+			assert!(Instant::now() < until);
+			thread::sleep(Duration::from_millis(20));
+		}
+		w.check_world_proposal(id, &reviewed, hash).unwrap();
+		assert!(w.check_world_proposal(id, &recipe, hash).is_err());
+		assert_eq!(w.backend.session().revision(), revision);
+		let original = w
+			.world_library_action("read_bucket", json!({"id":"trees"}))
+			.unwrap();
+		let mut changed = original["bucket"].clone();
+		changed["name"] = json!("Changed after approval");
+		let saved = w
+			.world_library_action(
+				"save_bucket",
+				json!({"bucket":changed,"expected_hash":original["hash"]}),
+			)
+			.unwrap();
+		assert!(w.check_world_proposal(id, &reviewed, hash).is_err());
+		w.world_library_action(
+			"save_bucket",
+			json!({"bucket":original["bucket"],"expected_hash":saved["hash"]}),
+		)
+		.unwrap();
+		w.check_world_proposal(id, &reviewed, hash).unwrap();
+		w.builder_design(json!({"action":"share","shared":false,"id":"trail"}), false)
+			.unwrap();
+		assert!(w.check_world_proposal(id, &reviewed, hash).is_err());
+	}
+	assert!(access.revoke(grant.workspace_generation, &grant.token));
+	let slot = shared.lock().unwrap();
+	let w = slot.as_ref().unwrap();
+	assert_eq!(w.world_builder_status().unwrap()["pending"], Value::Null);
+	assert_eq!(w.backend.session().revision(), revision);
+}
+
+#[test]
+fn world_builder_approved_snapshot_is_readable_without_saving_a_blueprint() {
+	use crate::editor::game_builder::BuilderRequest;
+	let root = tempfile::tempdir().unwrap();
+	let dir = compiler::create_blank_project("Forest", root.path().to_str().unwrap()).unwrap();
+	let location = ProjectLocation::from_manifest(&dir.join("project.json")).unwrap();
+	let mut w = EditorWorkspace::open_project_with_notifier(location, || {}).unwrap();
+	let request = |w: &EditorWorkspace, action: &str, data: Value| BuilderRequest {
+		expected_generation: w.generation,
+		expected_revision: w.backend.session().revision(),
+		action: action.into(),
+		data,
+	};
+	w.game_builder(request(&w, "proposals", json!({"allow":true})))
+		.unwrap();
+	let shared = Arc::new(Mutex::new(Some(w)));
+	let access = Arc::new(Access::default());
+	let exit = Arc::new(EditorExitState::default());
+	let grant = issue(&access, &shared, &exit);
+	let started = tool(
+		&grant,
+		"world.preview",
+		json!({"starter":"forest","edits":[{"op":"seed","value":4289}]}),
+	);
+	let until = Instant::now() + Duration::from_secs(20);
+	let state = loop {
+		thread::sleep(Duration::from_millis(100));
+		let report = tool(
+			&grant,
+			"world.preview.status",
+			json!({"job_id":started["job_id"]}),
+		);
+		if report["state"] != "pending" {
+			break report;
+		}
+		assert!(Instant::now() < until, "preview timed out");
+	};
+	assert_eq!(state["state"], "ready", "{state}");
+	let receipt = tool(
+		&grant,
+		"world.propose",
+		json!({"job_id":started["job_id"],
+		"summary":"Create the forest","preview_hash":state["preview_hash"]}),
+	);
+	assert!(tool(&grant, "world.inspect", json!({}))["current"].is_null());
+	{
+		let mut slot = shared.lock().unwrap();
+		let w = slot.as_mut().unwrap();
+		let pending = w.world_builder_status().unwrap()["pending"].clone();
+		let launched = w
+			.world_builder(request(w, "preview", json!({"recipe":pending["world"]})))
+			.unwrap();
+		let until = Instant::now() + Duration::from_secs(20);
+		let mut approval = loop {
+			let preview = w
+				.world_builder(request(w, "poll", launched.clone()))
+				.unwrap();
+			if preview["state"] != "pending" {
+				break preview;
+			}
+			thread::sleep(Duration::from_millis(20));
+			assert!(Instant::now() < until);
+		};
+		assert_eq!(approval["preview_hash"], state["preview_hash"]);
+		approval["proposal_id"] = json!("other-proposal");
+		assert!(w
+			.world_builder(request(w, "apply", approval.clone()))
+			.is_err());
+		approval["proposal_id"] = receipt["id"].clone();
+		w.world_builder(request(w, "apply", approval)).unwrap();
+		assert!(w.world_builder_status().unwrap()["pending"].is_null());
+	}
+	let info = tool(&grant, "world.inspect", json!({}));
+	assert_eq!(info["total"], 0);
+	assert_eq!(info["current"]["id"], "forest");
+	let detail = tool(&grant, "world.inspect", json!({"current":true}));
+	assert_eq!(detail["world_hash"], info["current"]["hash"]);
+	let border = tool(
+		&grant,
+		"world.drawings.read",
+		json!({"current":true,"id":"perimeter"}),
+	);
+	assert_eq!(border["points"][2]["asset"], "gate");
+	let stale = call(
+		&grant,
+		Operation::Call {
+			name: "world.preview".into(),
+			arguments: json!({"current":true,"expected_hash":"old"}),
+		},
+	);
+	assert!(matches!(stale, Some(Response::ToolError(_))));
+	assert!(access.revoke(grant.workspace_generation, &grant.token));
+}
+
+#[test]
 fn shared_budget_caps_authenticated_reads_and_resets() {
 	let now = Instant::now();
 	let mut budget = ReadBudget {
@@ -346,7 +747,10 @@ fn tool(grant: &Connection, name: &str, arguments: Value) -> Value {
 		},
 	) {
 		Some(Response::Ok(result)) => result,
-		_ => panic!("{name} did not return a structured result"),
+		Some(Response::ToolError(message)) => panic!("{name} returned an error: {message}"),
+		Some(Response::Denied) => panic!("{name} was denied"),
+		Some(Response::InvalidArguments) => panic!("{name} rejected its arguments"),
+		None => panic!("{name} transport closed without a response"),
 	}
 }
 

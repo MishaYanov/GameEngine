@@ -23,6 +23,8 @@ import {WorldStreamingMonitor} from './world-streaming-monitor';
 import {WorldCanopyTools} from './world-canopy';
 import {WorldTrailTools} from './world-trail';
 import {WorldResidencyBudget} from './world-residency-budget';
+import {WorldBuilder} from '../world-builder/world-builder';
+import type {BuilderDraft, Point} from '../game-builder/game-builder.models';
 
 export interface WorldPlayPoint {
     readonly worldId: SceneId;
@@ -46,7 +48,7 @@ const MAP_ZOOM_MAX = 16;
 @Component({
     selector: 'editor-world-map',
     imports: [EditorIcon, FoliageTools, WorldGrid, WorldObjectSearch, WorldStreamingMonitor, WorldTrailTools, WorldCanopyTools,
-        WorldResidencyBudget],
+        WorldResidencyBudget, WorldBuilder],
     templateUrl: './world-map.html',
     styleUrls: ['./world-map.scss', './world-map-canvas.scss'],
 })
@@ -80,6 +82,17 @@ export class WorldMap {
     readonly openCellRequested = output<SceneId>();
     readonly playFromHereRequested = output<WorldPlayPoint>();
     readonly configureRequested = output<void>();
+    readonly builderPlayRequested = output<void>();
+    readonly gameSetupRequested = output<Point>();
+    protected readonly builder = linkedSignal(() => {
+        this.playing();
+        this.activeSceneId();
+        return null as {sketch: BuilderDraft | null; proposal: boolean} | null;
+    });
+    private readonly builderView = viewChild(WorldBuilder);
+    readonly showingPreview = computed(() => this.builderView()?.viewing() ?? false);
+    readonly building = computed(() => !!this.builder());
+    protected readonly terrainOwner = computed(() => this.regions().find(r => r.scene === this.activeSceneId())?.world);
     protected readonly creatingGrid = signal(false);
     protected readonly searchOpen = signal(false);
     protected readonly canopyOpen = signal(false);
@@ -178,8 +191,23 @@ export class WorldMap {
     protected readonly marker = computed(() => this.markerPosition(this.startPoint()?.position));
     private pan: MapPan | null = null;
 
+    showBuilder(sketch: BuilderDraft | null = null, proposal = false): void {
+        if (this.playing()) return;
+        const owner = this.terrainOwner();
+        if (owner) {
+            this.openWorldRequested.emit(owner);
+            return;
+        }
+        this.creatingGrid.set(false);
+        this.trailOpen.set(false);
+        this.searchOpen.set(false);
+        this.foliagePreview.set(null);
+        this.builder.set({sketch, proposal});
+    }
+
     showSearch(): void {
         if (!this.authoringAvailable() || this.playing()) return;
+        this.builder.set(null);
         this.creatingGrid.set(false);
         this.searchOpen.set(true);
         afterNextRender(() => this.search()?.focus(), {injector: this.injector});

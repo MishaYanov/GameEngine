@@ -16,10 +16,11 @@ export class SceneAdditiveInspector {
     private readonly editor = inject(EditorService);
     private readonly switcher = inject(SceneSwitchService);
     private readonly viewport = inject(ViewportEditorService);
+    private scope?: {readonly generation: number; readonly scene: SceneId};
     protected readonly active = computed(() => this.editor.snapshot()?.active_scene_id ?? null);
     protected readonly preview = computed(() => this.viewport.state()?.additive_preview);
-    protected readonly membership = signal<AdditiveEditorScenes | null>(null);
-    protected readonly pending = signal(false);
+    private readonly membership = signal<AdditiveEditorScenes | null>(null);
+    private readonly pending = signal(false);
     protected readonly failure = signal<string | null>(null);
     protected readonly status = signal<string | null>(null);
     protected readonly selection = computed(() => this.editor.snapshot()?.selection ?? []);
@@ -65,28 +66,29 @@ export class SceneAdditiveInspector {
     constructor() {
         effect(onCleanup => {
             const generation = this.editor.workspaceGeneration();
+            const scene = this.active();
+            this.pending.set(false);
             this.membership.set(null);
             this.failure.set(null);
             this.status.set(null);
             this.selected.set(null);
             this.runtimeScene.set(null);
-            if (this.active() === null) return;
-            let current = true;
-            onCleanup(() => current = false);
+            if (scene === null) return;
+            this.scope = {generation, scene};
+            onCleanup(() => this.scope = undefined);
             // Queue bookkeeping is incidental to this read, so an enqueue or
             // completion must not trigger another membership request.
-            void untracked(() => this.editor.additiveScenes(generation)).then(membership => {
-                if (current && this.editor.workspaceGeneration() === generation) this.membership.set(membership);
-            }).catch((error: unknown) => {
-                if (current && this.editor.workspaceGeneration() === generation) this.failure.set(this.message(error));
-            });
+            void untracked(() => this.runRequest(
+                owner => this.editor.additiveScenes(owner),
+                membership => this.membership.set(membership),
+            ));
         });
     }
 
     protected async add(): Promise<void> {
         const selected = this.selected();
         if (!this.canAdd() || !selected || !this.options().some(option => option.id === selected)) return;
-        if (await this.setVisibility(selected, true)) this.selected.set(null);
+        await this.setVisibility(selected, true);
     }
 
     protected async remove(id: SceneId): Promise<void> {
@@ -98,63 +100,58 @@ export class SceneAdditiveInspector {
     }
 
     protected async moveSelection(id: SceneId): Promise<void> {
-        const snapshot = this.editor.snapshot();
         const keys = this.selection();
-        if (!this.ready() || !snapshot || !keys.length || id === snapshot.active_scene_id) return;
-        const generation = this.editor.workspaceGeneration();
-        this.pending.set(true);
-        this.failure.set(null);
-        this.status.set(null);
-        try {
-            await this.editor.execute({type: 'move_scene_objects', scene_id: id, keys}, generation, snapshot.revision);
-            if (this.editor.workspaceGeneration() === generation) this.status.set('Moved selection. Save All to save both scenes.');
-        } catch (error) {
-            if (this.editor.workspaceGeneration() === generation) this.failure.set(this.message(error));
-        } finally {
-            this.pending.set(false);
-        }
+        if (!this.ready() || !keys.length || id === this.active()) return;
+        await this.runRequest(
+            (generation, revision) => this.editor.execute({type: 'move_scene_objects', scene_id: id, keys}, generation, revision),
+            () => this.status.set('Moved selection. Save All to save both scenes.'),
+        );
     }
 
     protected async saveRuntimeControl(scene: SceneId, actions?: {load: string; unload: string}): Promise<void> {
         const snapshot = this.editor.snapshot();
         if (!this.ready() || !snapshot || this.runtimeScene() !== scene || !this.runtimeSelection().length) return;
-        const generation = this.editor.workspaceGeneration();
         const controls = (snapshot.project.region_controls ?? []).filter(control => control.scene !== scene);
         if (actions) controls.push({scene, load_action: actions.load.trim(), unload_action: actions.unload.trim()});
-        this.pending.set(true);
-        this.failure.set(null);
-        this.status.set(null);
-        try {
-            await this.editor.execute({type: 'set_project', project: {...snapshot.project, region_controls: controls}}, generation, snapshot.revision);
-            if (this.editor.workspaceGeneration() === generation) this.status.set('Runtime controls updated. Save All to save the project.');
-        } catch (error) {
-            if (this.editor.workspaceGeneration() === generation) this.failure.set(this.message(error));
-        } finally {
-            this.pending.set(false);
-        }
+        const project = {...snapshot.project, region_controls: controls};
+        await this.runRequest(
+            (generation, revision) => this.editor.execute({type: 'set_project', project}, generation, revision),
+            () => this.status.set('Runtime controls updated. Save All to save the project.'),
+        );
     }
 
-    private async setVisibility(id: SceneId, visible: boolean): Promise<boolean> {
+    private setVisibility(id: SceneId, visible: boolean): Promise<void> {
+        return this.runRequest(
+            (generation, revision) => this.editor.setAdditiveScene(id, visible, generation, revision),
+            membership => {
+                this.membership.set(membership);
+                if (visible) this.selected.set(null);
+            },
+        );
+    }
+
+    private async runRequest<T>(
+        request: (generation: number, revision: number) => Promise<T>,
+        accept: (result: T) => void,
+    ): Promise<void> {
+        const scope = this.scope;
         const snapshot = this.editor.snapshot();
-        if (!snapshot || this.pending()) return false;
-        const generation = this.editor.workspaceGeneration();
+        if (!scope || !snapshot || this.pending()) return;
+        // Reopening the same scene creates a new scope. A late reply must never
+        // release another request's pending state or replace its result.
+        const current = () => this.scope === scope && this.editor.workspaceGeneration() === scope.generation &&
+            this.active() === scope.scene;
+        if (!current()) return;
         this.failure.set(null);
         this.status.set(null);
         this.pending.set(true);
         try {
-            const membership = await this.editor.setAdditiveScene(id, visible, generation, snapshot.revision);
-            if (this.editor.workspaceGeneration() !== generation) return false;
-            this.membership.set(membership);
-            return true;
+            const result = await request(scope.generation, snapshot.revision);
+            if (current()) accept(result);
         } catch (error) {
-            if (this.editor.workspaceGeneration() === generation) this.failure.set(this.message(error));
-            return false;
+            if (current()) this.failure.set(error instanceof Error ? error.message : String(error));
         } finally {
-            this.pending.set(false);
+            if (current()) this.pending.set(false);
         }
-    }
-
-    private message(error: unknown): string {
-        return error instanceof Error ? error.message : String(error);
     }
 }

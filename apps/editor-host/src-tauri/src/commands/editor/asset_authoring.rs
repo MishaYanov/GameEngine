@@ -335,7 +335,7 @@ async fn operate(
 				Change::Import {
 					source,
 					destination,
-				} => project_assets::prepare_import(&root, &source, &destination)?,
+				} => project_assets::prepare_picked_glb_import(&root, &source, &destination)?,
 				Change::ImportAudioClip {
 					source,
 					destination,
@@ -366,10 +366,10 @@ async fn operate(
 					fingerprint,
 					reviewed_source,
 				} => {
-					let prepared = project_assets::prepare_reimport_with_references(
+					let prepared = project_assets::prepare_picked_glb_reimport(
 						&root,
 						&id,
-						Some(&source),
+						&source,
 						&fingerprint,
 						&used.legacy,
 						&used.stable,

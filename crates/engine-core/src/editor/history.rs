@@ -421,6 +421,7 @@ fn organization_storage(value: &SceneOrganization) -> usize {
 		.folders
 		.capacity()
 		.saturating_mul(size_of::<FolderRecord>());
+	bytes = bytes.saturating_add(value.world_revision.as_ref().map_or(0, String::capacity));
 	for folder in &value.folders {
 		bytes = bytes
 			.saturating_add(folder.id.as_str().len())

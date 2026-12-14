@@ -264,6 +264,7 @@ export interface FolderRecord {
 }
 
 export interface SceneOrganization {
+    readonly world_revision?: string | null;
     readonly folders: readonly FolderRecord[];
     readonly root_membership: Readonly<Record<EntityKey, FolderId>>;
 }

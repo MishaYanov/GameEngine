@@ -130,7 +130,7 @@ fn interrupted_history_is_not_adopted() {
 #[test]
 fn process_exit_updates_session_health() {
 	let fixture = Fixture::new();
-	let mut service = AdminService::new(fixture.0.clone(), fixture.logs(), fixture.data());
+	let mut service = AdminService::new(fixture.0.to_path_buf(), fixture.logs(), fixture.data());
 	let run = service
 		.processes
 		.start_command(

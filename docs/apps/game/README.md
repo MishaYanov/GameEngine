@@ -70,6 +70,11 @@ them. The world keeps its simulation, camera and run state across those boundari
 while unloaded. A returning clip resumes from its recorded fixed-tick phase when the source, index and rate match.
 Configured residency budgets keep the current world playable if an incoming cell cannot be admitted.
 
+A region listed in the project's `region_controls` starts unloaded. Named action presses request
+loading or unloading on a simulation step. A shared action can request several regions at once.
+If both actions for the same region fire on one step, unloading takes priority. The scheduler
+still checks admission and safe release. [Set up runtime controls](../../editor-workspace.md#load-a-region-with-gameplay-actions).
+
 ## Play and restart Cinder Oath
 
 Start at the introduction. Press **Enter** to skip to the vault. Use **W**, **A**, **S** and **D** to move,
@@ -128,9 +133,10 @@ until release. See [runtime input contracts](../../crates/runtime/README.md#phys
 ## Resource and timing limits
 
 WindowRenderer owns GPU device/presentation resources; uploaded scene/cache owners must still release after idle and
-before their device. FixedStepper defaults to 60 Hz with bounded catch-up; collision uses conservative bounds and is not
-a rigid-body solver. GPU timestamps measure an older completed command range and may be unavailable; draw/instance
-counts alone do not establish performance improvement.
+before their device. FixedStepper defaults to 60 Hz with bounded catch-up. Projects can opt into
+[rigid bodies and hinges](../../authoring-objects.md#connect-a-door-to-a-frame-with-a-hinge) on selected
+scene roots. GPU timestamps measure an older completed command range and may be unavailable. Measure
+frame times alongside draw and instance counts.
 
 The standalone game schedules continuous redraws with WaitUntil at update-start plus approximately 16.667 ms, including
 FIFO draw time in that deadline. Input and resize can wake it immediately; paused/static, unfocused, occluded and

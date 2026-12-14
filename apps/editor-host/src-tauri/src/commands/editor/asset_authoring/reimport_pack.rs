@@ -88,10 +88,10 @@ pub async fn editor_review_glb_reimports(
 			let result = (|| {
 				let (model, used) = assignment?;
 				row.destination_path = Some(model.path.clone());
-				let prepared = project_assets::prepare_reimport_with_references(
+				let prepared = project_assets::prepare_picked_glb_reimport(
 					&root,
 					&model.id,
-					Some(&source),
+					&source,
 					&model.fingerprint,
 					&used.legacy,
 					&used.stable,

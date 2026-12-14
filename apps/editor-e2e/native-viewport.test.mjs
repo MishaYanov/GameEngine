@@ -6,7 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import test from 'node:test';
-import {packageDirectory, withEditor} from './desktop.mjs';
+import {focusNativeEditor, packageDirectory, withEditor} from './desktop.mjs';
 import {assertNormalMapFrame, writeNormalMapFixture} from './native-normal-map-fixture.mjs';
 
 const nativePointer = fileURLToPath(new URL('./native-pointer.py', import.meta.url));
@@ -173,7 +173,7 @@ test('Native Scene right-click creates a primitive at the work-plane point and r
         ' const handler = bridge.transformCallback(event => window.nativeContextFixtures.push(event.payload));' +
         ' return bridge.invoke("plugin:event|listen", {event: "editor://viewport-context-menu", target: {kind: "Any"}, handler});' +
         ' })()');
-    await focusNativeEditor(pid);
+    await focusNativeEditor(view, () => pointer(pid, 'menu-focus'));
     await pointer(pid, 'context-click', x, y);
     const menuContext = await view.waitFor('window.nativeContextFixtures[0]', 'the native right-click context');
     assert.equal(menuContext.scene_id, before.active_scene_id);
@@ -358,7 +358,7 @@ test('Native Scene ruler measures a vertical face without altering the document'
         await waitForNativeMenu(pid, 1);
         return hit;
     };
-    await focusNativeEditor(pid);
+    await focusNativeEditor(view, () => pointer(pid, 'menu-focus'));
     const first = await hitAt(.46, 0);
     await pointer(pid, 'menu-start-measurement');
     await view.waitFor(measurementText, 'the first measurement point');
@@ -391,7 +391,7 @@ test('Escape dismisses the native Scene menu and returns keyboard focus to the v
     await viewportAction(view, {type: 'set_projection', projection: 'orthographic'});
     await viewportAction(view, {type: 'set_plane', plane: 'xz'});
     await viewportAction(view, {type: 'set_tool', tool: 'scale'});
-    await focusNativeEditor(pid);
+    await focusNativeEditor(view, () => pointer(pid, 'menu-focus'));
     const native = await pointer(pid, 'info');
     await pointer(pid, 'context-click', Math.round(native.width * 0.22), Math.round(native.height * 0.24));
     await waitForNativeMenu(pid, 1);
@@ -470,7 +470,7 @@ test('Native Scene flight adopts keys held before right-click and accelerates wi
         ' status.visible && status.draw_calls >= 2 && status.scene_load?.stage === "presented")', 'the Scene flight fixture');
     await viewportAction(view, {type: 'frame_selection'});
     await viewportAction(view, {type: 'orient', orientation: 'front'});
-    const native = await pointer(pid, 'info');
+    const native = await focusNativeEditor(view, () => pointer(pid, 'menu-focus'));
     const authored = await view.invoke('editor_snapshot');
     const initial = await readState();
     assert.equal(initial.focused, false, 'Start with the WebView holding keyboard focus');
@@ -541,7 +541,7 @@ test('Native Surface Snap seats the moved cube and the magnet uses the toolbar s
     const unitsPerPixel = orthoHeight / native.height;
     const targetX = Math.round(centerX + 1.59 / unitsPerPixel);
     const original = (await view.invoke('editor_snapshot')).document.entities.find(entity => entity.key === front).transform;
-    await focusNativeEditor(pid);
+    await focusNativeEditor(view, () => pointer(pid, 'menu-focus'));
     const move = async (expectedX, expectedZ, label, grabOffset = 0) => {
         await pointer(pid, 'viewport-drag', centerX + grabOffset, centerY, targetX + grabOffset, centerY);
         const entity = 's.document.entities.find(e=>e.key===' + JSON.stringify(front) + ')';
@@ -853,21 +853,6 @@ async function pointer(pid, action, ...positions) {
         assert.equal(target.foreground_unchanged, true, 'Test pointer must not change desktop focus');
     }
     return target;
-}
-
-async function focusNativeEditor(pid) {
-    const deadline = Date.now() + 30_000;
-    while (true) {
-        try {
-            await pointer(pid, 'menu-focus');
-            return;
-        } catch (error) {
-            if (process.env.GAME_ENGINE_EDITOR_E2E_ALLOW_FOCUS_WAIT !== '1' ||
-                !error.message.includes('requires the disposable Editor in the foreground') ||
-                Date.now() >= deadline) throw error;
-            await delay(300);
-        }
-    }
 }
 
 async function waitForNativeMenu(pid, count) {

@@ -120,6 +120,80 @@ fn prefab_variant_inherits_current_base_and_reverts_explicit_properties() {
 }
 
 #[test]
+fn picker_reimport_reads_only_the_granted_path_and_keeps_the_approved_bytes() {
+	let fixture = Fixture::new();
+	let root = fixture.root();
+	let source = fixture
+		.source("picked.glb", "Mesh", 1.0)
+		.canonicalize()
+		.unwrap();
+	let alias = root.join("../picked.glb");
+	assert_eq!(fs::canonicalize(&alias).unwrap(), source);
+	assert!(prepare_picked_glb_import(&root, &alias, "model.glb").is_err());
+	let imported = prepare_picked_glb_import(&root, &source, "model.glb")
+		.unwrap()
+		.publish()
+		.unwrap();
+	let catalog = fs::read(root.join(CATALOG_FILE)).unwrap();
+	let prepare = |path: &Path| {
+		prepare_picked_glb_reimport(
+			&root,
+			&imported.id,
+			path,
+			&imported.fingerprint,
+			&HashSet::new(),
+			&HashSet::new(),
+		)
+	};
+	assert!(prepare(&alias).is_err());
+	assert_eq!(fs::read(root.join(CATALOG_FILE)).unwrap(), catalog);
+	let replacement = glb("Mesh", 2.0);
+	fs::write(&source, &replacement).unwrap();
+	let reviewed = prepare(&source).unwrap();
+	reviewed
+		.validate_reviewed_glb_source(&source, "model.glb")
+		.unwrap();
+	fs::write(&source, glb("Mesh", 3.0)).unwrap();
+	let updated = reviewed.publish().unwrap();
+	assert_eq!(updated.id, imported.id);
+	assert_eq!(updated.fingerprint, fingerprint(&replacement));
+	assert_eq!(fs::read(root.join("model.glb")).unwrap(), replacement);
+}
+
+#[cfg(unix)]
+#[test]
+fn picker_reimport_rejects_a_redirected_parent_directory() {
+	let fixture = Fixture::new();
+	let root = fixture.root();
+	let folder = fixture.0.join("picked");
+	fs::create_dir(&folder).unwrap();
+	let path = fixture
+		.source("picked/model.glb", "Mesh", 1.0)
+		.canonicalize()
+		.unwrap();
+	let imported = prepare_picked_glb_import(&root, &path, "model.glb")
+		.unwrap()
+		.publish()
+		.unwrap();
+	let catalog = fs::read(root.join(CATALOG_FILE)).unwrap();
+	let moved = fixture.0.join("other");
+	fs::rename(&folder, &moved).unwrap();
+	std::os::unix::fs::symlink(&moved, &folder).unwrap();
+	assert!(
+		prepare_picked_glb_reimport(
+			&root,
+			&imported.id,
+			&path,
+			&imported.fingerprint,
+			&HashSet::new(),
+			&HashSet::new(),
+		)
+		.is_err()
+	);
+	assert_eq!(fs::read(root.join(CATALOG_FILE)).unwrap(), catalog);
+}
+
+#[test]
 fn reviewed_reimport_requires_the_same_destination_and_unique_recorded_source() {
 	let fixture = Fixture::new();
 	let root = fixture.root();

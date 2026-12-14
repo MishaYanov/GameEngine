@@ -309,6 +309,8 @@ fn partition_cells(
 	let mut result = Vec::new();
 	let mut tests_left = MAX_CLEARANCE_TESTS;
 	for (floor_index, floor) in floors.into_iter().enumerate() {
+		let [min_x, min_z] = floor.min;
+		let [max_x, max_z] = floor.max;
 		let mut parts = vec![floor];
 		let mut next = Vec::new();
 		for (_, obstacle) in obstacles
@@ -318,6 +320,15 @@ fn partition_cells(
 			tests_left = tests_left
 				.checked_sub(parts.len())
 				.ok_or("The collision layout is too complex. Select a smaller set of floors.")?;
+			// All clipped pieces stay inside the original footprint. Keep charging
+			// the work and cell budgets even when no piece needs to be moved.
+			let [left, _, near] = obstacle.bounds.min();
+			let [right, _, far] = obstacle.bounds.max();
+			if result.len() + parts.len() <= MAX_NAVIGATION_CELLS
+				&& (right <= min_x || left >= max_x || far <= min_z || near >= max_z)
+			{
+				continue;
+			}
 			for part in parts.drain(..) {
 				clip_cell(part, obstacle, &mut next);
 				if next.len() + result.len() > MAX_NAVIGATION_CELLS {

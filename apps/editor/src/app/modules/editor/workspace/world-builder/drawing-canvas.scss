@@ -1,0 +1,18 @@
+:host { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.ruler, .hint { padding: 5px 8px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.ruler span, .hint span:last-child { margin-inline-start: auto; }
+.hint { font-size: var(--font-size-xs); }
+.surface {
+  flex: 1; min-height: 10rem; overflow: hidden; position: relative; container-type: size; touch-action: none;
+  background: var(--color-stage, var(--color-surface)); cursor: grab; user-select: none;
+}
+.surface.draw { cursor: crosshair; }
+.plane {
+  position: absolute; top: 50%; left: 50%; background: #1a282d; color: #a8bac5;
+  inline-size: min(100cqw - 1.5rem, (100cqh - 1.5rem) * var(--aspect));
+  aspect-ratio: var(--aspect); box-shadow: 0 0 0 1px #617582;
+  transform: translate(-50%, -50%) translate(var(--x, 0px), var(--y, 0px)) scale(var(--zoom, 1));
+}
+.surface:not(.draw) [data-target] { cursor: pointer; }
+.surface:not(.draw) [data-target]:hover { stroke: white; }
+.surface:not(.draw) [data-kind=control] { cursor: move; }

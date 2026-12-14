@@ -1,7 +1,7 @@
 # Timing, input, and camera
 
 The Editor and standalone Player use shared fixed-step simulation, authored input layouts and camera behavior.
-The native viewport routes input according to focus and the active Scene or Game view. Use the Controls menu
+The native viewport routes input according to focus and the active Scene or Game view. Use **Project → Controls and Input Layouts…**
 to author bindings and conditional layouts for the current project.
 
 ## Orbit camera obstruction
@@ -26,8 +26,9 @@ detection mask is zero. A trigger in exactly the same position leaves the arm cl
 
 ### Runtime behavior and limits
 
-The query sweeps the eye sphere conservatively against each collider's enclosing world-axis-aligned box.
-Rounded shapes and rotated walls can therefore shorten the arm early. Contact may shorten it to zero.
+The probe checks world bounds first. Oriented boxes, compound parts, convex hulls, static triangle
+meshes and terrain then use their own collision geometry. Ordinary boxes and standalone spheres
+use expanded world bounds, which can shorten the arm early. Contact may shorten it to zero.
 The guarantee applies along the pivot-to-eye segment of each accepted pose. A large yaw change can move between
 two accepted poses around a corner without checking the arc between those poses.
 
@@ -55,13 +56,14 @@ native viewport.
 
 `runtime::FrameClock` (also `runtime::time::FrameClock`) stores the previous `Instant`. `tick(now) -> Duration` sets the current baseline and returns the elapsed interval, capped at **100 ms**. The first tick returns zero. Equal/backwards timestamps return zero through saturating subtraction, and the next tick uses the newly supplied baseline. Time beyond the cap is discarded, not accumulated for later catch-up.
 
-`reset()` removes the baseline, so the next tick returns zero. The game ticks on redraw, converts the duration with `as_secs_f32()`, and scales movement/rotation by that delta. It resets the clock on focus loss and zero-sized resize. This is a variable-step prototype, not a fixed-step simulation or real-time pacing guarantee.
+`reset()` removes the baseline, so the next tick returns zero. The native game samples elapsed time on
+redraw and resets the clock on focus loss and zero-sized resize. The development camera uses elapsed
+seconds directly. Play advances gameplay in bounded fixed steps at the project's configured rate.
 
 ## input.rs: key state
 
-`runtime::{InputState, Key}` tracks held keys and per-frame pressed/released transitions independently of winit. Current
-keys are W/A/S/D, Space, Escape, the four arrow keys, Tab, F5, and F9, Q/E/R/F, N/C, Z/Y, left/right Control, and
-Delete.
+`runtime::InputState` tracks held physical keys and mouse buttons, plus per-frame press and release
+transitions. It accepts both keyboard and mouse inputs through `InputButton`.
 
 | Method | Behavior |
 | --- | --- |
@@ -80,7 +82,7 @@ InputState itself.
 
 ## Authored game input
 
-Open **Controls** and use **Controls and Input Layouts…** to assign actions for the current project. A layout
+Open **Project → Controls and Input Layouts…** to assign actions for the current project. A layout
 maps device inputs to named actions. Choose a default layout and add a conditional layout for a scene or a
 grounded state. The runtime takes the first matching conditional layout and falls back to the default.
 Use **Save All** to persist the project settings.

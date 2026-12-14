@@ -162,22 +162,14 @@ impl Worker {
 
 	pub(super) fn needs_world_streaming_poll(&self, workspace: &EditorWorkspace) -> bool {
 		let session = workspace.backend.session();
-		let Some(status) = session.play_status() else {
+		let Some(state) = session.region_streaming_state() else {
 			return false;
 		};
-		session.region_streaming_focus().is_some()
-			&& session
-				.project()
-				.regions_for(&status.scene_id)
-				.next()
-				.is_some()
-			&& self.world_streaming.as_ref().is_none_or(|(owner, stream)| {
-				*owner != workspace.generation
-					|| !stream.has_scope(&status.run_id, status.scene_generation)
-					|| stream.waiting()
-					|| session.requested_regions().is_some_and(|requested| stream.requested_regions_changed(requested))
-			})
+		self.world_streaming.as_ref().is_none_or(|(owner, stream)| {
+			*owner != workspace.generation || stream.needs_poll(state)
+		})
 	}
+
 	pub(super) fn update_world_streaming(&mut self) -> Result<(), String> {
 		let staged = {
 			let mut shared = self
@@ -191,22 +183,15 @@ impl Worker {
 				return Ok(());
 			};
 			let session = workspace.backend.session();
-			let (Some(status), Some(focus), Some(gpu)) = (
-				session.play_status(),
-				session.region_streaming_focus(),
-				self.gpu.as_ref(),
-			) else {
+			let (Some(state), Some(gpu)) = (session.region_streaming_state(), self.gpu.as_ref())
+			else {
 				self.world_streaming = None;
 				self.region_telemetry = None;
 				self.interaction.update_region_streaming(None);
 				return Ok(());
 			};
 			if workspace.backend.pending_scene_transition().is_some()
-				|| session
-					.project()
-					.regions_for(&status.scene_id)
-					.next()
-					.is_none() || gpu.generation != workspace.generation
+				|| gpu.generation != workspace.generation
 			{
 				self.world_streaming = None;
 				self.region_telemetry = None;
@@ -227,18 +212,16 @@ impl Worker {
 					Some((workspace.generation, WorldStreaming::new(&gpu.asset_root)?));
 			}
 			let (_, stream) = self.world_streaming.as_mut().expect("current world worker");
-			stream.enter_world(&status.run_id, status.scene_generation);
-			if let Some(requested) = session.requested_regions() {
-				stream.set_requested_regions(requested);
-			}
-			let resident = status.resident_regions;
+			stream.sync_requests(state);
+			let focus = state.focus;
+			let resident = session.resident_regions();
 			let new_scope = self.region_telemetry.as_ref().is_none_or(|item| {
-				item.run_id != status.run_id || item.generation != status.scene_generation
+				item.run_id != state.run_id || item.generation != state.scene_generation
 			});
 			if new_scope {
 				self.region_telemetry = Some(RegionTelemetry::new(
-					&status.run_id,
-					status.scene_generation,
+					state.run_id,
+					state.scene_generation,
 					&resident,
 				));
 			}
@@ -246,8 +229,7 @@ impl Worker {
 				.region_telemetry
 				.as_mut()
 				.expect("current region telemetry");
-			let blocked =
-				stream.blocking_region(session.project(), &status.scene_id, focus, &resident);
+			let blocked = stream.blocking_region(session.project(), state.world, focus, &resident);
 			let mut changed = new_scope || telemetry.waiting_at.as_ref() != blocked;
 			telemetry.waiting_at = blocked.cloned();
 			let sample = session.play_route_focus();
@@ -263,12 +245,12 @@ impl Worker {
 				changed = true;
 			}
 			let prior_pending = stream.pending_region().cloned();
-			let limits = session.project().residency_for(&status.scene_id);
+			let limits = session.project().residency_for(state.world);
 			let usage = ResidencyUsage::measure(&gpu.assets, resident.len(), session.animations());
 			let operation = stream.poll_with_usage(
 				WorldStreamingView {
 					project: session.project(),
-					world: &status.scene_id,
+					world: state.world,
 					focus,
 					resident: &resident,
 					usage,
@@ -356,14 +338,14 @@ impl Worker {
 			};
 			StagedRegion {
 				workspace_generation: workspace.generation,
-				run_id: status.run_id,
-				scene_generation: status.scene_generation,
+				run_id: state.run_id.to_owned(),
+				scene_generation: state.scene_generation,
 				prepared: prepared.map_err(RegionApplyError::Preparation),
 				region,
 				attaching,
 				live_animations,
 				project: session.project_document(),
-				world: status.scene_id,
+				world: state.world.clone(),
 				started,
 				prefetch_us,
 			}

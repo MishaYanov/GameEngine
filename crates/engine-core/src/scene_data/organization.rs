@@ -74,6 +74,9 @@ impl FolderRecord {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SceneOrganization {
+	/// Editor-only digest of the immutable World Builder ownership and recipe record.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub world_revision: Option<String>,
 	/// The order of records under the same parent is their display order.
 	pub folders: Vec<FolderRecord>,
 	/// Each scene-root entity can belong to one folder. Descendants follow their transform parent.
@@ -82,10 +85,15 @@ pub struct SceneOrganization {
 
 impl SceneOrganization {
 	pub fn is_empty(&self) -> bool {
-		self.folders.is_empty() && self.root_membership.is_empty()
+		self.folders.is_empty() && self.root_membership.is_empty() && self.world_revision.is_none()
 	}
 
 	pub fn validate(&self, entities: &[EntityData]) -> Result<(), String> {
+		if self.world_revision.as_ref().is_some_and(|id| {
+			id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+		}) {
+			return Err("Invalid World Builder revision digest".into());
+		}
 		if self.is_empty() {
 			return Ok(());
 		}

@@ -1,0 +1,147 @@
+@let world = state.recipe();
+@if (state.selected(); as item) {
+    @let pin = state.pin();
+    <section>
+        <h3>Placement {{pin?.detached ? '· Detached' : pin?.fixed ? '· Pinned' : ''}}</h3>
+        <details class="reference">
+            <summary>Placement ID</summary>
+            <small>{{item.id}}</small>
+        </details>
+        <label>Use this asset
+            <select #source [value]="pin?.entry || item.entry" (change)="state.pinPlacement(item,{entry:source.value,position:pin?.position ?? item.position})">
+                @for (e of state.byId(item.bucket)?.entries; track e.id) {
+                    <option [value]="e.id" [selected]="e.id === (pin?.entry || item.entry)">{{name(e.asset)}}</option>
+                }
+            </select>
+        </label>
+        @for (axis of axes; track axis; let i = $index) {
+            <label>{{axis}} (m)<input #pos type="number" step=".1" [value]="(pin?.position ?? item.position)[i]" (change)="pinAxis(i,+pos.value)"/></label>
+        }
+        <div class="row">
+            @if (pin) {
+                <button type="button" (click)="state.pinPlacement(item,null)">Restore generated</button>
+            } @else {
+                <button type="button" (click)="state.pinPlacement(item,{})">Pin</button>
+            }
+            <button type="button" (click)="state.pinPlacement(item,{detached:true,entry:pin?.entry || item.entry,position:pin?.position ?? item.position})">Keep as scene object</button>
+            <button type="button" (click)="state.selected.set(null)">Select drawing</button>
+        </div>
+        <p>Apply keeps this object in the scene independently. Future generation will reserve its space.</p>
+    </section>
+}
+@if (state.layer(); as layer) {
+    <section>
+        <h3>Layer</h3>
+        <label>Name<input #nameField [value]="layer.name" (change)="state.patchLayer({name:nameField.value})"/></label>
+        <label>Default bucket<select #base [value]="layer.bucket" (change)="state.patchLayer({bucket:base.value})">
+            <option value="">Unassigned</option>
+            @for (b of world.buckets; track b.id) { <option [value]="b.id" [selected]="b.id === layer.bucket">{{b.name}}</option> }
+        </select></label>
+        <div class="row">
+            <button type="button" [disabled]="!layerIndex()" (click)="state.moveLayer(layer,-1)">Raise</button>
+            <button type="button" [disabled]="layerIndex() === world.layers.length-1" (click)="state.moveLayer(layer,1)">Lower</button>
+            <button type="button" [disabled]="!!layerDrawings().length || world.layers.length < 2" (click)="removeLayer()">Remove layer</button>
+        </div>
+        <label>Drawing<select #drawing [value]="state.drawingId()" (change)="select(drawing.value)">
+            <option value="">Choose a drawing</option>
+            @for (d of layerDrawings(); track d.id) {
+                <option [value]="d.id" [selected]="d.id === state.drawingId()">{{title(d.kind)}} · {{d.id}}</option>
+            }
+        </select></label>
+        <details class="reference">
+            <summary>Layer reference for design docs</summary>
+            <small>[[layer:{{world.id}}/{{layer.id}}]]</small>
+        </details>
+    </section>
+} @else { <section><button type="button" (click)="state.addLayer()">Add layer</button></section> }
+@if (state.drawing(); as d) {
+    <section>
+        <h3>{{title(d.kind)}} settings</h3>
+        <label>Move to layer<select #move [value]="d.layer" (change)="state.patchDrawing({layer:move.value,asset:''}); state.layerId.set(move.value)">
+            @for (layer of world.layers; track layer.id) { <option [value]="layer.id" [selected]="layer.id === d.layer">{{layer.name}}</option> }
+        </select></label>
+        @if (d.kind !== 'erase') {
+            <label>{{d.kind === 'area' ? 'Fill' : 'Bucket'}}
+                <select #fill [value]="d.bucket" (change)="state.patchDrawing({bucket:fill.value,asset:''})">
+                    <option value="">Inherit · {{state.byId(state.layer().bucket)?.name ?? 'None'}}</option>
+                    @for (b of world.buckets; track b.id) { <option [value]="b.id" [selected]="b.id === d.bucket">{{b.name}}</option> }
+                </select>
+            </label>
+            <label>Fixed asset<select #asset [value]="d.asset" (change)="state.patchDrawing({asset:asset.value})">
+                <option value="">Weighted choice</option>
+                @for (e of state.fill()?.entries; track e.id) { <option [value]="e.id" [selected]="e.id === d.asset">{{name(e.asset)}}</option> }
+            </select></label>
+            @if (d.kind === 'area') {
+                <label>Border<select #border [value]="d.border" (change)="state.patchDrawing({border:border.value})">
+                    <option value="">None</option>
+                    @for (b of world.buckets; track b.id) { <option [value]="b.id" [selected]="b.id === d.border">{{b.name}}</option> }
+                </select></label>
+                <button type="button" (click)="beginHole()" [disabled]="d.holes.length >= 16">Draw hole</button>
+            }
+        } @else {
+            <p>{{d.bucket || state.layer().bucket ? 'Erases this layer.' : 'Reserves space across layers.'}}</p>
+        }
+        <button type="button" (click)="state.removeDrawing()">Delete drawing</button>
+        <details class="reference">
+            <summary>Drawing reference for design docs</summary>
+            <small>[[drawing:{{world.id}}/{{d.id}}]]</small>
+        </details>
+    </section>
+    @if (state.segment(); as p) {
+        <section>
+            <h3>Segment {{d.points.indexOf(p) + 1}}</h3>
+            <label>Override bucket<select #segmentChoice [value]="p.bucket" (change)="state.patchPoint(p.id,{bucket:segmentChoice.value,asset:''})">
+                <option value="">Inherit · {{state.byId(d.border)?.name ?? state.fill()?.name ?? 'None'}}</option>
+                @for (b of world.buckets; track b.id) { <option [value]="b.id" [selected]="b.id === p.bucket">{{b.name}}</option> }
+            </select></label>
+            <label>Override asset<select #segmentAsset [value]="p.asset" (change)="state.patchPoint(p.id,{asset:segmentAsset.value})">
+                <option value="">Inherit</option>
+                @for (e of segmentBucket()?.entries; track e.id) {
+                    <option [value]="e.id" [selected]="e.id === p.asset">{{name(e.asset)}}</option>
+                }
+            </select></label>
+            <button type="button" (click)="state.patchPoint(p.id,{bucket:'',asset:'',reroll:0})">Restore segment</button>
+        </section>
+    }
+    <details open>
+        <summary>Generation rules</summary>
+        @for (field of fields(); track field.key) {
+            <label>{{field.label}}<input #num type="number" step="any" [min]="field.min" [max]="field.max"
+                    [value]="d[field.key]" (change)="bound(field.key,+num.value)"/></label>
+        }
+        @if (d.kind !== 'erase') {
+            <editor-world-range label="Slope °" [values]="d.slope" [min]="0" [max]="90" (changed)="state.patchDrawing({slope:$event})"/>
+            <editor-world-range label="Elevation (m)" [values]="d.elevation" (changed)="state.patchDrawing({elevation:$event})"/>
+            <editor-world-range label="Moisture" [values]="d.moisture" [min]="0" [max]="1" (changed)="state.patchDrawing({moisture:$event})"/>
+            <label>Surface<select #surface [value]="d.surface" (change)="state.patchDrawing({surface:surface.value})">
+                <option value="">Any material</option>
+                @for (asset of sources(); track asset.id) { <option [value]="asset.id" [selected]="asset.id === d.surface">{{asset.name}}</option> }
+            </select></label>
+        }
+    </details>
+    <details>
+        <summary>{{d.points.length}} control points</summary>
+        @for (p of d.points; track p.id; let i = $index) {
+            <div class="row">
+                @if (d.kind === 'area' || !$last) {
+                    <button type="button" [attr.aria-pressed]="p.id === state.segmentId()" (click)="segment(p)">Segment {{i+1}}</button>
+                    <button type="button" (click)="split(d,p)" [disabled]="d.points.length >= 128">Split</button>
+                }
+                <button type="button" (click)="removePoint(d,p)" [disabled]="d.points.length <= (d.kind === 'area' ? 3 : d.kind === 'line' ? 2 : 1)">Remove</button>
+            </div>
+            <div class="range">
+                <label>X {{i+1}}<input #x type="number" step="any" [value]="p.x" (change)="state.patchPoint(p.id,{x:+x.value})"/></label>
+                <label>Z {{i+1}}<input #z type="number" step="any" [value]="p.z" (change)="state.patchPoint(p.id,{z:+z.value})"/></label>
+            </div>
+        }
+        @for (loop of d.holes; track $index; let index = $index) {
+            <button type="button" (click)="removeHole(d,index)">Remove hole {{index+1}}</button>
+            @for (p of loop; track p.id) {
+                <div class="range">
+                    <label>X<input #x type="number" step="any" [value]="p.x" (change)="state.patchPoint(p.id,{x:+x.value},index)"/></label>
+                    <label>Z<input #z type="number" step="any" [value]="p.z" (change)="state.patchPoint(p.id,{z:+z.value},index)"/></label>
+                </div>
+            }
+        }
+    </details>
+} @else { <section><p>Draw on the map or select a shape to assign its bucket and edit generation rules.</p></section> }

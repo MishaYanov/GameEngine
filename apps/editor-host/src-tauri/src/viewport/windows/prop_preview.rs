@@ -138,10 +138,12 @@ impl Worker {
 			workspace.active_prop_preview().map(|frame| {
 				let environment = workspace.prop_scene_environment(&frame.state.token);
 				let display = workspace.prop_preview_display(&frame.state.token);
-				(frame, workspace.asset_root.clone(), environment, display)
+				let review = workspace.world_review_directory();
+				let root = review.as_ref().map(|dir| dir.path().to_path_buf()).unwrap_or_else(|| workspace.asset_root.clone());
+				(frame, root, environment, display, review)
 			})
 		});
-		let Some((frame, asset_root, environment, display)) = current else {
+		let Some((frame, asset_root, environment, display, _review)) = current else {
 			let returning_to_scene = self.prop_navigation.take().is_some();
 			if returning_to_scene {
 				self.release_keyboard_focus();

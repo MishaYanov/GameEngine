@@ -410,6 +410,51 @@ describe('EditorService native command and viewport queues', () => {
         });
     });
 
+    it('binds Game Builder to the open project and publishes an approved snapshot exactly once', async () => {
+        const service = TestBed.inject(EditorService);
+        const editor = snapshot(4);
+        const applied = snapshot(5);
+        const data = {draft: {steps: ['camera']}, preview_hash: 'confirmed'};
+        vi.mocked(invoke).mockResolvedValueOnce(editor)
+            .mockResolvedValueOnce({workspace_generation: 17, revision: 4})
+            .mockResolvedValueOnce(applied);
+        await service.open('assets', 'scenes/main.json');
+        const before = service.assetCatalogVersion();
+        await service.gameBuilder('apply', data);
+        expect(invoke).toHaveBeenCalledWith('editor_game_builder', {
+            request: {action: 'apply', data, expected_generation: 17, expected_revision: 4},
+        });
+        expect(service.snapshot()).toEqual(applied);
+        expect(service.assetCatalogVersion()).toBe(before + 1);
+    });
+
+    it('keeps play controls available while Game Builder checks readiness', async () => {
+        const service = TestBed.inject(EditorService);
+        const busy: boolean[] = [];
+        vi.mocked(invoke).mockResolvedValueOnce(snapshot(4))
+            .mockImplementationOnce(async () => {
+                busy.push(service.busy());
+                return {workspace_generation: 17, revision: 4};
+            })
+            .mockImplementationOnce(async () => {
+                busy.push(service.busy());
+                return {player: true};
+            });
+        await service.open('assets', 'scenes/main.json');
+        expect(await service.gameBuilder('status', {})).toEqual({player: true});
+        expect(busy).toEqual([false, false]);
+    });
+
+    it('rejects Game Builder after the native scene has moved ahead', async () => {
+        const service = TestBed.inject(EditorService);
+        vi.mocked(invoke).mockResolvedValueOnce(snapshot(3))
+            .mockResolvedValueOnce({workspace_generation: 17, revision: 4})
+            .mockResolvedValueOnce(snapshot(4));
+        await service.open('assets', 'scenes/main.json');
+        await expect(service.gameBuilder('apply', {})).rejects.toThrow('scene changed');
+        expect(invoke).not.toHaveBeenCalledWith('editor_game_builder', expect.anything());
+    });
+
     it('rejects an invalid native scene creation scope before any write', async () => {
         vi.mocked(invoke).mockResolvedValueOnce({workspace_generation: Number.MAX_SAFE_INTEGER + 1, revision: 0});
         const service = TestBed.inject(EditorService);

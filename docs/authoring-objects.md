@@ -35,6 +35,32 @@ tabs share the native viewport. [Editor workspace](editor-workspace.md) ·
    Source**. Use the breadcrumb to return to the parent Prop and its placement.
    Use **Review Refresh…** when the parent should use a newer child version.
 
+## Create a Prop variant
+
+A variant is a reusable asset for a recurring change to a base Prop. For example, give a gate a lamp
+on one side. The base gate and its other variants stay unchanged. For a change that only belongs to
+one scene placement, use [linked placement overrides](#update-a-linked-placement).
+
+1. Select the base Prop in **Assets** and choose **Create Prop Variant…**. Give **Variant path** a
+   new name such as `gate-lit.json`, then choose **Create Variant**.
+2. Open the variant in **Prop Workspace**. **Inherited** objects come from the base. Edit a name
+   or local transform to override it. **Revert Position**, for example, restores the inherited position.
+3. Select a parent and choose **Add Child…** to add a local object. **Remove Child** on an inherited
+   branch hides that subtree in the variant. Recover it under **Removed children → Restore**.
+   Removing a local child deletes its local subtree. Use **Undo Prop** to recover it.
+4. Add, edit or remove supported components in the Prop Inspector. **Component overrides** lists
+   changes on the selected object. Revert a change or restore a removed component there.
+5. Choose **Save Prop**. Reopen the variant after a base edit to check the inherited properties.
+   Review existing linked placements separately before adopting the new version.
+
+### Repair a variant after a base edit
+
+If a base edit removes an override target, open the affected variant and read **Resolve variant override**.
+Choose a compatible **Replacement target** and **Reassign Override** when available. To drop that change,
+choose **Discard This Override**. **Discard Added Subtree** removes the entire local branch whose parent
+is missing. Check the result and use **Undo Prop** if needed. Resolve each conflict before **Save Prop**.
+If a parent variant is itself broken, repair the parent first.
+
 ## Update a linked placement
 
 Select the linked root or a member to inspect its source and overrides. Use
@@ -62,6 +88,37 @@ You can switch off a whole linked placement at its root.
 In the Game workspace, open Runtime Inspector and choose **Pause and Review Transforms…**.
 Review the local transforms of existing objects and select the changes to keep. Applying them stops Play and
 creates one Undo step in the authored scene. Choose **Keep Play Paused** to close the review without adopting changes.
+
+## Connect a door to a frame with a hinge
+
+1. Use two active root objects with enabled solid **Oriented Box** colliders. Keep the frame and door
+   separate in the hierarchy. A scene with rigid bodies requires a project simulation rate of at least 30 Hz.
+2. Select the frame and open **Game → Scene Information… → Rigid Bodies**. Set **Body type** to **Fixed**
+   and choose **Add Rigid Body**. Repeat for the door with **Dynamic**. Add a Fixed body to any floor
+   that should participate in the rigid-body simulation.
+3. In **Scene Information → Hinges**, select **New Hinge**, then choose the frame for **Body A** and
+   the door for **Body B**. Set Body A's local anchor at the pivot and choose **Match Anchors**.
+   For an upright door, point the hinge axis up in both bodies' local frames and check that the
+   resulting world directions agree.
+4. Enable **Limit rotation** and try 0° to 80°. For a powered door, enable the motor, set a 50° target,
+   and try stiffness 100, damping 20 and maximum force 1,000. Choose **Add Hinge**. Use **Apply Hinge**
+   for later changes.
+5. **Save All** writes the body and hinge settings to the project manifest and saves the scene.
+   In **Play**, check that the door rotates around its edge and the frame stays fixed.
+   Remove a hinge before removing a body it uses.
+
+See [collider choices and solver limits](scene-editing.md#colliders-and-interaction-settings).
+
+## Animate a particle sprite
+
+Open an emitter in **Particle Designer → Rendering**. Choose **Import sprite PNG…** for an RGBA PNG
+up to 1,024 × 1,024 pixels and 4 MiB. Import creates a project asset and selects it in the draft.
+**Soft transparency** multiplies image alpha by particle opacity. Choose **Cutout** for hard edges.
+
+Enable **Animate sprite sheet** and enter the columns, rows, frame count and frame rate. Frames run
+left to right, then top to bottom. For a 6 × 5 grid with a blank final cell, use 29 frames. Preview
+the effect, choose **Apply**, then **Save All**. Discarding a draft leaves the imported asset in the
+project. Export checks that the image can hold the configured grid.
 
 ## Attach a rotation routine
 

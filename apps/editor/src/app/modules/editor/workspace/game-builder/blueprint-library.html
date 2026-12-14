@@ -1,0 +1,73 @@
+<fieldset class="library" [disabled]="pending()">
+    <section>
+        <h3>Project blueprints</h3>
+        <div class="actions">
+            <button type="button" (click)="load()">Import…</button>
+            <button type="button" [disabled]="!editor.selection().length" (click)="capture.emit()">Capture selection</button>
+            <button type="button" (click)="refresh()">Refresh</button>
+        </div>
+        <label>Search <input type="search" #query [value]="search()" (input)="search.set(query.value)" placeholder="Name or tag"/></label>
+        <div class="list">
+            @for (entry of results(); track entry.id) {
+                <div class="entry">
+                    <button type="button" class="open" [attr.aria-pressed]="current()?.id === entry.id" (click)="load(entry.id)">
+                        @if (entry.preset && entry.steps?.includes('map')) {
+                            <svg viewBox="0 0 36 30" width="36" height="30" aria-hidden="true">
+                                <rect x="2" y="2" width="32" height="26" fill="var(--color-input)" stroke="currentColor"/>
+                                @switch (entry.preset) {
+                                    @case ('connected') { <path d="M18 2V12 M18 18V28" stroke="currentColor"/> }
+                                    @case ('course') { <path d="M7 7H13V11H7Z M23 19H29V23H23Z M16 13H20V17H16Z" fill="currentColor"/> }
+                                    @case ('courtyard') { <path d="M9 7H27V23H9Z" fill="none" stroke="currentColor"/> }
+                                    @case ('sketch') { <path [attr.d]="entry.thumbnail" fill="currentColor"/> }
+                                    @default { <path d="M10 15H26 M18 8V22" stroke="currentColor"/> }
+                                }
+                            </svg>
+                        }
+                        <span>{{entry.name}}
+                            <small>{{entry.steps?.includes('map') && entry.preset ? presets[entry.preset] : 'Setup'}} · {{entry.tags.join(', ') || 'FPS'}}</small>
+                        </span>
+                    </button>
+                    <button type="button" [attr.aria-label]="'Export ' + entry.name" (click)="export(entry.id)">Export…</button>
+                </div>
+            } @empty {
+                <p>{{ search() ? 'No matching blueprints.' : 'Save a setup below or import a .gameblueprint.json file.' }}</p>
+            }
+        </div>
+        @if (missing().length) {
+            <h3>Reconnect assets</h3>
+            @for (dep of missing(); track dep.path) {
+                <label class="stack">{{dep.path || dep.id}}
+                    <select #replacement (change)="reconnect(dep, replacement.value)">
+                        <option value="">Choose replacement…</option>
+                        @if (dep.kind === 'input_actions') {
+                            <option value="default">Project keyboard bindings</option>
+                            @for (file of maps(); track file.asset_id) { <option [value]="file.asset_id">{{file.path}}</option> }
+                        } @else {
+                            @for (model of models(); track model.path) { <option [value]="model.path">{{model.path}}</option> }
+                        }
+                    </select>
+                </label>
+            }
+        }
+        <p role="status">{{pending() ? 'Working…' : message()}}</p>
+        @if (error()) { <p role="alert">{{error()}}</p> }
+    </section>
+    <section>
+        <h3>Save selected steps</h3>
+        <p>@for (step of draft().steps; track step) { <span class="step">{{labels[step]}}</span> }
+            @empty { Select at least one step in Setup. }
+        </p>
+        <button type="button" (click)="configure.emit()">Configure in Setup</button>
+        <label>Name <input type="text" #title maxlength="128" [value]="name()" (input)="name.set(title.value)"/></label>
+        <label class="stack">Description
+            <textarea maxlength="2048" #notes rows="2" [value]="description()" (input)="description.set(notes.value)"></textarea>
+        </label>
+        <label>Tags <input type="text" #tagList placeholder="Separate with commas" [value]="tags()" (input)="tags.set(tagList.value)"/></label>
+        <div class="actions">
+            <button type="button" class="primary" [disabled]="!canSave()" (click)="save(false)">{{current()?.id ? 'Save a copy' : 'Save as new'}}</button>
+            @if (current()?.id) {
+                <button type="button" [disabled]="!canSave()" (click)="save(true)">Update “{{current()?.name}}”</button>
+            }
+        </div>
+    </section>
+</fieldset>

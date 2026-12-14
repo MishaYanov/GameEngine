@@ -5,12 +5,10 @@ use runtime::world_streaming::{RegionApplyError, WorldStreaming, WorldStreamingV
 
 impl GameApp {
 	pub(super) fn update_world_streaming(&mut self, allow_retry: bool) -> Result<(), String> {
-		let (Some(stream), Some(status), Some(focus), Some(project), Some(requested)) = (
+		let (Some(stream), Some(state), Some(project)) = (
 			&mut self.world_streaming,
-			self.editor.play_status(),
-			self.editor.streaming_focus(),
+			self.editor.region_streaming_state(),
 			self.editor.project(),
-			self.editor.requested_regions(),
 		) else {
 			self.world_streaming_status = None;
 			if let Some(stream) = &mut self.world_streaming {
@@ -18,14 +16,14 @@ impl GameApp {
 			}
 			return Ok(());
 		};
-		stream.enter_world(&status.run_id, status.scene_generation);
-		stream.set_requested_regions(requested);
-		let previous_budget_status = budget_status(stream);
-		if allow_retry && self.world_streaming_status.is_some() && self.input.just_pressed(Key::F8) {
+		stream.sync_requests(state);
+		let focus = state.focus;
+		let world = state.world.clone();
+		if allow_retry && self.world_streaming_status.is_some() && self.input.just_pressed(Key::F8)
+		{
 			stream.retry_failed();
 			self.world_streaming_status = None;
 		}
-		let retry_hint = if allow_retry { "  /  F8: Retry" } else { "" };
 		let resident = self.editor.resident_regions();
 		let assets = self
 			.asset_manager
@@ -35,7 +33,7 @@ impl GameApp {
 		let operation = match stream.poll_with_usage(
 			WorldStreamingView {
 				project,
-				world: &status.scene_id,
+				world: &world,
 				focus,
 				resident: &resident,
 				usage,
@@ -50,7 +48,6 @@ impl GameApp {
 		) {
 			Ok(operation) => operation,
 			Err(error) => {
-				self.world_streaming_status = Some(format!("Could not load region{retry_hint}"));
 				engine_logger::warn!(target: "world_streaming", "{error}");
 				None
 			}
@@ -71,21 +68,17 @@ impl GameApp {
 					let live = self.editor.streaming_usage(assets);
 					engine_logger::debug!(target: "world_streaming", "Region change committed: region={}, attach={}, elapsed_us={}, prefetch_us={}, cells={}, cpu_bytes={}, gpu_bytes={}",
 						region.as_str(), attaching, started.elapsed().as_micros(), prefetch_us, live.resident_cells, live.retained_cpu_bytes, live.live_gpu_bytes);
-					self.world_streaming_status = None;
 				}
 				Err(RegionApplyError::Budget(budget)) => {
 					let usage = self.editor.streaming_usage(assets);
 					stream.reject_budget(region, budget, usage);
 				}
 				Err(error) => {
-					let message = if attaching {
+					if attaching {
 						stream.reject(region);
-						"Region unavailable"
 					} else {
 						stream.defer_detach(region);
-						"Could not unload region"
-					};
-					self.world_streaming_status = Some(format!("{message}{retry_hint}"));
+					}
 					engine_logger::warn!(target: "world_streaming", "{error}");
 				}
 			}
@@ -94,31 +87,28 @@ impl GameApp {
 			.editor
 			.project()
 			.ok_or("Project configuration is unavailable")?;
-		let blocked = stream.entry_blocked(
-			project,
-			&status.scene_id,
-			focus,
-			&self.editor.resident_regions(),
-		);
+		let blocked = stream.entry_blocked(project, &world, focus, &self.editor.resident_regions());
 		if let Some(message) = budget_status(stream) {
 			if self.world_streaming_status.as_deref() != Some(&message) {
 				engine_logger::warn!(target: "world_streaming", "{message}");
 				self.world_streaming_status = Some(message);
 			}
 		} else {
-			if previous_budget_status.is_some()
-				&& self.world_streaming_status == previous_budget_status
-			{
-				self.world_streaming_status = None;
-			}
-			if blocked {
-				self.world_streaming_status
-					.get_or_insert_with(|| "Preparing next region".into());
-			} else if self.world_streaming_status.as_deref() == Some("Preparing next region") {
-				self.world_streaming_status = None;
-			}
+			self.world_streaming_status = region_status(stream, blocked, allow_retry);
 		}
 		Ok(())
+	}
+}
+
+// A successful sibling load must not hide the remaining F8 retry prompt.
+fn region_status(stream: &WorldStreaming, blocked: bool, allow_retry: bool) -> Option<String> {
+	let retry_hint = if allow_retry { "  /  F8: Retry" } else { "" };
+	if stream.has_failed_loads() {
+		Some(format!("Could not load region{retry_hint}"))
+	} else if stream.has_deferred_detaches() {
+		Some(format!("Could not unload region{retry_hint}"))
+	} else {
+		blocked.then(|| "Preparing next region".into())
 	}
 }
 
@@ -133,5 +123,39 @@ fn budget_status(stream: &WorldStreaming) -> Option<String> {
 		stream
 			.baseline_budget()
 			.map(|budget| format!("Persistent world {budget}"))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use runtime::scene_catalog::SceneId;
+	use std::path::Path;
+
+	#[test]
+	fn retry_prompt_tracks_outstanding_regions_and_recording_mode() {
+		let mut stream = WorldStreaming::new(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+		let broken = SceneId::new("annex").unwrap();
+		stream.reject(broken.clone());
+		assert_eq!(
+			region_status(&stream, false, true).as_deref(),
+			Some("Could not load region  /  F8: Retry")
+		);
+		assert_eq!(
+			region_status(&stream, true, false).as_deref(),
+			Some("Could not load region")
+		);
+		assert!(stream.retry_region(&broken));
+		assert_eq!(
+			region_status(&stream, true, false).as_deref(),
+			Some("Preparing next region")
+		);
+		stream.defer_detach(broken);
+		assert_eq!(
+			region_status(&stream, false, false).as_deref(),
+			Some("Could not unload region")
+		);
+		stream.suspend();
+		assert_eq!(region_status(&stream, false, true), None);
 	}
 }

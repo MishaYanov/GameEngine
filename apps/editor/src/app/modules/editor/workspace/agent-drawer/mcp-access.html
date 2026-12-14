@@ -1,7 +1,9 @@
 @if (enabled()) {
     <details>
         <summary>External MCP access</summary>
-        <p>A local MCP client can read the selection, scene and asset metadata, and bundled engine help.</p>
+        <p>A local MCP client can read the selection, selected object layouts, scene and asset metadata,
+            project blueprints and their details, explicitly shared document revisions and bundled engine help.
+            Enable proposals separately in Game Builder to review changes before applying them.</p>
         <div class="controls">
             <button type="button" [attr.aria-disabled]="pending()" (click)="toggle()">
                 {{ configuration() ? 'Revoke access' : 'Allow read access' }}

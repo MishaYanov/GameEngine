@@ -26,6 +26,12 @@
                     <editor-icon name="inspector"/>
                     <span>Inspector</span>
                 </button>
+                <button type="button" aria-label="Game Builder" title="Game Builder · Set up this scene"
+                        [attr.aria-pressed]="rightDrawerMode() === 'builder'" [disabled]="rightDrawerSwitchDisabled()"
+                        (click)="openGameBuilder()">
+                    <editor-icon name="build"/>
+                    <span>Builder</span>
+                </button>
                 <button type="button" aria-label="Agent" title="Show Agent"
                         [attr.aria-pressed]="rightDrawerMode() === 'agent'" [disabled]="rightDrawerSwitchDisabled()"
                         (click)="requestRightDrawer('agent')">
@@ -55,6 +61,9 @@
             </div>
             <div class="dock-options" role="group" aria-label="Visible panels">
                 <strong>Panels</strong>
+                <button type="button" class="workspace-action" [disabled]="rightDrawerSwitchDisabled()"
+                        [attr.aria-pressed]="layout.details() && rightDrawerView() === 'builder'"
+                        (click)="openGameBuilder()">Game Builder</button>
                 <button type="button" class="workspace-action"
                         [disabled]="workspaceView.animationView() || workspaceView.uiView()"
                         [attr.aria-pressed]="layout.hierarchy() && !sceneMaximized()"
@@ -227,7 +236,7 @@
                     }
                     @if (editorService.snapshot(); as snapshot) {
                         <div [class.animation-layout]="workspaceView.animationView()"
-                             [class.world-running]="workspaceView.worldView() && editorService.playing()"
+                             [class.world-running]="workspaceView.worldView() && (editorService.playing() || worldPreview())"
                              [class.timeline-active]="animationPreview.authoredTimelineOpen()"
                              class="workspace-content" [class.four-views]="fourViews()">
                             @if (workspaceView.animationView()) {
@@ -275,6 +284,8 @@
                             }
                             @if (workspaceView.worldView()) {
                                 <editor-world-map (configureRequested)="openSceneFlow()"
+                                                  (builderPlayRequested)="openBuilderTool('play')"
+                                                  (gameSetupRequested)="setupWorldPlayer($event)"
                                                   (foliageAgentReviewRequested)="reviewFoliageWithAgent($event)"
                                                   (objectRequested)="revealWorldObject($event)"
                                                   (openCellRequested)="openWorldCell($event)"
@@ -369,10 +380,11 @@
         </section>
         @if (rightDrawerView() === 'runtime-inspector') {
             <editor-runtime-inspector [drawerSide]="reverseRow() ? 'left' : 'right'" [hidden]="!layout.details()" [opening]="workspaceActionBlocked()" drawerMaxWidth="var(--workspace-inspector-max)"/>
-        } @else {
+        }
+        @if (rightDrawerView() !== 'runtime-inspector' || builderOpened()) {
             <app-drawer #authoringDrawer class="workspace-authoring-drawer"
                         [class.workspace-authoring-hidden]="!showingAuthoringDrawer()"
-                        [config]="authoringDrawerConfig" [icon]="rightDrawerView() === 'agent' ? 'layers' : 'object'"
+                        [config]="authoringDrawerConfig" [icon]="rightDrawerView() === 'agent' ? 'layers' : rightDrawerView() === 'builder' ? 'build' : 'object'"
                         [label]="rightDrawerLabel()" preferenceKey="editor.object-inspector"
                         [resizeLabel]="'Resize ' + rightDrawerLabel()" [type]="reverseRow() ? 'left' : 'right'"
                         maxWidth="var(--workspace-inspector-max)">
@@ -404,6 +416,15 @@
                 @if (rightDrawerView() === 'agent') {
                     <editor-agent-drawer data-editor-shortcut-scope="workspace"/>
                 }
+                @if (builderOpened()) {
+                    <editor-game-builder data-editor-shortcut-scope="workspace"
+                                         (worldRequested)="openWorldBuilder($event)"
+                                         [worldSpawn]="worldSpawn()" (worldConfigured)="worldSpawn.set(null)"
+                                         [hidden]="rightDrawerView() !== 'builder'"
+                                         [active]="rightDrawerView() === 'builder' && showingAuthoringDrawer()"
+                                         [blocked]="workspaceActionBlocked()" [canOpen]="canOpenBuilderTool"
+                                         (toolRequested)="openBuilderTool($event)"/>
+                }
             </app-drawer>
         }
     </div>
@@ -411,6 +432,7 @@
     <editor-assets-panel [pinned]="layout.assetsPinned()" (pinRequested)="layout.pinAssets($event)" [dock]="layout.assetEdge()" id="workspace-assets" [hidden]="!layout.assets() || workspaceView.animationView()" (folderNavigated)="recordAssetFolder($event)"
                          (askAssetRequested)="openAgentForAsset($event)" (inspectOwnerRequested)="inspectSceneObject($event)"
                          (newSceneRequested)="openNewScene()" [canCreateScene]="canCreateScene()"
+                         [bucketTarget]="worldBuilding()"
                          [opening]="workspaceActionBlocked()"
                          data-editor-shortcut-scope="assets"
                          [uiEditorAvailable]="canOpenUiEditor()" (uiDocumentRequested)="openUiEditor($event)"

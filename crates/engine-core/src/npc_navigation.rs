@@ -508,6 +508,11 @@ impl NavigationMesh {
 		gates: &mut BTreeMap<[usize; 2], &NavigationGate>,
 	) -> Result<(), String> {
 		let [left, right] = indices.map(|index| &self.cells[index]);
+		// Reject separated footprints before testing polygon pairs. Keep near seams
+		// eligible for the same tolerance as the exact shared-edge test.
+		if !left.near_bounds(right.min, right.max, surface::POSITION_EPSILON) {
+			return Ok(());
+		}
 		if left.overlaps_volume(right) {
 			return Err(format!(
 				"Walkable cells {:?} and {:?} overlap in the same clearance volume",
@@ -551,12 +556,14 @@ impl NavigationMesh {
 	}
 
 	fn project(&self, point: [f32; 3], agent: NavigationAgent) -> Option<(usize, [f32; 3])> {
-		let max_distance = f64::from(agent.max_snap_distance).powi(2);
+		let horizontal = [point[0], point[2]];
+		let snap = f64::from(agent.max_snap_distance);
+		let max_distance = snap.powi(2);
 		self.cells
 			.iter()
 			.enumerate()
 			.filter_map(|(index, cell)| {
-				if !cell.fits_endpoint(agent) {
+				if !cell.near_bounds(horizontal, horizontal, snap) || !cell.fits_endpoint(agent) {
 					return None;
 				}
 				let projected = cell.inset_point(point, agent.radius)?;
@@ -623,7 +630,9 @@ impl NavigationMesh {
 					+ squared_distance(base.center(), entry).sqrt()
 					+ squared_distance(exit, target.center()).sqrt()
 					+ (entry[1] - exit[1]).abs() as f64;
-				let face = if target.fits_endpoint(agent) {
+				// Only a narrow rectangular tread restricts the next exit face.
+				// Polygon portals always return UNRESTRICTED, even without an inset.
+				let face = if target.surface.is_some() || target.fits_endpoint(agent) {
 					UNRESTRICTED
 				} else {
 					portal.face(target)
@@ -730,6 +739,14 @@ impl WalkableCell {
 			}
 		}
 		Ok(())
+	}
+
+	/// The footprint or any of its insets can only be as close as its XZ bounds.
+	fn near_bounds(&self, min: [f32; 2], max: [f32; 2], gap: f64) -> bool {
+		(0..2).all(|axis| {
+			f64::from(self.min[axis]) - f64::from(max[axis]) <= gap
+				&& f64::from(min[axis]) - f64::from(self.max[axis]) <= gap
+		})
 	}
 
 	fn overlaps_volume(&self, other: &Self) -> bool {

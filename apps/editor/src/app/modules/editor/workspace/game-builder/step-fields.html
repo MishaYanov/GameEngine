@@ -1,0 +1,128 @@
+@let config = draft();
+@switch (step()) {
+    @case ('player') {
+        <label>Player object
+            <select #actor [value]="config.player_key ?? ''" (change)="changed.emit({player_key: actor.value || null})">
+                <option value="">Use local player or create one</option>
+                @for (entity of editor.document()?.entities; track entity.key) {
+                    <option [value]="entity.key" [selected]="entity.key === config.player_key">{{ entity.name || entity.key }}</option>
+                }
+            </select>
+        </label>
+        @if (editor.selection().length === 1) {
+            <button type="button" (click)="changed.emit({player_key: editor.selection()[0]})">Use selected object</button>
+        }
+        <p>Sets the local controller for movement, collision and jumping.</p>
+    }
+    @case ('camera') {
+        <p>Follow the local player at eye height. Angles and offsets apply to the game camera.</p>
+    }
+    @case ('input') {
+        <label>Input source
+            <select #source [value]="config.input_asset ?? ''" (change)="changed.emit({input_asset: source.value || null})">
+                <option value="">Project keyboard bindings</option>
+                @for (file of inputs(); track file.asset_id) {
+                    <option [value]="file.asset_id" [selected]="file.asset_id === config.input_asset">{{file.name}}</option>
+                }
+            </select>
+        </label>
+        @if (!config.input_asset) {
+            <div class="actions">
+                <button type="button" (click)="useMovement(false)">WASD</button>
+                <button type="button" (click)="useMovement(true)">Arrow keys</button>
+            </div>
+            @for (axis of movementAxes; track axis.field) {
+                <label>{{ axis.label }}
+                    <select #move [value]="movement()[axis.field]" (change)="setMovement(axis.field, move.value)">
+                        @for (key of keys; track key.key) {
+                            <option [value]="key.key" [selected]="key.key === movement()[axis.field]">{{ key.label }}</option>
+                        }
+                    </select>
+                </label>
+            }
+            <label>Jump
+                <select #jump [value]="config.jump_key" (change)="changed.emit({jump_key: jump.value})">
+                    @for (key of keys; track key.key) {
+                        <option [value]="key.key" [selected]="key.key === config.jump_key">{{key.label}}</option>
+                    }
+                </select>
+            </label>
+        }
+        <div class="actions">
+            <button type="button" [disabled]="!canOpen()('input')" (click)="toolRequested.emit('input')">Mouse & gamepad…</button>
+            <button type="button" [disabled]="!canOpen()('controls-graph')" (click)="toolRequested.emit('controls-graph')">Controls Graph</button>
+        </div>
+    }
+    @case ('spawn') {
+        <p>Choose a point on the ground. With Map included, coordinates are relative to its origin. A painted spawn takes priority.</p>
+    }
+    @case ('npc') {
+        <p>Add a character and destination. Use the current navigation bake or generate one from axis-aligned map floors.
+            With Map included, the first NPC and goal cells override these positions.</p>
+        <button type="button" [disabled]="!canOpen()('scene')" (click)="toolRequested.emit('scene')">Navigation settings…</button>
+    }
+    @case ('objective') {
+        <p>Give the local player a key to collect and a door to unlock. Set both points at ground level.
+            With Map included, positions are relative to the map origin.</p>
+    }
+    @case ('map') {
+        <label>Layout
+            <select #layout [value]="config.preset" (change)="chooseLayout(layout.value)">
+                @for (preset of presets; track preset[0]) {
+                    <option [value]="preset[0]" [selected]="config.preset === preset[0]">{{preset[1]}}</option>
+                }
+            </select>
+        </label>
+        @if (config.preset === 'selection') {
+            <div class="actions">
+                <button type="button" [disabled]="!editor.selection().length" (click)="captureRequested.emit()">Capture selection</button>
+                <span>{{ config.objects.length }} objects</span>
+            </div>
+            <p>Select objects in the scene hierarchy. The layout keeps their relative transforms.</p>
+        }
+        @if (config.preset === 'sketch') {
+            <editor-sketch-grid [grid]="config.grid" (gridChange)="changed.emit({grid: $event})"/>
+        }
+    }
+    @case ('lighting') {
+        <p>Keep the current scene lighting or add directional daylight if missing.</p>
+        <button type="button" [disabled]="!canOpen()('lighting')" (click)="toolRequested.emit('lighting')">Lighting settings…</button>
+    }
+}
+@if (step() === 'npc' || step() === 'objective') {
+    @for (point of locations(); track point) {
+        <fieldset>
+            <legend>{{positions[point]}} (m)</legend>
+            <div class="axes">
+                @for (axis of axes; track axis; let i = $index) {
+                    <label>{{axis}} <input type="number" #coord step=".1" [value]="config[point][i]" (change)="position(point, i, coord)"/></label>
+                }
+            </div>
+        </fieldset>
+    }
+}
+@for (field of numeric(); track field[0]) {
+    <label>{{ field[1] }}
+        <input #number type="number" [step]="field[2]" [value]="config[field[0]]" (change)="setNumber(field[0], number)"/>
+    </label>
+}
+@if (step() === 'map' || step() === 'spawn') {
+    @let key = step() === 'map' ? 'origin' : 'spawn';
+    <fieldset>
+        <legend>{{step() === 'map' ? 'Map origin (m)' : 'Ground position (m)'}}</legend>
+        <div class="axes">
+            @for (axis of axes; track axis; let i = $index) {
+                <label>{{axis}} <input type="number" #coord step=".1" [value]="config[key][i]" (change)="position(key, i, coord)"/></label>
+            }
+        </div>
+    </fieldset>
+}
+@if (step() === 'map') {
+    <label class="check">
+        <input type="checkbox" #replace [checked]="config.replace_map" (change)="changed.emit({replace_map: replace.checked})"/>
+        Replace previously generated map
+    </label>
+}
+@if (step() === 'camera') {
+    <button type="button" [disabled]="!canOpen()('camera')" (click)="toolRequested.emit('camera')">Camera settings…</button>
+}

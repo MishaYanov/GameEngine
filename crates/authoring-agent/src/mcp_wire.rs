@@ -15,6 +15,36 @@ pub const MAX_RESPONSE_BYTES: usize = 128 * 1024;
 pub const PORT_ENV: &str = "GAME_ENGINE_MCP_PORT";
 pub const TOKEN_ENV: &str = "GAME_ENGINE_MCP_TOKEN";
 
+/// Live Game Builder tools have a separate host adapter and never expose an Apply operation.
+pub const BUILDER_READS: &[&str] = &[
+	"setup.profiles",
+	"setup.inspect",
+	"setup.preview",
+	"map.preview",
+	"blueprints.list",
+	"blueprints.read",
+	"blueprints.capture",
+	"design.list",
+	"design.read",
+	"design.search",
+	"design.validate",
+	"tasks.list",
+	"tasks.verify",
+	"project.readiness",
+	"world.inspect",
+	"world.buckets.list",
+	"world.buckets.read",
+	"world.drawings.list",
+	"world.drawings.read",
+	"world.preview",
+	"world.preview.status",
+];
+pub const BUILDER_PROPOSALS: &[&str] = &["setup.propose", "design.propose", "world.propose"];
+
+pub fn external_tool(name: &str) -> bool {
+	external_read_tool(name) || BUILDER_READS.contains(&name) || BUILDER_PROPOSALS.contains(&name)
+}
+
 pub fn external_read_tool(name: &str) -> bool {
 	matches!(
 		name,

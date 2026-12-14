@@ -2,9 +2,8 @@
 //! commands; neither participates in their scene mutation semantics.
 mod audio_source;
 mod camera;
-use camera::{
-	align_camera, camera_forward, camera_right, create_camera, dolly, frame_selection, orbit,
-};
+use camera::{align_camera, camera_forward, camera_right, dolly, frame_selection, orbit};
+pub(super) use camera::create_camera;
 mod entities;
 use entities::{duplicate, fresh_key};
 mod mesh_setup;
@@ -13,7 +12,7 @@ mod parenting;
 mod player;
 mod scene_objects;
 mod scene_transfer;
-pub(super) use player::create_player;
+pub(super) use player::{create_player, set_local_player};
 mod sky;
 mod transform;
 use std::collections::{HashMap, HashSet};
@@ -41,6 +40,15 @@ use crate::{
 const TERRAIN_EDITOR_REQUIRED: &str = "Change Terrain Tiles through the terrain editor";
 const WATER_EDITOR_REQUIRED: &str = "Change Water Surfaces through the water editor";
 const KEEP_BIOME_MANUAL: &str = "Keep generated biome foliage as manual before editing it";
+
+pub(super) fn selected_layout(
+	data: &SceneData,
+	selection: &[EntityKey],
+) -> Result<Vec<usize>, String> {
+	let tree = hierarchy(data)?;
+	let roots = selection_roots(&tree, selection)?;
+	Ok(selected_subtree(&tree, &roots))
+}
 
 fn require_manual_foliage(entity: &EntityData) -> Result<(), String> {
 	if entity.biome_provenance.is_some() {

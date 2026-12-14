@@ -1,0 +1,229 @@
+<section class="documents" aria-label="Design and story documents" [attr.aria-busy]="busy()">
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <p role="status" aria-live="polite">{{ message() }}</p>
+    @if (proposal(); as change) {
+        <fieldset class="review" [disabled]="busy()">
+            <legend>Proposed revision · {{ change.id }}</legend>
+            @if (proposalBase(); as base) {
+                <label>Current Markdown<textarea readonly rows="7" [value]="base.markdown"></textarea></label>
+                <label>Proposed Markdown<textarea readonly rows="7" [value]="change.markdown"></textarea></label>
+                <button type="button" class="primary" [disabled]="dirty()" (click)="save(true)">Approve and save</button>
+            } @else {
+                <button type="button" [disabled]="dirty()" (click)="compare()">Compare revisions</button>
+            }
+            <button type="button" (click)="proposalReviewed.emit()">Decline</button>
+        </fieldset>
+    }
+    <fieldset [disabled]="busy() || dirty()">
+        <legend>Project documents</legend>
+        @if (library().unreadable?.length) {
+            <p class="issue">Could not open {{ library().unreadable?.join(', ') }}. Check file encoding and the 64 KiB limit.</p>
+        }
+        <div class="row">
+            <select #libraryId aria-label="Saved document" [value]="saved()?.id ?? ''"
+                    (change)="load(libraryId.value)">
+                <option value="" disabled>Open a document…</option>
+                @for (item of library().documents; track item.id) {
+                    <option [value]="item.id">{{ item.title }} · {{ item.id }}{{ item.shared ? ' · shared' : '' }}</option>
+                }
+            </select>
+            <button type="button" (click)="refresh()">Refresh</button>
+        </div>
+        @if (saved(); as opened) {
+            <button type="button" (click)="load(opened.id)">Reload from disk</button>
+        }
+        <div class="row">
+            <select #format aria-label="New document type" [value]="kind()" (change)="chooseKind(format.value)">
+                @for (item of library().templates; track item.kind) {
+                    <option [value]="item.kind">{{ item.label }}</option>
+                }
+            </select>
+            <button type="button" [disabled]="!template()" (click)="create()">New</button>
+            <button type="button" [disabled]="!template()" (click)="create(true)">Import .md</button>
+        </div>
+    </fieldset>
+    @if (draft(); as doc) {
+        <fieldset [disabled]="busy()">
+            <legend>{{ doc.id || 'New document' }}{{ dirty() ? ' · Unsaved' : '' }}</legend>
+            @if (!saved()) {
+                <label>Document ID
+                    <input #docId [value]="doc.id" maxlength="64" placeholder="village-story"
+                           pattern="[a-zA-Z0-9_\-]+" (input)="edit({id: docId.value})"/>
+                    <small>Use letters, numbers, hyphens or underscores.</small>
+                </label>
+            }
+            <div class="row">
+                <button type="button" class="primary" (click)="save()" [disabled]="!canSave()">Save</button>
+                <button type="button" (click)="exportMarkdown()" [disabled]="!doc.id || !doc.markdown">Export .md</button>
+                <button type="button" [disabled]="!doc.markdown.trim()" (click)="validate()">Validate &amp; tasks</button>
+                @if (dirty()) {
+                    <button type="button" (click)="discardPrompt.set(true)">Discard…</button>
+                }
+            </div>
+            @if (discardPrompt()) {
+                <div class="row review">
+                    <strong>Discard unsaved changes?</strong>
+                    <button type="button" (click)="discard()">Discard</button>
+                    <button type="button" (click)="discardPrompt.set(false)">Keep editing</button>
+                </div>
+            }
+            @if (saved()) {
+                <div class="row">
+                    <button type="button" [disabled]="!doc.shared && dirty()" (click)="share()">
+                        {{ doc.shared ? 'Revoke AI access' : 'Share with AI' }}
+                    </button>
+                    <small>{{ doc.shared ? 'Saved revision shared this session' : 'Private' }}</small>
+                </div>
+                <small>Sharing lets Agent and connected MCP clients read the saved text. Saving again ends sharing.</small>
+            }
+            <div class="row views" role="group" aria-label="Document view">
+                <button type="button" [attr.aria-pressed]="view() === 'guided'" (click)="view.set('guided')">Guided</button>
+                <button type="button" [attr.aria-pressed]="view() === 'markdown'" (click)="view.set('markdown')">Markdown</button>
+                <button type="button" [attr.aria-pressed]="view() === 'preview'" (click)="view.set('preview')">Preview</button>
+                @if (report()) {
+                    <button type="button" [attr.aria-pressed]="view() === 'tasks'" (click)="view.set('tasks')">Tasks</button>
+                }
+            </div>
+            @switch (view()) {
+                @case ('guided') {
+                    <label>Title <input #name [value]="title()" (input)="rename(name.value)"/></label>
+                    @if (section(); as current) {
+                        <label>Section
+                            <select #sectionPicker [value]="sectionIndex()" (change)="sectionIndex.set(+sectionPicker.value)">
+                                @for (item of sections(); track $index) {
+                                    <option [value]="$index">{{ item.name }}</option>
+                                }
+                            </select>
+                        </label>
+                        <label>{{ current.name }}
+                            <textarea #content rows="7" [value]="current.text" (input)="changeSection(content.value)"
+                                      placeholder="Describe this part of the game…"></textarea>
+                        </label>
+                        <details>
+                            <summary>World references</summary>
+                            <button type="button" (click)="worldLinks()">Load saved buckets and worlds</button>
+                            @if (worlds(); as library) {
+                                <label>Include layers and drawings from
+                                    <select #chosenWorld (change)="worldLinks(chosenWorld.value)">
+                                        <option value="">Choose a world blueprint</option>
+                                        @for (world of library.worlds; track world.id) {
+                                            <option [value]="world.id">{{world.name}}</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                        </details>
+                        <label>Project link
+                            <select #target [value]="selected()" (change)="selected.set(target.value)">
+                                <option value="">No link</option>
+                                @for (group of targets(); track group.label) {
+                                    @if (group.items.length) {
+                                        <optgroup [label]="group.label">
+                                            @for (item of group.items; track $index) {
+                                                <option [value]="item.value">{{ item.label }}</option>
+                                            }
+                                        </optgroup>
+                                    }
+                                }
+                            </select>
+                        </label>
+                        <button type="button" [disabled]="!selected()" (click)="append(false)">Insert link</button>
+                        <details>
+                            <summary>Add requirement</summary>
+                            <label>Task
+                                <input #task [value]="requirements()" (input)="requirements.set(task.value)"
+                                       maxlength="320" placeholder="Player starts in the courtyard"/>
+                            </label>
+                            <label>Acceptance criteria
+                                <input #criterion [value]="acceptance()" (input)="acceptance.set(criterion.value)"
+                                       maxlength="320" placeholder="Start a new run and check the spawn"/>
+                            </label>
+                            <div class="row">
+                                <label>Priority
+                                    <select #importance [value]="priority()" (change)="priority.set(importance.value)">
+                                        <option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option>
+                                    </select>
+                                </label>
+                                <label>Depends on task ID
+                                    <input #dependency maxlength="64" [value]="after()" (input)="after.set(dependency.value)"/>
+                                </label>
+                            </div>
+                            <button type="button" [disabled]="!requirements().trim()" (click)="append(true)">
+                                {{ selected() ? 'Add linked task' : 'Add task' }}
+                            </button>
+                        </details>
+                    }
+                    @if (missingSections().length) {
+                        <div class="row">
+                            <select #missing aria-label="Missing section">
+                                @for (name of missingSections(); track name) {<option>{{ name }}</option>}
+                            </select>
+                            <button type="button" (click)="addSection(missing.value)">Add section</button>
+                        </div>
+                    }
+                    <small>Fill the first two template sections for validation. Other sections are optional.</small>
+                }
+                @case ('markdown') {
+                    <label>Markdown
+                        <textarea #source class="source" rows="16" spellcheck="false"
+                                  [value]="doc.markdown" (input)="edit({markdown: source.value})"></textarea>
+                    </label>
+                    <details>
+                        <summary>Tasks and project links</summary>
+                        <p>Use a checkbox, an optional ID, a project link and a success condition.</p>
+                        <code>- [ ] Set spawn [[task:start]] [[setup:spawn]] | Start in the courtyard</code>
+                        <p>Use [[after:start]] for a prerequisite. Mark a task complete with [x].</p>
+                        <code>[[scene:main]] [[entity:main/player]] [[asset:asset-id]] [[doc:story#Setting]] [[blueprint:room]]</code>
+                        <code>[[bucket:trees]] [[layer:forest/paths]] [[drawing:forest/track]]</code>
+                    </details>
+                }
+                @case ('preview') {
+                    <article aria-label="Document preview">
+                        @for (line of preview(); track $index) {
+                            @switch (line.style) {
+                                @case ('title') { <h3>{{ line.text }}</h3> }
+                                @case ('heading') { <h4>{{ line.text }}</h4> }
+                                @default { <p>{{ line.text }}</p> }
+                            }
+                        }
+                    </article>
+                }
+                @case ('tasks') {
+                    @if (report(); as review) {
+                        <strong>{{ review.issues.length }} issues · {{ review.tasks.length }} tasks</strong>
+                        @for (issue of review.issues; track $index) {
+                            <p class="issue">Line {{ issue.line }} · {{ issue.message }}</p>
+                        }
+                        @for (task of review.tasks; track $index) {
+                            <section class="task">
+                                <small>{{ task.section }} · line {{ task.line }} · {{ task.priority }} · {{ task.status }}</small>
+                                <strong>{{ task.title }}</strong>
+                                <code>{{ task.id }}</code>
+                                <p>{{ task.acceptance }}</p>
+                                @if (task.after.length) {<p>Requires {{ task.after.join(', ') }}</p>}
+                                @if (task.links.length) {<small>{{ task.links.join(' · ') }}</small>}
+                                <div class="row">
+                                    @for (step of task.setup_steps; track step) {
+                                        <button type="button" (click)="setupRequested.emit(step)">Set up {{ labels[step] }}</button>
+                                    }
+                                    <button type="button" (click)="copyTask(task)">Copy task brief</button>
+                                </div>
+                                <button type="button" [disabled]="!task.checked && !task.suggested && task.status === 'blocked'"
+                                        (click)="changeTask(task)">
+                                    {{ task.suggested ? 'Accept as task' : task.checked ? 'Reopen task' : 'Mark verified' }}
+                                </button>
+                            </section>
+                        } @empty {
+                            <p>Add a checkbox task or a requirement such as “The player must start in the courtyard”.</p>
+                        }
+                        <small>Review verifies links. Confirm gameplay manually and save your decisions.</small>
+                    } @else {
+                        <p>The project or document changed. Validate again for current results.</p>
+                    }
+                }
+            }
+        </fieldset>
+    } @else {
+        <p>Start with a template or import Markdown. Design documents are optional and stay out of exported games.</p>
+    }
+</section>

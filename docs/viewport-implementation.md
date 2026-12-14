@@ -89,12 +89,19 @@ The explicit authored camera APIs remain available for actual game-camera edits.
 | Right drag | Look around in fly navigation. |
 | Right mouse held + W/A/S/D | Move forward/left/back/right. |
 | Right mouse held + Q/E | Move vertically. |
-| Shift during fly movement | Use the faster movement speed. |
+| Shift + backtick | Enter Walk and look around with the mouse. Use W/A/S/D to move and Q/E to descend or ascend. |
+| Enter or left click in Walk | Keep the current camera view. |
+| Escape or right click in Walk | Restore the camera view from before Walk. |
+| Shift during Fly or Walk | Move faster. A direction key supplies the movement. |
 | Mouse wheel | Dolly in perspective or zoom in orthographic. |
 | + / − toolbar buttons | Apply the same multiplicative zoom model. |
 | F / Frame Selection | Frame selected renderable bounds, or all available bounds when selection has none. |
 | View selector | Free, top, bottom, front, back, left, or right view. |
 | Projection selector | Perspective or orthographic. |
+
+Fly and Walk pick up movement keys and Shift already held on entry. Pressing a direction
+can advance the camera on the first key-down. The time to display that change also depends
+on scene preparation and rendering. Leaving the viewport's input focus clears held keys.
 
 Tool shortcuts are owned by the native viewport while it has focus.
 W/A/S/D/Q/E become movement keys during captured fly navigation rather than
@@ -319,8 +326,10 @@ The Inspector is read-only during Play.
 
 ### Collider shape, sensor and filters
 
-The Collider section adds None/Box/Sphere, local offset, half extents/radius, Blocking/Sensor mode and 32 layer/mask
-bits. Numeric previews share the transaction rules above; invalid final input cancels the gesture. Discrete shape,
+Use **Collider → Shape** for Box, Sphere, Oriented Box or Compound. On a supported mesh, use
+**Bake Convex Hull** or **Bake Static Triangle Mesh** to derive collision geometry. Simple shape controls
+include offset, dimensions, Blocking/Sensor mode and 32 layer/mask bits. Numeric previews share the
+transaction rules above. Invalid final input cancels the gesture. Discrete shape,
 mode and bit changes are atomic edits that preserve the latest accepted dimensions and other interaction settings.
 The **Colliders** toolstrip toggle displays selected effective shapes in Scene: continuous cyan for blocking and
 dashed pink for sensors. It is view state, does not dirty the scene, and is hidden in Game.
@@ -332,6 +341,12 @@ Sensor overlaps feed fixed-step Enter/Stay/Exit delivery and native component be
 
 ### Terrain tiles
 
+In a streamed world, terrain belongs to the persistent scene. Select a cell in **World Map**
+and choose **Edit Terrain** to open that scene with the cell bounds. From an open cell scene,
+use **Terrain → Edit World Terrain**. **Fit to this cell** creates an independent terrain group
+when the bounds fit a supported grid. Choose **Adjacent to selected tile** for shared edges
+that update together when sculpting. Select a tile to change its **Surface tint**.
+
 Open **Terrain** in Scene and choose **Create Terrain Tile** to create a flat
 tile or extend an existing tile in one of its four grid directions. A new terrain accepts 2–129 samples per axis,
 0.125–16 scene units between samples and up to four catalogued PNG textures.
@@ -341,8 +356,8 @@ adjacent tile inherits that grid and the layer order.
 Its shared heights and weights come from the existing neighbors.
 
 Select a tile, choose Raise, Lower, Smooth, Flatten or Paint, and choose
-**Begin Stroke**. Aim with the native Scene cursor and click the terrain to preview one
-brush stamp. The overlay shows the affected footprint and proposed triangles.
+**Begin Stroke**. Click the terrain for a single stamp or drag and release to review the stroke.
+The overlay shows the affected footprint and proposed triangles.
 For paint, choose a layer configured on this terrain. Flatten uses world-space
 height. **Commit Stroke** accepts the preview as one Undo entry, including
 changes to shared borders. Escape and **Cancel Stroke** clear the preview. Save All persists the scene
@@ -584,7 +599,7 @@ No camera movement requires Angular to accept a new full scene document.
 
 Rust contracts live in `crates/bridge/src/viewport.rs`.
 Their TypeScript mirror is `core/editor/viewport-editor.models.ts`.
-They are separate from scene schema 4 and editor document protocol 2.
+They are separate from scene schema 8 and editor document protocol 2.
 These view/tool settings are not additional fields in project or scene JSON.
 
 | Native command | Input | Result |
@@ -715,10 +730,11 @@ visible cancellation control still cancels loading. Native visibility/teardown
 boundaries retain their own cleanup rules.
 
 Ordinary HTML cannot be relied on to float above the native child HWND.
-The toolstrip stays outside its aperture; spatial grid/handles/markers are Vulkan.
-WebView modal dialogs, header popovers and shared context menus suppress the native child.
-The surface returns when the last overlay closes. While an overlay owns the screen,
-late native shortcuts are ignored. Native file dialogs remain parented host dialogs.
+Spatial grids, handles and markers use Vulkan. Ordinary WebView modals hide the native surface.
+Popovers, floating tools and dialogs such as Particle Designer can instead clip the native surface
+to keep the rest of the Scene visible. The viewport hides when more than eight overlay regions
+would be needed. While a modal owns input, the viewport ignores background shortcuts.
+Native file dialogs remain parented host dialogs.
 Multi-monitor DPI, external capture loss, and driver/device failure require desktop
 acceptance beyond DOM and math tests.
 

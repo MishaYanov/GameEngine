@@ -340,14 +340,11 @@ impl GameApp {
 		self.scene_transition.is_some()
 			|| self.renderer.as_ref().is_some_and(|renderer| renderer.exposure_needs_frames())
 			|| self.world_streaming.as_ref().is_some_and(|stream| {
-			self.editor.streaming_focus().is_some() && {
-				stream.waiting()
-						|| self.editor.requested_regions().is_some_and(|requested| stream.requested_regions_changed(requested))
-					|| self.editor.play_status().is_some_and(|status| {
-					!stream.has_scope(&status.run_id, status.scene_generation)
-				})
-			}
-		}) || self.editor.needs_tick()
+				self.editor
+					.region_streaming_state()
+					.is_some_and(|state| stream.needs_poll(state))
+			})
+			|| self.editor.needs_tick()
 			|| (self.editor.is_playing() && !self.editor.simulation_paused() && self.scene.has_flowing_water())
 			|| self.editor.play_movement_held(&self.input)
 			|| (!self.standalone_runtime

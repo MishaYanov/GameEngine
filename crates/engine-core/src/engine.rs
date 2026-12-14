@@ -302,6 +302,16 @@ impl Engine {
 		self.mutate_session(|session| session.apply_foliage(expected_revision, plan))
 	}
 
+	/// Commit the checked world and its static regions in one history entry.
+	pub fn publish_world_builder(
+		&mut self,
+		expected_revision: u64,
+		scenes: Vec<(crate::scene_catalog::SceneId, SceneData)>,
+		publish: impl FnOnce() -> Result<(), String>,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.publish_world_builder(expected_revision, scenes, publish))
+	}
+
 	/// Publish terrain revisions in the same journal and Undo flow as other scene edits.
 	pub fn publish_terrain_tiles(
 		&mut self,
@@ -346,6 +356,16 @@ impl Engine {
 		key: &crate::EntityKey,
 	) -> Result<CommandReceipt, BackendError> {
 		self.mutate_session(|session| session.keep_biome_foliage(expected_revision, scene, key))
+	}
+
+	/// Apply a reviewed in-project setup and publish its normal editor events.
+	pub fn apply_game_builder(
+		&mut self,
+		expected_revision: u64,
+		draft: &crate::editor::game_builder::GameBuilderDraft,
+		cube_asset: Option<crate::asset_catalog::AssetId>,
+	) -> Result<CommandReceipt, BackendError> {
+		self.mutate_session(|session| session.apply_game_builder(expected_revision, draft, cube_asset))
 	}
 
 	/// Add or regenerate a trail as one authoring history entry.

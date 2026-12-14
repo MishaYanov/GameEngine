@@ -255,7 +255,6 @@ fn template_preview_includes_game_assets_and_excludes_historical_demos() {
 	assert!(!paths.iter().any(|p| p.ends_with("legacy.json")));
 	assert!(!paths.iter().any(|p| p.ends_with("private.json")));
 	assert!(!root.join("output").exists());
-	fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -277,5 +276,4 @@ fn template_preview_rejects_malformed_and_oversized_asset_json_without_publishin
 		.unwrap_err();
 	assert!(error.to_string().contains("16 MiB"), "{error}");
 	assert!(!root.join("output").exists());
-	fs::remove_dir_all(root).unwrap();
 }

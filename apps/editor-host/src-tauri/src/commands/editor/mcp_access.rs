@@ -27,7 +27,7 @@ pub async fn editor_mcp_grant(
 			}
 		}
 		let accepted = window.dialog()
-			.message("A local MCP client with the connection token can read the current selection, project scene names and IDs, object names and keys in the current scene, and project asset names and paths. It can also search bundled Editor help. Access expires in 10 minutes and ends when you revoke it or change projects.")
+			.message("A local MCP client with the token can inspect the scene, selected layout, assets, Game Builder settings and blueprints, and search Editor help and documents you explicitly share. If proposal submission is enabled in Game Builder, it can also send changes for your review. Only you can apply them. Access expires in 10 minutes or when you revoke it or change projects.")
 			.title("Allow external Agent access?")
 			.parent(&window)
 			.buttons(MessageDialogButtons::OkCancelCustom("Allow read access".into(), "Cancel".into()))

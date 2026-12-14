@@ -16,20 +16,21 @@ automatic file hot reload.
 
 ## Geometry and shader contracts
 
-Vertex remains a 32-byte C layout: position at offset0/location0, UV offset12/location1, normal offset20/location2.
-InstanceData adds an 80-byte matrix+tint record at binding1/locations3–7. ModelPushConstants remains96bytes, with
-model0, factor64 and flags80. Instanced input is a frame-batcher flag; unlit/font/vertex-color/depth-free paths remain
-separate.
+The 56-byte `Vertex` at binding 0 contains position, UV, normal, tangent and normal-map UV. Byte
+offsets are 0, 12, 20, 32 and 48 at locations 0, 1, 2, 8 and 9 respectively. `InstanceData` adds an
+80-byte matrix and tint record at binding 1, locations 3–7. The 112-byte `ModelPushConstants`
+contains the model matrix at offset 0, base color at 64, flags at 80 and emissive RGB plus normal-map
+scale at 96. Check these offsets in `crates/renderer/tests/unit/vulkan/push_constants.rs`.
 
 | Uniform/resource | Binding                                         |
 |------------------|-------------------------------------------------|
 | Camera matrix    | Set0/binding0                                   |
-| LightingUniform  | Set0/binding1; up to16 directional/point lights |
+| LightingUniform  | Set 0, binding 1, up to 16 directional, point or spot lights |
 | Material sampler | Set1/binding0                                   |
 
 Transforms come from local/world scene hierarchy or per-instance batch data. Entity tint combines with source material
-color, and normals use inverse transpose with a collapsed-transform fallback. Scene lights supply directional and
-point-light contributions. One directional light casts shadows. Opted-in meshes use the metallic-roughness material
+color, and normals use inverse transpose with a collapsed-transform fallback. One directional light and one selected
+Point or Spot Light can cast shadows. Opted-in meshes use the metallic-roughness material
 pass with its texture and factor bindings at set 3.
 
 Rust layout, vertex attributes, descriptor interfaces and both shaders must change together. Shader sources remain
@@ -153,6 +154,25 @@ Props, linked source versions, inactive scenes and retained edits.
 The importer extracts mesh identity in `crates/runtime/src/assets/project_assets/mesh_source.rs`.
 See [Performance checks](performance-baseline.md) for ways to measure asset preparation.
 
+### Import or reimport a GLB pack
+
+1. Choose **Assets → Import → Import Static GLB Pack…**. Select 1–16 self-contained static GLBs.
+   Import accepts up to 64 MiB per source and 128 MiB for the pack.
+2. Choose an existing **Destination folder** under Assets or leave it blank for the root.
+   Add a **Name prefix** if needed. **Save Preset** keeps these settings for the project.
+3. Choose **Review Pack** and inspect every source and destination. Fix any conflicts and
+   review again. Once all files pass, choose **Import Pack**.
+4. After updating the external files, use **Assets → Import → Reimport GLB Pack…**. Pick the
+   original source paths and choose **Review Reimports**. Each source must match one recorded
+   model. For a source shared by multiple models, reimport each model individually.
+5. Choose **Reimport Pack**. The source must still resolve to the file reviewed for that asset.
+   If a file fails, earlier successes remain in the catalog and later files are skipped.
+
+To recover, keep the results open, correct the source and choose **Review Failed and Skipped**.
+Check the destinations, then choose **Reimport Remaining Files**. Successfully updated files keep
+their revisions during this retry. If the project or file selection changes, start a fresh review
+with just the unfinished files. Verify affected Scene objects and linked Props before export.
+
 ### Export static meshes from Blender
 
 From the engine repository, zip the add-on directory with its folder included.
@@ -168,7 +188,7 @@ Compress-Archive -LiteralPath .\integrations\blender\game_engine_export -Destina
    Apply all modifiers to a copy of the geometry before exporting.
 3. Choose **File → Export → Game Engine (.glb)**. Write the GLB to an export folder outside the project's
    managed asset directory. Save the Blender file after the first successful export to keep its mesh IDs.
-4. Use **Assets → Import GLB…** for the first version. When updating an existing asset, select it and use
+4. Use **Assets → Import → Import GLB…** for the first version. When updating an existing asset, select it and use
    **Reimport GLB…**. Scene and Prop references keep their mesh IDs when the exporter supplies the same IDs.
 
 The static profile accepts triangle meshes, transforms, normals, the first UV map, and opaque base color.

@@ -35,6 +35,11 @@ recording is armed. [Record and replay in the standalone Player](apps/game/READM
 4. If the currently reviewed snapshot is dirty, choose **Discard and open** or **Keep current project** in the native confirmation dialog.
 5. After successful candidate installation, the header shows the project name and unsaved state. **Game → Scene Information…** shows the active scene ID. Scene is the default view; its native viewport remains available for inspection during Play.
 
+The start window and the **File** menu both offer **Reopen Last Project** after a successful open.
+Choose **Recent projects** at startup or **File → Open Recent** to pick from up to ten recent manifests.
+Removing an entry at startup only clears that shortcut. If you move a project, open its new `project.json`
+to record the new location.
+
 Opening requires the desktop bridge and embedded-viewport capability. The component disables it while opening, busy, playing or inside a transaction. Browser mode displays an unavailable state rather than inventing project data. The chooser filters JSON, but `ProjectLocation` still validates the required manifest filename, root and contained assets; choosing any JSON file does not make it a project.
 
 `Editor.openProject()` loads capabilities, chooses a file, captures the reviewed snapshot and obtains explicit discard intent. `EditorService.openProject(manifest, options)` captures the expected revision **before** queued operations finish. It sends `expectedRevision` and `discardUnsaved` with the manifest path. Under the installation mutex, host `ProjectReplacement::validate` checks that revision against the current workspace, rejects Play/open transactions and requires discard permission for dirty state. Edits made during dialogs or candidate preparation cannot be discarded under an older reviewed revision. On conflict the component refreshes in-memory state; it does not silently retry opening.
@@ -57,10 +62,11 @@ The expected revision is null when no workspace is open. A direct caller replaci
 | Runtime Inspector         | Game during Play exposes read-only handles, origins, component state and bounded entity pages through explicit Refresh                                                                             |
 | Viewport tools            | Editor-only camera, grid/planes, selected collider outlines, projection/orientation, native picking and Move/Rotate/Scale handles                                                                  |
 | Assets                    | Search by project path or name, open scenes, place models, copy prefabs, and edit and link Prop sources                                                                                            |
+| Additive Scene View       | Compare up to five scenes and move selected objects between separate drafts. Bind optional gameplay actions for registered world regions.                                                          |
 | Scene controls            | Switch retained scenes, choose startup/gameplay module, assign module-aware Gameplay Roles, register scene files and save the active scene at a new path                                           |
 | Scene Flow                | Author project routes, reusable Timelines and streamed regions. During Play, inspect run status and test a manual route.                                                                           |
 | Export Game               | Stage saved inputs, compile outside the document queue, retry a staged failure and explicitly run the remembered output                                                                            |
-| Settings portal           | Placeholder component; not a completed settings editor                                                                                                                                             |
+| Settings                  | File → Settings… offers an Appearance theme picker, a Keymap reference and Scene warming on supported hosts                                                                                        |
 | Reload                    | Service API exists; the workspace does not expose a destructive Reload action                                                                                                                      |
 
 The overall dirty flag can include project settings or inactive drafts. Therefore an enabled Save Scene button does not promise that the whole workspace will become clean. Use Save All before Export Game. [Project lifecycle](project-lifecycle.md) defines the separate saved baselines.
@@ -70,6 +76,48 @@ module uses configured behaviors with the authored behavior settings. Collider f
 share the existing edit reservation, history and Save/Play barriers. Colliders is a view-only toggle: continuous cyan
 outlines mark blocking shapes and dashed pink outlines mark sensors. Sensor overlaps provide fixed-step Enter/Stay/Exit
 events. See [Objects, components and Props](authoring-objects.md) for component editing, source review and runtime inspection.
+
+## Edit scenes together
+
+In Edit mode, open **Game → Scene Information… → Additive Scene View**. Choose another registered
+scene under **Scene to show** and click **Add to View**. The Scene viewport can show five scenes
+including the **Active edit target**. Only the active scene is editable. Choose **Edit Scene** to
+switch targets. **Keep Edits and Open** preserves the outgoing draft when prompted. **Remove**
+hides a reference and keeps its edits.
+
+To move a group, select it in the active scene and choose **Move Selection Here** on the destination row.
+A successful move preserves world transforms and carries descendants. A child moved without its parent
+becomes a root. Move a linked Prop as a whole. If the move would break a reference or duplicate an
+object ID in the destination world, the Editor rejects it. Move the referenced objects together or
+clear the conflicting reference. A transform requiring shear cannot be preserved.
+
+**Undo** reverses a move across both drafts in one step. Use **Save All** to persist both files.
+The set of visible scenes lasts for the editing session. To load a region during gameplay, configure
+[world regions](#add-a-streamed-region).
+
+## Bake NPC navigation from collision
+
+1. Select 1–256 floor objects in the Scene, then open **Game → Scene Information… → NPC navigation**.
+   Set **Clearance above selected floors** for the actor's height.
+2. **Add Selected Floors** adds world-aligned box floors to the draft. For sloping or irregular floors,
+   use **Replace Draft Cells from Collision**. It rebuilds the draft cells from selected box floors,
+   Static Triangle Mesh colliders and Terrain Tiles. Mesh faces use a 45° walkable slope limit. Terrain
+   follows each tile's slope setting. Solid box obstacles and higher selected surfaces limit usable space.
+3. Review **Navigation JSON**. Replacement keeps the gate and follower lists. Fix gates that still
+   reference old cell IDs. A gate needs a collider and two cells sharing a walkable edge.
+   Assign each follower an `actor` key with a Character Controller and a `destination` key near the floor.
+   For example, the following value for `followers` uses a 0.1 m arrival radius.
+
+   ```json
+   [{"actor": "npc", "destination": "goal", "arrival_radius": 0.1}]
+   ```
+
+4. Choose **Bake navigation**, close the dialog, then **Save All**. Toggle **NPC navigation** in the
+   Scene view options to inspect the result. In **Play**, check the follower on slopes and at narrow passages.
+   Rebuild and bake again after changing the floor geometry.
+
+The draft accepts up to 2 MiB of schema 1 JSON and 2,048 cells. Reduce the selected area or simplify
+the collision surfaces if the derived geometry exceeds the budget.
 
 ## Connect scenes with Scene Flow
 
@@ -126,6 +174,22 @@ accounting includes shared assets and both sides of staged uploads. Renderer tar
 separate counters.
 See [catalog validation](compiler/README.md#multi-scene-preparation-and-installation) for export requirements.
 
+### Load a region with gameplay actions
+
+Open the persistent world and register its [region](#add-a-streamed-region) first. Bind two different
+gameplay actions in **Project → Controls and Input Layouts…**, for example `load_annex` and `unload_annex`.
+
+1. Open **Game → Scene Information… → Additive Scene View → Runtime Additive Controls**.
+2. Select **Region to control in Play** and enter the two action IDs under **Load action** and
+   **Unload action**. Choose **Apply Controls** and **Save All**.
+3. Enter **Play** in the persistent world. The controlled region starts unloaded. Trigger the load action
+   and check that the region appears without restarting the world. Move clear of the region's collision
+   geometry and trigger the unload action.
+
+Several registered regions can share one action. Each request still uses the world's residency budgets.
+An occupied region may remain loaded until release is safe. To restore proximity-based loading, select
+the region, choose **Use Distance Streaming** and **Save All**.
+
 ## Inspector and Agent
 
 Use **Inspector** for the selected Scene object or Prop. Create **Plane**, **Cube**, **Sphere**, and **Capsule** from
@@ -158,7 +222,7 @@ Game status sits beside the native child window. The runtime scene can change wh
 still shows the scene you were editing. Restart Run restores startup and default progress, and Stop returns to
 the retained authoring data. [Try the bundled course](viewport-implementation.md#15-scene-and-game-share-one-surface).
 
-`SceneViewport` imports `EngineViewportDirective`, displays status/error feedback and exposes input/status/error outputs. It hides the native child for WebView modal dialogs using a mutation observer, and disconnects that observer on destruction. `refreshBounds()` is available after dock/drag movement that changes position without resizing. Directive/host queues retain bounds, visibility and teardown ownership; the wrapper does not own GPU uploads.
+`SceneViewport` imports `EngineViewportDirective`, displays status/error feedback and exposes input/status/error outputs. It observes WebView overlays to clip or hide the native child and disconnects that observer on destruction. `refreshBounds()` is available after dock/drag movement that changes position without resizing. Directive/host queues retain bounds, visibility and teardown ownership; the wrapper does not own GPU uploads.
 
 Windows child-window airspace constraints remain. The native project chooser/confirmation are host dialogs; the modal observer concerns WebView `dialog:modal` elements. `ViewportInteraction` now handles native spatial input directly. The adjacent Angular toolstrip sends view/tool actions through `ViewportEditorService`; camera notifications do not refresh authored documents. Internal asset dragging captures its WebView pointer and forwards normalized aperture positions instead of relying on HTML drag events over the child HWND.
 

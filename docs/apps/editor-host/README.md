@@ -44,6 +44,11 @@ continuous cyan blocking outlines and dashed pink sensor outlines remain Scene-o
 | editor_execute_incremental                                                                        | Atomic receipt plus changed UI data or full snapshot fallback                        |
 | editor_assets / editor_import_model                                                               | Catalog and static glTF scene import                                                 |
 | editor_export_prefab / editor_instantiate_prefab / editor_save_prefab / editor_load_prefab        | Prefab data and scoped files                                                         |
+| editor_create_prefab_variant / editor_prop_draft_edit / editor_prop_draft_save | Create a derived Prop, resolve overrides and save its independent source |
+| editor_get_additive_scenes / editor_set_additive_scene | Inspect and change the session's visible scenes |
+| editor_navigation_floor_cells | Derive navigation cells for review before a scene edit |
+| editor_choose_external_glb_pack / editor_review_external_glb_pack / editor_import_external_glb_pack | Choose and review external static GLB sources before import |
+| editor_review_glb_reimports / editor_apply_glb_reimports | Validate asset assignments and reviewed sources, then report each result |
 | editor_collisions                                                                                 | Validated collision snapshot                                                         |
 | editor_viewport_attach / editor_viewport_bounds / editor_viewport_detach / editor_viewport_status | Single native-pane lifecycle                                                         |
 | editor_viewport_action / editor_viewport_editor_state                                             | View/tool actions, Restart Run, applied native state and Game status                 |
@@ -82,7 +87,7 @@ Game. [Runtime and authoring identity](../../project-lifecycle.md#editor-play-an
 
 `editor_open_project` uses ProjectLocation and prepares every catalog scene before installing a candidate. Project
 schema 3 uses stable scene IDs, scene-scoped behaviors, shared settings, and an optional `gameplay_module`.
-Inline-only schema-2 JSON upgrades on load. Capabilities advertise protocol 2 / scene schema 4.
+Inline-only schema-2 JSON upgrades on load. Capabilities advertise protocol 2 and scene schema 8.
 The host installs the shared project resolver when opening or reloading a workspace. `StartPlay` resolves the
 current in-memory manifest before creating a runtime session. An unsupported ID rejects Play and preserves the
 authored state. The existing project snapshot and `set_project` command carry the field over protocol 2.

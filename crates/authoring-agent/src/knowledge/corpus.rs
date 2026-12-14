@@ -1,5 +1,6 @@
 use crate::CorpusId;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{
 	error::Error,
 	fmt,
@@ -46,6 +47,7 @@ impl SearchScope {
 /// A single approved relative file. The corpus root comes from the host.
 #[derive(Debug)]
 pub struct ApprovedSource {
+	expected_hash: Option<String>,
 	pub(super) id: String,
 	pub(super) corpus: CorpusId,
 	path: PathBuf,
@@ -65,11 +67,18 @@ impl ApprovedSource {
 		let path = path.into();
 		let display_path = approved_path(&path)?;
 		Ok(Self {
+			expected_hash: None,
 			id,
 			corpus,
 			path,
 			display_path,
 		})
+	}
+
+	/// Pin mutable design files to the exact revision shared in the editor.
+	pub fn with_hash(mut self, hash: String) -> Self {
+		self.expected_hash = Some(hash);
+		self
 	}
 
 	pub(super) fn is_markdown(&self) -> bool {
@@ -163,6 +172,13 @@ impl CorpusManifest {
 			.map_err(|error| source_error(&source.path, error))?;
 		if bytes.len() > MAX_SOURCE_BYTES {
 			return Err(CorpusError::Budget("source bytes"));
+		}
+		if source
+			.expected_hash
+			.as_ref()
+			.is_some_and(|hash| *hash != format!("{:x}", Sha256::digest(&bytes)))
+		{
+			return Ok(None);
 		}
 		String::from_utf8(bytes)
 			.map(Some)

@@ -1,4 +1,4 @@
-//! One expiring capability for external read-only access to the live Editor.
+//! One expiring capability for external reads and separately enabled review requests.
 
 use crate::{editor::EditorWorkspace, state::EditorExitState};
 use authoring_agent::{
@@ -19,6 +19,7 @@ use std::{
 	time::{Duration, Instant},
 };
 
+mod game_builder;
 mod live_tools;
 mod scene_tools;
 #[cfg(test)]
@@ -257,6 +258,9 @@ impl Server {
 	}
 
 	fn handle(&self, stream: &TcpStream, budget: &mut ReadBudget) -> io::Result<()> {
+		// Windows may inherit the listener's nonblocking mode. Wait for the complete
+		// frame within the existing deadline even when the first read is partial.
+		stream.set_nonblocking(false)?;
 		let Some(bytes) = read_frame(
 			&mut BufReader::new(DeadlineRead::new(stream, IO_DEADLINE)),
 			wire::MAX_REQUEST_BYTES,
@@ -309,8 +313,15 @@ impl Server {
 					.into_iter()
 					.filter(|tool| wire::external_read_tool(tool.name))
 					.map(tool_descriptor)
+					.chain(game_builder::descriptors())
 					.collect(),
 			)),
+			Operation::Call { name, arguments }
+				if wire::BUILDER_READS.contains(&name.as_str())
+					|| wire::BUILDER_PROPOSALS.contains(&name.as_str()) =>
+			{
+				self.dispatch_builder(&service, &scope, &name, arguments)
+			}
 			Operation::Call { name, arguments } => {
 				if !wire::external_read_tool(&name) {
 					return Response::ToolError("Unknown read-only tool".into());

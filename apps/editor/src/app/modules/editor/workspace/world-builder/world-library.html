@@ -1,0 +1,57 @@
+@if (state.draft(); as value) {
+    <section>
+        <h3>World blueprint</h3>
+        <label>Name<input #name maxlength="120" [value]="value.recipe.name" (change)="state.change({name:name.value})"/></label>
+        <label>Description<textarea #desc rows="2" [value]="value.description" (change)="metadata({description:desc.value})"></textarea></label>
+        <label>Tags<input #tags [value]="value.tags" placeholder="forest, path" (change)="metadata({tags:tags.value})"/></label>
+        <div class="row">
+            <button type="button" class="primary" (click)="actions.saveWorld()" [disabled]="!value.recipe.name.trim()">
+                {{value.source?.hash ? 'Update blueprint' : 'Save blueprint'}}
+            </button>
+            <button type="button" (click)="actions.saveWorld(true)">Duplicate</button>
+            <button type="button" (click)="actions.loadWorld()">Import</button>
+            <button type="button" (click)="actions.exportWorld()" [disabled]="!state.canExport()">Export</button>
+        </div>
+        <p>Save before exporting. Import custom assets and layouts separately in the destination project.</p>
+        @if (value.source?.missing?.length) {
+            <p class="warning">Missing on load. Use Replace source in Buckets, then save again.</p>
+            @for (item of value.source?.missing; track item) { <p>{{item}}</p> }
+        }
+    </section>
+    <section>
+        <h3>Project blueprints</h3>
+        <label>Search<input type="search" #search [value]="query()" (input)="query.set(search.value)"/></label>
+        @for (world of results(); track world.id) {
+            <button type="button" class="row" [title]="world.description" (click)="actions.loadWorld(world.id)">
+                <svg width="52" height="34" viewBox="-4 -4 108 68" aria-hidden="true">
+                    @for (p of world.thumbnail; track $index) { <circle [attr.cx]="p[0]*100" [attr.cy]="p[1]*60" r="4" fill="currentColor"/> }
+                </svg>
+                {{world.name}}
+            </button>
+        } @empty { <small>No matching blueprints.</small> }
+    </section>
+    <section>
+        <h3>Shared buckets</h3>
+        <p>Load a saved bucket to use its current entries. Existing worlds keep their saved settings.</p>
+        @if (actions.adoption(); as update) {
+            <h4>Changes from {{update.bucket.name}}</h4>
+            @for (change of actions.differences(); track $index) { <p>{{change}}</p> }
+            <div class="row">
+                <button type="button" (click)="actions.adoptBucket()">Adopt changes</button>
+                <button type="button" (click)="actions.adoption.set(null)">Keep current</button>
+            </div>
+        }
+        @for (item of actions.library().buckets; track item.id) {
+            <button type="button" class="list" (click)="actions.loadBucket(item.id)" [title]="item.kind">
+                {{item.name}} · {{item.count}} entries {{value.source?.changed_buckets?.includes(item.id) ? '· Updated' : ''}}
+            </button>
+        } @empty { <small>Save a bucket to share it across maps.</small> }
+    </section>
+    <section>
+        <h3>Game Builder sketches</h3>
+        <p>Copy a sketch onto new terrain. Spawn and entrance markers reserve space. Configure the actors after Apply.</p>
+        @for (item of sketches(); track item.id) {
+            <button type="button" class="list" (click)="actions.loadSketch(item.id)">{{item.name}}</button>
+        } @empty { <small>No saved sketches.</small> }
+    </section>
+}

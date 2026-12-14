@@ -17,7 +17,6 @@ fn core_and_headless_packages_can_be_queued() {
 #[test]
 fn queue_validation_cancellation_and_restart() {
 	let data = crate::tests::test_directory("jobs");
-	std::fs::create_dir_all(&data).unwrap();
 	let mut jobs = Jobs::new(&data);
 	let mut processes = Processes::new(&data);
 	assert!(
@@ -116,7 +115,6 @@ fn cargo_fixture_build_and_test_outcomes() {
 #[test]
 fn active_cancellation_and_compiler_span() {
 	let data = crate::tests::test_directory("cancel");
-	std::fs::create_dir_all(&data).unwrap();
 	let mut jobs = Jobs::new(&data);
 	let mut processes = Processes::new(&data);
 	let run = jobs

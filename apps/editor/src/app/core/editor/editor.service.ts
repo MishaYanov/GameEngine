@@ -509,6 +509,41 @@ export class EditorService {
         }, false, {expectedGeneration: generation, expectedRevision: scope.revision});
     }
 
+    /** Serialize builder edits with normal editor commands and bind every request to its originating scene. */
+    gameBuilder<T>(action: string, data: unknown): Promise<T> {
+        return this.builderRequest('editor_game_builder', action, data);
+    }
+
+    worldBuilder<T>(action: string, data: unknown): Promise<T> {
+        return this.builderRequest('editor_world_builder', action, data);
+    }
+
+    private async builderRequest<T>(operation: 'editor_game_builder' | 'editor_world_builder', action: string, data: unknown): Promise<T> {
+        const snapshot = this.snapshot();
+        const generation = this.workspaceGeneration();
+        // Background readiness checks are fenced by the same revision and generation as edits.
+        // They must not switch toolbar controls to busy between pointer down and click.
+        const background = action === 'status' || action === 'poll';
+        const scope = await (background ? this.readAuthoringScope(generation) : this.authoringScope(generation));
+        const execute = async () => {
+            this.requireGeneration(scope.workspaceGeneration);
+            if (!snapshot || snapshot.mode !== 'edit' || snapshot.revision !== scope.revision ||
+                this.snapshot()?.active_scene_id !== snapshot.active_scene_id ||
+                this.snapshot()?.revision !== scope.revision || this.playing()) {
+                throw new Error('The scene changed. Refresh ' + (operation === 'editor_game_builder' ? 'Game Builder' : 'World Builder') + ' and try again.');
+            }
+            const request = {action, data, expected_generation: scope.nativeGeneration, expected_revision: scope.revision};
+            const result = await this.native<T>(operation, {request});
+            this.requireGeneration(scope.workspaceGeneration);
+            if (action === 'apply') {
+                this.invalidateAssetCatalog();
+                this.accept(result as EditorSnapshot);
+            }
+            return result;
+        };
+        return background ? execute() : this.enqueue(operation, execute, action === 'apply', generation);
+    }
+
     async previewWorldGrid(draft: WorldGridDraft): Promise<WorldGridReview> {
         const scope = await this.authoringScope(this.workspaceGeneration());
         const request = {...draft, expected_generation: scope.nativeGeneration, expected_revision: scope.revision};
@@ -768,19 +803,22 @@ export class EditorService {
     }
 
     authoringScope(workspaceGeneration: number): Promise<WorkspaceAssetScope> {
-        return this.enqueue('editor_authoring_scope', async () => {
-            this.requireGeneration(workspaceGeneration);
-            const scope = await this.native<{
-                workspace_generation: number;
-                revision: number
-            }>('editor_authoring_scope');
-            this.requireGeneration(workspaceGeneration);
-            if (!Number.isSafeInteger(scope?.workspace_generation) || scope.workspace_generation < 1 ||
-                !Number.isSafeInteger(scope.revision) || scope.revision < 0) {
-                throw new Error('The editor returned an invalid authoring scope.');
-            }
-            return {workspaceGeneration, nativeGeneration: scope.workspace_generation, revision: scope.revision};
-        }, false, workspaceGeneration);
+        return this.enqueue('editor_authoring_scope', () => this.readAuthoringScope(workspaceGeneration),
+            false, workspaceGeneration);
+    }
+
+    private async readAuthoringScope(workspaceGeneration: number): Promise<WorkspaceAssetScope> {
+        this.requireGeneration(workspaceGeneration);
+        const scope = await this.native<{
+            workspace_generation: number;
+            revision: number
+        }>('editor_authoring_scope');
+        this.requireGeneration(workspaceGeneration);
+        if (!Number.isSafeInteger(scope?.workspace_generation) || scope.workspace_generation < 1 ||
+            !Number.isSafeInteger(scope.revision) || scope.revision < 0) {
+            throw new Error('The editor returned an invalid authoring scope.');
+        }
+        return {workspaceGeneration, nativeGeneration: scope.workspace_generation, revision: scope.revision};
     }
 
     createScene(path: string, scope: WorkspaceAssetScope): Promise<EditorSnapshot> {

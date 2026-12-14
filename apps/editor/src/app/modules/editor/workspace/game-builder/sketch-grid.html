@@ -1,0 +1,30 @@
+<div class="tools">
+    <label>Columns <input #columns type="number" min="1" max="64" [value]="width()" (change)="resize(columns.valueAsNumber, rows().length)"/></label>
+    <label>Rows <input #depth type="number" min="1" max="64" [value]="rows().length" (change)="resize(width(), depth.valueAsNumber)"/></label>
+</div>
+<div class="tools" role="group" aria-label="Map brushes">
+    @for (tool of tools; track tool[0]) {
+        <button type="button" [attr.aria-pressed]="brush() === tool[0]" (click)="choose(tool[0])">{{ tool[1] }}</button>
+    }
+</div>
+<div class="tools">
+    <button type="button" [attr.aria-pressed]="rectangle()" (click)="rectangle.set(!rectangle())">Rectangle</button>
+    <button type="button" [disabled]="!undoStack().length" (click)="history(true)">Undo</button>
+    <button type="button" [disabled]="!redoStack().length" (click)="history(false)">Redo</button>
+    <button type="button" (click)="clear()">Clear</button>
+</div>
+<div class="scroll">
+    <div #surface class="grid" role="group" aria-label="Map grid. Arrow keys move, Space paints, Delete erases."
+         [style.--columns]="width()" (pointerdown)="begin($event, surface)" (pointermove)="move($event, surface)"
+         (pointerup)="finish($event, true)" (pointercancel)="finish($event, false)" (lostpointercapture)="finish($event, false)">
+        @for (row of rows(); track $index; let z = $index) {
+            @for (cell of row; track $index; let x = $index) {
+                <button type="button" [attr.data-cell]="cell"
+                        [attr.aria-label]="names[cell] + ', column ' + (x + 1) + ', row ' + (z + 1)"
+                        [tabIndex]="cursor().x === x && cursor().z === z ? 0 : -1"
+                        (keydown)="key($event, x, z, surface)">{{ cell === '.' ? '' : cell }}</button>
+            }
+        }
+    </div>
+</div>
+<p>Drag to paint. Use arrows and Space to draw by keyboard. NPC and goal cells create markers.</p>

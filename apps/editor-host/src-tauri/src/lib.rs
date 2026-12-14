@@ -183,6 +183,8 @@ pub fn run() {
 			editor_apply_foliage,
 			editor_list_world_trails,
 			editor_preview_world_trail,
+			editor_game_builder,
+			editor_world_builder,
 			editor_apply_world_trail,
 			editor_preview_world_clear,
 			editor_apply_world_clear,

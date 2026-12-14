@@ -6,7 +6,7 @@ import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {packageDirectory, withEditor} from './desktop.mjs';
+import {focusNativeEditor, packageDirectory, withEditor} from './desktop.mjs';
 
 const nativePointer = fileURLToPath(new URL('./native-pointer.py', import.meta.url));
 const execute = promisify(execFile);
@@ -35,14 +35,15 @@ test('Authored additive controls load and unload in Editor Play and the exported
             'the persistent Play world');
         assert.deepEqual(before.resident_regions ?? [], []);
         const image = join(packageDirectory, 'game-engine-editor.exe');
-        const target = await native(pid, image, 'menu-focus');
+        const target = await focusNativeEditor(view, () => native(pid, image, 'menu-focus'));
         await native(pid, image, 'click', Math.round(target.width / 2), Math.round(target.height / 2));
-        await press(pid, image, 'route', [], () => view.waitFor(`${viewport}.then(s => s.game_status?.resident_regions?.includes('annex'))`,
-            'the explicitly loaded annex'));
-        await view.waitFor(`${render}.then(s => s.instances === 2 && !s.error)`, 'both meshes rendered during Play');
+        await press(pid, image, 'route', [], () => view.waitFor(`${viewport}.then(s =>
+            ['annex', 'gallery'].every(id => s.game_status?.resident_regions?.includes(id)))`,
+            'both regions loaded by one action'));
+        await view.waitFor(`${render}.then(s => s.instances === 3 && !s.error)`, 'all three meshes rendered during Play');
         await press(pid, image, 'route', [1], () => view.waitFor(`${viewport}.then(s => s.game_status?.scene_id === 'main' &&
             !s.game_status.resident_regions?.length)`,
-            'the explicitly unloaded annex'));
+            'both regions unloaded by one action'));
         const after = (await view.invoke('editor_viewport_editor_state')).game_status;
         assert.equal(after.run_id, before.run_id);
         assert.equal(after.scene_generation, before.scene_generation);
@@ -101,8 +102,15 @@ async function playExport(root, evidence) {
     try {
         await waitFor(() => log.includes('"outcome":"presented"'), 'its first presented frame');
         await waitFor(() => native(child.pid, image, 'player-route-focus').then(() => true, () => false), 'foreground');
-        await press(child.pid, image, 'player-route', [], () => waitFor(() => log.includes('region=annex, attach=true'), 'annex loaded'));
-        await press(child.pid, image, 'player-route', [1], () => waitFor(() => log.includes('region=annex, attach=false'), 'annex unloaded'));
+        const changePair = attached => {
+            const offset = log.length;
+            const committed = () => ['annex', 'gallery'].every(id =>
+                log.includes(`region=${id}, attach=${attached}`, offset));
+            return press(child.pid, image, 'player-route', attached ? [] : [1], () =>
+                waitFor(committed, attached ? 'both regions loaded' : 'both regions unloaded'));
+        };
+        await changePair(true);
+        await changePair(false);
         await native(child.pid, image, 'player-route-close');
         assert.equal(await Promise.race([exited, delay(8000, 'timeout')]), 0);
     } finally {
@@ -138,9 +146,13 @@ async function writeFixture(root) {
             components: [{id: 'mesh', schema_version: 1, enabled: true, data: {kind: 'mesh_renderer', model_path: 'models/cube.glb'}}]}]});
     const manifest = join(root, 'project.json');
     const project = {schema_version: 3, name: 'Runtime Additive Qualification', startup_scene_id: 'main',
-        scenes: [{id: 'main', asset_path: 'scenes/main.json'}, {id: 'annex', asset_path: 'scenes/annex.json'}],
+        scenes: ['main', 'annex', 'gallery'].map(id => ({id, asset_path: `scenes/${id}.json`})),
         behaviors: [{scene_id: 'main', behavior: {kind: 'controlled_move', entity: 'player', speed: 0}}],
-        world_regions: [{world: 'main', scene: 'annex', bounds: {min: [2, -3, -3], max: [6, 3, 3]}, preload_distance: 1, release_distance: 2}],
+        world_regions: [
+            {world: 'main', scene: 'annex', bounds: {min: [2, -3, -3], max: [6, 3, 3]}, preload_distance: 1, release_distance: 2},
+            {world: 'main', scene: 'gallery', bounds: {min: [-1, -3, -3], max: [1, 3, 3]}, preload_distance: 1, release_distance: 2},
+        ],
+        region_controls: [{scene: 'gallery', load_action: 'load_annex', unload_action: 'unload_annex'}],
         input_profile: {schema_version: 1, movement: {negative_x: 'arrow_left', positive_x: 'arrow_right',
             negative_y: 'arrow_down', positive_y: 'arrow_up'},
         actions: [{id: 'load_annex', key: 'w'}, {id: 'unload_annex', key: 's'}]}};
@@ -148,6 +160,7 @@ async function writeFixture(root) {
         copyFile(new URL('../editor-host/src-tauri/assets/primitives/cube.glb', import.meta.url), join(assets, 'models/cube.glb')),
         writeFile(join(assets, 'scenes/main.json'), JSON.stringify(scene('player', -2))),
         writeFile(join(assets, 'scenes/annex.json'), JSON.stringify(scene('annex-cube', 4))),
+        writeFile(join(assets, 'scenes/gallery.json'), JSON.stringify(scene('gallery-cube', 0))),
         writeFile(manifest, JSON.stringify(project)),
     ]);
     return manifest;

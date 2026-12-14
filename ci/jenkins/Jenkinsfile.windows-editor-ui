@@ -1,3 +1,5 @@
+def checkoutSucceeded = false
+
 pipeline {
     agent { label 'engine-windows-vulkan' }
     options {
@@ -21,6 +23,7 @@ pipeline {
                 '''
                 deleteDir()
                 checkout scm
+                script { checkoutSucceeded = true }
             }
         }
         stage('Build and test the portable Windows Editor') {
@@ -39,6 +42,10 @@ pipeline {
     post {
         always {
             script {
+                // Never run cleanup or publish reports from a leftover or partial checkout.
+                if (!checkoutSucceeded) {
+                    return
+                }
                 if (fileExists('apps/editor-e2e/run-windows.ps1')) {
                     catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                         pwsh encoding: 'UTF-8', script: '''

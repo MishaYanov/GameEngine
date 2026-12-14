@@ -401,6 +401,60 @@ fn slope_projection_and_portals_follow_the_floor_and_respect_box_headroom() {
 }
 
 #[test]
+fn polygon_seams_and_endpoint_projection_keep_their_distance_limits() {
+	let bake = |gap: f32| {
+		let landing = cell("landing", [0.0, 0.0], [2.0, 2.0], 0.0);
+		let left = 2.0 + gap;
+		let mut ramp = cell("ramp", [left, 0.0], [4.0, 2.0], 0.0);
+		ramp.surface = Some(vec![
+			[left, 0.0, 0.0],
+			[4.0, 0.25, 0.0],
+			[4.0, 0.25, 2.0],
+			[left, 0.0, 2.0],
+		]);
+		NavigationMesh::bake(&plan(vec![landing, ramp], vec![])).unwrap()
+	};
+	let route = |mesh: &NavigationMesh, snap| {
+		let agent = NavigationAgent {
+			radius: 0.25,
+			max_snap_distance: snap,
+			..Default::default()
+		};
+		mesh.find_path([-0.25, 0.0, 1.0], [3.0, 0.125, 1.0], agent, &HashSet::new())
+			.unwrap()
+	};
+	let close = bake(5.0e-7);
+	let path = route(&close, 0.5).unwrap();
+	assert_eq!(path.cells, [id("landing"), id("ramp")]);
+	assert_eq!(path.waypoints[0], [0.25, 0.0, 1.0]);
+	assert!(route(&close, 0.499).is_none());
+	assert!(route(&bake(2.0e-6), 0.5).is_none());
+}
+
+#[test]
+fn distant_terrain_faces_still_count_towards_the_clearance_budget() {
+	// A checkerboard gives 1,058 triangles and over a million candidate pairs.
+	let heights = (0..24 * 24)
+		.map(|index| ((index / 24 + index % 24) % 2) as f32 * 0.25)
+		.collect::<Vec<_>>();
+	let terrain = support::entity("waves", [0.0; 3]).with_collider(Some(
+		ColliderData::Heightfield(Box::new(HeightfieldData {
+			columns: 24,
+			rows: 24,
+			cell_size: [2.0; 2],
+			offset: [0.0; 3],
+			heights: heights.into(),
+			diagonals: Default::default(),
+			max_walkable_slope_degrees: 45.0,
+			interaction: Default::default(),
+		})),
+	));
+	let error = collision_floor_cells(&support::scene(vec![terrain]), &[id("waves")], 3.0, None)
+		.unwrap_err();
+	assert!(error.contains("collision layout is too complex"), "{error}");
+}
+
+#[test]
 fn uneven_terrain_keeps_the_heightfield_collision_diagonal() {
 	let bake = |diagonal| {
 		let terrain = support::entity("uneven", [0.0; 3]).with_collider(Some(

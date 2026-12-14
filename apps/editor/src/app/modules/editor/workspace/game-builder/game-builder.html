@@ -1,0 +1,182 @@
+<header>
+    <h2 #title tabindex="-1">Game Builder</h2>
+    <span>{{sceneName()}}</span>
+</header>
+<div class="pages" role="group" aria-label="Game Builder tools">
+    @for (tab of pages; track tab) {
+        <button type="button" [attr.aria-pressed]="page() === tab" (click)="navigate(tab)">{{tab}}</button>
+    }
+</div>
+@if (!editor.nativeAvailable) { <p role="status">Open a project in the desktop editor to build a game.</p> }
+@if (error()) { <p role="alert">{{error()}}</p> }
+@if (notice()) { <p role="status">{{notice()}}</p> }
+<fieldset class="body" [disabled]="busy() || unavailable()">
+    @if (page() === 'Setup') {
+        <section>
+            <label>Profile
+                <select aria-label="Game profile">
+                    <option>First-Person (FPS)</option>
+                </select>
+            </label>
+            <div class="actions">
+                <button type="button" class="primary" [disabled]="!status() || ready() === steps.length"
+                        title="Review only the missing steps" (click)="essentials()">Build Essentials</button>
+                <button type="button" (click)="refresh()">Validate</button>
+            </div>
+            @if (!status()) { <p>Validate to check the current scene.</p> }
+            @else if (ready() === steps.length) { <p>Ready for a play test. Configure individual steps to make changes.</p> }
+            @else { <p>Build missing steps together or choose individual changes below.</p> }
+        </section>
+        @if (preview(); as item) {
+            <section class="review">
+                <h3 #reviewTitle tabindex="-1">{{item.request.proposal_id ? 'Review MCP proposal' : 'Review changes'}}</h3>
+                @if (item.request.proposal_id) { <p>{{proposal()?.summary}}</p> }
+                <strong>{{item.review.created}} new · {{item.review.updated}} updated · {{item.review.removed}} removed</strong>
+                @let config = item.request.draft;
+                <dl>
+                    @for (step of config.steps; track step) {
+                        <dt>{{labels[step]}}</dt>
+                        <dd>
+                            @switch (step) {
+                                @case ('player') {
+                                    {{playerTarget()}} · Walk {{config.walk_speed}} m/s · Jump {{config.jump_speed}} m/s ·
+                                    Acceleration {{config.acceleration}} m/s² · Gravity {{config.gravity}} m/s²
+                                }
+                                @case ('camera') {
+                                    {{config.fov_degrees}}° · Eyes {{config.eye_height}} m · Smoothing {{config.smoothing}} s · Bob {{config.bob}} m
+                                }
+                                @case ('input') {
+                                    @if (config.input_asset) { Input Actions · {{config.input_asset}} }
+                                    @else {
+                                        @if (config.movement; as move) {
+                                            Forward {{move.positive_y}} · Left {{move.negative_x}} · Back {{move.negative_y}} · Right {{move.positive_x}}
+                                        } @else { Keep project movement }
+                                        · Jump {{config.jump_key}}
+                                    }
+                                }
+                                @case ('spawn') {
+                                    @if (config.steps.includes('map') && config.preset === 'sketch' && config.grid.join('').includes('s')) {
+                                        Painted spawn
+                                    } @else { Ground ({{config.spawn.join(', ')}}) m }
+                                    · Facing {{config.yaw_degrees}}°
+                                }
+                                @case ('map') {
+                                    {{presets[config.preset]}} ·
+                                    @if (config.preset === 'selection') { {{config.objects.length}} captured objects }
+                                    @else if (config.preset === 'sketch') { {{config.grid[0].length}} × {{config.grid.length}} cells of {{config.cell_size}} m }
+                                    @else { {{config.width}} × {{config.depth}} m }
+                                    · Origin ({{config.origin.join(', ')}}) m · Rotation {{config.rotation_degrees}}° · Scale {{config.scale}}×
+                                    @if (config.replace_map) { <strong class="warning">Replace generated map</strong> }
+                                }
+                                @case ('lighting') { Keep existing lighting or add directional daylight }
+                                @case ('npc') {
+                                    Start ({{config.npc_start.join(', ')}}) · Destination ({{config.npc_destination.join(', ')}}) · {{config.npc_speed}} m/s
+                                    @if (config.steps.includes('map') && config.preset === 'sketch') { · Painted markers take priority }
+                                }
+                                @case ('objective') {
+                                    Key ({{config.key_position.join(', ')}}) · Door ({{config.door_position.join(', ')}}) m
+                                }
+                            }
+                        </dd>
+                    }
+                </dl>
+                <ul>
+                    @for (line of item.review.changes; track $index) { <li>{{line}}</li> }
+                    @for (line of item.review.warnings; track $index) { <li class="warning">{{line}}</li> }
+                </ul>
+                @if (stale()) { <p class="warning">The scene or its assets changed. Review again before applying.</p> }
+                <div class="actions">
+                    <button type="button" class="primary" [disabled]="stale()" (click)="apply()">Apply Changes</button>
+                    <button type="button" (click)="preview.set(null)">Cancel</button>
+                </div>
+            </section>
+        }
+        @if (status(); as state) {
+            <section>
+                <div class="heading">
+                    <h3>Essentials</h3>
+                    <span>{{ready()}} / {{steps.length}} ready</span>
+                </div>
+                <progress [value]="ready()" [max]="steps.length" aria-label="Ready steps"></progress>
+                <div class="actions">
+                    <button type="button" (click)="change({steps: allSteps.slice()})">Select all</button>
+                    <button type="button" (click)="change({steps: []})">None</button>
+                    <button type="button" (click)="reset(state)">Reset to scene</button>
+                </div>
+                @for (step of allSteps; track step) {
+                    @if (step === 'npc') { <h3 class="extras">Optional steps</h3> }
+                    <div class="row">
+                        <input type="checkbox" #include [attr.aria-label]="'Include ' + labels[step]" [checked]="draft().steps.includes(step)"
+                               (change)="toggle(step, include.checked)"/>
+                        <button type="button" [attr.aria-expanded]="expanded() === step" (click)="expanded.set(expanded() === step ? null : step)">
+                            @let readiness = stateLabel(step, state);
+                            {{labels[step]}}<small [class.ready]="readiness === 'Ready'">{{readiness}}</small>
+                        </button>
+                        <button type="button" [attr.aria-label]="'Review ' + labels[step]" (click)="single(step)">
+                            {{state[step] ? 'Review' : 'Set up'}}
+                        </button>
+                    </div>
+                    @if (expanded() === step) {
+                        <div class="settings">
+                            <editor-builder-step [step]="step" [draft]="draft()" [canOpen]="canOpen()" (changed)="change($event, step)"
+                                  (captureRequested)="capture()" (toolRequested)="toolRequested.emit($event)"/>
+                            @if (step === 'map') {
+                                <button type="button" [disabled]="!canOpen()('world-map')" (click)="worldRequested.emit({})">World Builder</button>
+                                @if (draft().preset === 'sketch') {
+                                    <button type="button" [disabled]="!draft().grid.length || !canOpen()('world-map')"
+                                            (click)="worldRequested.emit({sketch: draft()})">Copy sketch to World Builder</button>
+                                }
+                            }
+                        </div>
+                    }
+                }
+                <div class="actions">
+                    <button type="button" class="primary" [disabled]="!draft().steps.length" (click)="review()">Review changes ({{draft().steps.length}})</button>
+                    <button type="button" [disabled]="!canOpen()('play')" (click)="toolRequested.emit('play')">Play Test</button>
+                </div>
+            </section>
+            <section>
+                <h3>Optional tools</h3>
+                @for (group of options; track group.label) {
+                    <details>
+                        <summary>{{group.label}}</summary>
+                        <p>{{group.hint}}</p>
+                        <div class="actions">
+                            @for (action of group.actions; track action[0]) {
+                                <button type="button" [disabled]="!canOpen()(action[0])" (click)="toolRequested.emit(action[0])">{{action[1]}}</button>
+                            }
+                        </div>
+                    </details>
+                }
+                <div class="actions">
+                    <button type="button" (click)="navigate('Design')">Design, story & tasks</button>
+                    <button type="button" (click)="toolRequested.emit('validate')">Problems</button>
+                </div>
+            </section>
+            <section>
+                <h3>MCP proposals</h3>
+                <p>Connected clients can submit a change for your review. Only you can apply it.</p>
+                <div class="actions">
+                    <button type="button" [attr.aria-pressed]="state.allow_proposals" (click)="configureProposals(!state.allow_proposals)">
+                        {{state.allow_proposals ? 'Disable proposals' : 'Allow proposals'}}
+                    </button>
+                    <button type="button" (click)="refresh()">Refresh</button>
+                </div>
+                @if (proposal(); as pending) {
+                    <p>{{pending.summary}}</p>
+                    <div class="actions">
+                        <button type="button" (click)="reviewProposal(pending)">Review proposal</button>
+                        <button type="button" (click)="dismiss()">Decline</button>
+                    </div>
+                }
+            </section>
+        }
+    }
+    <editor-blueprint-library [active]="active() && page() === 'Blueprints'" [hidden]="page() !== 'Blueprints'"
+                             [draft]="draft()" (changed)="change($event)" (configure)="navigate('Setup')" (capture)="capture()"/>
+    @if (showDocs()) {
+        <div [hidden]="page() !== 'Design'">
+            <editor-design-workspace [proposal]="designProposal()" (proposalReviewed)="dismiss()" (setupRequested)="configure($event)"/>
+        </div>
+    }
+</fieldset>

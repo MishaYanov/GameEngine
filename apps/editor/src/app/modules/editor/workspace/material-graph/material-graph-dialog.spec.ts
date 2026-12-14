@@ -118,6 +118,8 @@ describe('Material Graph dialog', () => {
 
     it('replaces the canvas with a focused discard decision and restores the edited graph', async () => {
         const {click, root, execute} = await setup();
+        // The debounced preview may finish while the discard confirmation has focus.
+        vi.mocked(invoke).mockResolvedValue({base_color_factor: [0.25, 0.5, 0.75, 1]});
         const workspace = root.querySelector<HTMLElement>('.graph-workspace')!;
         await click('Add node');
         const canvas = workspace.querySelector('editor-graph');

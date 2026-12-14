@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
 	AssetCatalog, AssetId, AssetKind, MAX_SOURCE, Path, PathBuf, PersistentAsset,
-	PreparedAssetRevisions, asset_path, fingerprint, fs, mesh_source::static_glb_signatures, read,
+	PreparedAssetRevisions, asset_path, fingerprint, fs, mesh_source::embedded_glb_signatures,
+	read_bounded,
 };
 
 pub const MAX_STATIC_GLB_PACK_FILES: usize = 16;
@@ -126,7 +127,7 @@ pub fn review_static_glb_pack(
 			let bytes = read_source(source, remaining)?;
 			row.bytes = Some(bytes.len() as u64);
 			remaining -= bytes.len();
-			let meshes = static_glb_signatures(&bytes)?;
+			let meshes = embedded_glb_signatures(&bytes, true)?;
 			row.mesh_count = Some(meshes.len());
 			let asset = PersistentAsset {
 				id: AssetId::generate(),
@@ -177,21 +178,26 @@ impl StaticGlbPackPreset {
 	}
 }
 
-fn read_source(source: &Path, remaining: usize) -> Result<Vec<u8>, String> {
-	// The native chooser supplies the exact canonical file. Requiring the same
-	// path again also rejects a replaced ancestor that redirects this read.
-	if !source.is_absolute() || source.canonicalize().map_err(|error| error.to_string())? != source
-	{
+pub(super) fn read_source(source: &Path, remaining: usize) -> Result<Vec<u8>, String> {
+	// Keep the picker-supplied parent as the authority. Resolving it again would
+	// silently grant access to a different directory after a redirect.
+	let Some(parent) = source.parent().filter(|path| path.is_absolute()) else {
+		return Err("Choose an absolute GLB source path".into());
+	};
+	let name = source.file_name().ok_or("Choose a GLB file")?;
+	let (actual, file) = crate::scene_io::paths::open_confined_scene(parent, Path::new(name))
+		.map_err(|error| format!("Choose the GLB source again. {error}"))?;
+	if actual != source {
 		return Err("The selected source must remain at its original path".into());
 	}
-	let metadata = fs::symlink_metadata(source).map_err(|error| error.to_string())?;
+	let metadata = file.metadata().map_err(|error| error.to_string())?;
 	if metadata.len() > MAX_SOURCE as u64 {
 		return Err("This GLB exceeds 64 MiB".into());
 	}
 	if metadata.len() > remaining as u64 {
 		return Err("The file pack exceeds the 128 MiB source budget".into());
 	}
-	read(source, MAX_SOURCE.min(remaining))
+	read_bounded(file, MAX_SOURCE.min(remaining))
 }
 
 fn check_destination(root: &Path, catalog: &AssetCatalog, destination: &str) -> Result<(), String> {

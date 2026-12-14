@@ -35,6 +35,22 @@ pub struct FirstPersonCameraSettings {
 }
 
 impl FirstPersonCameraSettings {
+	/// Same defaults as a serialized first-person camera with only a target.
+	pub(crate) fn for_target(target: EntityKey) -> Self {
+		Self {
+			target,
+			eye_offset: eye_offset(),
+			initial_yaw: 0.,
+			initial_pitch: 0.,
+			min_pitch: min_pitch(),
+			max_pitch: max_pitch(),
+			step_smoothing_seconds: step_time(),
+			bob_height: bob_height(),
+			bob_sway: bob_sway(),
+			stride_length: stride_length(),
+		}
+	}
+
 	pub fn validate(&self) -> Result<(), String> {
 		self.target.validate()?;
 		if self.target.as_str().len() > 256 || self.target.as_str().chars().any(char::is_control) {

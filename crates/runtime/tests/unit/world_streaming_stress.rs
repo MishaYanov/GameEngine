@@ -189,6 +189,100 @@ impl Visits {
 	}
 }
 
+fn controlled_pair() -> Grid {
+	let mut grid = Grid::new();
+	grid.project.world_regions.truncate(2);
+	for region in &grid.project.world_regions {
+		grid.project
+			.region_controls
+			.push(crate::project::RegionControl {
+				scene: region.scene.clone(),
+				load_action: "load_pair".into(),
+				unload_action: "unload_pair".into(),
+			});
+	}
+	grid.project.validate().unwrap();
+	grid
+}
+
+#[test]
+fn one_action_retires_every_requested_cell_then_allows_idle() {
+	let grid = controlled_pair();
+	let mut stream = WorldStreaming::new(&grid.root).unwrap();
+	let mut resident = vec![cell_id(0, 0), cell_id(0, 1)];
+	let loaded = resident.iter().cloned().collect();
+	let mut state = RegionStreamingState {
+		run_id: "idle-run",
+		scene_generation: 1,
+		world: &grid.world,
+		focus: center(3, 3),
+		requested: &loaded,
+	};
+	let poll = |stream: &mut WorldStreaming, ids: &[SceneId]| {
+		stream
+			.poll(&grid.project, &grid.world, center(3, 3), ids, |_| true)
+			.unwrap()
+	};
+	stream.sync_requests(state);
+	assert!(poll(&mut stream, &resident).is_none());
+	assert!(!stream.needs_poll(state));
+	let empty = HashSet::new();
+	state.requested = &empty;
+	for remaining in [1, 0] {
+		assert!(stream.needs_poll(state));
+		stream.sync_requests(state);
+		let Some(RegionOperation::Detach { region }) = poll(&mut stream, &resident) else {
+			panic!("a requested cell was left resident");
+		};
+		resident.retain(|id| *id != region);
+		assert_eq!(resident.len(), remaining);
+	}
+	assert!(poll(&mut stream, &resident).is_none());
+	assert!(!stream.needs_poll(state));
+	state.scene_generation += 1;
+	assert!(stream.needs_poll(state));
+}
+
+#[test]
+fn failed_cell_does_not_strand_the_rest_of_an_idle_load_request() {
+	let grid = controlled_pair();
+	let broken = cell_id(0, 0);
+	let valid = cell_id(0, 1);
+	fs::write(
+		grid.root.join(grid.project.scene_path(&broken).unwrap()),
+		"{",
+	)
+	.unwrap();
+	let mut stream = WorldStreaming::new(&grid.root).unwrap();
+	stream.enter_world("load-pair", 1);
+	stream.set_requested_regions(&HashSet::from([broken.clone(), valid.clone()]));
+	let mut failures = 0;
+	let mut resident = Vec::new();
+	let deadline = Instant::now() + Duration::from_secs(5);
+	while stream.waiting() {
+		match stream.poll(&grid.project, &grid.world, center(3, 3), &resident, |_| {
+			true
+		}) {
+			Err(error) => {
+				assert!(error.contains(broken.as_str()), "{error}");
+				failures += 1;
+			}
+			Ok(Some(RegionOperation::Attach { region, .. })) => resident.push(region),
+			Ok(Some(_)) => panic!("the loaded cell must remain resident"),
+			Ok(None) => thread::sleep(Duration::from_millis(1)),
+		}
+		assert!(
+			Instant::now() < deadline,
+			"scheduler did not return to idle"
+		);
+	}
+	assert_eq!(failures, 1);
+	assert_eq!(resident, [valid]);
+	assert!(stream.has_failed_loads());
+	assert!(stream.retry_region(&broken));
+	assert!(!stream.has_failed_loads());
+}
+
 #[test]
 fn branching_grid_retires_cells_as_the_player_traverses_and_revisits() {
 	let grid = Grid::new();

@@ -1,3 +1,7 @@
+@if (builder(); as mode) {
+    <editor-world-builder [sketch]="mode.sketch" [proposal]="mode.proposal" (closed)="builder.set(null)"
+                          (playRequested)="builderPlayRequested.emit()" (gameRequested)="gameSetupRequested.emit($event)"/>
+} @else {
 <div class="world-tools">
     @if (worlds().length > 1) {
         <label>World <select #worldSelect (change)="chooseWorld(worldSelect.value)" [disabled]="playing()"
@@ -22,6 +26,11 @@
         </div>
     }
     @if (!playing()) {
+        <button (click)="showBuilder()" [disabled]="!authoringAvailable()" type="button"
+                [title]="terrainOwner() ? 'Open the persistent scene to build terrain' : 'Draw with asset buckets in the active scene'">
+            <editor-icon name="layers"/>
+            {{terrainOwner() ? 'Open world for Builder' : 'World Builder'}}
+        </button>
         <button (click)="searchOpen() ? searchOpen.set(false) : showSearch()" [attr.aria-expanded]="searchOpen()"
                 [disabled]="!authoringAvailable()"
                 type="button">
@@ -225,4 +234,5 @@
         <p>This world has no regions yet.</p>
         <button (click)="openGrid()" [disabled]="!authoringAvailable()" type="button">Create First Grid</button>
     </div>
+}
 }

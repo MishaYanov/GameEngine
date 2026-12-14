@@ -387,6 +387,82 @@ fn seamless_regions(events: &ActiveEventLoop) {
 	assert_eq!(app.asset_manager.as_ref().unwrap().loaded_model_count(), 1);
 }
 
+fn shared_region_controls(events: &ActiveEventLoop) {
+	use runtime::{input::GameInputBinding, project::RegionControl};
+
+	let fixture = Fixture::new("region-controls");
+	let root = fixture.assets();
+	let world = scene(vec![actor("hero", -2.)]);
+	let world_id = scene_id("main");
+	let mut project = ProjectData::for_scene_with_id(
+		"Region controls",
+		world_id.clone(),
+		"scenes/main.json",
+		&world,
+	)
+	.unwrap();
+	project.add_behavior(BehaviorSpec::ControlledMove {
+		entity: key("hero"),
+		speed: 0.,
+		space: BehaviorSpace::World,
+	});
+	project.input_profile = Some(InputProfile {
+		movement: MovementBindings::ARROWS,
+		actions: [("load_pair", Key::W), ("unload_pair", Key::S)]
+			.into_iter()
+			.map(|(id, key)| GameInputBinding {
+				id: id.into(),
+				key,
+				animation_parameter: None,
+			})
+			.collect(),
+		..Default::default()
+	});
+	scene_io::save_data(&root.join("scenes/main.json"), &world).unwrap();
+	for (name, x) in [("annex", 4.), ("gallery", 0.)] {
+		let model = placed(name, [x, 0., 0.], "props/cube.glb");
+		register(&mut project, &root, name, &scene(vec![model]));
+		project.world_regions.push(WorldRegion {
+			world: world_id.clone(),
+			scene: scene_id(name),
+			bounds: RegionBounds {
+				min: [x - 1., -3., -3.],
+				max: [x + 1., 3., 3.],
+			},
+			preload_distance: 1.,
+			release_distance: 2.,
+		});
+		project.region_controls.push(RegionControl {
+			scene: scene_id(name),
+			load_action: "load_pair".into(),
+			unload_action: "unload_pair".into(),
+		});
+	}
+	let mut app = fixture.start(project, events);
+	let initial = app.editor.play_status().unwrap();
+	assert!(initial.resident_regions.is_empty());
+	for (action, loaded) in [(Key::W, true), (Key::S, false)] {
+		app.input.press(action);
+		frame(&mut app).unwrap();
+		app.input.release(action);
+		// Only advance if the same predicate used by the idle Player requests a frame.
+		wait_for(&mut app, |app| {
+			let state = app.editor.region_streaming_state().unwrap();
+			!app.world_streaming.as_ref().unwrap().needs_poll(state)
+		});
+		let current = app.editor.play_status().unwrap();
+		assert_eq!(current.run_id, initial.run_id);
+		assert_eq!(current.scene_generation, initial.scene_generation);
+		assert_eq!(current.scene_id, world_id);
+		assert_eq!(current.resident_regions.len(), if loaded { 2 } else { 0 });
+		for name in ["annex", "gallery"] {
+			assert_eq!(app.scene.entity_by_key(&key(name)).is_some(), loaded);
+		}
+		assert!(app.scene.entity_by_key(&key("hero")).is_some());
+		assert_eq!(app.render().unwrap(), renderer::DrawStatus::Rendered);
+	}
+}
+
 #[test]
 #[ignore = "requires Windows Vulkan"]
 fn cinematic_routes_and_seamless_regions_reach_a_presented_frame() {
@@ -398,6 +474,7 @@ fn cinematic_routes_and_seamless_regions_reach_a_presented_frame() {
 		fn resumed(&mut self, events: &ActiveEventLoop) {
 			cutscenes_and_arrival(events);
 			seamless_regions(events);
+			shared_region_controls(events);
 			self.done = true;
 			events.exit();
 		}

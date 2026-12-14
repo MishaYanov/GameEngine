@@ -7,7 +7,32 @@ use crate::{
 };
 use std::{collections::HashSet, sync::Arc};
 
+/// Borrow just the active world's streaming inputs. Checking for work each frame
+/// should not build a gameplay HUD, sequence presentation, or resident list.
+#[derive(Clone, Copy)]
+pub struct RegionStreamingState<'a> {
+	pub run_id: &'a str,
+	pub scene_generation: u64,
+	pub world: &'a SceneId,
+	pub focus: [f32; 3],
+	pub requested: &'a HashSet<SceneId>,
+}
+
 impl EditorSession {
+	pub fn region_streaming_state(&self) -> Option<RegionStreamingState<'_>> {
+		let play = self.play.as_ref()?;
+		let active = play.active();
+		let world = active.scene_id();
+		self.project.regions_for(world).next()?;
+		Some(RegionStreamingState {
+			run_id: play.run_id(),
+			scene_generation: play.scene_generation(),
+			world,
+			focus: active.region_streaming_focus()?,
+			requested: active.requested_regions(),
+		})
+	}
+
 	pub fn resident_regions(&self) -> Vec<SceneId> {
 		self.play
 			.as_ref()
@@ -32,7 +57,10 @@ impl EditorSession {
 		scene_id: &SceneId,
 		key: &crate::EntityKey,
 	) -> Option<crate::runtime_lifecycle::RuntimeEntityHandle> {
-		self.play.as_ref()?.active().scene_entity_handle(scene_id, key)
+		self.play
+			.as_ref()?
+			.active()
+			.scene_entity_handle(scene_id, key)
 	}
 
 	pub fn can_detach_region(&self, scene_id: &SceneId) -> bool {

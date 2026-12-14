@@ -1,0 +1,393 @@
+use super::*;
+mod navigation;
+use std::sync::atomic::AtomicBool;
+fn input() -> GenerationInput {
+	GenerationInput {
+		world: "active".into(),
+		terrain_id: Some(AssetId::generate()),
+		textures: ["starter:meadow", "starter:dirt"]
+			.into_iter()
+			.map(|key| (key.into(), AssetId::generate()))
+			.collect(),
+		..Default::default()
+	}
+}
+fn plan(recipe: &WorldRecipe) -> GenerationPlan {
+	generate(recipe, &input(), &AtomicBool::new(false)).unwrap()
+}
+#[test]
+fn default_recipe_is_valid() {
+	forest().validate().unwrap();
+}
+
+#[test]
+fn forest_has_one_walkable_gate_and_seamless_terrain() {
+	let p = plan(&forest());
+	assert_eq!(p.tiles.len(), 2);
+	assert_eq!(p.trails.len(), 1);
+	assert!(p.blocked.is_empty(), "{:?}", p.blocked);
+	let gate = p
+		.placements
+		.iter()
+		.filter(|p| p.entry == "gate")
+		.collect::<Vec<_>>();
+	assert_eq!(gate.len(), 1);
+	assert_eq!(gate[0].position, [0., 0., 0.]);
+	for kind in ["grass", "trees", "rocks", "walls", "fence"] {
+		assert!(
+			p.placements.iter().any(|p| p.bucket == kind),
+			"{kind} missing"
+		);
+	}
+	for point in p.placements.iter().filter(|p| p.entry != "gate") {
+		assert!(point.position[0].abs() > 12. || point.position[2].abs() >= 1.3);
+	}
+	let [l, r] = [&p.tiles[0].tile, &p.tiles[1].tile];
+	for z in 0..17 {
+		assert_eq!(l.heights[z * 17 + 16], r.heights[z * 17]);
+		assert_eq!(l.weights[z * 17 + 16], r.weights[z * 17]);
+	}
+	assert!(l.heights[2 * 17 + 16] > 1.);
+	for t in &p.tiles {
+		t.tile.validate().unwrap();
+		assert_eq!(
+			crate::terrain::TerrainTile::from_bytes(&t.tile.to_bytes().unwrap()).unwrap(),
+			t.tile
+		);
+	}
+	assert!(
+		p.placements.len() > 80 && p.placements.len() <= 500,
+		"{} placements",
+		p.placements.len()
+	);
+}
+
+fn sample_area(name: &str, lo: f32, hi: f32) -> Drawing {
+	Drawing {
+		id: name.into(),
+		layer: "trees".into(),
+		kind: "area".into(),
+		density: 0.3,
+		spacing: 1.,
+		points: [[lo, -14.], [hi, -14.], [hi, 14.], [lo, 14.]]
+			.into_iter()
+			.enumerate()
+			.map(|(i, [x, z])| ControlPoint {
+				id: format!("a{i}"),
+				x,
+				z,
+				..Default::default()
+			})
+			.collect(),
+		..Default::default()
+	}
+}
+
+fn woods() -> WorldRecipe {
+	WorldRecipe {
+		drawings: vec![sample_area("west", -31., -4.), sample_area("east", 4., 31.)],
+		pins: vec![],
+		..forest()
+	}
+}
+
+#[test]
+fn stable_ids_survive_portable_import_local_reroll_and_manual_detach() {
+	let mut recipe = woods();
+	let a = plan(&recipe);
+	recipe.id = "copy".into();
+	recipe.drawings.reverse();
+	recipe.buckets.reverse();
+	let imported = plan(&recipe);
+	assert_eq!(a.placements, imported.placements);
+	let keep = a.placements.iter().find(|p| p.drawing == "west").unwrap();
+	recipe.pins.push(Pin {
+		id: keep.id.clone(),
+		drawing: keep.drawing.clone(),
+		entry: keep.entry.clone(),
+		position: Some(keep.position),
+		scale: Some(keep.scale),
+		yaw: Some(keep.yaw),
+		..Default::default()
+	});
+	recipe.drawings[1].reroll += 1;
+	let b = plan(&recipe);
+	let subset = |p: &GenerationPlan, id: &str| {
+		p.placements
+			.iter()
+			.filter(|p| p.drawing == id)
+			.cloned()
+			.collect::<Vec<_>>()
+	};
+	assert_eq!(subset(&a, "east"), subset(&b, "east"));
+	assert_ne!(subset(&a, "west"), subset(&b, "west"));
+	let pinned = b.placements.iter().find(|p| p.id == keep.id).unwrap();
+	assert_eq!(pinned, keep);
+	recipe.pins[0].detached = true;
+	assert!(!plan(&recipe).placements.iter().any(|p| p.id == keep.id));
+}
+
+#[test]
+fn terrain_uses_shared_edge_offsets_exactly_once_and_enforces_paint_limit() {
+	let recipe = forest();
+	let mut data = input();
+	let base = plan(&recipe);
+	for (grid, i) in [([0, 0], 2 * 17 + 16), ([1, 0], 2 * 17)] {
+		let mut delta = vec![0.; 17 * 17];
+		delta[i] = 2.;
+		data.sculpt_deltas.insert(grid, delta);
+	}
+	let generate = |r: &WorldRecipe, i: &GenerationInput| generate(r, i, &AtomicBool::new(false));
+	let after = generate(&recipe, &data).unwrap();
+	for i in 0..2 {
+		let index = 2 * 17 + if i == 0 { 16 } else { 0 };
+		assert_eq!(
+			after.tiles[i].tile.heights[index],
+			base.tiles[i].tile.heights[index] + 2.
+		);
+	}
+	data.sculpt_deltas.get_mut(&[0, 0]).unwrap()[2 * 17 + 16] = 3.;
+	assert!(generate(&recipe, &data).is_err());
+	data.sculpt_deltas.clear();
+	let mut recipe = recipe;
+	for n in 0..3 {
+		let id = AssetId::generate();
+		data.textures.insert(id.as_str().into(), id.clone());
+		recipe.buckets[0].entries.push(BucketEntry {
+			id: format!("layer{n}"),
+			asset: id.as_str().into(),
+			..Default::default()
+		});
+	}
+	assert!(generate(&recipe, &data).unwrap_err().contains("four"));
+}
+
+#[test]
+fn source_holes_erasers_and_protected_content_leave_space_for_the_player() {
+	let mut recipe = woods();
+	recipe.drawings.push(Drawing {
+		kind: "erase".into(),
+		layer: "trees".into(),
+		id: "reserve".into(),
+		width: 16.,
+		points: vec![ControlPoint {
+			x: -14.,
+			z: 2.,
+			id: "a".into(),
+			..Default::default()
+		}],
+		..Default::default()
+	});
+	let mut data = input();
+	data.exclusions.push([7., -16., 30., 16.]);
+	let p = generate(&recipe, &data, &AtomicBool::new(false)).unwrap();
+	assert!(!p.placements.is_empty());
+	for placement in p.placements {
+		let [x, _, z] = placement.position;
+		assert!((x + 14.).hypot(z - 2.) >= 8.);
+		assert!(!(7.0..=30.).contains(&x));
+	}
+	let mut data = input();
+	data.spawns.push([0., 0.]);
+	let p = generate(&forest(), &data, &AtomicBool::new(false)).unwrap();
+	assert!(p.blocked.is_empty(), "{:?}", p.blocked);
+	for placement in p.placements.iter().filter(|p| p.bucket == "trees") {
+		let [x, _, z] = placement.position;
+		assert!(x < -17. || x > 15. || z.abs() > 6.5);
+	}
+}
+
+#[test]
+fn surface_filters_and_brush_strokes_match_active_material() {
+	let mut recipe = forest();
+	recipe
+		.drawings
+		.retain(|d| d.layer == "ground" || d.layer == "grass");
+	recipe.pins.clear();
+	recipe.drawings[1].kind = "brush".into();
+	recipe.drawings[1].points.truncate(1);
+	recipe.drawings[1].points[0].x = 3.;
+	recipe.drawings[1].points[0].z = 2.;
+	recipe.drawings[1].width = 16.;
+	recipe.drawings[1].surface = "starter:meadow".into();
+	assert!(!plan(&recipe).placements.is_empty());
+	recipe.drawings[1].surface = "starter:dirt".into();
+	assert!(plan(&recipe).placements.is_empty());
+	recipe.drawings[1].surface.clear();
+	// A perfectly level field receives no upstream runoff.
+	recipe.drawings[1].moisture = [0.1, 1.];
+	assert!(plan(&recipe).placements.is_empty());
+}
+
+#[test]
+fn invalid_geometry_bad_dependencies_and_cancellation_fail_before_publication() {
+	let mut r = woods();
+	r.drawings[0].points.swap(1, 2);
+	assert!(r.validate().unwrap_err().contains("crosses"));
+	let mut r = woods();
+	r.drawings[1].points[1] = r.drawings[1].points[0].clone();
+	assert!(r.validate().is_err());
+	let mut r = forest();
+	r.buckets[0].entries[0].asset = "starter:oak".into();
+	assert!(r.validate().is_err());
+	let mut r = woods();
+	r.grid = 0.01;
+	assert!(r.validate().is_err());
+	assert!(
+		generate(&forest(), &input(), &AtomicBool::new(true))
+			.unwrap_err()
+			.contains("cancelled")
+	);
+}
+
+#[test]
+fn curved_trail_clears_shoulders_and_allows_a_fixed_gate() {
+	let mut r = forest();
+	let path = r.drawings.iter_mut().find(|d| d.layer == "paths").unwrap();
+	path.points.insert(
+		1,
+		ControlPoint {
+			id: "centre".into(),
+			x: 0.,
+			z: 0.,
+			..Default::default()
+		},
+	);
+	path.points.push(ControlPoint {
+		id: "bend".into(),
+		x: 19.,
+		z: 5.,
+		..Default::default()
+	});
+	let p = plan(&r);
+	assert!(p.blocked.is_empty(), "{:?}", p.blocked);
+	let draft = crate::editor::trail::read_trail_recipe(&p.trails[0].glb).unwrap();
+	assert!(draft.points.len() > 4);
+	for plant in p
+		.placements
+		.iter()
+		.filter(|p| matches!(p.bucket.as_str(), "trees" | "grass"))
+	{
+		assert!(!draft.is_clearance_point(plant.position));
+	}
+}
+
+#[test]
+fn generation_workload_metrics() {
+	let repeat = if cfg!(debug_assertions) { 1 } else { 20 };
+	let mut big = woods();
+	big.bounds = [-128., -64., 128., 64.];
+	big.grid = 1.;
+	big.drawings.truncate(1);
+	big.drawings[0].layer = "grass".into();
+	big.drawings[0].spacing = 0.4;
+	for p in &mut big.drawings[0].points {
+		p.x = if p.x == -31. { -128. } else { 128. };
+		p.z = p.z.signum() * 64.;
+	}
+	for recipe in [forest(), big] {
+		let data = input();
+		let mut samples = vec![];
+		let mut count = 0;
+		for _ in 0..repeat {
+			let start = std::time::Instant::now();
+			let p = generate(&recipe, &data, &AtomicBool::new(false)).unwrap();
+			samples.push(start.elapsed());
+			count = p.placements.len();
+		}
+		samples.sort();
+		assert!(count > 200);
+		println!(
+			"{} placements across {:?}, {repeat} samples, median {:?}, p95 {:?}, max {:?}",
+			count,
+			recipe.bounds,
+			samples[(repeat - 1) / 2],
+			samples[(repeat * 95).div_ceil(100) - 1],
+			samples[repeat - 1]
+		);
+	}
+}
+
+#[test]
+fn independent_wall_strokes_join_and_one_segment_override_keeps_its_neighbours() {
+	let mut recipe = woods();
+	recipe.drawings = (0..6)
+		.map(|i| Drawing {
+			id: format!("side{i}"),
+			layer: "walls".into(),
+			kind: "line".into(),
+			points: [0, 1]
+				.into_iter()
+				.map(|k| ControlPoint {
+					id: format!("vertex{k}"),
+					x: ((i + k) * 2) as f32,
+					z: 3.,
+					..Default::default()
+				})
+				.collect(),
+			..Default::default()
+		})
+		.collect();
+	let before = plan(&recipe);
+	assert_eq!(before.placements.len(), 6);
+	recipe.drawings[1].points[0].bucket = "fence".into();
+	let after = plan(&recipe);
+	assert_eq!(after.placements.len(), 6);
+	assert_eq!(after.placements[1].entry, "fence");
+	assert_eq!(after.placements[2..], before.placements[2..]);
+	let mut data = input();
+	data.protected_ids.insert(after.placements[1].id.clone());
+	let protected = generate(&recipe, &data, &AtomicBool::new(false)).unwrap();
+	assert_eq!(protected.placements.len(), 5);
+	assert!(protected.blocked.is_empty());
+}
+
+#[test]
+fn serialization_roundtrip_defaults_and_weighted_choice() {
+	let mut recipe = woods();
+	let text = serde_json::to_string(&recipe).unwrap();
+	assert_eq!(recipe, serde_json::from_str(&text).unwrap());
+	let initial = plan(&recipe);
+	let count = |p: &GenerationPlan| p.placements.iter().filter(|p| p.entry == "pine").count();
+	assert!(count(&initial) > 1);
+	let trees = recipe
+		.buckets
+		.iter_mut()
+		.find(|b| b.kind == "trees")
+		.unwrap();
+	trees.entries[0].weight = 1_000_000.;
+	let biased = plan(&recipe);
+	assert!(count(&biased) < count(&initial));
+	recipe.drawings[0].asset = "pine".into();
+	let fixed = plan(&recipe);
+	assert!(
+		fixed
+			.placements
+			.iter()
+			.filter(|p| p.drawing == "west")
+			.all(|p| p.entry == "pine")
+	);
+}
+
+#[test]
+fn world_grid_and_trail_budgets_fail_without_truncating_results() {
+	let mut large = woods();
+	large.drawings[0].density = 16.;
+	large.drawings[1].density = 16.;
+	large.bounds = [-256., -128., 256., 128.];
+	large.drawings[0].points[0].x = -256.;
+	large.drawings[0].points[3].x = -256.;
+	assert!(
+		generate(&large, &input(), &AtomicBool::new(false))
+			.unwrap_err()
+			.contains("candidate")
+	);
+	let mut invalid = forest();
+	invalid.tile_size = 30.;
+	assert!(
+		invalid
+			.validate()
+			.unwrap_err()
+			.contains("whole terrain tiles")
+	);
+}

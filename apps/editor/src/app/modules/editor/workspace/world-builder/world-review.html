@@ -1,0 +1,73 @@
+@if (state.status(); as status) {
+    @if (state.isProposal()) {
+        <section>
+            <h3>Review MCP proposal</h3>
+            @if (status.pending; as pending) {
+                <p>{{pending.summary}}</p>
+                @for (ref of pending.citations; track $index) { <p>{{ref.id}} · line {{ref.line}} · {{ref.hash.slice(0,8)}}</p> }
+                <button type="button" (click)="actions.dismiss(pending.id)">Decline</button>
+            } @else { <p role="alert">Proposal no longer available.</p> }
+            <button type="button" (click)="actions.leaveProposal()">Back to my draft</button>
+        </section>
+    }
+    @if (actions.review(); as r) {
+        <section>
+            <h3>{{state.recipe().name}}</h3>
+            <p role="status">{{r.added}} new · {{r.moved}} moved · {{r.removed}} removed · {{r.preserved}} preserved</p>
+            <p>{{r.tiles}} terrain tiles · {{r.skipped}} skipped · {{r.batches}} batches</p>
+            @if (r.asset_bytes !== undefined) {
+                <p>{{(r.asset_bytes / 1048576).toFixed(2)}} MiB of assets · {{r.batch_objects}} objects in this batch</p>
+            }
+            @if (actions.stale()) { <p class="warning">Regenerate the preview to review your latest changes.</p> }
+            @if (r.batches > 1) { <p class="warning">Apply one batch at a time. Preview again after each batch.</p> }
+            @if (r.removed) { <p class="warning">Apply removes replaced objects from the previous generated world.</p> }
+            @for (message of r.blocked; track $index) { <p role="alert">{{message}}</p> }
+            @for (warning of r.warnings; track $index) { <p class="warning">{{warning}}</p> }
+            <div class="row">
+                @if (r.has_view && !actions.viewing()) {
+                    <button type="button" (click)="actions.toggleView()" [disabled]="actions.stale()">3D Preview</button>
+                }
+                <button type="button" class="primary" [disabled]="actions.stale() || !!r.blocked.length" (click)="actions.apply()">
+                    {{r.batches > 1 ? 'Apply first batch' : 'Apply Changes'}}
+                </button>
+            </div>
+        </section>
+        @if (r.layers?.length) {
+            <details open>
+                <summary>Layer changes</summary>
+                @for (l of r.layers; track l.id) {
+                    <p>{{names().get(l.id) ?? l.id}} · +{{l.added}} · {{l.moved}} moved · −{{l.removed}} · {{l.preserved}} kept</p>
+                }
+            </details>
+        }
+        @if (r.placements.length && !state.isProposal() && !actions.stale()) {
+            <section>
+                <label>Inspect placement
+                    <select #target (change)="select(target.selectedIndex-1)">
+                        <option value="">Select a generated item</option>
+                        @for (item of r.placements; track item.id) {
+                            <option [value]="item.id">{{item.entry}} · {{item.id}}</option>
+                        }
+                    </select>
+                </label>
+            </section>
+        }
+    } @else if (!actions.generating()) {
+        <section>
+            <p>Generate a preview to see placements, warnings and scene changes.</p>
+        </section>
+    }
+    @if (!state.isProposal() && !actions.viewing()) {
+        <section>
+            <h3>Connected agents</h3>
+            <label><input type="checkbox" #allow [checked]="status.allow_proposals" (change)="actions.permission(allow.checked)"/>Allow proposals</label>
+            <p>Connected clients can submit changes. Approval stays in this editor.</p>
+            <button type="button" (click)="actions.refresh()">Refresh proposals</button>
+            @if (status.pending; as proposal) {
+                <p>{{proposal.summary}}</p>
+                <button type="button" (click)="actions.loadProposal(proposal)">Review proposal</button>
+                <button type="button" (click)="actions.dismiss(proposal.id)">Decline</button>
+            }
+        </section>
+    }
+}

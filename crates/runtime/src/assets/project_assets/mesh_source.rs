@@ -50,22 +50,26 @@ pub(super) fn signatures(
 	self_contained: bool,
 ) -> Result<Vec<MeshSignature>, String> {
 	let bytes = read(path, MAX_SOURCE)?;
-	let (parsed, source_keys) = parse_model(&bytes, self_contained)?;
-	if parsed.skins().len() > 0 {
-		// The shared CPU decoder owns skin/clip validation; the static scene
-		// importer deliberately rejects skins and is not used for this path.
-		bridge::animation_asset::decode(&bytes)?;
+	if self_contained {
+		return embedded_glb_signatures(&bytes, false);
 	}
+	let (parsed, source_keys) = parse_model(&bytes, false)?;
+	validate_skin(&parsed, &bytes)?;
 	let resources =
 		gltf_loader::load_resources_in_root(path, asset_root).map_err(|error| error.to_string())?;
 	collect_signatures(resources, source_keys)
 }
 
-pub(super) fn static_glb_signatures(bytes: &[u8]) -> Result<Vec<MeshSignature>, String> {
+/// Derive mesh identities from the very bytes whose digest will be published.
+pub(super) fn embedded_glb_signatures(
+	bytes: &[u8],
+	static_only: bool,
+) -> Result<Vec<MeshSignature>, String> {
 	let (parsed, source_keys) = parse_model(bytes, true)?;
-	if parsed.animations().next().is_some() || parsed.skins().next().is_some() {
+	if static_only && (parsed.animations().next().is_some() || parsed.skins().next().is_some()) {
 		return Err("Static GLB packs do not accept skins or animations".into());
 	}
+	validate_skin(&parsed, bytes)?;
 	let resources =
 		gltf_loader::load_embedded_resources(parsed, bytes).map_err(|error| error.to_string())?;
 	collect_signatures(resources, source_keys)
@@ -105,6 +109,14 @@ fn parse_model(
 	gltf_loader::preflight_meshes(&parsed.document, parsed.meshes().map(|mesh| mesh.index()))
 		.map_err(|error| error.to_string())?;
 	Ok((parsed, source_keys))
+}
+
+fn validate_skin(parsed: &gltf::Gltf, bytes: &[u8]) -> Result<(), String> {
+	if parsed.skins().len() > 0 {
+		// The shared CPU decoder owns skin and clip validation.
+		bridge::animation_asset::decode(bytes)?;
+	}
+	Ok(())
 }
 
 fn collect_signatures(

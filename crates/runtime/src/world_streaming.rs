@@ -7,6 +7,7 @@ use crate::{
 	scene_catalog::SceneId,
 	scene_prefetch::{PrefetchKey, ScenePrefetch},
 };
+use engine_core::editor::RegionStreamingState;
 use std::{
 	collections::{HashMap, HashSet},
 	path::{Path, PathBuf},
@@ -122,19 +123,23 @@ impl WorldStreaming {
 	}
 
 	pub fn enter_world(&mut self, run: &str, generation: u64) {
-		if self
-			.scope
-			.as_ref()
-			.is_some_and(|(id, serial)| id == run && *serial == generation)
-		{
+		if self.has_scope(run, generation) {
 			return;
 		}
-		self.worker.cancel();
+		self.suspend();
 		self.scope = Some((run.to_owned(), generation));
-		self.pending = None;
-		self.retry_failed();
-		self.arrival = None;
-		self.requested.clear();
+	}
+
+	/// Both native hosts must wake for a changed request, even in an idle world.
+	pub fn needs_poll(&self, state: RegionStreamingState<'_>) -> bool {
+		self.waiting()
+			|| !self.has_scope(state.run_id, state.scene_generation)
+			|| self.requested_regions_changed(state.requested)
+	}
+
+	pub fn sync_requests(&mut self, state: RegionStreamingState<'_>) {
+		self.enter_world(state.run_id, state.scene_generation);
+		self.set_requested_regions(state.requested);
 	}
 
 	pub fn set_requested_regions(&mut self, requested: &HashSet<SceneId>) {
@@ -191,6 +196,14 @@ impl WorldStreaming {
 
 	pub fn pending_region(&self) -> Option<&SceneId> {
 		self.pending.as_ref().map(|pending| &pending.key.scene)
+	}
+
+	pub fn has_failed_loads(&self) -> bool {
+		!self.failed.is_empty()
+	}
+
+	pub fn has_deferred_detaches(&self) -> bool {
+		!self.deferred_detaches.is_empty()
 	}
 
 	pub fn retry_region(&mut self, region: &SceneId) -> bool {
@@ -309,7 +322,9 @@ impl WorldStreaming {
 			usage.resident_cells < previous.resident_cells
 				|| usage.retained_cpu_bytes < previous.retained_cpu_bytes
 				|| usage.live_gpu_bytes < previous.live_gpu_bytes
-				|| !project.regions_for(world).any(|region| region.scene == failure.block.scene_id && wanted(region))
+				|| !project
+					.regions_for(world)
+					.any(|region| region.scene == failure.block.scene_id && wanted(region))
 		}) {
 			self.budget_failure = None;
 		}
@@ -318,8 +333,20 @@ impl WorldStreaming {
 			self.deferred_detaches
 				.retain(|region, retry_at| *retry_at > now && resident.contains(region));
 		}
-		self.failed.retain(|id| project.regions_for(world).any(|region| &region.scene == id && wanted(region)));
-		let next = next_region(project, world, focus, arrival, resident, &self.failed, requested);
+		self.failed.retain(|id| {
+			project
+				.regions_for(world)
+				.any(|region| &region.scene == id && wanted(region))
+		});
+		let next = next_region(
+			project,
+			world,
+			focus,
+			arrival,
+			resident,
+			&self.failed,
+			requested,
+		);
 		self.budget_block = next.and_then(|region| {
 			self.budget_failure
 				.as_ref()
@@ -336,7 +363,9 @@ impl WorldStreaming {
 		});
 		let pressure = self.budget_block.is_some();
 		if let Some(pending) = &self.pending {
-			let keep = project.regions_for(world).any(|region| region.scene == pending.key.scene && wanted(region));
+			let keep = project
+				.regions_for(world)
+				.any(|region| region.scene == pending.key.scene && wanted(region));
 			let urgent = next.is_some_and(|region| {
 				region.scene != pending.key.scene
 					&& Self::distance(region, focus, arrival) <= region.preload_distance * 0.25
@@ -347,7 +376,9 @@ impl WorldStreaming {
 			} else if let Some(result) = self.worker.take_confirmed(&pending.key) {
 				let pending = self.pending.take().expect("matched pending region");
 				let region = pending.key.scene;
-				self.recheck = result.is_ok();
+				// A failed cell must not strand other requests from the same input.
+				// The failed set prevents retrying it until explicitly cleared.
+				self.recheck = true;
 				return match result {
 					Ok(ready) => Ok(Some(RegionOperation::Attach {
 						region,
@@ -374,7 +405,10 @@ impl WorldStreaming {
 				let retire = if explicit {
 					!requested.contains(&region.scene)
 				} else {
-					!reclaim || (pressure && limits.is_configured() && distance > region.preload_distance)
+					!reclaim
+						|| (pressure
+							&& limits.is_configured()
+							&& distance > region.preload_distance)
 				};
 				(resident.contains(&region.scene)
 					&& retire && !self.deferred_detaches.contains_key(&region.scene)
@@ -387,7 +421,9 @@ impl WorldStreaming {
 					.then_with(|| right.scene.as_str().cmp(left.scene.as_str()))
 			}) {
 			let region = region.scene.clone();
-			self.recheck = next.is_some();
+			// Each poll returns at most one operation. A single unload action
+			// can retire several cells even when there is nothing left to load.
+			self.recheck = true;
 			return Ok(Some(if reclaim {
 				RegionOperation::Reclaim { region }
 			} else {
@@ -403,11 +439,12 @@ impl WorldStreaming {
 				scene: region.scene.clone(),
 				source_generation: generation,
 			};
+			let path = project.scene_path(&region.scene).inspect_err(|_| {
+				self.reject(region.scene.clone());
+				self.recheck = true;
+			})?;
 			let queued_at = Instant::now();
-			if self.worker.confirm_region(
-				key.clone(),
-				PathBuf::from(project.scene_path(&region.scene)?),
-			) {
+			if self.worker.confirm_region(key.clone(), PathBuf::from(path)) {
 				self.pending = Some(PendingRegion { key, queued_at });
 			}
 		}
@@ -465,7 +502,9 @@ fn next_region<'a>(
 		.filter(|region| !resident.contains(&region.scene) && !failed.contains(&region.scene))
 		.filter_map(|region| {
 			if project.has_region_control(&region.scene) {
-				return requested.contains(&region.scene).then_some((false, 0.0, region));
+				return requested
+					.contains(&region.scene)
+					.then_some((false, 0.0, region));
 			}
 			let near = region.bounds.distance_to(focus);
 			let landing = arrival.map_or(f32::INFINITY, |position| {
@@ -532,10 +571,18 @@ mod tests {
 		}
 		let failed = HashSet::new();
 		assert_eq!(
-			next_region(&project, &world, [1., 0., 0.], None, &[], &failed, &HashSet::new())
-				.unwrap()
-				.scene
-				.as_str(),
+			next_region(
+				&project,
+				&world,
+				[1., 0., 0.],
+				None,
+				&[],
+				&failed,
+				&HashSet::new()
+			)
+			.unwrap()
+			.scene
+			.as_str(),
 			"near"
 		);
 		assert_eq!(

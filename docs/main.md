@@ -9,7 +9,10 @@ checkout, follow [setup and usage](usage.md).
 - [Editor workspace](editor-workspace.md) explains where to edit objects, assets, controls, and scene settings.
 - [Game HUD, pause menus, and object IDs](game-ui-and-object-ids.md) shows how to author screens, bind values, and
   attach widget scripts.
-- [Objects, components, and Props](authoring-objects.md) shows how to assemble a scene and reuse objects.
+- [Objects, components, and Props](authoring-objects.md) covers Prop variants, rigid bodies, hinges and particle sprites.
+- [Edit scenes together](editor-workspace.md#edit-scenes-together) explains object transfers and [runtime region controls](editor-workspace.md#load-a-region-with-gameplay-actions).
+- [Bake NPC navigation](editor-workspace.md#bake-npc-navigation-from-collision) derives paths over mesh and terrain slopes.
+- [GLB packs](graphics-and-assets.md#import-or-reimport-a-glb-pack) explains model imports and retrying partial reimports.
 - [Native scene viewport](viewport-implementation.md) covers camera navigation, transform handles, picking, and rendering ownership.
 - [Editor command flow](editor-flow.md) follows requests from Angular through the native host to saved projects and game export.
 

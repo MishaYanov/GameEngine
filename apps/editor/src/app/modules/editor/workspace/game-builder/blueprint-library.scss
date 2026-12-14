@@ -1,0 +1,8 @@
+.library { padding: 0; border: 0; }
+.list { max-height: 28vh; overflow: auto; }
+.entry { display: flex; gap: var(--space-1); align-items: center; margin-block: var(--space-1); }
+.open { display: flex; flex: 1; gap: 8px; align-items: center; text-align: start; padding-block: 4px; }
+svg { flex-shrink: 0; }
+small { display: block; margin: 0; }
+.step { display: inline-block; padding: 0 var(--space-1); border-inline-start: 2px solid var(--color-border-strong); }
+.stack { display: grid; overflow-wrap: anywhere; }

@@ -170,9 +170,18 @@ export class AssetsPanel {
     readonly newUiDocumentRequested = output<string>();
     readonly inputActionsRequested = output<{ readonly assetId: string; readonly workspaceGeneration: number }>();
 
-    protected dragAudioClip(file: AssetEntry, event: DragEvent): void {
+    readonly bucketTarget = input(false);
+
+    protected draggableSource(file: AssetEntry): boolean {
+        return file.kind !== 'scene' && !!file.asset_id && this.canRunAction() &&
+            (file.kind === 'audio_clip' || this.bucketTarget() && (isPlaceable(file) || file.kind === 'texture'));
+    }
+
+    protected dragSource(file: AssetEntry, event: DragEvent): void {
         if (this.canRunAction() && file.kind === 'audio_clip' && file.asset_id) {
             startAudioClipDrag(event, file.asset_id, this.editor.workspaceGeneration());
+        } else if (this.bucketTarget() && this.draggableSource(file) && file.kind !== 'scene' && file.asset_id) {
+            event.dataTransfer?.setData('application/x-game-engine-bucket-entry', file.asset_id);
         }
     }
 
@@ -781,7 +790,7 @@ export class AssetsPanel {
     }
 
     protected beginAssetDrag(file: AssetEntry, event: PointerEvent): void {
-        if (!this.canDrag(file)) return;
+        if (this.bucketTarget() || !this.canDrag(file)) return;
         if (file.kind === 'scene') {
             this.assetDrag?.candidateScene(file.sceneId, event, () => this.openSceneFile(file));
         } else {

@@ -221,6 +221,22 @@ export async function copyEditorSample(project) {
     }
 }
 
+// Ask the WebView to activate first. Only the native helper can confirm the
+// foreground HWND belongs to this fixture. Never retry a keyboard gesture.
+export async function focusNativeEditor(view, confirmFocus) {
+    await view.send('Page.bringToFront').catch(() => undefined);
+    const deadline = performance.now() + (process.env.GAME_ENGINE_EDITOR_E2E_ALLOW_FOCUS_WAIT === '1' ? 30_000 : 5000);
+    while (true) {
+        try {
+            return await confirmFocus();
+        } catch (error) {
+            if (!error.message.includes('requires the disposable Editor in the foreground') ||
+                performance.now() >= deadline) throw error;
+            await delay(250);
+        }
+    }
+}
+
 export async function withEditor(name, action, {environment = {}, openSample = true} = {}) {
     if (process.platform !== 'win32' || !packageDirectory) throw new Error('Choose a Windows Editor package');
     const executable = await realpath(join(resolve(packageDirectory), 'game-engine-editor.exe'));
@@ -285,7 +301,9 @@ export async function withEditor(name, action, {environment = {}, openSample = t
         process.removeListener('exit', stop);
         view?.close();
         stop();
-        await Promise.race([exited, delay(2500)]);
+        // Give WebView2 and the driver time to release a busy test process.
+        // A successful exit should not keep the Node worker alive for the timeout.
+        await Promise.race([exited, delay(10_000, undefined, {ref: false})]);
         if (child.exitCode === null && child.signalCode === null) throw new Error('The disposable Editor did not exit');
     }
 }

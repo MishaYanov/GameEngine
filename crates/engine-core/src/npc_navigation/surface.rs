@@ -3,7 +3,7 @@
 use glam::{DVec2, DVec3};
 
 pub(super) const MAX_VERTICES: usize = 8;
-const POSITION_EPSILON: f64 = 1.0e-6;
+pub(super) const POSITION_EPSILON: f64 = 1.0e-6;
 const HEIGHT_EPSILON: f64 = 1.0e-4;
 
 pub(super) fn xz(point: [f32; 3]) -> DVec2 {

@@ -1,0 +1,31 @@
+:host { display: flex; flex-direction: column; min-height: 24rem; flex: 1; container-type: inline-size; }
+header, .tools, footer, .progress, :host > p { padding: 5px 8px; }
+header, .tools { border-bottom: 1px solid var(--color-border); }
+footer { border-top: 1px solid var(--color-border); }
+.tools button { text-transform: capitalize; }
+.tools select { flex: 1 1 8rem; max-width: 13rem; }
+.work { min-height: 0; flex: 1; display: grid; grid-template-columns: clamp(9rem, 17%, 15rem) minmax(14rem, 1fr) clamp(14rem, 26%, 22rem); }
+aside { overflow: auto; background: var(--color-surface); }
+.outline { border-right: 1px solid var(--color-border); }
+.settings { border-left: 1px solid var(--color-border); }
+.drawings { padding-inline-start: 12px; max-height: 10rem; overflow: auto; }
+.drawings button { font-size: var(--font-size-xs); }
+nav { display: flex; flex-wrap: wrap; gap: 1px; padding: 4px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+nav button { flex: 1 0 auto; font-size: var(--font-size-xs); padding-inline: 4px; white-space: nowrap; }
+nav button[aria-pressed=false] { background: transparent; border-color: transparent; }
+nav button:hover:enabled { background: var(--color-control-hover); }
+.outline .list:not([aria-pressed=true]) { background: transparent; border-color: transparent; }
+.outline .list:hover:enabled { background: var(--color-control-hover); }
+.layer { gap: 6px; }
+.layer .list { padding-inline: 4px; }
+.outline .drawings { border-inline-start: 1px solid var(--color-border); margin-inline-start: 6px; }
+.outline-toggle { display: none; }
+.work.viewing { grid-template-columns: 1fr; }
+@container (width < 54rem) {
+  .outline-toggle { display: block; }
+  .work { grid-template-columns: minmax(0, 1fr) minmax(12rem, 39%); }
+  .work:not(.show-outline) .outline, .work.show-outline editor-world-drawing { display: none; }
+}
+@container (width < 30rem) {
+  .work:not(.viewing) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(15rem, 1fr) minmax(12rem, 1fr); overflow: auto; }
+}

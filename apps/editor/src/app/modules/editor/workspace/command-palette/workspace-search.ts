@@ -5,6 +5,7 @@ import type {SceneEntitiesModel} from '../scene-entities-panel/scene-entities.mo
 export const settings = {
     appearance: 'Editor settings · Theme and interface density',
     layout: 'Workspace layout and panels',
+    builder: 'Game Builder · FPS setup, map blueprints and design documents',
     physics: 'Physics layers and collision settings',
     lights: 'Scene lighting and environment settings',
     camera: 'Game camera settings',

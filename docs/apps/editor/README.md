@@ -1,6 +1,6 @@
 # Angular editor integration
 
-Source: `apps/editor`. The Angular 22 app supplies project creation/opening, Scene/Game views, live Inspector editing, scene/model actions, native viewport controls, Save All and staged standalone export. Native spatial gestures and rendering stay in Rust/Vulkan; the Settings portal remains a placeholder. Automated checks and desktop/GPU acceptance are distinct.
+Source: `apps/editor`. The Angular 22 app supplies project creation/opening, Scene/Game views, live Inspector editing, scene/model actions, native viewport controls, Save All and staged standalone export. Rust and Vulkan handle native spatial gestures and rendering. **File → Settings…** exposes Appearance, Keymap and scene warming on supported hosts. Automated checks and desktop/GPU acceptance are distinct.
 
 Read [Angular editor workspace](../../editor-workspace.md) for the desktop workflow, exact connected controls, project replacement guards, component generators and remaining UI gaps. [Editor flow](../../editor-flow.md) traces the underlying methods.
 The [native scene editor implementation](../../viewport-implementation.md) documents the new viewport gestures, grid/handle rendering, pointer-captured placement and current limits.
@@ -60,7 +60,7 @@ EditorService does not assign shortcuts. Native ViewportInteraction owns focused
 
 ## Project and scene operations
 
-The service requires editor protocol 2 and accepts scene schema 4 or legacy 3; ProjectData mirrors project schema 3,
+The service requires editor protocol 2 and accepts scene schemas 3 through 8. ProjectData mirrors project schema 3,
 including reusable behavior definitions and scene/entity attachments. Incremental validation checks typed component
 views in changed entities. Schema-2
 project files are upgraded by the native JSON loader before reaching the frontend.
@@ -96,7 +96,7 @@ state. [Cinder Oath preview](../../viewport-implementation.md#15-scene-and-game-
 
 ## Pane boundary and platform limits
 
-`SceneViewport` in modules/editor/workspace imports `[engineViewport]` and is mounted by the main workspace when a project is open. It displays status/errors, registers the CSS aperture for asset dragging and suppresses the surface for WebView modal dialogs. Native ViewportInteraction handles viewport input; the wrapper still exposes raw input/status/error outputs for observation. The directive owns one viewport reservation, bounds/visibility and teardown; Scene/Game tabs share this surface rather than creating two renderers.
+`SceneViewport` in modules/editor/workspace imports `[engineViewport]` and is mounted by the main workspace when a project is open. It displays status and errors, registers the CSS aperture for asset dragging, and [clips or hides the native surface](../../viewport-implementation.md) for overlays. Native ViewportInteraction handles viewport input; the wrapper still exposes raw input/status/error outputs for observation. The directive owns one viewport reservation, bounds/visibility and teardown; Scene/Game tabs share this surface rather than creating two renderers.
 
 The adjacent ViewportToolbar stays outside the child bounds. Native grid, selection bounds, handles, marquee and placement markers are rendered in Vulkan. `ViewportAssetDragService` captures a model-entry pointer, forwards normalized CSS-aperture coordinates and flushes the final position before CommitPlacement. Native asset adoption is asynchronous and remains cancellable through its loading state.
 

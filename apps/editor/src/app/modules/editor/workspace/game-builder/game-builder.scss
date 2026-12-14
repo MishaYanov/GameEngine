@@ -1,0 +1,26 @@
+:host { overflow-wrap: anywhere; }
+header, .heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+header { padding: var(--space-3); }
+h2 { font-size: var(--font-size-md, 14px); margin: 0; }
+header span, .heading span { color: var(--color-text-secondary); }
+.pages { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--color-border); }
+.pages button { flex: 1 1 auto; background: transparent; border: none; border-radius: 0; border-bottom: 2px solid transparent; }
+.pages button[aria-pressed=true] { background: var(--color-selected); border-bottom-color: var(--color-selection-edge); }
+.body { padding: 0; border: none; }
+:host > p { padding-inline: var(--space-3); }
+progress { width: 100%; height: 5px; accent-color: var(--color-success); }
+.row { display: flex; gap: 3px; align-items: center; border-top: 1px solid var(--color-border); padding: 4px 0; }
+.row [aria-expanded] { flex: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; text-align: start; gap: 2px; background: transparent; border-color: transparent; }
+.row [aria-expanded]::before { content: '▸'; padding-inline-end: 2px; }
+.row [aria-expanded=true]::before { content: '▾'; }
+.row [aria-expanded=true], .row [aria-expanded]:hover { background: var(--color-control-hover); }
+.row small { margin: 0 0 0 auto; }
+.ready { color: var(--color-success); }
+.settings { padding: 4px 8px; background: var(--color-canvas); border-inline-start: 2px solid var(--color-selection-edge); }
+.extras { margin-block-start: var(--space-3); }
+.review { background: var(--color-info-bg); border-inline-start: 2px solid var(--color-info-border); }
+.review ul { margin: var(--space-2) 0; padding-inline-start: 18px; }
+.review li { line-height: 1.5; }
+.review dl { margin-block: var(--space-2); }
+.review dt { margin-block-start: var(--space-2); font-weight: 600; }
+.review dd { margin-inline: 0; color: var(--color-text-secondary); line-height: 1.5; }

@@ -49,7 +49,6 @@ fn reader_separates_devices_prefers_active_and_honors_selection() {
 		read(&root, Some("../../other")).selected.unwrap().device_id,
 		1
 	);
-	fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -80,7 +79,6 @@ fn corrupt_or_unsupported_snapshots_are_visible_without_hiding_valid_devices() {
 	assert!(page.storage_error.is_some());
 	assert_eq!(page.selected.unwrap().device_id, 1);
 	assert!(read(&root.join("missing"), None).devices.is_empty());
-	fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -114,7 +112,6 @@ fn metadata_sort_keeps_newest_devices_and_observes_replacement() {
 	let page = read(&root, None);
 	assert_eq!(page.selected.unwrap().device_id, 1);
 	assert_eq!(page.devices.len(), MAX_DEVICES);
-	fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -139,5 +136,4 @@ fn actual_reads_share_a_budget_even_when_files_grow_or_contain_invalid_json() {
 	remaining = 32;
 	assert!(load(&path, &mut remaining).is_err());
 	assert_eq!(remaining, 32 - "{broken".len());
-	fs::remove_dir_all(root).unwrap();
 }

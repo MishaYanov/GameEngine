@@ -11,6 +11,13 @@ generation and reviewed scene composition are the next capabilities. [Developmen
 The engine work for world authoring, environment rendering, and large worlds is tracked in the
 [World design engine roadmap](roadmaps/world-design-engine.md) and [current handoff](tasks/world-design-engine.md).
 The 17 production acceptance milestones are tracked in the [production engine handoff](tasks/engine-production-milestones.md).
+See the [Game Builder handoff](tasks/game-builder.md) for the FPS workflow and the
+[World Builder handoff](tasks/world-builder.md) for drawing with asset buckets and testing the forest workflow.
+
+The [Core 3D review](tasks/engine-production-milestones.md#core-3d-review-and-verification)
+records the 2026-12-14 follow-up to `0d3ffc1` on local `main`. It covers multi-region actions,
+scene switching, GLB reimport, navigation timings and the current verification results.
+See [Editor workflows](../docs/editor-workspace.md) for the authoring steps.
 
 The 2026-11-30 cleanup started at `5c8b8c1` on `main`. It updated the repository layout and checked the affected
 documentation and camera replay paths. [Cleanup handoff](tasks/repository-cleanup.md)

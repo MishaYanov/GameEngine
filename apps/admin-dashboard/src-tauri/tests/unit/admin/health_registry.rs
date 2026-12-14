@@ -43,7 +43,7 @@ fn registry_skips_unchanged_writes_and_retries_failed_changes() {
 #[test]
 fn registry_checkpoint_recovery_preserves_independent_collector_failure() {
 	let fixture = Fixture::new();
-	let mut service = AdminService::new(fixture.0.clone(), fixture.logs(), fixture.data());
+	let mut service = AdminService::new(fixture.0.to_path_buf(), fixture.logs(), fixture.data());
 	let temporary = fixture.data().join("components.tmp");
 	fs::create_dir(&temporary).unwrap();
 	let mut entry = record("game-123-1", 1);

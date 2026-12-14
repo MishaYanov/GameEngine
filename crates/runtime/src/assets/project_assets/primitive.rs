@@ -165,7 +165,7 @@ fn stage_new_model(
 	result
 }
 
-fn ensure_model_directory(root: &Path, directory: &str) -> Result<(), String> {
+pub(super) fn ensure_model_directory(root: &Path, directory: &str) -> Result<(), String> {
 	let mut path = root.to_path_buf();
 	for component in directory.split('/') {
 		path.push(component);

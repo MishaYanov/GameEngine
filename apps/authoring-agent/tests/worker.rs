@@ -75,6 +75,10 @@ struct Worker {
 
 impl Worker {
 	fn spawn(fixture: &Fixture, port: Option<u16>) -> Self {
+		Self::with_designs(fixture, port, json!([]))
+	}
+
+	fn with_designs(fixture: &Fixture, port: Option<u16>, designs: Value) -> Self {
 		let mut command = Command::new(env!("CARGO_BIN_EXE_authoring-agent-worker"));
 		command
 			.current_dir(fixture.0.join("launch"))
@@ -90,6 +94,8 @@ impl Worker {
 			.arg(fixture.0.join("agent"))
 			.arg("--project-root")
 			.arg(fixture.0.join("project"))
+			.arg("--approved-designs")
+			.arg(designs.to_string())
 			.env_remove("ENGINE_AGENT_OLLAMA_MODEL")
 			.env_remove("ENGINE_AGENT_OLLAMA_PORT")
 			.stdin(Stdio::piped())
@@ -143,6 +149,36 @@ impl Worker {
 		assert_eq!(event["type"], kind, "{event}");
 		event
 	}
+}
+
+#[test]
+fn design_citations_end_when_the_shared_markdown_changes() {
+	let fixture = Fixture::new();
+	let dir = fixture.0.join("project/authoring/design");
+	fs::create_dir_all(&dir).unwrap();
+	let path = dir.join("game.md");
+	fs::write(&path, "# Zephyr checklist\nAmber courtyard").unwrap();
+	let mut worker = Worker::with_designs(
+		&fixture,
+		None,
+		json!([[
+			"game",
+			"7dc24279a611513941077cf0036bf65e71a34403d8893342720519db27f35042"
+		]]),
+	);
+	worker.ask("shared", "Zephyr checklist");
+	worker.event("shared", "started");
+	let result = worker.event("shared", "sources");
+	assert_eq!(
+		result["citations"][0]["citation"]["relative_path"],
+		"authoring/design/game.md"
+	);
+	worker.event("shared", "finished");
+	fs::write(&path, "# Zephyr checklist\nPrivate draft").unwrap();
+	worker.ask("changed", "Zephyr checklist");
+	worker.event("changed", "started");
+	assert_eq!(worker.event("changed", "sources")["citations"], json!([]));
+	worker.event("changed", "finished");
 }
 
 #[test]

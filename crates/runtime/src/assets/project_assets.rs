@@ -38,6 +38,8 @@ mod sky_panorama;
 mod terrain;
 mod ui_document;
 mod water;
+mod world_builder;
+pub use world_builder::WorldAssets;
 
 pub use animation_clip::{prepare_animation_clip, read_animation_clip};
 pub use bridge::runtime_prefab::{ResolvedPrefabSource, ResolvedPrefabVariant, load_source as load_prefab_source, load_source_for_authoring as load_prefab_source_for_authoring, variant_fingerprint};
@@ -98,10 +100,12 @@ fn read(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
 	if !metadata.is_file() || is_linked(&metadata) || metadata.len() > limit as u64 {
 		return Err("Asset must be a regular file within its byte limit".into());
 	}
+	read_bounded(fs::File::open(path).map_err(|e| e.to_string())?, limit)
+}
+
+fn read_bounded(file: fs::File, limit: usize) -> Result<Vec<u8>, String> {
 	let mut bytes = Vec::new();
-	fs::File::open(path)
-		.map_err(|e| e.to_string())?
-		.take(limit as u64 + 1)
+	file.take(limit as u64 + 1)
 		.read_to_end(&mut bytes)
 		.map_err(|e| e.to_string())?;
 	if bytes.len() > limit {
@@ -476,17 +480,23 @@ impl Drop for PreparedAssetChange {
 		let _ = fs::remove_file(&self.candidate);
 	}
 }
+enum AssetInput<'a> {
+	External(&'a Path),
+	Picker(&'a Path),
+	Move(&'a Path),
+}
+
 fn prepare(
 	asset_root: &Path,
-	source: &Path,
+	input: AssetInput<'_>,
 	destination: &str,
 	previous: Option<&PersistentAsset>,
-	move_asset: bool,
 	used: &HashSet<usize>,
 	stable: &HashSet<MeshSubassetId>,
 ) -> Result<PreparedAssetChange, String> {
 	let asset_root = root(asset_root)?;
 	validate_model_path(destination)?;
+	let move_asset = matches!(input, AssetInput::Move(_));
 	if !destination.to_ascii_lowercase().ends_with(".glb") && !move_asset {
 		return Err("Imported model destination must use .glb".into());
 	}
@@ -510,7 +520,13 @@ fn prepare(
 			load_audio_clip(&asset_root, old)?.into_wav()
 		}
 		Some(old) if old.kind == AssetKind::SkyPanorama => read_sky_panorama(&asset_root, old)?.0,
-		_ => read(source, MAX_SOURCE)?,
+		_ => match input {
+			AssetInput::Picker(source) => glb_pack::read_source(source, MAX_SOURCE)?,
+			AssetInput::External(source) | AssetInput::Move(source) => read(source, MAX_SOURCE)?,
+		},
+	};
+	let source = match input {
+		AssetInput::Picker(path) | AssetInput::External(path) | AssetInput::Move(path) => path,
 	};
 	let candidate = unique(&asset_root, "candidate.tmp");
 	write_new(&candidate, &bytes)?;
@@ -521,7 +537,7 @@ fn prepare(
 				.meshes
 				.clone()
 		} else {
-			signatures(&candidate, &asset_root, true)?
+			mesh_source::embedded_glb_signatures(&bytes, false)?
 		};
 		let mut asset = PersistentAsset {
 			id: previous.map_or_else(AssetId::generate, |old| old.id.clone()),
@@ -594,12 +610,28 @@ pub fn prepare_import(
 	source: &Path,
 	destination: &str,
 ) -> Result<PreparedAssetChange, String> {
+	prepare_new_model(asset_root, AssetInput::External(source), destination)
+}
+
+/// Import the exact canonical path granted by the native file chooser.
+pub fn prepare_picked_glb_import(
+	asset_root: &Path,
+	source: &Path,
+	destination: &str,
+) -> Result<PreparedAssetChange, String> {
+	prepare_new_model(asset_root, AssetInput::Picker(source), destination)
+}
+
+fn prepare_new_model(
+	asset_root: &Path,
+	input: AssetInput<'_>,
+	destination: &str,
+) -> Result<PreparedAssetChange, String> {
 	prepare(
 		asset_root,
-		source,
+		input,
 		destination,
 		None,
-		false,
 		&HashSet::new(),
 		&HashSet::new(),
 	)
@@ -631,18 +663,53 @@ pub fn prepare_reimport_with_references(
 	used_meshes: &HashSet<usize>,
 	stable_meshes: &HashSet<MeshSubassetId>,
 ) -> Result<PreparedAssetChange, String> {
+	prepare_model_reimport(
+		asset_root,
+		id,
+		AssetInput::External(source.ok_or("Choose a reimport source")?),
+		expected_fingerprint,
+		used_meshes,
+		stable_meshes,
+	)
+}
+
+/// Revalidate the native chooser path on every review, apply and retry.
+pub fn prepare_picked_glb_reimport(
+	asset_root: &Path,
+	id: &AssetId,
+	source: &Path,
+	expected_fingerprint: &str,
+	used_meshes: &HashSet<usize>,
+	stable_meshes: &HashSet<MeshSubassetId>,
+) -> Result<PreparedAssetChange, String> {
+	prepare_model_reimport(
+		asset_root,
+		id,
+		AssetInput::Picker(source),
+		expected_fingerprint,
+		used_meshes,
+		stable_meshes,
+	)
+}
+
+fn prepare_model_reimport(
+	asset_root: &Path,
+	id: &AssetId,
+	input: AssetInput<'_>,
+	expected_fingerprint: &str,
+	used_meshes: &HashSet<usize>,
+	stable_meshes: &HashSet<MeshSubassetId>,
+) -> Result<PreparedAssetChange, String> {
 	let catalog = load_catalog(asset_root)?;
 	let old = catalog.by_id(id).ok_or("Asset identity is unavailable")?;
 	if old.kind != AssetKind::Model || old.fingerprint != expected_fingerprint {
 		return Err("Asset fingerprint changed; refresh before reimporting".into());
 	}
-	let source = source.ok_or("Choose a reimport source")?;
 	prepare(
 		asset_root,
-		source,
+		input,
 		&old.path,
 		Some(old),
-		false,
 		used_meshes,
 		stable_meshes,
 	)
@@ -698,10 +765,9 @@ pub fn prepare_move(
 	}
 	prepare(
 		asset_root,
-		&source,
+		AssetInput::Move(&source),
 		destination,
 		Some(old),
-		true,
 		&HashSet::new(),
 		&HashSet::new(),
 	)

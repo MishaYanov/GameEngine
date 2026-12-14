@@ -61,6 +61,9 @@ import {SceneEntitiesPanel} from "./scene-entities-panel/scene-entities-panel";
 import {SceneIsolation} from './scene-entities-panel/scene-isolation-status';
 import {InspectorPanel} from './inspector-panel/inspector-panel';
 import {AgentDrawer} from './agent-drawer/agent-drawer';
+import {GameBuilder} from './game-builder/game-builder';
+import type {BuilderDraft, BuilderTool, Point} from './game-builder/game-builder.models';
+import {WorldDrafts} from './world-builder/world-session';
 import {AgentAnswerActions} from './agent-drawer/agent-answer-actions';
 import {AgentDrawerService} from './agent-drawer/agent-drawer.service';
 import {AgentSelectionContextService} from './agent-drawer/agent-selection-context';
@@ -167,7 +170,7 @@ function scenePoint(value: unknown): value is Vec3 {
         AnimatorAssets, AnimatorWorkspaceService, ControlGraphWorkspaceService, ParticleDesignerSession, UiEditorService,
     ],
     imports: [
-        EditHistory, PerformancePanel, LockedInspectors, OrthographicViews,
+        EditHistory, PerformancePanel, LockedInspectors, OrthographicViews, GameBuilder,
         EditorFooter, Drawer, EditorPane, EditorIcon, SceneViewport, WorkspaceTabs, SceneEntitiesPanel, InspectorPanel, AgentDrawer,
         WorkspaceToolbar, AssetsPanel, SceneActions, SceneFlow, ProjectBuild, ViewportToolbar, TerrainTools, WaterTools, BiomeTools,
         EnvironmentPreview, PlaytestTools, GameInputManager,
@@ -362,7 +365,7 @@ export class EditorWorkspace {
     protected readonly componentPaneActive = computed(() => this.workspaceView.audioView() || this.workspaceView.behaviorView());
     protected readonly showingViewport = computed(() =>
         this.workspaceView.uiView() || this.workspaceView.animatorView() || this.workspaceView.controlsGraphView() || this.componentPaneActive() ? false :
-            this.workspaceView.worldView() ? this.editorService.playing() :
+            this.workspaceView.worldView() ? this.editorService.playing() || this.worldPreview() :
         this.workspaceView.animationView() ? this.animationPreview.ready() :
         this.workspaceView.propView() ? this.propPreview.ready() :
             this.previewingCamera() || !this.workspaceView.gameView() || this.editorService.playing()
@@ -399,6 +402,10 @@ export class EditorWorkspace {
     protected readonly worldPlayError = signal<string | null>(null);
     protected readonly startingWorldPlay = signal(false);
     private readonly worldMap = viewChild(WorldMap);
+    protected readonly worldPreview = computed(() => this.worldMap()?.showingPreview() === true);
+    protected readonly worldBuilding = computed(() => this.worldMap()?.building() === true);
+    protected readonly worldSpawn = linkedSignal({source: this.sceneContext, computation: (): Point | null => null});
+    private readonly worldDrafts = inject(WorldDrafts);
     protected readonly maximizeScene = signal(false);
     protected readonly sceneMaximized = computed(() => this.maximizeScene() &&
         this.workspaceView.activeViewKind() === 'scene-viewport' && !this.previewingCamera() &&
@@ -413,6 +420,8 @@ export class EditorWorkspace {
     private readonly inspector = viewChild(InspectorPanel);
     private readonly authoringDrawer = viewChild<Drawer>('authoringDrawer');
     private readonly agentDrawer = viewChild(AgentDrawer);
+    private readonly builder = viewChild(GameBuilder);
+    protected readonly builderOpened = signal(false);
     private readonly runtimeInspector = viewChild(RuntimeInspector);
     protected readonly agentSession = inject(AgentDrawerService);
     protected readonly playObservationTarget = computed(() =>
@@ -428,8 +437,10 @@ export class EditorWorkspace {
         this.workspaceView.activeViewKind() === 'scene-viewport' || this.workspaceView.gameView());
     protected readonly showingAuthoringDrawer = computed(() =>
         this.layout.details() && !this.workspaceView.uiView() &&
-        (this.rightDrawerView() === 'agent' || this.sceneInspectorVisible()));
-    protected readonly rightDrawerLabel = computed(() => this.rightDrawerView() === 'agent' ? 'Agent' : 'Inspector');
+        (this.rightDrawerView() === 'agent' || this.rightDrawerView() === 'builder' ||
+            (this.rightDrawerView() === 'inspector' && this.sceneInspectorVisible())));
+    protected readonly rightDrawerLabel = computed(() => this.rightDrawerView() === 'agent' ? 'Agent'
+        : this.rightDrawerView() === 'builder' ? 'Game Builder' : 'Inspector');
     protected readonly rightDrawerSwitchDisabled = computed(() =>
         this.workspaceActionBlocked() || this.editorService.playing() ||
         !this.editorService.snapshot());
@@ -723,6 +734,68 @@ export class EditorWorkspace {
         if (!this.canOpenPalette() || this.document.querySelector('dialog[open]')) return false;
         this.paletteOpen.set(true);
         return true;
+    }
+
+    async openGameBuilder(): Promise<void> {
+        if (this.rightDrawerSwitchDisabled()) return;
+        this.document.getElementById('editor-workspace-docks')?.hidePopover?.();
+        if (!this.sceneInspectorVisible() && !await this.requestWorkspaceView('scene-viewport')) return;
+        this.builderOpened.set(true);
+        await this.requestRightDrawer('builder');
+    }
+
+    protected async openWorldBuilder(request: {sketch?: BuilderDraft; proposal?: boolean}): Promise<void> {
+        if (!await this.requestWorkspaceView('world-map')) return;
+        this.rightDrawerMode.set('inspector');
+        const context = this.sceneContext();
+        const open = () => {
+            if (context === this.sceneContext()) this.worldMap()?.showBuilder(request.sketch, request.proposal);
+        };
+        if (this.worldMap()) open();
+        else afterNextRender(open, {injector: this.injector});
+    }
+
+    protected async setupWorldPlayer(spawn: Point): Promise<void> {
+        const context = this.sceneContext();
+        await this.openGameBuilder();
+        if (this.rightDrawerMode() === 'builder' && this.sceneContext() === context) this.worldSpawn.set(spawn);
+    }
+
+    protected readonly canOpenBuilderTool = (tool: BuilderTool): boolean => {
+        if (this.rightDrawerSwitchDisabled()) return false;
+        switch (tool) {
+            case 'input': return this.canOpenControls();
+            case 'lighting': case 'camera': case 'physics': case 'scene': case 'flow': return this.sceneEditing.ready();
+            case 'play': return this.canRunPaletteCommand('game.play');
+            case 'ui-workspace': return this.canOpenUiEditor();
+            case 'animation-workspace': case 'animation-controller': case 'audio-workspace':
+            case 'behavior-workspace': case 'controls-graph': case 'world-map':
+                return this.workspaceView.availableViews().includes(tool);
+            case 'create_sky': case 'create_audio_source': case 'browse_models': case 'browse_props':
+                return this.objectActionsEnabled() && this.availableObjectActions().includes(tool);
+            default: return true;
+        }
+    };
+
+    protected async openBuilderTool(tool: BuilderTool): Promise<void> {
+        if (!this.canOpenBuilderTool(tool)) return;
+        switch (tool) {
+            case 'input': this.openControls(); break;
+            case 'lighting': this.openLightingSettings(); break;
+            case 'camera': this.cameraSettings()?.show(); break;
+            case 'physics': this.openPhysicsLayers(); break;
+            case 'scene': this.openSceneInformation(); break;
+            case 'flow': this.openSceneFlow(); break;
+            case 'assets': await this.findAsset(); break;
+            case 'inspector': await this.requestRightDrawer('inspector'); break;
+            case 'ui-workspace': await this.openUiEditor(); break;
+            case 'play': this.dispatchEditorAction('game.play'); break;
+            case 'validate': this.openProblems(); break;
+            case 'animation-workspace': case 'animation-controller': case 'audio-workspace':
+            case 'behavior-workspace': case 'controls-graph': case 'world-map':
+                await this.requestWorkspaceView(tool); break;
+            default: await this.runObjectAction(tool);
+        }
     }
 
     openSceneFlow(): boolean {
@@ -1290,6 +1363,7 @@ export class EditorWorkspace {
                     case 'appearance': this.settingsRequested.emit(); break;
                     case 'layout': this.layoutElement()?.nativeElement.querySelector<HTMLButtonElement>('.layout-trigger')?.click(); break;
                     case 'physics': this.openPhysicsLayers(); break;
+                    case 'builder': await this.openGameBuilder(); break;
                     case 'lights': this.lights()?.show(); break;
                     case 'camera': this.cameraSettings()?.show(); break;
                     case 'history': case 'performance': case 'inspectors': case 'quad':
@@ -1315,6 +1389,7 @@ export class EditorWorkspace {
         const focus = () => {
             if (this.rightDrawerView() !== mode) return;
             if (mode === 'agent') this.agentDrawer()?.focus();
+            else if (mode === 'builder') this.builder()?.focus();
             else if (this.workspaceView.propView()) this.propPanel()?.focusInspector();
             else if (this.sceneInspectorVisible()) this.inspector()?.focus();
             else this.workspaceTabs()?.focusTab(this.workspaceView.activeViewKind());
@@ -1368,7 +1443,12 @@ export class EditorWorkspace {
         if (await this.reviewPropNavigation()) this.propWorkspace.close(true, () => this.workspaceTabs()?.focusTab('scene-viewport'));
     }
 
-    reviewProjectNavigation(): Promise<boolean> {
+    async reviewProjectNavigation(): Promise<boolean> {
+        if (!this.worldDrafts.canLeaveProject()) return false;
+        if (this.builder()?.canLeaveProject() === false) {
+            await this.openGameBuilder();
+            return false;
+        }
         return this.draftReview.run(this.draftReview.capture());
     }
 

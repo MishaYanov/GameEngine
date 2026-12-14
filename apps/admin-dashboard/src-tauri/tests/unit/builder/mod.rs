@@ -11,7 +11,7 @@ const EXAMPLE_AND_SCRIPT_PACKAGES: [(&str, &str); 4] = [
 	),
 ];
 
-fn fixture(label: &str) -> (PathBuf, PathBuf) {
+fn fixture(label: &str) -> (crate::tests::TestDirectory, PathBuf) {
 	let root = crate::tests::test_directory(&format!("builder-{label}"));
 	let source = root.join("source");
 	fs::create_dir_all(&source).unwrap();

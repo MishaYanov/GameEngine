@@ -13,6 +13,11 @@ const PROBE_ABOVE_GROUND_METRES: f32 = 0.12;
 const PROBE_DEPTH_METRES: f32 = 2.25;
 const MAX_SPAWN_CELL_DOCUMENTS: usize = 8;
 
+pub(super) struct GroundedPlayer {
+	pub(super) position: Vec3,
+	regions: Vec<(SceneId, Arc<SceneData>)>,
+}
+
 impl EditorSession {
 	pub(crate) fn start_play_from_here(
 		&mut self,
@@ -40,6 +45,44 @@ impl EditorSession {
 			return Err("Choose a point in the open scene or its persistent world".into());
 		}
 		let mut document = self.scene_document(&world)?;
+		let regions = self.place_player_on_ground(&world, &mut document, point, heading_radians)?;
+		let mut run = self.prepare_play(world, document)?;
+		for (id, region) in regions {
+			let prepared = run.active().prepare_region_attach(&id, region)?;
+			run.active_mut().commit_region_change(prepared)?;
+		}
+		self.install_play(run);
+		Ok(())
+	}
+
+	/// Position the player in a detached document. Both persistent setup and one-off
+	/// Play starts must check the same collision, terrain and streamed region data.
+	pub(super) fn place_player_on_ground(
+		&self,
+		world: &SceneId,
+		document: &mut Arc<SceneData>,
+		point: Vec3,
+		heading_radians: Option<f32>,
+	) -> Result<Vec<(SceneId, Arc<SceneData>)>, String> {
+		let grounded = self.probe_player_ground(world, document, point)?;
+		let document_mut = Arc::make_mut(document);
+		let player = document_mut
+			.entities
+			.iter_mut()
+			.find(|entity| entity.is_local_player())
+			.ok_or("The local player disappeared")?;
+		player.transform.position = grounded.position.to_array();
+		apply_spawn_heading(document_mut, heading_radians);
+		Ok(grounded.regions)
+	}
+
+	/// Readiness checks do not need to clone or modify a whole scene to test its start.
+	pub(super) fn probe_player_ground(
+		&self,
+		world: &SceneId,
+		document: &Arc<SceneData>,
+		point: Vec3,
+	) -> Result<GroundedPlayer, String> {
 		let player = document
 			.local_player()
 			.filter(|entity| entity.active)
@@ -58,22 +101,22 @@ impl EditorSession {
 		else {
 			return Err("Play From Here requires a player box collider".into());
 		};
-		let player_key = player.key.clone();
 		let original = Vec3::from_array(player.transform.position);
-		let regions = self.spawn_region_documents(&world, point, half_extents, offset)?;
-		let mut collision_document = (*document).clone();
+		let regions = self.spawn_region_documents(world, point, half_extents, offset)?;
+		let mut collision_document = Arc::clone(document);
 		for (_, region) in &regions {
-			collision_document
+			Arc::make_mut(&mut collision_document)
 				.entities
 				.extend(region.entities.iter().cloned());
 		}
 		if crate::linked_prefab::needs_runtime_projection(&collision_document) {
-			collision_document = crate::linked_prefab::resolve_scene(&collision_document);
+			collision_document = Arc::new(crate::linked_prefab::resolve_scene(&collision_document));
 		}
-		collision_document.project_runtime_activation();
-		let terrain = self.prepare_terrain_colliders(&world, &document)?;
-		let collision_world =
-			RuntimeWorld::with_prepared_terrain(Arc::new(collision_document), terrain)?;
+		if collision_document.entities.iter().any(|e| !e.active) {
+			Arc::make_mut(&mut collision_document).project_runtime_activation();
+		}
+		let terrain = self.prepare_terrain_colliders(world, document)?;
+		let collision_world = RuntimeWorld::with_prepared_terrain(collision_document, terrain)?;
 		let matrix = InteractionMatrix::compile(self.project.physics_layers.as_ref())?;
 		let collisions = CollisionWorld::with_matrix(&collision_world, matrix)?;
 		let top = point + Vec3::Y * (half_extents[1] - offset[1] + PROBE_ABOVE_GROUND_METRES);
@@ -82,7 +125,7 @@ impl EditorSession {
 		let cast = collisions
 			.cast_body(
 				&collision_world,
-				&player_key,
+				&player.key,
 				top - original,
 				-Vec3::Y * PROBE_DEPTH_METRES,
 				&mut remaining,
@@ -91,22 +134,10 @@ impl EditorSession {
 		if !cast.flat_support || cast.contact.is_none() {
 			return Err("Choose a point with solid, flat ground for the player".into());
 		}
-		let position = top + cast.applied;
-		let document_mut = Arc::make_mut(&mut document);
-		let player = document_mut
-			.entities
-			.iter_mut()
-			.find(|entity| entity.key == player_key)
-			.ok_or("The local player disappeared")?;
-		player.transform.position = position.to_array();
-		apply_spawn_heading(document_mut, heading_radians);
-		let mut run = self.prepare_play(world, document)?;
-		for (id, region) in regions {
-			let prepared = run.active().prepare_region_attach(&id, region)?;
-			run.active_mut().commit_region_change(prepared)?;
-		}
-		self.install_play(run);
-		Ok(())
+		Ok(GroundedPlayer {
+			position: top + cast.applied,
+			regions,
+		})
 	}
 
 	fn spawn_region_documents(

@@ -499,6 +499,39 @@ impl EditorSession {
 		project: Arc<ProjectData>,
 		label: &str,
 	) -> Result<(), String> {
+		self.commit_scene_batch_after(replacements, project, label, || Ok(()))
+	}
+
+	pub(crate) fn publish_world_builder(
+		&mut self,
+		expected: u64,
+		replacements: Vec<(SceneId, SceneData)>,
+		publish: impl FnOnce() -> Result<(), String>,
+	) -> Result<(), String> {
+		if expected != self.revision() || replacements.is_empty() {
+			return Err("Preview the current world before applying".into());
+		}
+		let mut changes = Vec::with_capacity(replacements.len());
+		for (scene, data) in replacements {
+			if scene != self.active_scene_id && !self.project.regions_for(&self.active_scene_id).any(|r| r.scene == scene) {
+				return Err("World edit is outside its owning scene".into());
+			}
+			let mut selection = self.draft(&scene)?.selection;
+			let retained: HashSet<_> = data.entities.iter().map(|e| &e.key).collect();
+			selection.retain(|key| retained.contains(key));
+			changes.push((scene, data, selection));
+		}
+		self.commit_scene_batch_after(changes, Arc::clone(&self.project), "Generate world", publish)
+	}
+
+	/// Validate all affected scenes and reserve undo capacity before publishing immutable assets.
+	fn commit_scene_batch_after(
+		&mut self,
+		replacements: Vec<(SceneId, SceneData, Vec<EntityKey>)>,
+		project: Arc<ProjectData>,
+		label: &str,
+		publish: impl FnOnce() -> Result<(), String>,
+	) -> Result<(), String> {
 		self.require_edit()?;
 		self.require_no_transaction()?;
 		self.ensure_revision_capacity()?;
@@ -575,7 +608,7 @@ impl EditorSession {
 			)?
 				.in_scene(id.clone()),
 		};
-		self.history.record(primary_patch.with_related(related))?;
+		self.history.record_after(primary_patch.with_related(related), publish)?;
 		self.drafts = inactive;
 		self.activate(id, primary);
 		if project_changed {

@@ -23,6 +23,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
+tempfile = "3.27"
 authoring-agent = { path = "../../../crates/authoring-agent" }
 compiler = { path = "../../../compiler" }
 gameplay-catalog = { path = "../../../crates/gameplay-catalog" }

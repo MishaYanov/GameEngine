@@ -1,4 +1,4 @@
-//! The MCP stdio adapter relays bounded, read-only operations into the live Editor.
+//! Relay bounded reads and opt-in requests for editor review. No direct edits.
 
 use authoring_agent::{
 	mcp_wire::{self as wire, DeadlineRead, Operation, Request, Response},
@@ -191,7 +191,7 @@ impl Session {
 		}
 		match self.editor.send(Operation::List) {
 			Response::Ok(Value::Array(mut tools)) => {
-				tools.retain(|tool| tool["name"].as_str().is_some_and(wire::external_read_tool));
+				tools.retain(|tool| tool["name"].as_str().is_some_and(wire::external_tool));
 				success(id, json!({"tools":tools}))
 			}
 			Response::ToolError(message) => error(id, -32000, &message),
@@ -210,8 +210,8 @@ impl Session {
 		else {
 			return error(id, -32602, "Invalid tool-call parameters");
 		};
-		if !wire::external_read_tool(&name) {
-			return error(id, -32602, "Unknown read-only tool");
+		if !wire::external_tool(&name) {
+			return error(id, -32602, "Unknown Editor tool");
 		}
 		if !arguments.is_object() {
 			return error(id, -32602, "Tool arguments must be an object");

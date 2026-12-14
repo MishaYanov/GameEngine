@@ -7,9 +7,14 @@ use crate::{
 	scene_catalog::SceneId,
 	world_streaming::{RegionAnimationEvidence, RegionApplyError, RegionOperation, ResidencyUsage},
 };
+use engine_core::editor::RegionStreamingState;
 use renderer::WindowRenderer;
 
 impl SceneEditor {
+	pub fn region_streaming_state(&self) -> Option<RegionStreamingState<'_>> {
+		self.session.as_ref()?.region_streaming_state()
+	}
+
 	pub fn play_route_focus(&self) -> Option<engine_core::play_route_replay::RouteFocus> {
 		self.session.as_ref()?.play_route_focus()
 	}

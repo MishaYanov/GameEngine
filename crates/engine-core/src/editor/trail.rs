@@ -258,7 +258,7 @@ fn xz([x, _, z]: [f32; 3]) -> Vec2 {
 	Vec2::new(x, z)
 }
 
-fn ribbon(
+pub(super) fn ribbon(
 	draft: &TrailDraft,
 	points: &[Vec2],
 	mut ground: impl FnMut(Vec2) -> Result<f32, String>,

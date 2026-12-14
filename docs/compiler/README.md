@@ -55,8 +55,11 @@ cargo run -p compiler --offline --locked -- --check-scene-conflicts base.json le
 cargo run -p compiler --offline --locked -- --merge-scene base.json left.json right.json
 ```
 
-For Prop sources, use `--diff-prefab`, `--check-prefab-conflicts`, or `--merge-prefab` with the same arguments.
-Read the conflict report even when the check exits successfully. That exit status means the report was generated.
+For flat or nested Prop sources, use `--diff-prefab`, `--check-prefab-conflicts`, or `--merge-prefab`
+with the same arguments. These commands accept `PrefabData` documents. Use the
+[Prop Workspace](../authoring-objects.md#repair-a-variant-after-a-base-edit) to resolve broken
+schema-5 variant targets. Read the conflict report even when the check exits successfully. That
+exit status means the report was generated.
 
 ## Retarget a GLB animation
 
@@ -88,6 +91,11 @@ props and colliders and can include a cataloged single-clip animation in looping
 supplies the camera, player, lighting, audio and active gameplay. Each entity key must be unique across the world
 and its regions. Preflight validates these rules and the animation references without starting a separate
 GameSession. Export packages full scenes and region scenes with their assets and selected gameplay module.
+
+For a referenced Prop variant, preparation follows `base_asset_id` through the catalog, checks the
+base files against their recorded sizes and fingerprints, and resolves the inherited edits. Missing
+bases and invalid override targets block that dependency. For particle sprite sheets, preparation
+checks that the PNG has enough pixels for the requested columns and rows.
 
 Captured membership identifies paths. Prepared inputs also retain their byte lengths and fingerprints for the
 pre-build recheck and verified copying below. Detailed glTF geometry validation remains with the runtime importer.

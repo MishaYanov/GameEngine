@@ -71,6 +71,42 @@ This adds native initialization, prepared project compilation, hidden Vulkan ren
 machine. Exercise New, Open, Edit, Save, Play, Stop and Export Game…. Launch the exported Player from a
 separate working directory and check focus, physical input, displayed frames, audio and termination.
 
+## Core 3D authoring checks
+
+Check inherited Prop changes, cross-scene references, solver bindings, surface navigation and path following
+with the focused CPU suites.
+
+```powershell
+cargo test --locked --offline -p engine-core --test prefab_variant_structure_api --test scene_transfer_references_api
+cargo test --locked --offline -p engine-core --test rigid_body_scene_api --test npc_navigation_api --test navigation_follower_api
+```
+
+For Windows desktop checks, use a current portable Editor with its matching `release/player/game.exe`,
+a working Vulkan installation, Node.js with WebSocket support, and Python 3. Set both paths to absolute
+locations. The fixture root should be a new disposable folder. Keep the desktop available for native
+keyboard and file picker input. Run from the checkout root.
+
+```powershell
+$env:GAME_ENGINE_EDITOR_E2E_PACKAGE = 'D:\Builds\editor\Editor'
+$env:GAME_ENGINE_EDITOR_E2E_ROOT = 'D:\Builds\core3d-checks'
+$cases = @(
+    'apps/editor-e2e/prefab-variant.test.mjs'
+    'apps/editor-e2e/prefab-variant-recovery.test.mjs'
+    'apps/editor-e2e/rigid-body-authoring.test.mjs'
+    'apps/editor-e2e/hinge-authoring.test.mjs'
+    'apps/editor-e2e/navigation-qualification.test.mjs'
+    'apps/editor-e2e/glb-pack-authoring.test.mjs'
+    'apps/editor-e2e/additive-scene-authoring.test.mjs'
+    'apps/editor-e2e/runtime-additive-scene.test.mjs'
+)
+node.exe --test --test-concurrency=1 @cases
+```
+
+Check the runner's skipped count. The variant recovery case checks that the base file stays unchanged.
+The GLB case exercises a partial failure and retry with both Scene and Prop references. The navigation
+cases compare movement in Play and exported replay. The additive cases check one Undo across two drafts
+and a shared input action loading and unloading two regions in the Editor and exported Player.
+
 ## Scene routes, Timelines and streamed regions
 
 From the repository root, run the CPU suites for route activation and stale candidates, Timeline cues and

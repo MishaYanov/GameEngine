@@ -9,9 +9,11 @@ mod transaction;
 use selection::validate_selection;
 mod factory;
 pub mod foliage;
+pub mod game_builder;
 mod history;
 mod scene_documents;
 pub mod trail;
+pub mod world_builder;
 mod world_canopy;
 pub mod world_edit;
 pub use factory::{CommandFactory, CommandRequestBuilder};
@@ -27,6 +29,7 @@ pub use water_edit::WaterSurfaceEdit;
 mod prefab;
 mod runtime_lifecycle;
 mod streaming;
+pub use streaming::RegionStreamingState;
 use crate::camera_input::CameraIntent;
 use crate::command::{
 	EditorCommandDto as Command, EditorCommandRequest, EditorSnapshotDto, PlayStatusDto,

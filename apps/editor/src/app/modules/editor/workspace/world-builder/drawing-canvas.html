@@ -1,0 +1,84 @@
+<div class="row ruler">
+    <button type="button" (click)="zoomAt(.8)" aria-label="Zoom out">−</button>
+    <button type="button" (click)="fit()">Fit</button>
+    <button type="button" (click)="zoomAt(1.25)" aria-label="Zoom in">+</button>
+    <label>Snap <select [value]="state.snap()" #snap (change)="state.snap.set(+snap.value)">
+        @for (step of [0, .25, .5, 1, 2, 4]; track step) {
+            <option [value]="step" [selected]="step === state.snap()">{{step ? step + ' m' : 'Off'}}</option>
+        }
+    </select></label>
+    <span>X {{cursor().x}} · Z {{cursor().z}}</span>
+</div>
+<div class="surface" tabindex="0" role="application" aria-label="World drawing surface"
+     aria-describedby="world-draw-hint" (keydown)="key($event)" (wheel)="wheel($event)"
+     (pointerdown)="start($event)" (pointermove)="move($event)" (pointerup)="end($event)"
+     (pointercancel)="cancelPointer($event)" (lostpointercapture)="cancelPointer($event)"
+     (dblclick)="finish()" (pointerleave)="hover.set(null)" [class.draw]="mode() !== 'select'">
+    @let b = box();
+    <svg #plane class="plane" [style.--aspect]="b.width / b.depth" [style.--x.px]="pan()[0]" [style.--y.px]="pan()[1]"
+         [style.--zoom]="zoom()" [attr.viewBox]="b.x + ' ' + b.z + ' ' + b.width + ' ' + b.depth"
+         aria-hidden="true" preserveAspectRatio="none">
+        <defs>
+            <pattern id="builder-grid" patternUnits="userSpaceOnUse" [attr.width]="world().grid" [attr.height]="world().grid">
+                <path [attr.d]="'M0 ' + world().grid + 'V0H' + world().grid" fill="none" stroke="currentColor" opacity=".24" [attr.stroke-width]="unit()*.15"/>
+            </pattern>
+        </defs>
+        <rect [attr.x]="b.x" [attr.y]="b.z" [attr.width]="b.width" [attr.height]="b.depth" fill="url(#builder-grid)"/>
+        @for (area of cells(); track area.cell.scene) {
+            @let bounds = area.cell.bounds;
+            <rect [attr.x]="bounds.min[0]" [attr.y]="bounds.min[2]" [attr.width]="bounds.max[0]-bounds.min[0]" [attr.height]="bounds.max[2]-bounds.min[2]" stroke="currentColor" vector-effect="non-scaling-stroke" opacity=".4" fill="none"/>
+        }
+        @for (item of shapes(); track item.drawing.id) {
+            @let d = item.drawing;
+            @let selected = d.id === state.drawingId();
+            @if (d.points.length === 1) {
+                <circle [attr.data-target]="d.id" [attr.cx]="d.points[0].x" [attr.cy]="d.points[0].z"
+                        [attr.r]="item.thick ? d.width/2 : unit()*1.2" [attr.fill]="item.color" [attr.stroke]="selected ? 'white' : 'none'"
+                        vector-effect="non-scaling-stroke"/>
+            } @else {
+                <path [attr.data-target]="d.id" [attr.d]="item.path" [attr.fill]="item.closed ? item.color : 'none'" fill-rule="evenodd"
+                      [attr.fill-opacity]="selected ? .34 : .14" [attr.stroke]="selected ? 'white' : item.border"
+                      [attr.stroke-width]="item.thick ? d.width : unit()*(selected ? .58 : .36)" stroke-linecap="round"
+                      stroke-linejoin="round" [attr.stroke-opacity]="item.thick ? .46 : .95"/>
+            }
+        }
+        @for (node of items(); track node.item.id) {
+            <circle [attr.data-target]="node.item.id" data-kind="item" [attr.cx]="node.x" [attr.cy]="node.z"
+                    [attr.r]="node.radius" [attr.fill]="node.color" fill-opacity=".8"
+                    [attr.stroke]="node.item.id === state.selected()?.id ? 'white' : node.pinned ? '#ffd266' : 'none'"
+                    vector-effect="non-scaling-stroke" stroke-width="2"/>
+        }
+        @for (s of segments(); track s.p.id) {
+            @if (s.to && mode() === 'select') {
+                <line [attr.data-target]="s.p.id" data-kind="segment" [attr.x1]="s.p.x" [attr.y1]="s.p.z" [attr.x2]="s.to.x"
+                      [attr.y2]="s.to.z" [attr.stroke]="state.segmentId() === s.p.id ? '#ffda84' : s.color || 'transparent'"
+                      [attr.stroke-width]="unit()*1.2" stroke-opacity=".8"/>
+            }
+        }
+        @for (s of segments(); track s.p.id) {
+            <circle [attr.data-target]="s.p.id" data-kind="control" [attr.cx]="s.p.x" [attr.cy]="s.p.z" [attr.r]="unit()*.85"
+                    [attr.fill]="state.segmentId() === s.p.id ? '#ffda84' : '#eef4fd'" stroke="#162734" vector-effect="non-scaling-stroke"/>
+        }
+        @if (pending().length) {
+            <path [attr.d]="draft()" stroke="#ffda84" [attr.stroke-width]="unit()*.55" fill="none"/>
+            @for (p of pending(); track $index) {
+                <circle [attr.cx]="p.x" [attr.cy]="p.z" [attr.r]="unit()*.75" fill="#ffda84"/>
+            }
+        }
+        @if (hover() && (mode() !== 'select' || gesture())) {
+            <circle [attr.cx]="cursor().x" [attr.cy]="cursor().z" [attr.r]="unit()" stroke="white" vector-effect="non-scaling-stroke" fill="none"/>
+        }
+    </svg>
+</div>
+<div id="world-draw-hint" class="row hint">
+    @if (pending().length) {
+        <span>{{pending().length}} points</span>
+        <button type="button" [disabled]="!canFinish()" (click)="finish()">Finish {{state.hole() ? 'hole' : mode()}}</button>
+        <button type="button" (click)="cancel()">Cancel</button>
+    } @else if (mode() === 'select') {
+        <span>Select a drawing, then its edge or control point. Drag a preview item to pin it.</span>
+    } @else {
+        <span>{{state.hole() ? 'Trace a hole inside the area. ' : ''}}{{tracing() ? 'Drag to paint.' : 'Click to place.'}} Arrows move · Space adds · Enter finishes · Esc cancels</span>
+    }
+    <span>Middle drag pans · Wheel zooms</span>
+</div>

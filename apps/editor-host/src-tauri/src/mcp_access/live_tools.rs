@@ -76,7 +76,7 @@ impl<'a> LiveTools<'a> {
 		read(workspace)
 	}
 
-	fn read_scoped<T>(
+	pub(super) fn read_scoped<T>(
 		&self,
 		scope: &ToolScope,
 		read: impl FnOnce(&EditorWorkspace) -> Result<T, ToolError>,
@@ -183,7 +183,11 @@ impl ToolService for LiveTools<'_> {
 	}
 
 	fn search_knowledge(&self, scope: &ToolScope, args: &SearchArgs) -> Result<Value, ToolError> {
-		self.read_scoped(scope, |_| Ok(()))?;
+		let design = self.read_scoped(scope, |workspace| {
+			workspace
+				.builder_design(json!({"action":"search","query":args.query()}), true)
+				.map_err(ToolError::Service)
+		})?;
 		let help = self.help.ok_or_else(|| {
 			ToolError::Service(
 				"Bundled Editor help is unavailable. Repair or reinstall the Editor.".into(),
@@ -193,6 +197,7 @@ impl ToolService for LiveTools<'_> {
 			"workspace_generation": scope.workspace_generation(),
 			"revision": scope.revision(),
 			"references": help.search(args.query(), args.limit()),
+			"design": design,
 		}))
 	}
 
@@ -203,7 +208,20 @@ impl ToolService for LiveTools<'_> {
 			(None, Some(help)) => ("knowledge", help.search(args.query(), args.limit())),
 			(None, None) => ("knowledge", Vec::new()),
 		};
+		let builder = if selection.primary.is_none() {
+			self.read_scoped(scope, |workspace| {
+				let design = workspace
+					.builder_design(json!({"action":"search","query":args.query()}), true)
+					.map_err(ToolError::Service)?;
+				Ok(
+					json!({"design":design,"setup":workspace.backend.session().game_builder_status()}),
+				)
+			})?
+		} else {
+			Value::Null
+		};
 		Ok(json!({
+			"builder": builder,
 			"workspace_generation": scope.workspace_generation(),
 			"revision": scope.revision(),
 			"scene": selection.scene,

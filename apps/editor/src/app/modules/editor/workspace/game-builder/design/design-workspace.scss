@@ -1,0 +1,101 @@
+@use '../builder-fields';
+
+.documents, fieldset, .task {
+    display: grid;
+    gap: var(--space-2);
+    min-inline-size: 0;
+}
+
+.documents {
+    overflow-wrap: anywhere;
+}
+
+fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+
+fieldset + fieldset, .views {
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--color-border);
+}
+
+legend, summary {
+    color: var(--color-text);
+    font-weight: 600;
+}
+
+legend {
+    padding: 0 0 var(--space-2);
+}
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    align-items: center;
+}
+
+.row > :is(select, label) {
+    flex: 1 1 7rem;
+    min-inline-size: 0;
+}
+
+label {
+    display: grid;
+    gap: var(--space-1);
+}
+
+label, small, p {
+    margin: 0;
+}
+
+p:empty {
+    display: none;
+}
+
+textarea, .review, .task, article {
+    padding: var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: .25rem;
+}
+
+textarea {
+    width: 100%;
+    min-width: 0;
+    resize: vertical;
+    color: var(--color-text);
+    background-color: var(--color-control);
+    font: inherit;
+    line-height: 1.5;
+}
+
+.source, code {
+    font-family: ui-monospace, monospace;
+}
+
+article p, code {
+    white-space: pre-wrap;
+}
+
+article p {
+    color: var(--color-text);
+}
+
+article h4 {
+    margin: var(--space-3) 0 var(--space-1);
+}
+
+.issue {
+    color: var(--color-warning);
+}
+
+:where(input, textarea, select, summary, button):focus-visible {
+    outline: 2px solid var(--color-action);
+    outline-offset: -2px;
+}
+
+details[open] > :not(summary) {
+    margin-block: var(--space-2);
+}

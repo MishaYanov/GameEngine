@@ -3,9 +3,8 @@ use crate::{
 	collector::{CAPACITY, Collector, LogFilter, RETAINED_BYTES},
 	tests::record,
 };
-use std::path::PathBuf;
 
-struct Fixture(PathBuf);
+struct Fixture(crate::tests::TestDirectory);
 
 impl Fixture {
 	fn new() -> Self {
@@ -13,12 +12,6 @@ impl Fixture {
 	}
 	fn collector(&self) -> Collector {
 		Collector::new(self.0.join("logs"), &self.0.join("data"))
-	}
-}
-
-impl Drop for Fixture {
-	fn drop(&mut self) {
-		let _ = std::fs::remove_dir_all(&self.0);
 	}
 }
 
