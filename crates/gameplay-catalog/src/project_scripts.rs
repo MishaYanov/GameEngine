@@ -423,7 +423,7 @@ impl ObjectScript for Instance {
 mod tests {
 	use super::*;
 
-	const VALID_SCRIPT: &str = "+use engine_script_sdk::Script;
+	const VALID_SCRIPT: &str = "use engine_script_sdk::Script;
 #[derive(Default)]
 struct Behavior;
 impl Script for Behavior {}

@@ -10,6 +10,8 @@ use runtime::{
 	editor::game_builder::{GameBuilderDraft, GAME_BUILDER_STEPS},
 };
 use serde_json::{json, Value};
+#[path = "project_plan/objective_routes.rs"]
+mod objective_routes;
 #[cfg(test)]
 #[path = "project_plan_tests.rs"]
 mod tests;
@@ -73,7 +75,10 @@ impl EditorWorkspace {
 			}
 		}
 		let session = self.backend.session();
-		let run = session.capture_gameplay_checks_with(super::crossroads::check_route)?;
+		let run = session.capture_gameplay_checks_with(|sim, cancel, report| {
+			objective_routes::check(sim, cancel, report)?;
+			super::crossroads::check_route(sim, cancel, report)
+		})?;
 		let cancel = Arc::new(AtomicBool::new(false));
 		let result = Arc::new(Mutex::new(None));
 		let job = CheckJob {
@@ -148,8 +153,12 @@ impl EditorWorkspace {
 							row["fix"] = json!(check_fix(&id));
 							// Route errors can originate in local asset and script loaders.
 							// Only desktop reviewers receive their diagnostic text.
-							if external && id == "expedition" {
-								row["detail"] = json!("The expedition route failed. Inspect the desktop gameplay checks for details.");
+							if external
+								&& matches!(
+									id.as_str(),
+									"expedition" | "key-and-door" | "supply-pickup"
+								) {
+								row["detail"] = json!("The route failed. Inspect the desktop gameplay checks for details.");
 							}
 						}
 						row["id"] = json!(id);
@@ -341,8 +350,8 @@ fn check_fix(id: &str) -> Option<&'static str> {
 		"ground" => "Check terrain seams, floor collision and the route ahead of spawn for gaps. Retest from the same start.",
 		"jump" => "Bind a keyboard Jump action and check the controller's jump speed, ground contact and clearance.",
 		"npc-movement" => "Place both NPC endpoints on connected walkable cells. Rebuild navigation if the terrain changed.",
-		"key-and-door" => "Check the key and gate bindings and place the key before the gate. Use Replay for a route with turns.",
-		"supply-pickup" => "Check the supply binding and pickup range. Use Replay if the pack is off the forward route.",
+		"key-and-door" => "Check the key sensor and gate bindings. Keep a walkable path to the key while the gate is closed.",
+		"supply-pickup" => "Check the pack sensor and the walkable path from spawn. Use Replay if the route requires jumping.",
 		"restart" => "Reset gameplay state on scene start. Compare the player, interactions and inventory across two Play sessions.",
 		"expedition" => "Check the keeper, timber, oil, herbs, beacon and camp bindings. Walk the route in Play and inspect the first missing objective.",
 		_ => return None,

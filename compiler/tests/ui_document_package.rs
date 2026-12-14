@@ -1,9 +1,6 @@
 //! Check that authored game UI and widget scripts survive a project export.
 
-use std::{
-	fs,
-	path::{Path, PathBuf},
-};
+use std::{fs, path::PathBuf};
 
 use engine_core::{
 	SceneData,
@@ -88,9 +85,8 @@ struct Fixture {
 
 impl Fixture {
 	fn new() -> Self {
-		let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
-			.join("../target")
-			.join(format!("ui-package-{}", AssetId::generate().as_str()));
+		let directory =
+			std::env::temp_dir().join(format!("ui-package-{}", AssetId::generate().as_str()));
 		for path in [
 			"assets/scenes",
 			"assets/ui",

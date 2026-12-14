@@ -31,6 +31,67 @@ fn supported(cast: &crate::collision::BodyCast, body: crate::Bounds3, offset: Ve
 			})
 		})
 }
+impl CollisionWorld {
+	/// Sweep a standing character one short XZ step from a hypothetical world
+	/// position. The caller supplies a shared candidate budget for the search.
+	/// This checks clearance and support without moving the body or spending
+	/// simulation ticks. Only actual controller movement confirms a route.
+	pub fn probe_character_step(
+		&self,
+		world: &RuntimeWorld,
+		key: &EntityKey,
+		from: [f32; 3],
+		delta: [f32; 2],
+		budget: &mut usize,
+	) -> Result<Option<[f32; 3]>, String> {
+		let index = world.entity_index(key).ok_or("Missing character")?;
+		let owner = &world.data().entities[index];
+		let settings = &owner
+			.character_controller
+			.as_ref()
+			.filter(|c| c.enabled)
+			.ok_or("Missing Character Controller")?
+			.settings;
+		let origin = Vec3::from_array(owner.transform.position);
+		let offset = Vec3::from_array(from) - origin;
+		let planar = Vec3::new(delta[0], 0., delta[1]);
+		let height = settings.step_height;
+		let mut across = offset;
+		if self
+			.cast_body(world, key, offset, planar, budget)?
+			.contact
+			.is_some()
+		{
+			if height == 0. {
+				return Ok(None);
+			}
+			let up = self.cast_body(world, key, offset, Vec3::Y * height, budget)?;
+			if up.contact.is_some() {
+				return Ok(None);
+			}
+			across += up.applied;
+			if self
+				.cast_body(world, key, across, planar, budget)?
+				.contact
+				.is_some()
+			{
+				return Ok(None);
+			}
+		}
+		across += planar;
+		let drop = (across.y - offset.y) + height + settings.ground_probe;
+		let down = self.cast_body(world, key, across, -Vec3::Y * drop, budget)?;
+		let landing = across + down.applied;
+		let support = supported(&down, self.body_bounds(key)?, landing)
+			|| down
+				.contact
+				.as_ref()
+				.and_then(|c| self.terrain_grade(c))
+				.is_some_and(|g| g.0);
+		Ok(support.then_some((origin + landing).to_array()))
+	}
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn solve(
 	world: &RuntimeWorld,
@@ -170,13 +231,7 @@ pub(super) fn solve(
 		if grounded && applied.x.hypot(applied.z) > 0.0001 {
 			probe_depth = probe_depth.max(s.step_height + applied.y + 0.0001);
 		}
-		let post = collisions.cast_body(
-			world,
-			key,
-			applied,
-			-Vec3::Y * probe_depth,
-			budget,
-		)?;
+		let post = collisions.cast_body(world, key, applied, -Vec3::Y * probe_depth, budget)?;
 		if !region_movement
 			.clamp(body, applied + post.applied)
 			.blocked()

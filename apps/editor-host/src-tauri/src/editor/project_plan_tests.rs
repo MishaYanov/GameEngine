@@ -116,6 +116,30 @@ fn revoking_design_access_retires_its_review_and_task_edits_preserve_source_byte
 }
 
 #[test]
+fn gameplay_checks_walk_to_off_axis_triggers_and_verify_their_effects() {
+	let root = tempfile::tempdir().unwrap();
+	let mut w = open(root.path());
+	let mut draft = GameBuilderDraft::default();
+	draft.steps.extend(["objective".into(), "supplies".into()]);
+	draft.key_position = [-3., 0., 1.];
+	draft.supply_position = [3., 0., 2.];
+	apply(&mut w, &json!(draft));
+	let original = w.backend.session().authored_document();
+	let report = check(&mut w);
+	assert_eq!(report["state"], "passed", "{report}");
+	let rows = report["evidence"]["checks"].as_array().unwrap();
+	for id in ["key-and-door", "supply-pickup"] {
+		let mut matching = rows.iter().filter(|c| c["id"] == id);
+		let row = matching.next().unwrap();
+		assert_eq!(row["passed"], true);
+		assert!(row["detail"].as_str().unwrap().contains("Walking"));
+		assert!(matching.next().is_none());
+	}
+	assert_eq!(w.backend.session().authored_document(), original);
+	assert!(!w.backend.session().is_playing());
+}
+
+#[test]
 fn checks_use_real_input_and_preserve_the_authored_scene() {
 	let root = tempfile::tempdir().unwrap();
 	let mut w = open(root.path());

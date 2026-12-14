@@ -9,6 +9,8 @@ pub(crate) mod agent_proposals;
 pub(crate) mod game_builder;
 #[path = "editor/crossroads.rs"]
 pub(crate) mod crossroads;
+#[path = "editor/walking_check.rs"]
+pub(crate) mod walking_check;
 #[path = "editor/builder_design.rs"]
 pub(crate) mod builder_design;
 #[path = "editor/project_plan.rs"]

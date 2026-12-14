@@ -226,6 +226,17 @@ fn template_preview_includes_game_assets_and_excludes_historical_demos() {
 	fs::create_dir_all(source.join("apps/game/assets")).unwrap();
 	fs::write(source.join("apps/game/assets/legacy.json"), "{}").unwrap();
 	fs::write(source.join("crates/runtime/src/private.json"), "{}").unwrap();
+	fs::write(source.join("Cargo.lock"), "version = 4\n").unwrap();
+	fs::write(
+		source.join("examples/starter-projects/first-playable/private.json"),
+		"{}",
+	)
+	.unwrap();
+	fs::write(
+		source.join("apps/editor-host/src-tauri/assets/primitives/private.glb"),
+		b"private",
+	)
+	.unwrap();
 	let mut builder = Builder::new(&root.join("admin"));
 	let plan = builder
 		.preview(input(&source, &root.join("output")))
@@ -238,7 +249,18 @@ fn template_preview_includes_game_assets_and_excludes_historical_demos() {
 	assert!(paths.contains(&"projects/cinder-oath/assets/scene.json"));
 	assert!(paths.contains(&"projects/cinder-oath/assets/prefabs/robot.json"));
 	assert!(paths.contains(&"projects/cinder-oath/assets/soundtrack.wav"));
-	for (folder, _) in EXAMPLE_AND_SCRIPT_PACKAGES {
+	for path in [
+		"Cargo.lock",
+		"apps/game/build.rs",
+		"crates/renderer/shaders/atmosphere.comp",
+		"crates/renderer/shaders/normal-map.glsl",
+		"examples/starter-projects/first-playable/play-prompt.ui.json",
+		"apps/editor-host/src-tauri/assets/primitives/cube.glb",
+	] {
+		assert!(paths.contains(&path), "missing template input {path}");
+	}
+	assert!(!paths.iter().any(|path| path.ends_with("private.glb")));
+	for (folder, _) in REQUIRED_PACKAGES {
 		for filename in ["Cargo.toml", "src/lib.rs"] {
 			let path = format!("{folder}/{filename}");
 			assert!(

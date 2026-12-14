@@ -204,6 +204,131 @@ fn crossroads_check_accepts_oil_first_and_either_supply_when_only_one_is_require
 	assert_route(&open(&folder).unwrap());
 }
 
+#[test]
+fn crossroads_walks_an_offset_map_with_a_wall_and_reports_an_unreachable_goal() {
+	use runtime::{
+		components::NO_MESH_PATH,
+		game_camera::CameraRig,
+		input::MovementBindings,
+		scene_data::{ColliderData, EntityData},
+		EntityKey,
+	};
+	let dir = tempfile::tempdir().unwrap();
+	let folder = create("Detour", dir.path().to_str().unwrap()).unwrap();
+	let w = open(&folder).unwrap();
+	let mut scene = (*w.backend.session().authored_document()).clone();
+	let mut project = w.backend.session().project().clone();
+	let scene_path = w.scene_path.clone();
+	let project_path = w.project_path.clone();
+	drop(w);
+
+	// Move the course to a platform beyond the original terrain. No navigation
+	// bake or hard-coded world axis can describe this hand-made route.
+	scene.navigation = None;
+	let player = scene
+		.entities
+		.iter_mut()
+		.find(|e| e.is_local_player())
+		.unwrap();
+	player.transform.position = [35., 10.9, 12.];
+	for (role, at) in [
+		("keeper", [35., 11., 9.]),
+		("timber", [45., 10.5, 13.]),
+		("oil", [36., 10.5, 0.]),
+		("beacon", [48., 11.4, 2.]),
+	] {
+		scene
+			.entities
+			.iter_mut()
+			.find(|e| e.key == scene.bindings[role])
+			.unwrap()
+			.transform
+			.position = at;
+	}
+	let camera = scene
+		.entities
+		.iter_mut()
+		.find(|e| Some(&e.key) == scene.default_game_camera.as_ref())
+		.unwrap();
+	let CameraRig::FirstPerson(rig) = &mut camera.camera.as_mut().unwrap().settings.rig else {
+		panic!("Expected FPS camera")
+	};
+	rig.initial_yaw = 1.1;
+	let profile = project.input_profile.as_mut().unwrap();
+	profile.movement = MovementBindings::ARROWS;
+	profile
+		.actions
+		.iter_mut()
+		.find(|a| a.id == "interact")
+		.unwrap()
+		.key = Key::Q;
+	fs::write(&project_path, project.to_json().unwrap()).unwrap();
+	for (name, at, half_extents) in [
+		("platform", [42., 9.5, 7.], [10., 0.5, 11.]),
+		("divider", [40., 12., 8.], [0.35, 2., 6.]),
+	] {
+		let mut block = EntityData::new(EntityKey::new(name).unwrap(), name, NO_MESH_PATH)
+			.with_renderable(false);
+		block.transform.position = at;
+		block.collider = Some(ColliderData::Box {
+			half_extents,
+			offset: [0.; 3],
+			interaction: Default::default(),
+		});
+		scene.entities.push(block);
+	}
+	fs::write(&scene_path, scene.to_json().unwrap()).unwrap();
+	assert_route(&open(&folder).unwrap());
+
+	// Block both ends. The runner must not cross the wall, bypass the real
+	// controller, or accept a pickup through a wall.
+	let divider = scene.entities.last_mut().unwrap();
+	divider.collider = Some(ColliderData::Box {
+		half_extents: [0.35, 2., 14.],
+		offset: [0.; 3],
+		interaction: Default::default(),
+	});
+	fs::write(&scene_path, scene.to_json().unwrap()).unwrap();
+	let w = open(&folder).unwrap();
+	let session = w.backend.session();
+	let before = session.authored_document();
+	let result = session.capture_gameplay_checks_with(check_route).unwrap()(
+		&std::sync::atomic::AtomicBool::new(false),
+	)
+	.unwrap();
+	let check = result
+		.checks
+		.iter()
+		.find(|c| c.name == "Expedition")
+		.unwrap();
+	assert!(
+		!check.passed && check.detail.contains("timber"),
+		"{result:?}"
+	);
+	assert_eq!(before, session.authored_document());
+	assert!(!session.is_playing());
+	drop(w);
+
+	// Only oil is reachable. Leave the nearer timber across the barrier and
+	// require a return trip in world space despite the rotated camera.
+	project.gameplay_settings = Some(json!({"resource_target": 1}));
+	for entity in &mut scene.entities {
+		if entity.key == scene.bindings["timber"] {
+			entity.transform.position = [41., 10.5, 12.];
+		}
+		if entity.key == scene.bindings["beacon"] {
+			entity.transform.position = [34., 11.4, 16.];
+		}
+		if entity.is_local_player() {
+			entity.player_controller.as_mut().unwrap().settings.space =
+				runtime::components::PlayerMovementSpace::World;
+		}
+	}
+	fs::write(&project_path, project.to_json().unwrap()).unwrap();
+	fs::write(&scene_path, scene.to_json().unwrap()).unwrap();
+	assert_route(&open(&folder).unwrap());
+}
+
 #[cfg(test)]
 fn assert_route(w: &EditorWorkspace) {
 	let session = w.backend.session();

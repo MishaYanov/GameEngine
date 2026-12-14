@@ -20,6 +20,7 @@ use engine_core::{
 };
 use serde::{Deserialize, Serialize};
 
+pub use actors::{INTERACTION_RANGE, visible_distance_squared};
 pub use progress::{Environment, ExpeditionProgress, Inventory, Stage};
 
 pub const ID: &str = "expedition";

@@ -67,7 +67,7 @@ fn generated_workspace_builds_without_source_and_links_history() {
 	assert!(!generated.staging.exists());
 	assert!(!root.join("output/apps/admin-dashboard").exists());
 	let workspace = fs::read_to_string(root.join("output/Cargo.toml")).unwrap();
-	for (member, _) in EXAMPLE_AND_SCRIPT_PACKAGES {
+	for (member, _) in REQUIRED_PACKAGES {
 		assert!(
 			workspace.contains(&format!("\"{member}\"")),
 			"missing workspace member {member}"
@@ -168,11 +168,7 @@ fn real_native_template_validation() {
 	let output_root = std::env::var_os("ENGINE_QA_TEMPLATE_ROOT")
 		.map(PathBuf::from)
 		.unwrap_or_else(std::env::temp_dir);
-	let root = output_root.join(format!(
-		"engine-native-smoke-{}-{}",
-		std::process::id(),
-		now_ms()
-	));
+	let root = output_root.join(format!("qa-{:x}-{:x}", std::process::id(), now_ms()));
 	fs::create_dir(&root).unwrap();
 	let admin = root.join("admin");
 	let mut builder = Builder::new(&admin);
@@ -217,7 +213,7 @@ fn real_native_template_validation() {
 	assert!(main.contains("gameplay_catalog::BUNDLED_PROJECT_DIRECTORY"));
 	let cargo = fs::read_to_string(root.join("client/Cargo.toml")).unwrap();
 	assert!(!cargo.contains("admin-dashboard"));
-	for (member, _) in EXAMPLE_AND_SCRIPT_PACKAGES {
+	for (member, _) in REQUIRED_PACKAGES {
 		assert!(
 			cargo.contains(&format!("\"{member}\"")),
 			"missing workspace member {member}"

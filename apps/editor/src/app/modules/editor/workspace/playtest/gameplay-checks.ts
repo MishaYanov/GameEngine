@@ -82,7 +82,7 @@ export class GameplayRunner {
             }
         </div>
         <label><input type="checkbox" #auto [checked]="runner.auto()" (change)="runner.auto.set(auto.checked)"/> Check after each builder edit</label>
-        <small>Runs project gameplay on a copy of the active scene. Tests forward movement and jump using project keys.</small>
+        <small>Tests movement, jumping and walking routes to objectives on a copy of this scene using project keys.</small>
         @if (runner.result(); as result) {
             <p role="status">Gameplay checks · {{ result.state }}</p>
             @if (result.error) { <p role="alert">{{ result.error }}</p> }

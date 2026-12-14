@@ -11,8 +11,9 @@ fn launch_requires_a_successful_build() {
 
 #[test]
 fn finishing_an_installed_editor_export_copies_the_supplied_player() {
-	let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-		.join("../../../target")
+	let root = std::env::temp_dir()
+		.canonicalize()
+		.unwrap()
 		.join(format!("qa-bundled-player-finish-{}", std::process::id()));
 	std::fs::create_dir_all(root.parent().unwrap()).unwrap();
 	std::fs::create_dir(&root).unwrap();
@@ -49,8 +50,9 @@ fn finishing_an_installed_editor_export_copies_the_supplied_player() {
 #[test]
 #[ignore = "builds a real release player"]
 fn launch_uses_the_exported_executable_and_its_asset_working_directory() {
-	let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-		.join("../../../target")
+	let root = std::env::temp_dir()
+		.canonicalize()
+		.unwrap()
 		.join(format!("qa-build-launch-{}", std::process::id()));
 	std::fs::create_dir(&root).unwrap();
 	let source = compiler::create_blank_project("Launch Demo", root.to_str().unwrap()).unwrap();

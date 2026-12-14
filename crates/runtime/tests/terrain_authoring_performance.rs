@@ -27,9 +27,16 @@ const INTERIOR: [f64; 2] = [32.0, 64.0];
 #[test]
 #[ignore = "records CPU timing for an authored terrain fixture in a Release build"]
 fn terrain_authoring_performance() {
-	let output_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/world-design-engine");
-	fs::create_dir_all(&output_dir).unwrap();
-	let scratch = Scratch::create(&output_dir);
+	let output = std::env::var_os("ENGINE_TERRAIN_PERF_OUTPUT")
+		.map(PathBuf::from)
+		.unwrap_or_else(|| {
+			Path::new(env!("CARGO_MANIFEST_DIR"))
+				.join("../../target/world-design-engine/m02-terrain-cpu.json")
+		});
+	if let Some(parent) = output.parent() {
+		fs::create_dir_all(parent).unwrap();
+	}
+	let scratch = Scratch::create(&std::env::temp_dir());
 	let neutral = make_tiles(SIDE, vec![]);
 	let textured = make_tiles(SIDE, vec![identity(2), identity(3)]);
 	let colors = [
@@ -113,9 +120,6 @@ fn terrain_authoring_performance() {
 		"scope": "CPU calls only. Paint uses predecoded layers. Support probes exercise the heightfield shared with collision. Publication includes encoding, fingerprinting, file writes and atomic catalog install. Excludes window events, driver memory, GPU upload, and scene ref publication.",
 		"profile": if cfg!(debug_assertions) { "debug" } else { "release" },
 	});
-	let output = std::env::var_os("ENGINE_TERRAIN_PERF_OUTPUT")
-		.map(PathBuf::from)
-		.unwrap_or_else(|| output_dir.join("m02-terrain-cpu.json"));
 	fs::write(&output, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
 	println!("Terrain CPU report: {}", output.display());
 }

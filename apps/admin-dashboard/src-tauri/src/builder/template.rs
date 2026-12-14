@@ -14,6 +14,31 @@ const LIMIT: u64 = 512 * 1024 * 1024;
 const PROJECT_MANIFEST: &str = "projects/cinder-oath/project.json";
 const PROJECT_ASSETS: &str = "projects/cinder-oath/assets";
 
+// Keep the generated manifest and the copied package sources in lockstep.
+const PACKAGES: &[&str] = &[
+	"apps/game",
+	"compiler",
+	"crates/logger",
+	"crates/renderer",
+	"crates/runtime",
+	"crates/bridge",
+	"crates/engine-core",
+	"crates/gameplay-catalog",
+	"crates/script-runtime",
+	"crates/script-sdk",
+	"examples/native-game-examples",
+	"examples/native-game-examples/cinder-oath-gameplay",
+];
+
+// The Player uses compiler::prepare_project for portable playtest capture.
+// Its scaffold embeds these four inputs. Never copy the surrounding directories.
+const SCAFFOLD_INPUTS: &[&str] = &[
+	"examples/starter-projects/first-playable/project.json",
+	"examples/starter-projects/first-playable/scene.json",
+	"examples/starter-projects/first-playable/play-prompt.ui.json",
+	"apps/editor-host/src-tauri/assets/primitives/cube.glb",
+];
+
 impl Builder {
 	pub fn prepare_preview(request: PreviewPreparation) -> io::Result<PreparedPreview> {
 		let PreviewPreparation {
@@ -54,35 +79,40 @@ impl Builder {
 		input.destination = destination.to_string_lossy().into_owned();
 		let mut files = vec![];
 		let mut total = 0;
+		for package in PACKAGES {
+			for entry in ["Cargo.toml", "src"] {
+				walk(
+					&source,
+					&source.join(package).join(entry),
+					&mut files,
+					&mut total,
+				)?;
+			}
+		}
 		for path in [
-			"apps/game/Cargo.toml",
-			"apps/game/src",
 			PROJECT_ASSETS,
-			"crates/logger/Cargo.toml",
-			"crates/logger/src",
-			"crates/renderer/Cargo.toml",
+			"apps/game/build.rs",
 			"crates/renderer/build.rs",
-			"crates/renderer/src",
 			"crates/renderer/shaders",
-			"crates/runtime/Cargo.toml",
-			"crates/runtime/src",
-			"crates/bridge/Cargo.toml",
-			"crates/bridge/src",
-			"crates/engine-core/Cargo.toml",
-			"crates/engine-core/src",
-			"crates/gameplay-catalog/Cargo.toml",
-			"crates/gameplay-catalog/src",
-			"crates/script-runtime/Cargo.toml",
-			"crates/script-runtime/src",
-			"crates/script-sdk/Cargo.toml",
-			"crates/script-sdk/src",
-			"examples/native-game-examples/Cargo.toml",
-			"examples/native-game-examples/src",
-			"examples/native-game-examples/cinder-oath-gameplay/Cargo.toml",
-			"examples/native-game-examples/cinder-oath-gameplay/src",
 		] {
 			let path = source.join(path);
 			walk(&source, &path, &mut files, &mut total)?;
+		}
+		for input in SCAFFOLD_INPUTS {
+			let path = source.join(input);
+			if !fs::symlink_metadata(&path)?.is_file() {
+				return Err(io::Error::other("Compiler input must be a regular file"));
+			}
+			walk(&source, &path, &mut files, &mut total)?;
+		}
+		// Cargo prunes unused packages during validation. Seeding it with the
+		// reviewed versions lets an offline build keep already locked versions.
+		let lock = source.join("Cargo.lock");
+		if lock.try_exists()? {
+			if !fs::symlink_metadata(&lock)?.is_file() {
+				return Err(io::Error::other("Cargo.lock must be a regular file"));
+			}
+			walk(&source, &lock, &mut files, &mut total)?;
 		}
 		let project = source.join(PROJECT_MANIFEST);
 		if project.exists() {
@@ -96,7 +126,7 @@ impl Builder {
 			files,
 			total_bytes: total,
 			excluded: vec![
-				"admin dashboard, editor UI/host, compiler".into(),
+				"admin dashboard and editor UI/host code".into(),
 				".git, .env, credentials, caches, target, node_modules, logs".into(),
 				"unsupported asset formats and files outside template allowlist".into(),
 			],
@@ -115,10 +145,13 @@ impl Builder {
 			return Err(io::Error::other("Destination is occupied"));
 		}
 		let source = PathBuf::from(&plan.input.source);
+		// MSVC can reject a long object path even under a valid Windows
+		// destination. Keep the sibling name short and reserve it exclusively.
+		let suffix = fingerprint(plan.id.as_bytes()) as u32;
 		let staging = destination
 			.parent()
 			.unwrap()
-			.join(format!(".engine-{}", plan.id));
+			.join(format!(".ge{suffix:08x}"));
 		fs::create_dir(&staging)?;
 		// Retain failed staging instead of recursively deleting user-visible paths.
 		let result = (|| -> io::Result<Generation> {
@@ -146,7 +179,10 @@ impl Builder {
 			}
 			fs::write(
 				staging.join("Cargo.toml"),
-				"[workspace]\nresolver=\"2\"\nmembers=[\"apps/game\",\"crates/logger\",\"crates/renderer\",\"crates/runtime\",\"crates/bridge\",\"crates/engine-core\",\"crates/gameplay-catalog\",\"crates/script-runtime\",\"crates/script-sdk\",\"examples/native-game-examples\",\"examples/native-game-examples/cinder-oath-gameplay\"]\n",
+				format!(
+					"[workspace]\nresolver=\"2\"\nmembers={}\n",
+					serde_json::to_string(PACKAGES)?
+				),
 			)?;
 			fs::write(
 				staging.join("README.md"),
@@ -284,11 +320,14 @@ fn walk_bounded(
 		let project_asset = relative
 			.strip_prefix(PROJECT_ASSETS)
 			.is_some_and(|suffix| suffix.starts_with('/'));
-		let asset_json = project_asset && extension == "json";
+		let scaffold = SCAFFOLD_INPUTS.contains(&relative.as_str());
+		let asset_json = (project_asset || scaffold) && extension == "json";
 		let allowed = relative.ends_with(".rs")
 			|| relative.ends_with("Cargo.toml")
-			|| relative.ends_with(".vert")
-			|| relative.ends_with(".frag")
+			|| relative == "Cargo.lock"
+			|| scaffold
+			|| (relative.starts_with("crates/renderer/shaders/")
+				&& matches!(extension.as_str(), "vert" | "frag" | "comp" | "glsl"))
 			|| project_json
 			|| (project_asset
 				&& [

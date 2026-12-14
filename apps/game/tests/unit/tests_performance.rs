@@ -252,10 +252,9 @@ fn native_prepared_scene_references_preserve_scene_and_geometry() {
 
 	struct ManagedFixture(PathBuf);
 	impl ManagedFixture {
-		fn new(asset_root: &std::path::Path) -> Self {
-			let target = asset_root.join("../../../target");
-			fs::create_dir_all(&target).unwrap();
-			let path = target.join(format!("warm-vulkan-{}", AssetId::generate().as_str()));
+		fn new() -> Self {
+			let path =
+				std::env::temp_dir().join(format!("warm-vulkan-{}", AssetId::generate().as_str()));
 			fs::create_dir(&path).unwrap();
 			Self(path)
 		}
@@ -382,7 +381,7 @@ fn native_prepared_scene_references_preserve_scene_and_geometry() {
 				revised_cold
 			);
 
-			let fixture = ManagedFixture::new(&asset_root);
+			let fixture = ManagedFixture::new();
 			let model = fixture.0.join("managed.glb");
 			let catalog_file = fixture.0.join(CATALOG_FILE);
 			let bytes = fs::read(asset_root.join("props/cube.glb")).unwrap();

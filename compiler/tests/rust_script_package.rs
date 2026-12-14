@@ -1,10 +1,6 @@
 //! Exercise project script source through Editor Play and a staged Player project.
 
-use std::{
-	fs,
-	path::{Path, PathBuf},
-	sync::Arc,
-};
+use std::{fs, path::PathBuf, sync::Arc};
 
 use engine_core::{
 	EntityKey, SceneData,
@@ -106,12 +102,10 @@ struct Fixture(PathBuf);
 
 impl Fixture {
 	fn new() -> Self {
-		let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-			.join("../target")
-			.join(format!(
-				"qa-rust-script-package-{}",
-				AssetId::generate().as_str()
-			));
+		let root = std::env::temp_dir().join(format!(
+			"qa-rust-script-package-{}",
+			AssetId::generate().as_str()
+		));
 		for directory in [
 			"assets/scenes",
 			"assets/scripts",

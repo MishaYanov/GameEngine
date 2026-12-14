@@ -78,3 +78,36 @@ with one ignored. All eight site checks and seven packaged desktop cases passed.
 keys in three isolated Player launches verified autosave, F5, F9, quest completion, F10 and a
 mid-game change to the scene file. External MCP clients and installer upgrades were outside this run.
 The next release needs a new build from the reviewed tree.
+
+## Upgrade to 0.1.200
+
+On 2026-12-14 the 59 reviewed files were committed to local `main` as `edba527`.
+The next commit adds collision-aware keyboard routes and Windows generation and startup fixes.
+Release version 0.1.200 was set explicitly. No update was published.
+
+- Detached gameplay checks search the current collision geometry, follow turns and verify the
+  actual pickup, gate and Expedition effects. Tests cover a rotated elevated course, a wall
+  detour, a blocked objective, alternate supplies and offset Game Builder sensors. The earlier
+  negative-Z restriction in this note and the packaged guide no longer applies. The search is
+  bounded to 8,192 expansions per plan, 120 simulated seconds and 18 seconds of wall time per
+  walking check. Use Replay for jumping or special traversal.
+- Native generation copies the compiler, Cargo.lock, scaffold inputs, build scripts and
+  shaders. The long Windows parent directory passed with shortened staging and fixture names.
+  The MSVC debug Player now reserves 4 MiB for the main stack. Optimized builds keep their defaults.
+- `python -B test_all.py` passed 2,162 Rust and Rustdoc, 1,218 editor, 17 dashboard and 167 Python
+  tests. All 44 default opt-ins passed separately with their fixtures or release profiles. The
+  packaged worker passed 268 host tests with one opt-in already covered. Eight Windows desktop
+  cases passed, including the off-axis Crossroads route. All 36 fixture update assertions passed.
+- The original Windows 0.1.199 installer and new 0.1.200 installer ran consecutively in a temporary
+  directory with shortcuts disabled. The optional previous dashboard binary was staged before
+  updating. All 16 upgraded payload files matched, including the dashboard. Both launchers verified.
+  The upgraded Editor reopened the original project, ran checks and Play, and exported without
+  changing the source. In isolated profiles, simulated input restored the original save in the new
+  Player, finished the quest, resumed the ending and restarted. The test copy was uninstalled and
+  existing shortcut hashes and installer preferences were verified.
+- Live CLI checks covered Codex, Claude Code, Cursor and Gemini, including discovery, selection,
+  knowledge fallback, private documents and revocation. No external model prompts were sent.
+
+The verified installer, SHA-256 and release report are in
+`D:/Builds/Game Engine/20261214-crossroads-update`. The earlier release is preserved.
+Signing, distribution and unattended production feed rollout remain separate release operations.

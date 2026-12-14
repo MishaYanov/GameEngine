@@ -54,6 +54,35 @@ fn entity<'a>(world: &'a RuntimeWorld, key: &EntityKey) -> Option<&'a EntityData
 		.filter(|entity| entity.active)
 }
 
+/// Horizontal interaction reach and maximum vertical separation in metres.
+pub const INTERACTION_RANGE: f32 = 2.8;
+
+/// Evaluate a candidate player position using the same range and solid
+/// segment checks as the interaction prompt and action.
+pub fn visible_distance_squared(
+	world: &RuntimeWorld,
+	collisions: &CollisionWorld,
+	player_key: &EntityKey,
+	key: &EntityKey,
+	player: Vec3,
+	range: f32,
+) -> Option<f32> {
+	let from = Vec3::from(entity(world, key)?.transform.position);
+	let delta = from - player;
+	let distance = delta.x * delta.x + delta.z * delta.z;
+	if delta.y.abs() > INTERACTION_RANGE || distance > range * range {
+		return None;
+	}
+	// Trace to chest height since the controller root can sit on the floor.
+	let eye = player + Vec3::Y * 1.1;
+	(collisions.solid_segment_occluded(
+		from.to_array(),
+		eye.to_array(),
+		[Some(player_key), Some(key), None],
+	) == Some(false))
+	.then_some(distance)
+}
+
 impl Cast {
 	pub fn bind(scene: &SceneData) -> Result<Self, String> {
 		let player = scene
@@ -120,8 +149,6 @@ impl Cast {
 		Some(entity(world, &self.player)?.transform.position.into())
 	}
 
-	/// Trace to chest height, since the controller root can sit exactly on the
-	/// floor. The solid segment query excludes sensors and the two endpoints.
 	fn sees(
 		&self,
 		world: &RuntimeWorld,
@@ -130,19 +157,7 @@ impl Cast {
 		player: Vec3,
 		range: f32,
 	) -> Option<f32> {
-		let from = Vec3::from(entity(world, key)?.transform.position);
-		let delta = from - player;
-		let distance = delta.x * delta.x + delta.z * delta.z;
-		if delta.y.abs() > 2.8 || distance > range * range {
-			return None;
-		}
-		let eye = player + Vec3::Y * 1.1;
-		(collisions.solid_segment_occluded(
-			from.to_array(),
-			eye.to_array(),
-			[Some(&self.player), Some(key), None],
-		) == Some(false))
-		.then_some(distance)
+		visible_distance_squared(world, collisions, &self.player, key, player, range)
 	}
 
 	/// One deterministic decision serves both the action and its HUD prompt.
@@ -191,7 +206,7 @@ impl Cast {
 		choices
 			.into_iter()
 			.filter_map(|(target, key, objective)| {
-				let distance = self.sees(world, collisions, key?, player, 2.8)?;
+				let distance = self.sees(world, collisions, key?, player, INTERACTION_RANGE)?;
 				Some((target, objective, distance))
 			})
 			.min_by(|a, b| b.1.cmp(&a.1).then(a.2.total_cmp(&b.2)))
@@ -212,8 +227,14 @@ impl Cast {
 			.into_iter()
 			.flatten()
 			.any(|key| {
-				self.sees(context.world, context.collisions, key, player, 2.8)
-					.is_some()
+				self.sees(
+					context.world,
+					context.collisions,
+					key,
+					player,
+					INTERACTION_RANGE,
+				)
+				.is_some()
 			})
 	}
 

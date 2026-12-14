@@ -1,7 +1,8 @@
 use super::*;
 use crate::processes::Processes;
 
-const EXAMPLE_AND_SCRIPT_PACKAGES: [(&str, &str); 4] = [
+const REQUIRED_PACKAGES: [(&str, &str); 5] = [
+	("compiler", "compiler"),
 	("crates/script-runtime", "engine-script-runtime"),
 	("crates/script-sdk", "engine-script-sdk"),
 	("examples/native-game-examples", "native-game-examples"),
@@ -25,8 +26,8 @@ fn fixture(label: &str) -> (crate::tests::TestDirectory, PathBuf) {
 		("crates/gameplay-catalog", "gameplay-catalog"),
 		("crates/courtyard-gameplay", "courtyard-gameplay"),
 	]
-		.into_iter()
-		.chain(EXAMPLE_AND_SCRIPT_PACKAGES)
+	.into_iter()
+	.chain(REQUIRED_PACKAGES)
 	{
 		fs::create_dir_all(source.join(folder).join("src")).unwrap();
 		fs::write(
@@ -52,6 +53,19 @@ fn fixture(label: &str) -> (crate::tests::TestDirectory, PathBuf) {
 	fs::write(assets.join("sample.png"), b"fixture").unwrap();
 	fs::write(assets.join(".env"), b"excluded").unwrap();
 	fs::create_dir_all(source.join("crates/renderer/shaders")).unwrap();
+	fs::write(source.join("apps/game/build.rs"), "fn main() {}").unwrap();
+	for path in [
+		"crates/renderer/shaders/atmosphere.comp",
+		"crates/renderer/shaders/normal-map.glsl",
+		"examples/starter-projects/first-playable/project.json",
+		"examples/starter-projects/first-playable/scene.json",
+		"examples/starter-projects/first-playable/play-prompt.ui.json",
+		"apps/editor-host/src-tauri/assets/primitives/cube.glb",
+	] {
+		let path = source.join(path);
+		fs::create_dir_all(path.parent().unwrap()).unwrap();
+		fs::write(path, b"{}").unwrap();
+	}
 	fs::write(source.join("crates/renderer/build.rs"), "fn main() {}").unwrap();
 	(root, source)
 }
