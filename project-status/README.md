@@ -8,6 +8,10 @@ generation and reviewed scene composition are the next capabilities. [Developmen
 
 ## Checkout and handoff
 
+The [Windows release handoff](tasks/windows-editor-release.md) records the installed Editor and Player,
+the [Rusty Crate 0.2.0 Alpha prerelease](https://github.com/MishaYanov/GameEngine/releases/tag/v0.2.0-alpha)
+and the outstanding desktop issues. The release tag points to `08acae9`.
+
 The [authored format baseline](tasks/authored-formats-v1.md) covers the current v1 project, scene and asset
 formats, the installed Windows tools and the Castle and Crossroads project conversion.
 

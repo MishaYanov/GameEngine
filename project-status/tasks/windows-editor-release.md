@@ -7,7 +7,23 @@ distribution name. The installed product identity remains Game Engine. Reviewed 
 over `01ee38f`, committed them on `main` as `9dd756e`, then set the Windows version in `08acae9`.
 That clean revision produced the standard Windows x64 installer and portable ZIP. Authored formats
 remain [v1](authored-formats-v1.md). No code-signing certificate was available. The alpha is unsigned
-with online updates disabled. Nothing was pushed or published.
+with online updates disabled.
+
+Published [Rusty Crate 0.2.0 Alpha (name pending)](https://github.com/MishaYanov/GameEngine/releases/tag/v0.2.0-alpha)
+as a GitHub prerelease. Only the annotated tag `v0.2.0-alpha` was pushed. It resolves to the build
+commit `08acae958646cce5bd7ebb170f147a1ea984e2f7`. Remote `main` stayed at `01ee38f`.
+
+- Replaced the 0.1.0 portable installation at `D:\Builds\Game Engine\Editor`. The Editor reports
+  0.2.0. All 15 files, including the native Player, matched the release ZIP by size and SHA-256.
+  Before and after inventories matched for all 6,339 files under `D:\GameEngineProjects`, including
+  43 Castle files and 35 Crossroads files. Compared paths, sizes, hashes and last-write times.
+- Verified the public release page and streamed all four downloads without credentials. SHA-256
+  matched for the installer, portable ZIP, checksums and verification report. The public filenames
+  use a hyphen in Rusty-Crate. The public checksum list and report use those names.
+  Removed the temporary staging directory and rollback copy after verification.
+  No applications were launched or E2E checks repeated during installation and publication.
+
+### Earlier build and qualification results
 
 - `build-windows-release.ps1 -Offline -ReleaseVersion 0.2.0` passed. The installer SHA-256 is
   `95307D6E15028DCEE51B58E615BE49021E7C595B878F9BF76D4B4AA3420C2903`.
@@ -21,9 +37,8 @@ with online updates disabled. Nothing was pushed or published.
   600-second soaks. All five focused retries passed. A final attempt had 47 passes and two failures
   when the user stopped the soak after 25 cycles. All cases passed at least once across attempts.
   Scene right-click and Surface Snap failed in each combined run. Competing input is possible but
-  unconfirmed. A clean single run on a dedicated desktop remains open before public distribution.
-- The active installation and live projects were preserved. Removed and verified the task-owned
-  build, fixtures, temporary installations, captures and caches. The release artifacts remain local.
+  unconfirmed. Reproduce both failures on a dedicated desktop before stable qualification.
+- Removed the task-owned build, fixtures, temporary installations, captures and caches.
 
 ## Earlier builds
 
