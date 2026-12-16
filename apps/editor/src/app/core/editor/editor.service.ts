@@ -90,6 +90,7 @@ import {
     type ClipTimelineDraft,
     type ClipTimelinePreviewRequest,
     readAuthoredClipPreview,
+    validateClipKeys,
     type SavedClipTimeline,
     type TimelineKeyMove,
     type VisualClipPreview,
@@ -151,7 +152,7 @@ import type {
     ViewportInput,
     ViewportStatus,
 } from './editor.models';
-import {isSceneSchemaVersion} from './editor.models';
+import {isSceneSchemaVersion, PROJECT_SCHEMA_VERSION} from './editor.models';
 import type {
     LinkedPrefabOverrideResolution,
     LinkedPrefabOverrideReview,
@@ -334,9 +335,7 @@ export class EditorService {
     open(assetRoot: string, scenePath: string): Promise<EditorSnapshot> {
         return this.enqueue('editor_open', async () => {
             const result = await this.native<EditorSnapshot>('editor_open', {assetRoot, scenePath});
-            this.assetsState.set(null);
-            this.workspaceGenerationState.update(generation => generation + 1);
-            return this.accept(result);
+            return this.accept(result, true);
         });
     }
 
@@ -377,9 +376,7 @@ export class EditorService {
                 expectedRevision,
                 discardUnsaved: options.discardUnsaved ?? false,
             });
-            this.assetsState.set(null);
-            this.workspaceGenerationState.update(generation => generation + 1);
-            const opened = this.accept(result);
+            const opened = this.accept(result, true);
             const scene = opened.project.scenes.find(item => item.id === opened.active_scene_id);
             this.recentProjects.remember(manifestPath, opened.project.name,
                 scene ? this.assetThumbnail(scene.asset_path) : Promise.resolve(null));
@@ -928,8 +925,7 @@ export class EditorService {
                 if ((cause instanceof Error ? cause.message : cause) === 'Open a scene before using the editor') return null;
                 throw cause;
             }
-            this.workspaceGenerationState.update(generation => generation + 1);
-            return this.accept(retained);
+            return this.accept(retained, true);
         });
     }
 
@@ -1798,6 +1794,7 @@ export class EditorService {
             this.requireGeneration(generation);
             const document = await this.native<ClipAssetDocument>('editor_open_authored_clip', {assetId});
             this.requireGeneration(generation);
+            validateClipKeys(document.clip);
             return document;
         }, false, generation);
     }
@@ -1812,6 +1809,7 @@ export class EditorService {
                 path, clip, replacement, expectedRevision: scope.revision, expectedGeneration: scope.nativeGeneration,
             });
             this.requireGeneration(scope.workspaceGeneration);
+            validateClipKeys(result.document.clip);
             this.accept(result.snapshot);
             this.invalidateAssetCatalog();
             this.authoredClipCatalogVersionState.update(version => version + 1);
@@ -1839,15 +1837,24 @@ export class EditorService {
     }
 
     openClipTimelineDraft(assetId: string, generation: number, expectedRevision: number): Promise<ClipTimelineDraft> {
-        return this.prefabDraftOperation('editor_clip_timeline_draft_open', {assetId}, generation, expectedRevision);
+        return this.enqueue('editor_clip_timeline_draft_open', async () => {
+            this.requireGeneration(generation);
+            const draft = await this.native<ClipTimelineDraft>('editor_clip_timeline_draft_open', {assetId, expectedRevision});
+            validateClipKeys(draft.clip);
+            return draft;
+        }, false, generation);
     }
 
     editClipTimelineDraft(
         draftId: string, expectedDraftRevision: number, operation: ClipDraftOperation, generation: number,
     ): Promise<ClipTimelineDraft> {
-        return this.enqueue('editor_clip_timeline_draft_edit', () => {
+        return this.enqueue('editor_clip_timeline_draft_edit', async () => {
             this.requireGeneration(generation);
-            return this.native<ClipTimelineDraft>('editor_clip_timeline_draft_edit', {draftId, expectedDraftRevision, operation});
+            const draft = await this.native<ClipTimelineDraft>('editor_clip_timeline_draft_edit', {
+                draftId, expectedDraftRevision, operation,
+            });
+            validateClipKeys(draft.clip);
+            return draft;
         }, false, generation);
     }
 
@@ -1860,6 +1867,7 @@ export class EditorService {
                 draftId, expectedDraftRevision, expectedRevision,
             });
             this.requireGeneration(generation);
+            validateClipKeys(result.draft.clip);
             this.accept(result.snapshot);
             this.invalidateAssetCatalog();
             this.authoredClipCatalogVersionState.update(version => version + 1);
@@ -2013,8 +2021,7 @@ export class EditorService {
                     ...args,
                     expectedRevision: expected.expectedRevision ?? this.revision(),
                 });
-                if (replacesWorkspace) this.workspaceGenerationState.update(generation => generation + 1);
-                return this.accept(snapshot);
+                return this.accept(snapshot, replacesWorkspace);
             },
             true,
             expected.expectedGeneration,
@@ -2042,7 +2049,15 @@ export class EditorService {
         this.assetCatalogVersionState.update(version => version + 1);
     }
 
-    private accept(snapshot: EditorSnapshot): EditorSnapshot {
+    private accept(snapshot: EditorSnapshot, replacesWorkspace = false): EditorSnapshot {
+        if (snapshot?.project?.schema_version !== PROJECT_SCHEMA_VERSION ||
+            !isSceneSchemaVersion(snapshot.document?.schema_version)) {
+            throw new Error('The native editor returned an incompatible project or scene schema.');
+        }
+        if (replacesWorkspace) {
+            this.assetsState.set(null);
+            this.workspaceGenerationState.update(generation => generation + 1);
+        }
         this.snapshotState.set(snapshot);
         this.watchChanges();
         this.collisionsState.set(null);

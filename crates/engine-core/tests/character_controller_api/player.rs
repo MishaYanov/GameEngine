@@ -55,7 +55,6 @@ fn motion_layouts() -> Vec<engine_core::input::ConditionalInputLayout> {
 fn conditional_layouts_wait_for_committed_motion_and_respect_first_matching_scene() {
 	use engine_core::input::{ConditionalInputLayout, InputActionMap, InputLayoutCondition};
 	let mut map = InputActionMap::starter();
-	map.schema_version = 2;
 	map.layouts = motion_layouts();
 	let mut run = conditional_controls(&ConfiguredBehaviorFactory, |_| map.clone());
 	assert_eq!(run.active_input_layout(), Some("default"));
@@ -121,7 +120,6 @@ fn rejected_catch_up_preserves_the_committed_layout_and_discards_jump_input() {
 
 	let mut run = conditional_controls(&RejectAirborne, |_| {
 		let mut map = engine_core::input::InputActionMap::starter();
-		map.schema_version = 2;
 		map.layouts = motion_layouts();
 		map
 	});
@@ -161,7 +159,6 @@ fn conditional_remap_requires_fresh_keyboard_and_gamepad_presses() {
 	};
 	for keyboard in [true, false] {
 		let mut map = InputActionMap::starter();
-		map.schema_version = 2;
 		map.layouts = motion_layouts();
 		map.layouts[1].overrides = vec![
 			InputBindingOverride {
@@ -357,7 +354,7 @@ fn assigned_input_moves_only_the_player_and_its_linked_visual_child() {
 		path: "props/player-visual.json".into(),
 		fingerprint: "a".repeat(64),
 		prefab: PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			entities: vec![entity("visual", [0.; 3])],
 			gameplay: None,
 			reference_slots: Default::default(),

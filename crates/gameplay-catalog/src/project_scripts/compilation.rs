@@ -1,0 +1,215 @@
+//! Disposable compiler process for authoring and export. The Player loads packaged Wasm.
+use std::{
+	fs::{self, File},
+	io::{self, Read},
+	path::PathBuf,
+	process::{Command, Stdio},
+	thread,
+	time::{Duration, Instant},
+};
+
+use bridge::script_assets;
+use engine_core::asset_catalog::AssetId;
+
+const DIAGNOSTIC_LIMIT: u64 = 16 * 1024;
+const COMPILER_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+	fn new() -> Result<Self, String> {
+		let folder = std::env::temp_dir().join(format!(
+			"game-engine-script-{}",
+			AssetId::generate().as_str()
+		));
+		fs::create_dir(&folder).map_err(|error| error.to_string())?;
+		Ok(Self(folder))
+	}
+}
+
+impl Drop for Scratch {
+	fn drop(&mut self) {
+		let _ = fs::remove_dir_all(&self.0);
+	}
+}
+
+/// Compile a single Rust asset for the engine Wasm ABI in a fresh directory.
+pub fn compile(path: &str, text: &str) -> Result<Vec<u8>, String> {
+	let scratch = Scratch::new()?;
+	fs::write(scratch.0.join("sdk.rs"), engine_script_runtime::SDK_SOURCE)
+		.map_err(|error| error.to_string())?;
+	fs::write(scratch.0.join("script.rs"), text).map_err(|error| error.to_string())?;
+	let rustc = |arguments: &[&str]| {
+		let mut command = compiler_command();
+		command
+			.current_dir(&scratch.0)
+			.args([
+				"--edition=2024",
+				"--target=wasm32-unknown-unknown",
+				"--error-format=short",
+				"-C",
+				"panic=abort",
+			])
+			.args(arguments);
+		#[cfg(windows)]
+		{
+			use std::os::windows::process::CommandExt;
+			command.creation_flags(0x08000000);
+		}
+		run_rustc(command, path)
+	};
+	rustc(&[
+		"--crate-name",
+		"engine_script_sdk",
+		"--crate-type=rlib",
+		"-O",
+		"sdk.rs",
+		"-o",
+		"libengine_script_sdk.rlib",
+	])?;
+	rustc(&[
+		"--crate-name",
+		"project_script",
+		"--crate-type=cdylib",
+		"-O",
+		"--extern",
+		"engine_script_sdk=libengine_script_sdk.rlib",
+		"script.rs",
+		"-o",
+		"script.wasm",
+	])?;
+	let mut bytes = Vec::new();
+	File::open(scratch.0.join("script.wasm"))
+		.and_then(|file| {
+			file.take(script_assets::MAX_SCRIPT_ARTIFACT_BYTES as u64 + 1)
+				.read_to_end(&mut bytes)
+		})
+		.map_err(|error| error.to_string())?;
+	if bytes.len() > script_assets::MAX_SCRIPT_ARTIFACT_BYTES {
+		return Err(format!(
+			"{path}: Compiled script exceeds the 8 MiB artifact limit"
+		));
+	}
+	Ok(bytes)
+}
+
+fn compiler_command() -> Command {
+	// Project code may use env! at compile time. Provide only toolchain and
+	// OS paths. This limits environment inheritance, not filesystem access.
+	let mut command = Command::new("rustc");
+	command.env_clear();
+	for name in [
+		"PATH",
+		"HOME",
+		"RUSTUP_HOME",
+		"RUSTUP_TOOLCHAIN",
+		"CARGO_HOME",
+		"TMPDIR",
+		"TEMP",
+		"TMP",
+		"LD_LIBRARY_PATH",
+		"DYLD_LIBRARY_PATH",
+		"USERPROFILE",
+		"LOCALAPPDATA",
+		"APPDATA",
+		"SYSTEMROOT",
+		"WINDIR",
+		"PATHEXT",
+	] {
+		if let Some(value) = std::env::var_os(name) {
+			command.env(name, value);
+		}
+	}
+	command
+}
+
+fn read_diagnostics(mut stderr: impl Read) -> io::Result<Vec<u8>> {
+	let mut prefix = Vec::new();
+	stderr
+		.by_ref()
+		.take(DIAGNOSTIC_LIMIT)
+		.read_to_end(&mut prefix)?;
+	// Keep the pipe draining even after the display limit so rustc can exit.
+	io::copy(&mut stderr, &mut io::sink())?;
+	Ok(prefix)
+}
+
+fn run_rustc(mut command: Command, asset: &str) -> Result<(), String> {
+	let mut child = command
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::piped())
+		.spawn()
+		.map_err(|error| format!("{asset}: Could not start rustc: {error}"))?;
+	let stop = |child: &mut std::process::Child| {
+		let _ = child.kill();
+		let _ = child.wait();
+	};
+	let stderr = child.stderr.take().expect("piped rustc stderr");
+	let reader = thread::Builder::new()
+		.spawn(move || read_diagnostics(stderr))
+		.map_err(|error| {
+			stop(&mut child);
+			format!("{asset}: Could not read rustc output: {error}")
+		})?;
+	let deadline = Instant::now() + COMPILER_TIMEOUT;
+	let status = loop {
+		match child.try_wait() {
+			Ok(Some(status)) if reader.is_finished() => break status,
+			Ok(_) => {}
+			Err(error) => {
+				stop(&mut child);
+				return Err(format!("{asset}: Could not monitor rustc: {error}"));
+			}
+		}
+		if Instant::now() >= deadline {
+			stop(&mut child);
+			return Err(format!(
+				"{asset}: Script compilation took longer than 30 seconds"
+			));
+		}
+		thread::sleep(Duration::from_millis(20));
+	};
+	let message = reader
+		.join()
+		.map_err(|_| format!("{asset}: Compiler diagnostic reader stopped"))?
+		.map_err(|error| format!("{asset}: Could not read rustc output: {error}"))?;
+	if status.success() {
+		return Ok(());
+	}
+	Err(format!(
+		"{asset}: Rust script compilation failed\n{}",
+		String::from_utf8_lossy(&message).replace("script.rs:", &format!("{asset}:"))
+	))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn diagnostic_prefix_drains_the_entire_stream() {
+		let mut input = io::Cursor::new(vec![b'x'; 1024 * 1024]);
+		let result = read_diagnostics(&mut input).unwrap();
+		assert_eq!(result.len() as u64, DIAGNOSTIC_LIMIT);
+		assert_eq!(input.position(), 1024 * 1024);
+		assert_eq!(read_diagnostics(&b"short"[..]).unwrap(), b"short");
+	}
+
+	#[test]
+	#[ignore = "requires the wasm32-unknown-unknown Rust standard library"]
+	fn project_compiler_does_not_inherit_parent_build_variables() {
+		// Cargo supplies a harmless marker to the test process.
+		assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+		let source = r#"
+            const _: () = assert!(option_env!("CARGO_MANIFEST_DIR").is_none());
+            use engine_script_sdk::Script;
+            #[derive(Default)]
+            struct Behavior;
+            impl Script for Behavior {}
+            engine_script_sdk::export_script!(Behavior);
+        "#;
+		let bytes = compile("scripts/isolated.rs", source).unwrap();
+		engine_script_runtime::ScriptModule::load(&bytes).unwrap();
+	}
+}

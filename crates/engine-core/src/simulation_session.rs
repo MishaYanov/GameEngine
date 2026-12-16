@@ -50,7 +50,8 @@ pub use gameplay::{
 pub use input::{InputFrame, MovementTarget};
 pub use object_scripts::{
 	ObjectScript, ObjectScriptAction, ObjectScriptCommands, ObjectScriptContext,
-	ObjectScriptRegistration, ObjectScriptTrigger, ProjectScriptRegistration,
+	ObjectScriptRegistration, ObjectScriptTrigger, ProjectScriptBinding, ProjectScriptRegistration,
+	RuntimeSpawnResources,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,7 +313,7 @@ impl SimulationSession {
 			&world,
 			&lifecycle,
 			factory.object_scripts(),
-			&factory.project_scripts()?,
+			&factory.project_script_bindings()?,
 		)?;
 		let mut camera_exclusions = None;
 		let mut preparation_budget = Self::MAX_COLLISION_CANDIDATES_PER_TICK;

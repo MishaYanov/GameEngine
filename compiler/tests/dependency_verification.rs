@@ -615,7 +615,7 @@ fn apply(editor: &mut EditorSession, command: EditorCommandDto) {
 
 fn linked_source(path: &str, entity: EntityData) -> LinkedPrefabSource {
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![entity],
 		gameplay: None,
 		reference_slots: Default::default(),

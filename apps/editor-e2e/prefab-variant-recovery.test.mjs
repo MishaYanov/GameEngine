@@ -58,10 +58,10 @@ async function fixture(root) {
     const rootId = randomUUID(), variantId = randomUUID();
     const child = (key, name, parent = null) => ({key, name, parent, active: true, components: [],
         transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]}});
-    const baseJson = JSON.stringify({schema_version: 3, entities: [child('root', 'Base root'), child('replacement', 'Replacement', 'root')],
+    const baseJson = JSON.stringify({schema_version: 1, entities: [child('root', 'Base root'), child('replacement', 'Replacement', 'root')],
         gameplay: null, reference_slots: {}});
     const override = (source_entity, value) => ({target: {source_entity, property: {kind: 'name'}}, value: {kind: 'name', value}});
-    const variantJson = JSON.stringify({schema_version: 5, base_asset_id: rootId,
+    const variantJson = JSON.stringify({schema_version: 1, base_asset_id: rootId,
         overrides: [override('removed-object', 'Recovered name'), override('root', 'Independent override')]});
     const entry = (id, path, content, dependencies) => ({id, path, kind: 'prefab', revision: 1,
         fingerprint: createHash('sha256').update(content).digest('hex'), bytes: Buffer.byteLength(content), dependencies});
@@ -71,8 +71,8 @@ async function fixture(root) {
         writeFile(join(assets, source), variantJson),
         writeFile(join(assets, 'asset-catalog.json'), JSON.stringify({schema_version: 1,
             assets: [entry(rootId, base, baseJson, []), entry(variantId, source, variantJson, [rootId])]})),
-        writeFile(join(assets, 'scenes/main.json'), JSON.stringify({schema_version: 8, entities: [], camera, bindings: {}})),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: 'Variant Recovery', startup_scene_id: 'main',
+        writeFile(join(assets, 'scenes/main.json'), JSON.stringify({schema_version: 1, entities: [], camera, bindings: {}})),
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: 'Variant Recovery', startup_scene_id: 'main',
             scenes: [{id: 'main', asset_path: 'scenes/main.json'}]})),
     ]);
     return {manifest, assets};

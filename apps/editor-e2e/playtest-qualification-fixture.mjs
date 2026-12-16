@@ -11,7 +11,7 @@ export async function writePlaytestFixture(root, revised = false) {
     const assets = join(root, 'assets');
     await Promise.all(['models', 'scenes'].map(directory => mkdir(join(assets, directory), {recursive: true})));
     const camera = {position: [0, 4, 9], pitch: -.42, yaw: 0, vertical_fov: .86, near: .1, far: 55};
-    const scene = (bindings, entities) => ({schema_version: 8, camera, environment: {ambient_linear: [.8, .8, .8]},
+    const scene = (bindings, entities) => ({schema_version: 1, camera, environment: {ambient_linear: [.8, .8, .8]},
         lights: [], bindings, entities: [
             entity('floor', [0, -.24, 0], [mesh([.40, .42, .5, 1]), box('floor-shape', [.5, .5, .5])], [18, .48, 18]),
             entity('walker', [0, .925, 5.2], [mesh([.76, .23, .09, 1]), box('body', [.26, .9, .22]),
@@ -34,7 +34,7 @@ export async function writePlaytestFixture(root, revised = false) {
     ]);
     const scenePath = id => `scenes/${id}.json`;
     const manifest = join(root, 'project.json');
-    const project = {schema_version: 3, name: projectName, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: entry,
+    const project = {schema_version: 1, name: projectName, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: entry,
         scenes: [entry, destination].map(id => ({id, asset_path: scenePath(id)})), behaviors: [],
         input_profile: {schema_version: 1, movement: {negative_x: 'a', positive_x: 'd', negative_y: 's', positive_y: 'w'},
             actions: [{id: 'jump', key: 'space'}]},

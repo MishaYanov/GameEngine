@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use glam::Mat4;
+
 use super::{EntityKey, SceneData, ValidatedScene};
 
 struct HierarchyActivation<'a> {
@@ -10,7 +12,27 @@ struct HierarchyActivation<'a> {
 impl ValidatedScene<'_> {
 	/// Effective activation in entity order. `None` means every object is active.
 	pub fn effective_activation(self) -> Option<Vec<bool>> {
-		self.data().hierarchy_activation().map(|activity| {
+		self.data().activation_flags()
+	}
+}
+
+impl SceneData {
+	/// Resolve transforms and effective activation in entity order for a hierarchy
+	/// that may still be under construction, such as a merged world preview.
+	pub fn world_matrices_with_activation(
+		&self,
+	) -> Result<impl ExactSizeIterator<Item = (Mat4, bool)>, String> {
+		// Resolve first to reject cycles and missing parents before walking ancestors.
+		let matrices = self.world_matrices()?;
+		let active = self.activation_flags();
+		Ok(matrices
+			.into_iter()
+			.enumerate()
+			.map(move |(i, matrix)| (matrix, active.as_ref().is_none_or(|flags| flags[i]))))
+	}
+
+	fn activation_flags(&self) -> Option<Vec<bool>> {
+		self.hierarchy_activation().map(|activity| {
 			activity
 				.states
 				.into_iter()
@@ -18,9 +40,7 @@ impl ValidatedScene<'_> {
 				.collect()
 		})
 	}
-}
 
-impl SceneData {
 	/// Projects authored activation into the isolated Play document after hierarchy validation.
 	pub(crate) fn project_runtime_activation(&mut self) {
 		let Some(HierarchyActivation { indices, states }) = self.hierarchy_activation() else {

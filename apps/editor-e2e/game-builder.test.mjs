@@ -10,6 +10,46 @@ const enabled = process.platform === 'win32' && Boolean(packageDirectory);
 const panel = 'editor-game-builder';
 const invoke = 'window.__TAURI_INTERNALS__.invoke';
 const snapshot = invoke + '("editor_snapshot")';
+const lighting = `document.querySelector('editor-game-builder input[aria-label="Include Lighting"] + button small')?.textContent`;
+
+async function disableLightParent(view) {
+    await view.click('scene-entities-panel button[aria-label="Create Object"]');
+    await view.click('[role="menuitem"]', {label: 'Empty Object'});
+    await view.waitFor('document.querySelector("inspector-panel .object-identity h3")?.textContent.trim() === "Empty Object"',
+        'new parent in Inspector');
+    const [parent] = (await view.invoke('editor_snapshot')).selection;
+    assert.ok(parent);
+    await view.click('scene-entities-panel [role="treeitem"][data-key="directional-light"]');
+    await view.waitFor(snapshot + '.then(s => s.selection[0] === "directional-light")', 'selected directional light');
+    await view.click('scene-entities-panel button[aria-label="Make Child Of…"]');
+    const picker = 'dialog[open]:has(.parent-picker)';
+    await view.fill(picker + ' input[role="combobox"]', 'Empty Object');
+    await view.waitFor(`document.querySelector('${picker} [role="option"] > span')?.textContent.trim() === "Empty Object"`,
+        'parent in picker');
+    await view.click(picker + ' [role="option"]');
+    await view.click(picker + ' button', {label: 'Apply Parent'});
+    await view.waitFor(snapshot + '.then(s => s.document.entities.find(e => e.key === "directional-light").parent === ' +
+        JSON.stringify(parent) + ' && s.document.lights.length === 1)', 'active parent preserves light');
+    await view.click('scene-entities-panel [role="treeitem"][data-key=' + JSON.stringify(parent) + ']');
+    await view.waitFor('document.querySelector("inspector-panel .object-identity h3")?.textContent.trim() === "Empty Object"',
+        'parent selected again');
+    await view.click('inspector-panel .activation input:checked');
+    return view.waitFor(snapshot + '.then(s => s.document.lights.length === 0 && s)', 'inactive parent hides light');
+}
+
+async function verifySavedLights(project, daylight) {
+    const manifest = JSON.parse(await readFile(join(project, 'project.json'), 'utf8'));
+    const scene = manifest.scenes.find(entry => entry.id === manifest.startup_scene_id);
+    const {entities} = JSON.parse(await readFile(join(project, 'assets', scene.asset_path), 'utf8'));
+    const lights = entities.filter(entity => entity.components.some(c => c.enabled && c.data.kind === 'light'));
+    assert.equal(lights.length, 2);
+    const original = lights.find(entity => entity.key === 'directional-light');
+    assert.equal(entities.find(entity => entity.key === original.parent).active, false);
+    const added = lights.find(entity => entity.key === daylight.key);
+    assert.equal(added.name, 'Daylight');
+    assert.equal(added.parent ?? null, null);
+    assert.equal(added.components.find(c => c.data.kind === 'light').data.settings.kind, 'directional');
+}
 
 test('Painted layout, NPC and objective can be reviewed and committed as one edit',
     {skip: !enabled, timeout: 100_000}, () => withEditor('game-builder-sketch', async ({view, root}) => {
@@ -70,20 +110,29 @@ test('Game Builder creates a playable FPS, saves a blueprint and exports a stand
             await view.fill('#project-name', name);
             await view.fill('#destination', root);
             await view.click('app-project-setup button[type=submit]');
-            const fresh = await view.waitFor(snapshot + '.then(s => s.project.name === ' + JSON.stringify(name) + ' && s)',
+            await view.waitFor(snapshot + '.then(s => s.project.name === ' + JSON.stringify(name) + ')',
                 'blank authoring project');
+            const fresh = await disableLightParent(view);
             const start = Date.now();
             await view.click('button[aria-label="Game Builder"]');
-            await view.waitFor('document.querySelector("editor-game-builder progress")', 'Game Builder readiness');
+            assert.equal(await view.waitFor(lighting, 'Game Builder lighting readiness'), 'Incomplete');
             await view.capture(join(root, 'setup.png'));
             await action('Build Essentials');
-            await view.waitFor('document.querySelector("editor-game-builder .review")', 'setup change preview');
+            const changes = await view.waitFor('document.querySelector("editor-game-builder .review ul")?.innerText',
+                'setup change preview');
+            assert.match(changes, /Add directional daylight/);
             assert.equal((await view.invoke('editor_snapshot')).revision, fresh.revision, 'preview is read-only');
             await action('Apply Changes');
             const built = await view.waitFor(snapshot + '.then(s => s.revision > ' + fresh.revision + ' && s)', 'setup commit');
+            assert.equal(built.document.lights.length, 1);
+            const [daylight] = built.document.lights;
+            assert.equal(daylight.name, 'Daylight');
             await view.waitFor('document.querySelector("editor-game-builder progress")?.value === 6', 'all 6 essential steps');
+            assert.equal(await view.evaluate(lighting), 'Ready');
             await action('Play Test');
             await view.waitFor(snapshot + '.then(s => s.mode === "play")', 'FPS play session');
+            await view.waitFor(invoke + '("editor_viewport_status").then(s => s.visible && !s.error && s.draw_calls > 0 && s.triangles > 0)',
+                'Game viewport renders the courtyard');
             assert.ok(Date.now() - start < 60_000, 'Quick setup takes under one minute');
             await view.click('workspace-toolbar button:enabled', {label: 'Stop'});
             await view.waitFor(snapshot + '.then(s => s.mode === "edit")', 'Stop Play');
@@ -105,12 +154,18 @@ test('Game Builder creates a playable FPS, saves a blueprint and exports a stand
             assert.ok(current.revision >= built.revision);
             const saved = await view.invoke('editor_save_all', {expectedRevision: current.revision});
             assert.ok(!saved.dirty && !saved.project_dirty && saved.scenes.every(scene => !scene.dirty));
+            await verifySavedLights(project, daylight);
+            const reopened = await view.invoke('editor_open_project', {
+                manifestPath: join(project, 'project.json'), expectedRevision: saved.revision, discardUnsaved: false,
+            });
+            assert.deepEqual(reopened.document.lights.map(light => light.key), [daylight.key]);
             const destination = join(root, 'export');
             await mkdir(destination);
             const prepared = await view.evaluate(invoke + '("editor_prepare_project_build", ' +
-                JSON.stringify({expectedRevision: saved.revision, destination}) + ').catch(error => ({error: String(error)}))');
+                JSON.stringify({expectedRevision: reopened.revision, destination}) + ').catch(error => ({error: String(error)}))');
             assert.ok(prepared.build_id, prepared.error);
             installation = await view.invoke('editor_finish_project_build', {buildId: prepared.build_id});
+            await verifySavedLights(installation.path, daylight);
             await assert.rejects(access(join(installation.path, 'authoring')), {code: 'ENOENT'});
         }, {openSample: false});
 

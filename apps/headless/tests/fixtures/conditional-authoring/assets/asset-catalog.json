@@ -20,16 +20,16 @@
       "id": "90000000-0000-4000-8000-000000000002",
       "kind": "input_actions",
       "path": "controls/conditional.input-actions.json",
-      "revision": 1,
-      "fingerprint": "145d55d675f8af83ed881ac030ebc6af76509c6c97310a291cc014805a8d6daa",
+      "revision": 2,
+      "fingerprint": "29fa23127a7a5560971a5e7c28bf0f05dee6e4f5350bff4ead5b7951cae3f361",
       "bytes": 1916
     },
     {
       "id": "90000000-0000-4000-8000-000000000031",
       "kind": "prefab",
       "path": "prefabs/trigger-door.prefab.json",
-      "revision": 1,
-      "fingerprint": "9c345c12826d87c5bd0a2911716629101549f8ddae2122640cff518028fa56f9",
+      "revision": 2,
+      "fingerprint": "3d95ac0202f0a7cd9e52685d61d18494355c1ed7a4a9e45ab6273bfae07a3799",
       "bytes": 2973,
       "dependencies": [
         "90000000-0000-4000-8000-000000000001"

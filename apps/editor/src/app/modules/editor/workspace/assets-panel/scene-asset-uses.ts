@@ -33,6 +33,8 @@ export function sceneAssetUses(snapshot: EditorSnapshot): readonly SceneAssetUse
 type AddReference = (field: string, id?: string | null, path?: string | null) => void;
 
 function legacyReferences(entity: SceneEntity, add: AddReference): void {
+    add('Terrain Tile', entity.terrain_tile?.settings.asset_id);
+    add('Water Recipe', entity.water_surface?.settings.asset_id);
     add('Animation source', entity.animation?.settings.source.asset_id);
     add('Animator', entity.animator?.settings.asset_id);
     const input = entity.player_controller?.settings.input;
@@ -44,6 +46,8 @@ function legacyReferences(entity: SceneEntity, add: AddReference): void {
 
 function componentReferences(data: ComponentData, add: AddReference): void {
     switch (data.kind) {
+        case 'terrain_tile': add('Terrain Tile', data.settings.asset_id); break;
+        case 'water_surface': add('Water Recipe', data.settings.asset_id); break;
         case 'animation': add('Animation source', data.settings.source.asset_id); break;
         case 'animator':
             add('Animator', data.settings.asset_id);

@@ -5,7 +5,7 @@ supplies shared asset/model/GPU-scene adapters and GraphicsProbe; Angular owns p
 
 ## EditorSession: the Angular domain boundary
 
-`runtime::editor::EditorSession` owns schema-8 authored/saved scene data, persistent-key multi-selection, snapping, a temporary
+`runtime::editor::EditorSession` owns schema-1 authored/saved scene data, persistent-key multi-selection, snapping, a temporary
 Play copy, revisions, transactions, and bounded patch history. `execute(EditorCommandRequest)` validates
 expected_revision and returns an authoritative bridge snapshot. `CommandFactory::capabilities()` advertises
 intent/categories/undoability/Play availability without assigning physical keys.
@@ -21,8 +21,8 @@ transient IDs in another.
 
 ## Project documents
 
-Project schema 3 retains SceneCatalog/SceneId, startup_scene_id and scene-scoped behavior entries, and adds shared
-behavior definitions. The JSON loader upgrades inline-only schema-2 manifests; serialization writes schema 3. Core
+Project schema 1 supports SceneCatalog/SceneId, startup_scene_id and scene-scoped behavior entries, and shared
+behavior definitions. The loader requires the current manifest layout. Core
 EditorSession
 retains active/inactive drafts, per-scene saved baselines and scene-aware history; EngineBuilder::with_scenes prepares
 all documents. Editor protocol 2 snapshots expose the catalog and dirty states.
@@ -179,7 +179,7 @@ frame-time claim. See the [workspace architecture](../../architecture.md).
 
 | Module                          | Current role                                                                            |
 |---------------------------------|-----------------------------------------------------------------------------------------|
-| scene_data / scene_io           | Schema-8 parse/migration/validation, hierarchy/world matrices, bounded CPU/GPU load/save |
+| scene_data / scene_io           | Schema-1 parsing and validation, hierarchy/world matrices, bounded CPU/GPU load/save |
 | editor/prefab / linked_prefab   | Flat Props (3), nested Props (4), variants (5), copied and linked placements |
 | assets/scene_import             | Selected static glTF scene traversal and node/mesh metadata                             |
 | assets/asset_manager, model     | CPU metadata plus cached selected-mesh GPU resources                                    |
@@ -187,7 +187,7 @@ frame-time claim. See the [workspace architecture](../../architecture.md).
 | simulation / collision          | Default 60 Hz bounded steps; conservative overlap/swept movement foundation             |
 | bounds / picking / visibility   | World-aware bounds, nearest-box picking, conservative frustum selection                 |
 
-Schema 8 stores transform-only nodes, parents, typed mesh/material, collider and native behavior components, plus up to 16 scene lights.
+Schema 1 stores transform-only nodes, parents, typed mesh/material, collider and native behavior components, plus up to 16 scene lights.
 Full static scene import remains separate from the bounded skinned-animation path added in M9. Morph playback remains
 unsupported. Selected roots can use [rigid bodies and hinges](../../scene-editing.md#colliders-and-interaction-settings).
 Model resources still contain Vulkan types.

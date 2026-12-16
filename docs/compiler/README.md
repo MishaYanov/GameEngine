@@ -2,7 +2,7 @@
 
 Source: `compiler`. The tool builds the native game in release mode and packages an authored manifest plus its validated
 assets. CPU project/scene types come from engine-core. See [project lifecycle](../project-lifecycle.md) for project
-schema 3, shared behavior settings and multi-scene authoring.
+schema 1, shared behavior settings and multi-scene authoring.
 
 ## CLI and library
 
@@ -67,7 +67,7 @@ cargo run -p compiler --offline --locked -- --merge-scene base.json left.json ri
 For flat or nested Prop sources, use `--diff-prefab`, `--check-prefab-conflicts`, or `--merge-prefab`
 with the same arguments. These commands accept `PrefabData` documents. Use the
 [Prop Workspace](../authoring-objects.md#repair-a-variant-after-a-base-edit) to resolve broken
-schema-5 variant targets. Read the conflict report even when the check exits successfully. That
+variant targets. Read the conflict report even when the check exits successfully. That
 exit status means the report was generated.
 
 ## Retarget a GLB animation
@@ -83,8 +83,8 @@ explicit source and target node pairs. The command inserts the retargeted clip i
 
 ## Multi-scene preparation and installation
 
-Project schema 3 identifies catalog entries by stable SceneId, startup_scene_id and scene-scoped behaviors, including
-shared configuration references. Inline-only schema-2 files upgrade through ProjectData::from_json. Preparation
+Project schema 1 identifies catalog entries by stable SceneId, startup_scene_id and scene-scoped behaviors, including
+shared configuration references. The compiler rejects unsupported project and scene formats. Preparation
 validates the optional gameplay module with the same resolver used by the Player, captures the asset file list, and
 then validates every catalog scene and its referenced models. Staging writes the captured manifest with its selector. A
 shared resolver requires

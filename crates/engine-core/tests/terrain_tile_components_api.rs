@@ -69,7 +69,7 @@ fn terrain_component_roundtrips_as_a_catalog_reference_in_both_scene_forms() {
 	assert!(
 		SceneData::from_json(&old_schema.to_string())
 			.unwrap_err()
-			.contains("Terrain Tile requires scene schema 8")
+			.contains("Unsupported schema version")
 	);
 
 	let ordinary = entity("ordinary", [0.0; 3]);
@@ -172,7 +172,7 @@ fn terrain_tiles_are_excluded_from_regions_and_prefabs() {
 			.contains("Terrain Tile")
 	);
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: document.entities,
 		gameplay: None,
 		reference_slots: Default::default(),

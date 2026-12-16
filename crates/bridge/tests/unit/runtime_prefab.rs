@@ -1,5 +1,7 @@
 use super::*;
 use std::path::PathBuf;
+const PREFAB: &str = r#"{"schema_version":1,"entities":[{"key":"prop","name":"Prop","components":[],"transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}}]}"#;
+
 fn fixture() -> PathBuf {
 	let root = std::env::temp_dir().join(format!(
 		"runtime-prefab-{}",
@@ -11,7 +13,7 @@ fn fixture() -> PathBuf {
 #[test]
 fn shared_loader_hashes_the_same_validated_bytes_and_rejects_escaping_or_wrong_kind() {
 	let root = fixture();
-	let source = r#"{"schema_version":1,"entities":[{"key":"prop","name":"Prop","model_path":"props/cube.glb","transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}}]}"#;
+	let source = PREFAB;
 	fs::write(root.join("item.json"), source).unwrap();
 	let (prefab, fingerprint) = load(&root, "item.json").unwrap();
 	assert_eq!(prefab.entities[0].key.as_str(), "prop");
@@ -22,8 +24,15 @@ fn shared_loader_hashes_the_same_validated_bytes_and_rejects_escaping_or_wrong_k
 	for path in ["../item.json", "/item.json", "item.glb", "missing.json"] {
 		assert!(load(&root, path).is_err());
 	}
-	fs::write(root.join("invalid.json"), "{}").unwrap();
-	assert!(load(&root, "invalid.json").is_err());
+	let flat = r#"{"schema_version":1,"entities":[{"key":"prop","name":"Prop","model_path":"props/cube.glb","transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}}]}"#;
+	for invalid in ["{}", flat] {
+		fs::write(root.join("invalid.json"), invalid).unwrap();
+		assert!(load(&root, "invalid.json").is_err());
+		assert_eq!(
+			fs::read_to_string(root.join("invalid.json")).unwrap(),
+			invalid
+		);
+	}
 	assert!(load(&root, ".").is_err());
 	fs::remove_dir_all(root).unwrap();
 }
@@ -43,7 +52,7 @@ fn shared_loader_rejects_oversized_sources_before_parsing() {
 #[test]
 fn shared_loader_resolves_reserved_prefab_move_aliases_without_retargeting_identity() {
 	let root = fixture();
-	let source = r#"{"schema_version":1,"entities":[{"key":"prop","name":"Prop","model_path":"props/cube.glb","transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}}]}"#;
+	let source = PREFAB;
 	fs::write(root.join("moved.json"), source).unwrap();
 	let asset = engine_core::asset_catalog::PersistentAsset {
 		id: engine_core::asset_catalog::AssetId::generate(),

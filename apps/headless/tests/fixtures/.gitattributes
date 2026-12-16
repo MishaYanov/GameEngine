@@ -1,0 +1,2 @@
+# The catalog and linked sources hash the exact JSON bytes.
+*.json text eol=lf

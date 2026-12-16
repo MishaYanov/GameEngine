@@ -25,7 +25,7 @@ describe('Production routes', () => {
     });
     it('shows Open Existing Project at desktop startup', async () => {
         vi.mocked(invoke).mockResolvedValue({
-            protocol_version: 2, scene_schema_version: 3, embedded_viewport_supported: true,
+            protocol_version: 2, scene_schema_version: 1, embedded_viewport_supported: true,
         });
         vi.mocked(isTauri).mockReturnValue(true);
         TestBed.configureTestingModule({providers: [provideRouter(routes)]});
@@ -48,7 +48,7 @@ describe('Production routes', () => {
         vi.mocked(invoke).mockReset().mockImplementation(async command => {
             if (command === 'editor_snapshot') throw new Error('Open a scene before using the editor');
             if (command === 'editor_capabilities') return {
-                protocol_version: 2, scene_schema_version: 3, embedded_viewport_supported: true,
+                protocol_version: 2, scene_schema_version: 1, embedded_viewport_supported: true,
             };
             return undefined;
         });

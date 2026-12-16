@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {packageDirectory, withEditor} from './desktop.mjs';
+import {focusNativeEditor, packageDirectory, withEditor} from './desktop.mjs';
 
 const fixture = fileURLToPath(new URL('../headless/tests/fixtures/primitive-workshop/', import.meta.url));
 const nativePointer = fileURLToPath(new URL('./native-pointer.py', import.meta.url));
@@ -119,12 +119,16 @@ test('Animation edits, previews, saves, and reopens an authored clip', options, 
 
         await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(s => s.visible && !s.error && s.draw_calls > 0)',
             'the native Animation viewport');
-        await execute(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python', [
-            '-B', nativePointer, String(pid), join(packageDirectory, 'game-engine-editor.exe'), 'save-clip',
+        const pointer = action => execute(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python', [
+            '-B', nativePointer, String(pid), join(packageDirectory, 'game-engine-editor.exe'), action,
         ], {windowsHide: true, timeout: 12_000});
+        await focusNativeEditor(view, () => pointer('menu-focus'));
+        await pointer('save-clip');
         await waitForTimelineClean(view);
         persisted = await readFile(file(source, clipPath), 'utf8');
         const clip = JSON.parse(persisted);
+        assert.equal(clip.schema_version, 1);
+        assert.deepEqual(clip.markers, before.markers);
         const key = clip.tracks[0].track.keys.find(item => item.id === 'bell-key-1');
         assert.equal(key?.at, 320);
         assert.ok(Math.abs(key.value[2] - flipped) < 1e-6, 'the normalized quaternion survives native save');

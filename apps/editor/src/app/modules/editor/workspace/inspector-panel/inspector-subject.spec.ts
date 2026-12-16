@@ -14,17 +14,17 @@ const light = {key: 'light', name: 'Light', transform, components: []};
 const source: PrefabSourceDraft = {
     draft_id: 'draft-one', workspace_generation: 11, revision: 14, draft_revision: 3,
     path: 'props/light.json', asset_id: 'light-prop', fingerprint: 'a'.repeat(64),
-    prefab: {schema_version: 3, entities: [light], gameplay: null, reference_slots: {}},
+    prefab: {schema_version: 1, entities: [light], gameplay: null, reference_slots: {}},
 };
 function snapshot(scene: string, revision = fixtureScope.revision): EditorSnapshot {
     return {
         active_scene_id: scene, revision, scene_revision: 5, project_dirty: false, scenes: [],
         project: {
-            schema_version: 3, name: 'Inspector fixture', scenes: [], startup_scene_id: scene,
+            schema_version: 1, name: 'Inspector fixture', scenes: [], startup_scene_id: scene,
             fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
         },
         document: {
-            schema_version: 3, bindings: {}, lights: [],
+            schema_version: 1, bindings: {}, lights: [],
             camera: {position: [0, 0, 3], yaw: 0, pitch: 0, vertical_fov: 1, near: 0.1, far: 100},
             entities: [{...light, model_path: 'light.glb', renderable: true}],
         },

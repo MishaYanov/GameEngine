@@ -13,7 +13,7 @@ import {SceneFlow} from './scene-flow';
 
 function snapshot(): EditorSnapshot {
     const project: ProjectData = {
-        schema_version: 3, name: 'Scene Flow test', startup_scene_id: 'hall',
+        schema_version: 1, name: 'Scene Flow test', startup_scene_id: 'hall',
         scenes: [{id: 'hall', asset_path: 'scenes/hall.json'}, {id: 'arena', asset_path: 'scenes/arena.json'}],
         fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
     };
@@ -23,7 +23,7 @@ function snapshot(): EditorSnapshot {
         mode: 'edit', paused: false, selection: [], transaction: null,
         scenes: project.scenes.map(scene => ({...scene, dirty: false, loaded: scene.id === 'hall'})),
         document: {
-            schema_version: 3, bindings: {}, entities: [], lights: [],
+            schema_version: 1, bindings: {}, entities: [], lights: [],
             camera: {position: [0, 0, 3], yaw: 0, pitch: 0, vertical_fov: 1, near: 0.1, far: 100},
         },
         snap: {enabled: false, translation: 1, rotation_radians: 0.1, scale: 0.1},

@@ -4,9 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use engine_core::{
 	asset_catalog::{AssetKind, CATALOG_FILE},
-	components::{ScriptIssue, ScriptReference},
+	components::ScriptReference,
 	editor::PrefabData,
-	linked_prefab::PrefabVariant,
 };
 
 use super::{Closure, Digest, HashSet, Path, PathBuf, ProjectData, Read, Sha256, checked_asset_path, fs};
@@ -99,7 +98,7 @@ impl Closure<'_> {
 			prefab.entities = prefab.expanded_entities()?.into_owned();
 			prefab.composition = Default::default();
 		}
-		validate_scripts(&prefab, self.root)
+		validate_scripts(&prefab, self)
 			.map_err(|error| format!("Prefab {}: {error}", relative.display()))?;
 		self.entities(&prefab.entities)?;
 		self.generate(relative.to_path_buf(), prefab.to_json()?.into_bytes())?;
@@ -122,7 +121,7 @@ impl Closure<'_> {
 	}
 }
 
-fn validate_scripts(prefab: &PrefabData, root: &Path) -> Result<(), String> {
+fn validate_scripts(prefab: &PrefabData, closure: &mut Closure<'_>) -> Result<(), String> {
 	let entities: HashMap<_, _> = prefab
 		.entities
 		.iter()
@@ -130,20 +129,10 @@ fn validate_scripts(prefab: &PrefabData, root: &Path) -> Result<(), String> {
 		.collect();
 	let slots: HashSet<_> = prefab.reference_slots.values().collect();
 	let scene_bindings = BTreeMap::new();
-	let mut descriptors = crate::project_gameplay::script_descriptors();
-	if prefab.entities.iter().any(|entity| {
-		entity.scripts.iter().any(|script| {
-			engine_core::components::project_script_asset(&script.settings.script_id).is_some()
-		})
-	}) {
-		descriptors.extend(crate::project_gameplay::project_scripts::descriptors(root)?);
-	}
 	for entity in &prefab.entities {
 		for script in entity.scripts.iter().filter(|script| script.enabled) {
-			let result = descriptors
-				.iter()
-				.find(|descriptor| descriptor.id == script.settings.script_id)
-				.ok_or_else(|| ScriptIssue::MissingRegistration(script.settings.script_id.clone()))
+			let result = closure
+				.script_descriptor(&script.settings.script_id)
 				.and_then(|descriptor| {
 					descriptor.validate_attachment(
 						entity,
@@ -271,13 +260,11 @@ pub(super) fn prefab_paths_excluding(
 		let recognizable = serde_json::from_slice::<serde_json::Value>(&bytes)
 			.ok()
 			.is_some_and(|value| {
-				(value.get("schema_version").and_then(serde_json::Value::as_u64) == Some(u64::from(PrefabVariant::SCHEMA_VERSION))
-					&& value.get("base_asset_id").is_some())
-					|| (value.is_object()
-					&& value.get("schema_version").is_some()
-					&& value.get("entities").is_some()
-					&& value.get("camera").is_none()
-					&& value.get("bindings").is_none())
+				value.get("base_asset_id").is_some()
+					|| (value.get("schema_version").is_some()
+						&& value.get("entities").is_some()
+						&& value.get("camera").is_none()
+						&& value.get("bindings").is_none())
 			});
 		if strict_prefab_folder || recognizable {
 			result.push(relative.to_owned());

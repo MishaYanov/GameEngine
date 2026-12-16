@@ -18,7 +18,7 @@ const model: ModelAsset = {name: 'Actor', path: 'models/actor.glb', kind: 'model
 const bell: ModelAsset = {name: 'Bell', path: 'audio/bell.wav', kind: 'audio_clip', asset_id: 'bell-id'};
 
 const project: ProjectData = {
-    schema_version: 3, name: 'Import fixture', scenes: [{id: 'main', asset_path: 'main.json'}], startup_scene_id: 'main',
+    schema_version: 1, name: 'Import fixture', scenes: [{id: 'main', asset_path: 'main.json'}], startup_scene_id: 'main',
     fixed_hz: 60, max_catchup_steps: 3, behaviors: [], behavior_definitions: [], gameplay_settings: {difficulty: 'easy'},
 };
 const ruins: SavedGlbPackPreset = {name: 'Ruins', destination_folder: 'maps/ruins', name_prefix: 'ruins_'};

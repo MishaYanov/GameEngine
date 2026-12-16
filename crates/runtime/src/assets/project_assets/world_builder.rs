@@ -158,6 +158,7 @@ impl WorldAssets {
 			bridge::water_asset::validate_pattern_asset(self.catalog(), &record, recipe)?
 		{
 			bridge::water_asset::read_pattern_revision(self.staged.root(), pattern)?;
+			self.require(&pattern.id.clone())?;
 		}
 		self.staged.push_validated(record.clone(), bytes)?;
 		Ok(record)

@@ -36,7 +36,7 @@ export async function writeTerrainTraversalFixture(root) {
     const floor = collider => component('body', {kind: 'collider', collider});
     const box = halfExtents => ({kind: 'box', half_extents: halfExtents, offset: [0, 0, 0]});
     const scene = {
-        schema_version: 8, bindings: {}, lights: [],
+        schema_version: 1, bindings: {}, lights: [],
         camera: {position: [0, 6, 9], pitch: -.7, yaw: 0, vertical_fov: .85, near: .1, far: 100},
         environment: {ambient_linear: [1, 1, 1], sky_exposure_ev: 0},
         entities: [
@@ -71,7 +71,7 @@ export async function writeTerrainTraversalFixture(root) {
         writeFile(join(assets, worldPath), JSON.stringify(scene)),
         writeFile(join(assets, regionPath), JSON.stringify({...scene, entities: [entity('distant-marker', [1000, 0, 1000], [])]})),
         writeFile(manifest, JSON.stringify({
-            schema_version: 3, name: 'Terrain Qualification Route', fixed_hz: 60, max_catchup_steps: 8,
+            schema_version: 1, name: 'Terrain Qualification Route', fixed_hz: 60, max_catchup_steps: 8,
             startup_scene_id: worldId, behaviors: [],
             input_profile: {schema_version: 1,
                 movement: {negative_x: 'a', positive_x: 'd', negative_y: 's', positive_y: 'w'},

@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 1,
   "entities": [
     {
       "key": "gate-root",
@@ -162,7 +162,7 @@
         "name": "Hanging Bell",
         "target": {
           "asset_id": "90000000-0000-4000-8000-000000000051",
-          "fingerprint": "95d88a8c76d77c0b169a9d53376752e0c9240514ffe33eaeb1509268d601ada3"
+          "fingerprint": "e7354dba5506032ff26d19d2174cfb15a8c848f468eb8697f6fd838f576970d2"
         },
         "parent": "gate-root",
         "local": {
@@ -188,7 +188,7 @@
       {
         "version": {
           "asset_id": "90000000-0000-4000-8000-000000000051",
-          "fingerprint": "95d88a8c76d77c0b169a9d53376752e0c9240514ffe33eaeb1509268d601ada3"
+          "fingerprint": "e7354dba5506032ff26d19d2174cfb15a8c848f468eb8697f6fd838f576970d2"
         },
         "path": "prefabs/bell.prefab.json",
         "entities": [

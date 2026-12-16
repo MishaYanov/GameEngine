@@ -203,12 +203,13 @@ pub(super) fn review(
 	merged.navigation = None;
 	// Physical edits outside the builder (or a previous partial batch) invalidate the old route too.
 	let mut sources = BTreeMap::new();
-	for (e, matrix) in merged.entities.iter().zip(merged.world_matrices()?) {
+	let matrices = merged.world_matrices_with_activation()?;
+	for (e, (matrix, active)) in merged.entities.iter().zip(matrices) {
 		if e.character_controller.is_none() && (e.collider.is_some() || e.terrain_tile.is_some()) {
 			sources.insert(
 				e.key.as_str(),
 				digest(&(
-					e.active,
+					active,
 					e.collision_enabled,
 					&e.terrain_tile,
 					&e.collider,

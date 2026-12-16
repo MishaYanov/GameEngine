@@ -8,7 +8,7 @@ import {validEnvironmentLibrary} from '../../../../core/editor/environment-profi
 import {environmentFromDraft, newEnvironmentDraft} from './environment-profile-draft';
 import {EnvironmentProfiles} from './environment-profiles';
 
-const projectFixture: ProjectData = {schema_version: 3, name: 'Weather world', startup_scene_id: 'west', fixed_hz: 30,
+const projectFixture: ProjectData = {schema_version: 1, name: 'Weather world', startup_scene_id: 'west', fixed_hz: 30,
     max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
     scenes: [{id: 'west', asset_path: 'scenes/west.json'}, {id: 'east', asset_path: 'scenes/east.json'}],
     sequences: {instances: [{id: 'west-drip', scene_id: 'west', sequence_id: 'drip'},

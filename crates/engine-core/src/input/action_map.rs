@@ -152,6 +152,8 @@ fn supported_key(key: Key) -> bool {
 }
 
 impl InputActionMap {
+	pub const SCHEMA_VERSION: u32 = 1;
+
 	pub fn starter() -> Self {
 		use ActionBinding as Binding;
 		let action = |id: &str, label: &str, value, bindings| NamedInputAction {
@@ -161,7 +163,7 @@ impl InputActionMap {
 			bindings,
 		};
 		Self {
-			schema_version: 1,
+			schema_version: Self::SCHEMA_VERSION,
 			layouts: Vec::new(),
 			actions: vec![
 				action(
@@ -227,16 +229,13 @@ impl InputActionMap {
 	}
 
 	pub fn validate(&self) -> Result<(), String> {
-		if !matches!(self.schema_version, 1 | 2) {
+		if self.schema_version != Self::SCHEMA_VERSION {
 			return Err("Unsupported Input Actions schema version".into());
 		}
 		if !(1..=MAX_ACTIONS).contains(&self.actions.len()) {
 			return Err(format!(
 				"Input Actions require between 1 and {MAX_ACTIONS} actions"
 			));
-		}
-		if self.schema_version == 1 && !self.layouts.is_empty() {
-			return Err("Conditional Input Actions layouts require schema 2".into());
 		}
 		if self.layouts.len() > MAX_CONDITIONAL_INPUT_LAYOUTS {
 			return Err("Input Actions support up to 16 conditional layouts".into());

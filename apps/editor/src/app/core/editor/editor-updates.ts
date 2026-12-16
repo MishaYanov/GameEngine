@@ -1,5 +1,5 @@
 import {
-    type EditorCommandUpdate, type EditorSnapshot, type Light, type SceneEntity, isSceneSchemaVersion,
+    type EditorCommandUpdate, type EditorSnapshot, type Light, type SceneEntity, isSceneSchemaVersion, PROJECT_SCHEMA_VERSION,
 } from './editor.models';
 import {
     validCameraComponentSettings, validCameraProjection, validCollider, validComponentViews, validFirstPersonCamera,
@@ -48,7 +48,7 @@ function orbitCamera(value: unknown): boolean {
         value['obstruction_mask'] <= 0xffff_ffff;
 }
 
-function camera(value: unknown, schema: unknown): boolean {
+function camera(value: unknown): boolean {
     const follow = record(value) ? value['follow'] : undefined;
     const validFollow = follow == null || (record(follow) && typeof follow['target'] === 'string' &&
         vector(follow['offset'], 3) && vector(follow['look_offset'], 3) &&
@@ -59,11 +59,8 @@ function camera(value: unknown, schema: unknown): boolean {
         validFollow &&
         validCameraProjection(value['projection']) &&
         (value['projection']?.mode !== 'orthographic' || (value['orbit'] == null && value['first_person'] == null)) &&
-        (value['first_person'] == null || (isSceneSchemaVersion(schema) && schema >= 8 &&
-            follow == null && value['orbit'] == null && validFirstPersonCamera(value['first_person']))) &&
-        (isSceneSchemaVersion(schema) && schema >= 5
-            ? (value['orbit'] == null || (follow == null && orbitCamera(value['orbit'])))
-            : !('orbit' in value)) &&
+        (value['first_person'] == null || (follow == null && value['orbit'] == null && validFirstPersonCamera(value['first_person']))) &&
+        (value['orbit'] == null || (follow == null && orbitCamera(value['orbit']))) &&
         vector(value['position'], 3) &&
         ['yaw', 'pitch', 'vertical_fov', 'near', 'far'].every((key) => Number.isFinite(value[key]))
     );
@@ -162,22 +159,19 @@ function validDocument(value: unknown): boolean {
         isSceneSchemaVersion(value['schema_version']) &&
         record(value['bindings']) &&
         Object.values(value['bindings']).every((key) => typeof key === 'string') &&
-        camera(value['camera'], value['schema_version']) &&
+        camera(value['camera']) &&
         Array.isArray(value['lights']) &&
         value['lights'].every(light) &&
         Array.isArray(value['entities']) &&
         value['entities'].every(entity) &&
-        (value['schema_version'] >= 8 || value['entities'].every(item => item.particle_emitter == null &&
-            !item.component_views?.some(component => component.data.kind === 'particle_emitter'))) &&
         atMostOneLocalPlayer(value['entities']) &&
         new Set(value['entities'].map((item) => item.key)).size === value['entities'].length &&
-        (value['organization'] === undefined ||
-            (value['schema_version'] >= 6 && validOrganization(value['organization'], value['entities']))) &&
+        (value['organization'] === undefined || validOrganization(value['organization'], value['entities'])) &&
         (value['environment'] === undefined ||
-            (value['schema_version'] >= 7 && environment(value['environment'], value['entities'], value['lights']))) &&
+            environment(value['environment'], value['entities'], value['lights'])) &&
         (value['navigation'] === undefined || validSceneNavigation(value['navigation'])) &&
-        (value['default_game_camera'] == null || (value['schema_version'] >= 7 &&
-            value['entities'].some(item => item.key === value['default_game_camera'] && item.camera?.enabled === true)))
+        (value['default_game_camera'] == null ||
+            value['entities'].some(item => item.key === value['default_game_camera'] && item.camera?.enabled === true))
     );
 }
 
@@ -208,7 +202,7 @@ function project(value: unknown): boolean {
     const sequences = value['sequences'];
     const instances = record(sequences) && Array.isArray(sequences['instances']) ? sequences['instances'] : [];
     return (
-        value['schema_version'] === 3 &&
+        value['schema_version'] === PROJECT_SCHEMA_VERSION &&
         typeof value['name'] === 'string' &&
         typeof value['startup_scene_id'] === 'string' &&
         Number.isFinite(value['fixed_hz']) &&
@@ -309,7 +303,7 @@ export function applyEditorUpdate(previous: EditorSnapshot, value: unknown): Edi
         ((value['organization'] !== undefined) !== (receipt['organization_changed'] === true)) ||
         !Array.isArray(value['entities']) ||
         !value['entities'].every(entity) ||
-        (changes['camera_changed'] ? !camera(value['camera'], previous.document.schema_version) : value['camera'] !== null) ||
+        (changes['camera_changed'] ? !camera(value['camera']) : value['camera'] !== null) ||
         (changes['lights_changed']
             ? !Array.isArray(value['lights']) || !value['lights'].every(light)
             : value['lights'] !== null)
@@ -342,8 +336,7 @@ export function applyEditorUpdate(previous: EditorSnapshot, value: unknown): Edi
             });
     if (replaced !== replacements.size) return invalid();
     if (localPlayerChanged && !atMostOneLocalPlayer(entities)) return invalid();
-    if (update.organization !== undefined &&
-        (previous.document.schema_version < 6 || !validOrganization(update.organization, entities))) {
+    if (update.organization !== undefined && !validOrganization(update.organization, entities)) {
         return invalid();
     }
     const document =

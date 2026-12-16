@@ -126,6 +126,161 @@ impl Drop for Fixture {
 	}
 }
 
+fn add_unfinished_script(
+	assets: &std::path::Path,
+	catalog: &mut AssetCatalog,
+	source: &[u8],
+) -> AssetId {
+	let path = "scripts/unfinished.rs";
+	fs::write(assets.join(path), source).unwrap();
+	let id = AssetId::generate();
+	catalog
+		.assets
+		.push(asset(id.clone(), path, AssetKind::RustScript, source));
+	fs::write(assets.join(CATALOG_FILE), catalog.to_json().unwrap()).unwrap();
+	id
+}
+
+#[test]
+fn unused_rust_source_does_not_require_a_compiler_for_play_or_export() {
+	let fixture = Fixture::new();
+	let root = fixture.0.join("assets");
+	let id = add_unfinished_script(
+		&root,
+		&mut AssetCatalog::default(),
+		b"fn unfinished() { missing_symbol(); }",
+	);
+	let mut scene = SceneData {
+		schema_version: CURRENT_SCHEMA_VERSION,
+		bindings: Default::default(),
+		entities: vec![invisible_object("owner")],
+		camera: Default::default(),
+		default_game_camera: None,
+		environment: Default::default(),
+		lights: vec![],
+		organization: Default::default(),
+		navigation: None,
+	};
+	let project = ProjectData::for_scene("Isolated Scripts", SCENE_PATH, &scene).unwrap();
+	let source = scene.to_json().unwrap();
+	fs::write(root.join(SCENE_PATH), &source).unwrap();
+	let play = |scene: &SceneData, source| {
+		let mut editor = EditorSession::for_project(scene.clone(), project.clone()).unwrap();
+		editor
+			.set_module_resolver(project_resolver(&root, source))
+			.unwrap();
+		editor
+			.execute_command(EditorCommandRequest {
+				expected_revision: editor.revision(),
+				command: EditorCommandDto::StartPlay,
+			})
+			.unwrap();
+		assert!(editor.render_world().is_some());
+		assert_eq!(&*editor.authored_document(), scene);
+	};
+	play(&scene, ScriptSource::Rust);
+	play(&scene, ScriptSource::Auto);
+	let prepared = compiler::prepare_project(&project, &root).unwrap();
+	let staged =
+		compiler::stage_prepared_project(&prepared, fixture.0.join("exports").to_str().unwrap())
+			.unwrap();
+	let packaged = staged.path().join("assets");
+	assert!(!packaged.join("scripts/unfinished.rs").exists());
+	assert!(
+		!packaged
+			.join(bridge::script_assets::artifact_path(&id))
+			.exists()
+	);
+	assert!(
+		bridge::script_assets::catalog(&packaged)
+			.unwrap()
+			.by_id(&id)
+			.is_none()
+	);
+	assert_eq!(fs::read_to_string(root.join(SCENE_PATH)).unwrap(), source);
+
+	let mut disabled = attachment(&id);
+	disabled.enabled = false;
+	scene.entities[0].scripts.push(disabled);
+	play(&scene, ScriptSource::Rust);
+	let mut parent = invisible_object("parent");
+	parent.active = false;
+	scene.entities[0].parent = Some(parent.key.clone());
+	scene.entities[0].scripts[0].enabled = true;
+	scene.entities.push(parent);
+	play(&scene, ScriptSource::Rust);
+}
+
+#[test]
+fn scene_inspection_reports_only_referenced_script_issues_per_owner() {
+	let fixture = Fixture::new();
+	let root = fixture.0.join("assets");
+	let mut catalog = AssetCatalog::default();
+	let script = AssetId::generate();
+	let source = br#"// engine-script {"config_version":2}"#;
+	fs::write(root.join(SCRIPT_PATH), source).unwrap();
+	catalog.assets.push(asset(
+		script.clone(),
+		SCRIPT_PATH,
+		AssetKind::RustScript,
+		source,
+	));
+	let draft = add_unfinished_script(&root, &mut catalog, b"// engine-script {");
+	let mut scene = SceneData {
+		schema_version: CURRENT_SCHEMA_VERSION,
+		bindings: Default::default(),
+		entities: vec![invisible_object("one"), invisible_object("two")],
+		camera: Default::default(),
+		default_game_camera: None,
+		environment: Default::default(),
+		lights: vec![],
+		organization: Default::default(),
+		navigation: None,
+	};
+	let project = ProjectData::for_scene("Dependencies", SCENE_PATH, &scene).unwrap();
+	// The mismatch tests descriptor validation without requiring a Wasm toolchain.
+	let missing = AssetId::generate();
+	for (id, code, message) in [
+		(
+			&script,
+			"script_configuration_invalid",
+			"unsupported script configuration version",
+		),
+		(&missing, "missing_script", "Unknown script"),
+		(
+			&draft,
+			"script_configuration_invalid",
+			"scripts/unfinished.rs:1:",
+		),
+	] {
+		for entity in &mut scene.entities {
+			entity.scripts = vec![attachment(id)];
+		}
+		let issues = compiler::inspect_scene_dependencies(
+			&project,
+			&project.startup_scene_id,
+			&scene,
+			&root,
+		)
+		.unwrap();
+		assert_eq!(issues.len(), scene.entities.len());
+		for (issue, entity) in issues.iter().zip(&scene.entities) {
+			assert_eq!(issue.code, code);
+			assert!(issue.message.contains(message), "{}", issue.message);
+			let owner = issue.owner.as_ref().unwrap();
+			assert_eq!(owner.key, entity.key);
+			assert_eq!(owner.component_id.as_ref(), Some(&entity.scripts[0].id));
+		}
+	}
+	// Export must still verify saved dependencies, even on disabled components.
+	for entity in &mut scene.entities {
+		entity.scripts[0].enabled = false;
+	}
+	fs::write(root.join(SCENE_PATH), scene.to_json().unwrap()).unwrap();
+	let error = compiler::prepare_project(&project, &root).err().unwrap();
+	assert!(error.contains("scripts/unfinished.rs:1:"), "{error}");
+}
+
 #[test]
 #[ignore = "compiles a project script using the rustc wasm32-unknown-unknown target"]
 fn project_script_from_assets_runs_in_editor_and_staged_player() {
@@ -136,7 +291,7 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 	let script = SCRIPT.replace("<sprite>", sprite_id.as_str());
 	fs::write(assets.join(SCRIPT_PATH), &script).unwrap();
 	fs::write(assets.join(SPRITE_PATH), SPRITE_BYTES).unwrap();
-	let catalog = AssetCatalog {
+	let mut catalog = AssetCatalog {
 		assets: vec![
 			asset(
 				script_id.clone(),
@@ -153,7 +308,7 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 		],
 		..Default::default()
 	};
-	fs::write(assets.join(CATALOG_FILE), catalog.to_json().unwrap()).unwrap();
+	let unused = add_unfinished_script(&assets, &mut catalog, b"// engine-script {");
 	let mut by_binding = object("slow", &script_id, 2.);
 	by_binding.scripts[0].settings.references.extend([
 		(
@@ -191,6 +346,10 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 	let original_scene = scene.to_json().unwrap();
 	fs::write(assets.join(SCENE_PATH), &original_scene).unwrap();
 	let project = ProjectData::for_scene("Script Fixture", SCENE_PATH, &scene).unwrap();
+	let issues =
+		compiler::inspect_scene_dependencies(&project, &project.startup_scene_id, &scene, &assets)
+			.unwrap();
+	assert!(issues.is_empty(), "{issues:?}");
 	let dt = 1. / f64::from(project.fixed_hz);
 
 	let mut editor = EditorSession::for_project(scene.clone(), project.clone()).unwrap();
@@ -245,6 +404,7 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 		SPRITE_BYTES
 	);
 	let packaged_catalog = bridge::script_assets::catalog(&packaged_assets).unwrap();
+	assert!(packaged_catalog.by_id(&unused).is_none());
 	let packaged_script = packaged_catalog.by_id(&script_id).unwrap();
 	assert_eq!(
 		packaged_script.fingerprint,
@@ -309,7 +469,7 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 		Arc::new(packaged_scene),
 		factory,
 	)
-		.unwrap();
+	.unwrap();
 	let player_trace: Vec<_> = (0..3)
 		.map(|_| {
 			player.tick(dt).unwrap();
@@ -379,14 +539,14 @@ fn staged_projectile_runs_its_rust_hit_hook_and_keeps_the_impact_sprite() {
 		},
 	));
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![orb],
 		gameplay: None,
 		reference_slots: Default::default(),
 	};
 	let prop_source = prefab.to_json().unwrap();
-	let catalog = AssetCatalog {
+	let mut catalog = AssetCatalog {
 		assets: vec![
 			asset(
 				script_id,
@@ -409,17 +569,60 @@ fn staged_projectile_runs_its_rust_hit_hook_and_keeps_the_impact_sprite() {
 		],
 		..Default::default()
 	};
-	fs::write(root.join(CATALOG_FILE), catalog.to_json().unwrap()).unwrap();
+	let draft = add_unfinished_script(&root, &mut catalog, b"// engine-script {");
 	fs::write(root.join(SCENE_PATH), scene.to_json().unwrap()).unwrap();
 	fs::write(root.join(SCRIPT_PATH), &script).unwrap();
 	fs::write(root.join(SPRITE_PATH), SPRITE_BYTES).unwrap();
 	fs::write(root.join(PROP_PATH), &prop_source).unwrap();
 	let project = ProjectData::for_scene("Scripted Impact Fixture", SCENE_PATH, &scene).unwrap();
+	let start_play = || {
+		GameSession::with_factory_for_scene(
+			Arc::new(project.clone()),
+			project.startup_scene_id.clone(),
+			Arc::new(scene.clone()),
+			project_resolver(&root, ScriptSource::Rust)(&project).unwrap(),
+		)
+		.unwrap()
+	};
+	let mut play = start_play();
+	// The script is only attached to the prefab. A later spawn must use the
+	// source captured at Play start even if an external editor changes it.
+	fs::write(root.join(SCRIPT_PATH), "fn unfinished(").unwrap();
+	let dt = 1. / f64::from(project.fixed_hz);
+	assert_scripted_impact(&mut play, prop_source.as_bytes(), &sprite_id, dt);
+	// On the next run the same broken source must fail at spawn, before
+	// either a GPU candidate or a live runtime entity can be installed.
+	let broken = start_play();
+	let spawn = broken
+		.active()
+		.prepare_runtime_spawn(
+			&prefab,
+			&format!("{:x}", Sha256::digest(prop_source.as_bytes())),
+			[0.; 3],
+			None,
+		)
+		.unwrap();
+	let resources = broken.active().runtime_spawn_resources(&spawn).unwrap();
+	let error = resources.prepare().unwrap_err();
+	assert!(error.contains("scripts/turn.rs:1:"), "{error}");
+	assert!(
+		broken
+			.active()
+			.runtime_handle(&spawn.entities()[0].key)
+			.is_none()
+	);
+	fs::write(root.join(SCRIPT_PATH), &script).unwrap();
 	let prepared = compiler::prepare_project(&project, &root).unwrap();
 	let staged =
 		compiler::stage_prepared_project(&prepared, fixture.0.join("exports").to_str().unwrap())
 			.unwrap();
 	let assets = staged.path().join("assets");
+	assert!(
+		bridge::script_assets::catalog(&assets)
+			.unwrap()
+			.by_id(&draft)
+			.is_none()
+	);
 	let packaged = ProjectData::load(staged.path().join("project.json")).unwrap();
 	let launch_scene = packaged.startup_scene_id.clone();
 	let loaded =
@@ -432,28 +635,41 @@ fn staged_projectile_runs_its_rust_hit_hook_and_keeps_the_impact_sprite() {
 		Arc::new(loaded),
 		factory,
 	)
-		.unwrap();
+	.unwrap();
 	let prop_bytes = fs::read(assets.join(PROP_PATH)).unwrap();
-	let prop = PrefabData::from_json(std::str::from_utf8(&prop_bytes).unwrap()).unwrap();
+	assert_scripted_impact(&mut player, &prop_bytes, &sprite_id, dt);
+}
+
+fn assert_scripted_impact(
+	player: &mut GameSession,
+	prop_bytes: &[u8],
+	sprite_id: &AssetId,
+	dt: f64,
+) {
+	let prop = PrefabData::from_json(std::str::from_utf8(prop_bytes).unwrap()).unwrap();
 	let spawn = player
 		.active()
 		.prepare_runtime_spawn(
 			&prop,
-			&format!("{:x}", Sha256::digest(&prop_bytes)),
+			&format!("{:x}", Sha256::digest(prop_bytes)),
 			[0.; 3],
 			None,
 		)
 		.unwrap();
 	let projectile = spawn.entities()[0].key.clone();
+	let resources = player.active().runtime_spawn_resources(&spawn).unwrap();
+	let document = resources.prepare().unwrap();
+	assert!(document.entities.iter().any(|e| e.key == projectile));
+	assert!(player.active().runtime_handle(&projectile).is_none());
 	player.active_mut().commit_runtime_spawn(spawn).unwrap();
-	player.tick(1. / f64::from(project.fixed_hz)).unwrap();
+	player.tick(dt).unwrap();
 	assert!(player.active().runtime_handle(&projectile).is_none());
 	let particles: Vec<_> = player.active().particles().collect();
 	assert_eq!(particles.len(), 12);
 	assert!(
 		particles
 			.iter()
-			.all(|sample| sample.sprite_asset_id.as_deref() == Some(&sprite_id))
+			.all(|sample| sample.sprite_asset_id.as_deref() == Some(sprite_id))
 	);
 }
 

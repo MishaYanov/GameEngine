@@ -40,7 +40,6 @@ pub struct LinkedPrefabSource {
 	pub source_id: AssetId,
 	pub path: String,
 	pub fingerprint: String,
-	#[serde(serialize_with = "crate::editor::PrefabData::serialize_canonical")]
 	pub prefab: PrefabData,
 }
 

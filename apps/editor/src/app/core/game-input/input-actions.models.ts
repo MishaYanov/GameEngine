@@ -50,8 +50,10 @@ export function firstMatchingLayout(
     return layouts.find(layout => layoutMatches(layout.when, facts) === true) ?? null;
 }
 
+export const INPUT_ACTIONS_SCHEMA_VERSION = 1;
+
 export interface InputActionMap {
-    readonly schema_version: 1 | 2;
+    readonly schema_version: typeof INPUT_ACTIONS_SCHEMA_VERSION;
     readonly actions: readonly NamedInputAction[];
     readonly layouts?: readonly ConditionalInputLayout[];
 }
@@ -98,7 +100,7 @@ export const INPUT_ACTION_KEYS = [
 ];
 
 export function starterInputActions(): InputActionMap {
-    return {schema_version: 1, actions: [
+    return {schema_version: INPUT_ACTIONS_SCHEMA_VERSION, actions: [
         {id: 'move', label: 'Move', value: 'vector2', bindings: [
             {kind: 'keyboard_vector', keys: {...DEFAULT_GAME_INPUT.movement}}, {kind: 'gamepad_left_stick'},
         ]},
@@ -136,7 +138,6 @@ export function validateInputActions(map: InputActionMap, scenes?: ReadonlySet<s
     if (defaultError) return defaultError;
     const actions = new Set(map.actions.map(action => action.id));
     const layouts = map.layouts ?? [];
-    if (map.schema_version === 1 && layouts.length) return 'Conditional layouts require Input Actions schema 2.';
     if (layouts.length > MAX_CONDITIONAL_INPUT_LAYOUTS) return 'Add up to 16 conditional layouts.';
     const layoutIds = new Set<string>();
     for (const layout of layouts) {
@@ -276,7 +277,7 @@ function layoutShape(value: unknown): boolean {
 
 function mapShape(value: unknown): value is InputActionMap {
     if (!record(value) || Object.keys(value).some(key => !['schema_version', 'actions', 'layouts'].includes(key)) ||
-        (value['schema_version'] !== 1 && value['schema_version'] !== 2) || !Array.isArray(value['actions']) ||
+        value['schema_version'] !== INPUT_ACTIONS_SCHEMA_VERSION || !Array.isArray(value['actions']) ||
         value['actions'].length > MAX_INPUT_ACTIONS) return false;
     if ('layouts' in value && (!Array.isArray(value['layouts']) ||
         value['layouts'].length > MAX_CONDITIONAL_INPUT_LAYOUTS || !value['layouts'].every(layoutShape))) return false;

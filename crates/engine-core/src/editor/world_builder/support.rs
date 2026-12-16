@@ -1,7 +1,8 @@
-//! Scene floor extraction shared by the projection and routing passes.
+//! Scene support and exclusions for projection, placement and routing.
 use super::GenerationInput;
 use crate::{
 	collider::{ColliderData, StaticTriMeshData},
+	collision::collider_world_bounds,
 	scene_data::EntityData,
 };
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles};
@@ -42,24 +43,44 @@ pub(super) fn project(pt: Vec2, face: [[f32; 3]; 3]) -> Option<(f32, Vec3)> {
 		.then(|| (a.y + (b.y - a.y) * u + (c.y - a.y) * v, normal(face)))
 }
 
+fn solid_collider(e: &EntityData) -> Option<&ColliderData> {
+	e.collider.as_ref().filter(|collider| {
+		let rule = collider.interaction();
+		e.collision_enabled && !rule.sensor && rule.layers != 0 && rule.mask != 0
+	})
+}
+
 impl GenerationInput {
+	/// Add one unmanaged object using the complete hierarchy transform.
+	pub fn add_scene_object(&mut self, e: &EntityData, world: Mat4) -> Result<(), String> {
+		if !e.active || e.terrain_tile.is_some() || self.add_floor(e, world)? {
+			return Ok(());
+		}
+		let pos = world.w_axis.truncate();
+		if e.character_controller.is_some() {
+			self.spawns.push([pos.x, pos.z]);
+		} else if let Some(collider) = solid_collider(e) {
+			let bounds = collider_world_bounds(collider, world)?;
+			let [x0, _, z0] = bounds.min();
+			let [x1, _, z1] = bounds.max();
+			self.exclusions.push([x0, z0, x1, z1]);
+		} else if e.has_mesh_component() {
+			// Preserve the visual fallback without reserving an entire trigger volume.
+			self.exclusions
+				.push([pos.x - 0.5, pos.z - 0.5, pos.x + 0.5, pos.z + 0.5]);
+		}
+		Ok(())
+	}
+
 	/// Recognize supported static ground in the authored world. Return false
 	/// for obstacles so the caller can reserve their footprint separately.
 	pub fn add_floor(&mut self, e: &EntityData, world: Mat4) -> Result<bool, String> {
-		if !e.active
-			|| !e.collision_enabled
-			|| e.character_controller.is_some()
-			|| e.foliage_instance.is_some()
-		{
+		if !e.active || e.character_controller.is_some() || e.foliage_instance.is_some() {
 			return Ok(false);
 		}
-		let Some(collider) = e.collider.as_ref() else {
+		let Some(collider) = solid_collider(e) else {
 			return Ok(false);
 		};
-		let interaction = collider.interaction();
-		if interaction.sensor || interaction.layers == 0 || interaction.mask == 0 {
-			return Ok(false);
-		}
 		let before = self.faces.len();
 		let mut insert = |face: [[f32; 3]; 3]| -> Result<(), String> {
 			let face = face.map(|point| world.transform_point3(point.into()).to_array());

@@ -332,7 +332,7 @@ def make_scene():
     light("warm-lantern", "Warm Lantern Light", "point", (-7.5, 3.4, 5.9),
           (1.0, 0.51, 0.27), 3.25, 9)
     return {
-        "schema_version": 8,
+        "schema_version": 1,
         "bindings": bindings,
         "entities": entities,
         "default_game_camera": "maze-camera",
@@ -376,7 +376,7 @@ def prepare(donor_assets):
     sources[SCENE] = json_bytes(make_scene())
     sources["asset-catalog.json"] = json_bytes({"schema_version": 1, "assets": records})
     project = {
-        "schema_version": 3,
+        "schema_version": 1,
         "name": "The Hollow Maze",
         "gameplay_module": "knight_maze",
         "fixed_hz": 60,

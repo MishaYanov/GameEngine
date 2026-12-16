@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
 	EntityKey, SceneData,
+	collider::{ColliderInteraction, ColliderPart, CompoundData, ConvexHullData},
 	components::{ComponentId, NO_MESH_PATH, TerrainTileComponent, TerrainTileSettings},
 	scene_data::{CURRENT_SCHEMA_VERSION, ColliderData, EntityData, TransformData},
 	world::PreparedTerrainColliders,
@@ -108,6 +109,33 @@ fn generated_route_uses_terrain_and_obstacles_across_the_gate() {
 }
 
 #[test]
+fn route_floors_follow_ancestor_activation_in_child_first_order() {
+	let mut scene = empty();
+	block(&mut scene, [-5., 0., 0.], 0., [2., 0.2, 2.], [0.; 3]);
+	block(&mut scene, [0.; 3], 0., [2., 0.2, 2.], [0.; 3]);
+	let mut root = entity("root".into());
+	root.transform.position = [5., 0., 0.];
+	let parent = entity("parent".into()).with_parent(Some(root.key.clone()));
+	scene.entities[1].parent = Some(parent.key.clone());
+	scene.entities.extend([parent, root]);
+	let mut p = plan(&forest());
+	p.trails.clear();
+	for active in [true, false, true] {
+		scene.entities[3].active = active;
+		let nav = check_navigation(&scene, &mut p, &PreparedTerrainColliders::default())
+			.unwrap()
+			.unwrap_or_else(|| panic!("{:?}", p.warnings));
+		let cells = &nav.source().cells;
+		assert!(cells.iter().any(|cell| cell.max[0] < 0.));
+		assert_eq!(cells.iter().any(|cell| cell.min[0] > 0.), active);
+		assert!(scene.entities[1].active && scene.entities[2].active);
+	}
+	scene.entities.pop();
+	scene.entities[2].active = false;
+	assert!(scene.world_matrices_with_activation().is_err());
+}
+
+#[test]
 fn support_follows_rotated_boxes_and_sloped_meshes() {
 	let mut scene = empty();
 	block(&mut scene, [0., 2., 0.], 40., [8., 0.2, 2.], [0.; 3]);
@@ -151,4 +179,103 @@ fn support_follows_rotated_boxes_and_sloped_meshes() {
 	assert!((p.placements[0].position[1] - 2.2).abs() < 1e-5);
 	assert!((p.placements[1].position[1] - 1.).abs() < 1e-5);
 	assert!(p.placements[1].normal[0] < 0.);
+}
+
+#[test]
+fn equivalent_world_spheres_block_the_same_landmark_but_sensors_do_not() {
+	let mut recipe = forest();
+	recipe.pins.clear();
+	recipe.drawings.retain(|d| d.layer == "ground");
+	recipe.drawings.push(Drawing {
+		id: "crate".into(),
+		layer: "structures".into(),
+		kind: "point".into(),
+		points: vec![ControlPoint {
+			id: "landmark".into(),
+			x: -5.,
+			z: 3.,
+			..Default::default()
+		}],
+		..Default::default()
+	});
+	let sphere = |offset, radius, interaction| {
+		entity("sphere".into()).with_collider(Some(ColliderData::Sphere {
+			radius,
+			offset: [offset, 0.5, 0.],
+			interaction,
+		}))
+	};
+	let at = |x| Mat4::from_translation(Vec3::new(x, 0., 3.));
+	for (world, offset, radius) in [
+		(at(-5.), 0., 1.),
+		(at(1.), -6., 1.),
+		(at(1.) * Mat4::from_scale(Vec3::new(2., 1., 1.)), -3., 0.5),
+	] {
+		let mut scene = input();
+		scene
+			.add_scene_object(&sphere(offset, radius, Default::default()), world)
+			.unwrap();
+		assert_eq!(scene.exclusions, [[-6., 2., -4., 4.]]);
+		let plan = generate(&recipe, &scene, &AtomicBool::new(false)).unwrap();
+		assert!(plan.placements.is_empty());
+		assert_eq!(plan.blocked.len(), 1);
+		assert!(plan.blocked[0].contains("overlaps protected object"));
+	}
+	let mut scene = input();
+	for interaction in [
+		ColliderInteraction {
+			sensor: true,
+			..Default::default()
+		},
+		ColliderInteraction {
+			mask: 0,
+			..Default::default()
+		},
+		ColliderInteraction {
+			layers: 0,
+			..Default::default()
+		},
+	] {
+		scene
+			.add_scene_object(&sphere(-6., 1., interaction), at(1.))
+			.unwrap();
+	}
+	let mut disabled = sphere(-6., 1., Default::default());
+	disabled.collision_enabled = false;
+	scene.add_scene_object(&disabled, at(1.)).unwrap();
+	assert!(scene.exclusions.is_empty());
+	let plan = generate(&recipe, &scene, &AtomicBool::new(false)).unwrap();
+	assert!(plan.blocked.is_empty());
+	assert_eq!(plan.placements.len(), 1);
+	assert_eq!(plan.placements[0].entry, "crate");
+}
+
+#[test]
+fn compound_and_hull_exclusions_include_shared_and_part_offsets() {
+	let mut scene = input();
+	let world = Mat4::from_translation(Vec3::new(1., 0., 3.));
+	let compound = CompoundData {
+		offset: [-6., 0., 0.],
+		parts: vec![
+			ColliderPart::Sphere {
+				radius: 1.,
+				offset: [-2., 0., 0.],
+			},
+			ColliderPart::OrientedBox {
+				half_extents: [1., 1., 2.],
+				offset: [3., 0., 0.],
+				rotation: [0.; 3],
+			},
+		],
+		interaction: Default::default(),
+	};
+	let mut obstacle = entity("obstacle".into());
+	obstacle.collider = Some(ColliderData::Compound(Box::new(compound)));
+	scene.add_scene_object(&obstacle, world).unwrap();
+	let mut hull =
+		ConvexHullData::new(vec![[0., 0., 0.], [2., 0., 0.], [0., 2., 0.], [0., 0., 2.]]).unwrap();
+	hull.offset = [-6., 0., 0.];
+	obstacle.collider = Some(ColliderData::ConvexHull(Box::new(hull)));
+	scene.add_scene_object(&obstacle, world).unwrap();
+	assert_eq!(scene.exclusions, [[-8., 1., -1., 5.], [-5., 3., -3., 5.]]);
 }

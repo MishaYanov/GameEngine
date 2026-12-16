@@ -110,7 +110,7 @@ fn authored_retirement_rejects_atomically_but_spawned_machine_retires_its_instan
 	assert_eq!(snapshot(&authored), before);
 	let mut runtime = session(scene(vec![entity("original", [0.; 3])]));
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![retiring],
 		gameplay: None,

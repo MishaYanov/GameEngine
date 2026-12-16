@@ -53,8 +53,16 @@ export const coreCases = {
     ],
     'game-ui.test.mjs': [
         'Game UI authoring saves, mounts in native Play, and exports a HUD',
+        'Save All validates a Controls Graph, writes its connections and preserves external edits',
         'HUD layout tools keep live offsets, child layers, and context actions usable',
         'Native pause and resume wake the Editor before stopping Play from the toolbar',
+    ],
+    'game-builder.test.mjs': [
+        'Game Builder creates a playable FPS, saves a blueprint and exports a standalone game without authoring files',
+    ],
+    'world-builder.test.mjs': [
+        'World Builder protects equivalent sphere footprints and permits an offset trigger',
+        'World Builder draws the Crossroads river before Apply and preserves it in the exported Player',
     ],
     'workflow-animation.test.mjs': [
         'Animation edits, previews, saves, and reopens an authored clip',
@@ -71,6 +79,7 @@ export const coreCases = {
         'Linked Prop placement snaps, cancels, and keeps source identity across Undo, Redo, and reopen',
     ],
     'workflow-save-export.test.mjs': [
+        'Save Scene protects a new local player and Save All recovers from a failed manifest write',
         'Save All writes an independent Animator during a scene conflict and retries the retained scene',
         'Project Export Game uses the native folder picker and runs the bundled Player without the source',
     ],

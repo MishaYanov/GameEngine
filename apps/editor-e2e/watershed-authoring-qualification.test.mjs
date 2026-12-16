@@ -132,9 +132,9 @@ async function writeFixture(root) {
     const manifest = join(root, 'project.json');
     await Promise.all([
         writeFile(join(assets, catalogPath), JSON.stringify({schema_version: 1, assets: records})),
-        writeFile(join(assets, scenePath), JSON.stringify({schema_version: 8, bindings: {}, entities, lights: [],
+        writeFile(join(assets, scenePath), JSON.stringify({schema_version: 1, bindings: {}, entities, lights: [],
             camera: {position: [4, 9, 12], pitch: -.72, yaw: 0, vertical_fov: .85, near: .1, far: 100}})),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: 'Watershed Qualification', fixed_hz: 60, max_catchup_steps: 8,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: 'Watershed Qualification', fixed_hz: 60, max_catchup_steps: 8,
             startup_scene_id: 'watershed', behaviors: [], scenes: [{id: 'watershed', asset_path: scenePath}]})),
     ]);
     return {manifest, initial};

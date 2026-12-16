@@ -150,9 +150,9 @@ async function writeFixture(root) {
     const sun = {key: 'sun', name: 'Angled test light', kind: 'directional', position: [0, 0, 0],
         direction: [.6, -.15, -1], color: [1, 1, 1], intensity: 1.8, range: 30};
     await Promise.all([
-        writeFile(join(assets, assetPath), JSON.stringify({schema_version: 8, bindings: {}, camera,
+        writeFile(join(assets, assetPath), JSON.stringify({schema_version: 1, bindings: {}, camera,
             lights: [sun], environment: {ambient_linear: [.35, .35, .35], sky_exposure_ev: 0}, entities})),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: 'PBR Qualification', fixed_hz: 60, max_catchup_steps: 8,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: 'PBR Qualification', fixed_hz: 60, max_catchup_steps: 8,
             startup_scene_id: sceneId, behaviors: [], scenes: [{id: sceneId, asset_path: assetPath}]})),
     ]);
     return {manifest, files: [...files].map(([path, bytes]) => [path, hash(bytes)])};

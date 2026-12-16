@@ -16,7 +16,7 @@ const initial: ClipTimelineDraft = {
     draft_id: 'draft-clip', draft_revision: 0, can_undo: false, can_redo: false, dirty: false, workspace_generation: 11,
     asset: {asset_id: 'lever-clip', path: 'lever-turn.clip.json', revision: 1, fingerprint: 'a'.repeat(64)},
     clip: {
-        schema_version: 2, name: 'Lever Turn', duration_ticks: 1000, owner: {kind: 'prop', asset_id: 'lever-prop'},
+        schema_version: 1, name: 'Lever Turn', duration_ticks: 1000, owner: {kind: 'prop', asset_id: 'lever-prop'},
         tracks: [{
             target: {kind: 'prop', address: {kind: 'object', placement_path: [], source_entity: 'lever'}},
             track: {kind: 'local_position', interpolation: 'linear', keys: [
@@ -156,7 +156,7 @@ describe('Authored clip timeline', () => {
                 draft_id: 'lever-draft', asset_id: 'lever-prop', workspace_generation: 11, revision: 1,
                 path: 'gate.json', fingerprint: 'a'.repeat(64),
                 prefab: {
-                    schema_version: 3, gameplay: null, reference_slots: {}, entities: [{
+                    schema_version: 1, gameplay: null, reference_slots: {}, entities: [{
                         key: 'lever', name: 'Inner Handle with a Long Descriptive Name', components: [],
                         transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
                     }]

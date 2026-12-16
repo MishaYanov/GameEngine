@@ -45,11 +45,11 @@
                                 [title]="row.label" (click)="selectTrack(index)">{{ row.label }}</button>
                         <div class="key-track" [attr.aria-label]="row.label">
                             <span aria-hidden="true" class="track-playhead" [style.left.%]="rulerPlayhead()"></span>
-                            @for (point of row.keys; track point.key.id ?? point.key.at) {
+                            @for (point of row.keys; track point.key.id) {
                                 <button type="button" class="ruler-key" [class.current]="selected() === point.key"
                                         [attr.aria-label]="row.label + ' key at ' + point.key.at + ' ms'"
                                         [attr.aria-pressed]="selected() === point.key" [style.left.%]="point.percent"
-                                        [disabled]="!point.key.id || timeline.busy() || timeline.playing()"
+                                        [disabled]="timeline.busy() || timeline.playing()"
                                         (click)="selectTrackKey(index, point.key, $event)"
                                         (pointerdown)="startKeyPointer($event, index, point.key)"
                                         (pointermove)="moveKeyPointer($event)"
@@ -65,7 +65,7 @@
                            (input)="timeline.seek(scrub.valueAsNumber)"/>
                 </label>
                 <ul class="keys">
-                    @for (key of keys(); track key.id ?? key.at) {
+                    @for (key of keys(); track key.id) {
                         <li><button type="button" [attr.aria-pressed]="selected()?.id === key.id" (click)="selectKey(key)">
                             {{ key.at }} ms
                         </button></li>

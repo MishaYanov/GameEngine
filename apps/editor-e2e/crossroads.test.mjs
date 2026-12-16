@@ -113,6 +113,18 @@ test('Crossroads validates game and story tasks, plays the expedition and runs t
         const build = await view.invoke('editor_prepare_project_build', {destination, expectedRevision: saved.revision});
         await view.invoke('editor_finish_project_build', {buildId: build.build_id});
         assert.deepEqual(await documents(), before, 'Play and export must preserve the editable checklists');
+
+        const catalog = JSON.parse(await readFile(join(project, 'assets', 'asset-catalog.json'), 'utf8'));
+        const landscape = catalog.assets.filter(asset => ['terrain_tile', 'water_recipe'].includes(asset.kind));
+        assert.ok(landscape.some(asset => asset.kind === 'terrain_tile'));
+        assert.ok(landscape.some(asset => asset.kind === 'water_recipe'));
+        await view.openAssets();
+        await view.click('.asset-scopes button', {label: 'Used in Scene'});
+        await view.waitFor(`(() => {
+            const ids = new Set(Array.from(document.querySelectorAll('.asset-file button[data-asset-id]'),
+                button => button.dataset.assetId));
+            return ${JSON.stringify(landscape.map(asset => asset.id))}.every(id => ids.has(id));
+        })()`, 'all Crossroads terrain and river assets in Used in Scene');
     }, {openSample: false});
 
     // Keep the original project distributable while proving the Player has no source dependency.

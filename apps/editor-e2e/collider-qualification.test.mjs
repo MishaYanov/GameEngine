@@ -17,7 +17,9 @@ const sceneId = 'court';
 const scenePath = `scenes/${sceneId}.json`;
 const tools = 'editor-playtest-tools';
 const evidenceRoot = process.env.GAME_ENGINE_EDITOR_E2E_ROOT;
-const colliderEditor = 'editor-component-editor editor-collider-inspector';
+const sceneComponents = 'inspector-panel editor-scene-component-inspector editor-component-editor';
+const editCollider = `${sceneComponents} button[aria-label="Edit Collider"]`;
+const colliderEditor = `${sceneComponents} editor-collider-inspector`;
 const snapshot = 'window.__TAURI_INTERNALS__.invoke("editor_snapshot")';
 const zero = [0, 0, 0];
 const one = [1, 1, 1];
@@ -76,7 +78,8 @@ test('Inspector-authored arch and rotated wall survive save, reopening, and expo
         assert.deepEqual(sceneCollider(scene.document, 'wall'), sceneCollider(savedScene, 'wall'));
         await openCollider(view, 'arch');
         assert.equal(await view.evaluate(`document.querySelector('${colliderEditor} select').value`), 'compound');
-        await view.click('editor-component-editor button', {label: 'Discard Component Draft'});
+        await view.click(`${sceneComponents} button`, {label: 'Discard Component Draft'});
+        await view.waitFor(`!document.querySelector('${colliderEditor}')`, 'the reopened collider draft closed');
 
         const {shapes} = await view.invoke('editor_collisions');
         const arch = shapes.find(shape => shape.entity === 'arch');
@@ -183,14 +186,20 @@ async function open(view, manifestPath) {
     await view.evaluate('location.replace("/editor"); true');
     await view.waitFor(`document.querySelector('editor-workspace') && document.body.innerText.includes(${JSON.stringify(name)})`,
         'the disposable collider workspace');
+    await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(s => s.visible && !s.error && s.draw_calls > 0)',
+        'the first native collider scene frame');
 }
 
 async function openCollider(view, key) {
-    await view.click(`scene-entities-panel [role="treeitem"][data-key="${key}"]`);
-    await view.waitFor(`document.querySelector('inspector-panel .object-identity h3')?.textContent.trim() === ${JSON.stringify(key)}`,
+    const row = `scene-entities-panel [role="treeitem"][data-key="${key}"]`;
+    await view.click(row);
+    await view.waitFor(snapshot + `.then(s => s.selection.length === 1 && s.selection[0] === ${JSON.stringify(key)} && !s.transaction
+        && document.querySelector('${row}')?.getAttribute('aria-selected') === 'true'
+        && document.querySelector('inspector-panel .object-identity h3')?.textContent.trim() === ${JSON.stringify(key)})`,
         `${key} selected in the Inspector`);
-    await view.click('editor-component-editor button', {label: 'Edit Collider'});
-    await view.waitFor(`document.querySelector('${colliderEditor} select:not(:disabled)')`, `${key} collider draft`);
+    await view.click(`${editCollider}[aria-expanded="false"]`);
+    await view.waitFor(`document.querySelector('${editCollider}')?.getAttribute('aria-expanded') === 'true'
+        && !!document.querySelector('${colliderEditor} label.shape:first-of-type select:not(:disabled)')`, `${key} collider draft`);
 }
 
 async function chooseShape(view, kind) {
@@ -215,7 +224,7 @@ async function changeNumber(view, label, value) {
 }
 
 async function applyCollider(view, key, kind) {
-    await view.click('editor-component-editor button', {label: 'Apply Component'});
+    await view.click(`${sceneComponents} button`, {label: 'Apply Component'});
     await view.waitFor(snapshot + `.then(s => { const entity = s.document.entities.find(item => item.key === ${JSON.stringify(key)});
         const collider = entity?.collider ?? entity?.components?.find(item => item.data.kind === 'collider')?.data.collider;
         return collider?.kind === ${JSON.stringify(kind)}; })`,
@@ -309,7 +318,7 @@ export async function writeColliderFixture(root, baked = false, meshBaking = fal
         component('input', {kind: 'player_controller', settings: {input: {kind: 'project_default'}, space: 'world', local: true}}),
     ];
     const stone = [.53, .44, .37, 1];
-    const scene = {schema_version: 8, camera: {position: [5, 5, 10], pitch: -.38, yaw: -.37, vertical_fov: .87, near: .1, far: 55},
+    const scene = {schema_version: 1, camera: {position: [5, 5, 10], pitch: -.38, yaw: -.37, vertical_fov: .87, near: .1, far: 55},
         environment: {ambient_linear: [.8, .8, .8]}, lights: [],
         bindings: {'playtest_checkpoint_arch-crossed': 'arch-sensor'},
         entities: [
@@ -328,7 +337,7 @@ export async function writeColliderFixture(root, baked = false, meshBaking = fal
         ],
     };
     const manifest = join(root, 'project.json');
-    const project = {schema_version: 3, name, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: sceneId,
+    const project = {schema_version: 1, name, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: sceneId,
         scenes: [{id: sceneId, asset_path: scenePath}], behaviors: [],
         input_profile: {schema_version: 1,
             movement: {negative_x: 'a', positive_x: 'd', negative_y: 's', positive_y: 'w'},

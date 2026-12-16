@@ -214,12 +214,16 @@ fn template_preview_includes_game_assets_and_excludes_historical_demos() {
 	fs::create_dir(assets.join("prefabs")).unwrap();
 	fs::write(
 		assets.join("scene.json"),
-		r#"{"schema_version":3,"entities":[],"lights":[]}"#,
+		r#"{"schema_version":1,"bindings":{},"entities":[],"camera":{
+			"position":[3,5,9],"pitch":-0.43,"yaw":0.25,"vertical_fov":0.87,"near":0.1,"far":55
+		}}"#,
 	)
 	.unwrap();
 	fs::write(
 		assets.join("prefabs/robot.json"),
-		r#"{"schema_version":1,"entities":[]}"#,
+		r#"{"schema_version":1,"entities":[{"key":"robot","name":"Robot","components":[],
+			"transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}
+		}]}"#,
 	)
 	.unwrap();
 	fs::write(assets.join("soundtrack.wav"), b"fixture").unwrap();

@@ -54,27 +54,32 @@ fn orbit_rejects_an_orthographic_lens() {
 	data.camera.projection = CameraProjection::Orthographic {
 		vertical_height: 10.0,
 	};
-	assert!(data.camera.validate().unwrap_err().contains("Fixed or Follow"));
+	assert!(
+		data.camera
+			.validate()
+			.unwrap_err()
+			.contains("Fixed or Follow")
+	);
 }
 
 fn disk(document: &SceneData) -> Value {
 	serde_json::from_str(&document.to_json().unwrap()).unwrap()
 }
 
-fn assert_migrated(source: &SceneData, migrated: &SceneData, expected_key: &str) {
-	assert_eq!(migrated.default_game_camera, Some(key(expected_key)));
-	assert_eq!(&migrated.entities[..source.entities.len()], source.entities);
-	assert_eq!(migrated.entities.len(), source.entities.len() + 1);
-	let object = migrated.entities.last().unwrap();
+fn assert_camera(source: &SceneData, assigned: &SceneData) {
+	let expected_key = assigned.default_game_camera.as_ref().unwrap().as_str();
+	assert_eq!(&assigned.entities[..source.entities.len()], source.entities);
+	assert_eq!(assigned.entities.len(), source.entities.len() + 1);
+	let object = assigned.entities.last().unwrap();
 	assert_eq!(object.key, key(expected_key));
 	assert_eq!(object.parent, None);
 	assert!(!object.renderable && !object.has_mesh_component());
 	assert_eq!(object.camera.as_ref().unwrap().id.as_str(), "camera");
-	assert_eq!(migrated.camera.follow, source.camera.follow);
-	assert_eq!(migrated.camera.orbit, source.camera.orbit);
+	assert_eq!(assigned.camera.follow, source.camera.follow);
+	assert_eq!(assigned.camera.orbit, source.camera.orbit);
 	for aspect in [0.75, 1.0, 1.7778] {
 		let expected = source.camera.to_camera().view_projection(aspect).unwrap();
-		let actual = migrated
+		let actual = assigned
 			.authored_game_camera()
 			.unwrap()
 			.to_camera()
@@ -85,14 +90,14 @@ fn assert_migrated(source: &SceneData, migrated: &SceneData, expected_key: &str)
 			"{actual:?}\n{expected:?}"
 		);
 	}
-	let canonical = disk(migrated);
+	let canonical = disk(assigned);
 	assert!(canonical.get("camera").is_none());
 	assert_eq!(canonical["default_game_camera"], expected_key);
 	assert_eq!(
 		canonical["entities"][source.entities.len()]["components"][0]["data"]["kind"],
 		"camera"
 	);
-	assert_eq!(parse_json(&canonical.to_string()).unwrap().data, *migrated);
+	assert_eq!(parse_json(&canonical.to_string()).unwrap().data, *assigned);
 }
 
 #[test]
@@ -113,83 +118,46 @@ fn orbit_survives_disk_and_editor_projection_without_changing_fallback_pose() {
 }
 
 #[test]
-fn schema_four_fixed_and_follow_migrate_from_canonical_disk_and_flat_editor_projection() {
-	for follow in [None, Some(follow())] {
-		let mut document = orbit_scene();
-		document.camera.orbit = None;
-		document.camera.follow = follow;
-		for mut historical in [disk(&document), serde_json::to_value(&document).unwrap()] {
-			historical["schema_version"] = json!(4);
-			assert!(historical["camera"].get("orbit").is_none());
-			let migrated = parse_json(&historical.to_string()).unwrap();
-			assert_eq!(migrated.source_schema_version, 4);
-			assert_migrated(&document, &migrated.data, "legacy-game-camera");
-			assert_eq!(
-				disk(&migrated.data)["schema_version"],
-				CURRENT_SCHEMA_VERSION
-			);
-			assert_eq!(
-				serde_json::from_value::<SceneData>(historical).unwrap(),
-				migrated.data
-			);
-		}
-	}
-}
-
-#[test]
-fn v5_fixed_follow_and_orbit_become_deterministic_camera_objects() {
+fn fixed_follow_and_orbit_roundtrip_as_camera_objects() {
 	for (follow, orbit, pitch) in [
 		(None, None, 89.0_f32.to_radians()),
 		(Some(follow()), None, -0.35),
 		(None, Some(orbit()), 0.38),
 	] {
 		let mut document = orbit_scene();
-		document
-			.entities
-			.push(entity("legacy-game-camera", [1.0, 0.0, 0.0]));
 		document.camera.follow = follow;
 		document.camera.orbit = orbit;
 		document.camera.position = [2.4, 4.7, -3.8];
 		document.camera.yaw = 2.7;
 		document.camera.pitch = pitch;
-		let mut historical = disk(&document);
-		historical["schema_version"] = json!(5);
-		let bytes = historical.to_string();
-		let saved = parse_json(&bytes).unwrap();
-		assert_eq!(saved.source_schema_version, 5);
-		assert_migrated(&document, &saved.data, "legacy-game-camera-1");
+		let assigned = support::with_game_camera(document.clone());
+		assert_camera(&document, &assigned);
+		let projection = serde_json::to_value(&assigned).unwrap();
 		assert_eq!(
-			parse_json(&bytes).unwrap().data.default_game_camera,
-			saved.data.default_game_camera
-		);
-		assert_eq!(
-			serde_json::from_value::<SceneData>(serde_json::to_value(&saved.data).unwrap())
-				.unwrap(),
-			saved.data
+			serde_json::from_value::<SceneData>(projection).unwrap(),
+			assigned
 		);
 	}
 }
 
 #[test]
 fn canonical_camera_validates_default_target_lens_and_world_up() {
-	let mut historical = disk(&orbit_scene());
-	historical["schema_version"] = json!(5);
-	let migrated = parse_json(&historical.to_string()).unwrap().data;
-	let mut invalid = migrated.clone();
+	let assigned = support::with_game_camera(orbit_scene());
+	let mut invalid = assigned.clone();
 	invalid.default_game_camera = Some(key("actor"));
 	assert!(invalid.validate().unwrap_err().contains("enabled Camera"));
-	invalid.default_game_camera = migrated.default_game_camera.clone();
+	invalid.default_game_camera = assigned.default_game_camera.clone();
 	invalid.entities.last_mut().unwrap().transform.rotation[2] = 0.10;
 	assert!(invalid.validate().unwrap_err().contains("without roll"));
-	let mut wire = disk(&migrated);
-	let index = migrated.entities.len() - 1;
+	let mut wire = disk(&assigned);
+	let index = assigned.entities.len() - 1;
 	wire["entities"][index]["components"][0]["data"]["settings"]["lens"]["near"] = json!(0.0);
 	assert!(
 		parse_json(&wire.to_string())
 			.unwrap_err()
 			.contains("near plane")
 	);
-	let mut wire = disk(&migrated);
+	let mut wire = disk(&assigned);
 	wire["entities"][index]["components"][0]["data"]["settings"]["rig"]["settings"]["target"] =
 		json!("missing");
 	assert!(
@@ -197,14 +165,7 @@ fn canonical_camera_validates_default_target_lens_and_world_up() {
 			.unwrap_err()
 			.contains("missing entity")
 	);
-	let mut older = disk(&migrated);
-	older["schema_version"] = json!(6);
-	assert!(
-		parse_json(&older.to_string())
-			.unwrap_err()
-			.contains("schema 7")
-	);
-	let rig = &migrated.entities[index]
+	let rig = &assigned.entities[index]
 		.camera
 		.as_ref()
 		.unwrap()
@@ -214,10 +175,10 @@ fn canonical_camera_validates_default_target_lens_and_world_up() {
 }
 
 #[test]
-fn oversized_camera_migration_keeps_a_valid_preexisting_scene_readable() {
+fn fallback_camera_near_the_authored_budget_does_not_require_an_extra_entity() {
 	use engine_core::scene_data::{EntityData, MAX_SCENE_BYTES};
 	const PATH: &str = engine_core::components::NO_MESH_PATH;
-	// Each old object receives a fixed authored-space charge plus four JSON strings.
+	// Each object receives a fixed authored-space charge plus four JSON strings.
 	let object_charge = 2048 + 4 * 2 + "e00000".len() + "Object".len() + PATH.len();
 	let count = (MAX_SCENE_BYTES - 4096 - 1) / object_charge;
 	let entities = (0..count)
@@ -225,38 +186,30 @@ fn oversized_camera_migration_keeps_a_valid_preexisting_scene_readable() {
 			EntityData::new(key(&format!("e{index:05}")), "Object", PATH).with_renderable(false)
 		})
 		.collect();
-	let mut original = scene(entities);
-	original.schema_version = 6;
-	let legacy = serde_json::to_string(&original).unwrap();
-	let mut parsed = parse_json(&legacy).unwrap().data;
+	let original = scene(entities);
+	let parsed = parse_json(&original.to_json().unwrap()).unwrap().data;
 	assert_eq!(parsed.entities.len(), count);
 	assert!(parsed.default_game_camera.is_none());
 	assert_eq!(parsed.camera, original.camera);
-	assert!(
-		parsed
-			.to_json()
-			.unwrap_err()
-			.contains("Free scene space before saving")
-	);
-	parsed.entities.pop();
-	assert!(parsed.to_json().is_ok());
+	assert_eq!(parsed, original);
 }
 
 #[test]
-fn orbit_requires_schema_five_even_when_null_or_under_a_flat_projection() {
+fn only_the_current_schema_is_accepted_on_disk_and_in_editor_projections() {
 	let document = orbit_scene();
 	for mut value in [disk(&document), serde_json::to_value(&document).unwrap()] {
-		let orbit = value["camera"]["orbit"].clone();
-		for version in 1..=4 {
+		for version in (2..=9).chain([0, u32::MAX]) {
 			value["schema_version"] = json!(version);
-			for field in [&orbit, &Value::Null] {
-				value["camera"]["orbit"] = field.clone();
-				assert!(
-					parse_json(&value.to_string()).is_err(),
-					"schema {version} accepted orbit"
-				);
-				assert!(serde_json::from_value::<SceneData>(value.clone()).is_err());
-			}
+			assert!(
+				parse_json(&value.to_string()).is_err(),
+				"accepted schema {version}"
+			);
+			assert!(
+				serde_json::from_value::<SceneData>(value.clone())
+					.unwrap_err()
+					.to_string()
+					.contains("Unsupported schema version")
+			);
 		}
 	}
 }

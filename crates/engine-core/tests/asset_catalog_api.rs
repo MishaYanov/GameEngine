@@ -78,7 +78,7 @@ fn stable_mesh_references_round_trip_through_scenes_and_props() {
 	assert!(scene_json.contains("mesh_id"));
 	check(&SceneData::from_json(&scene_json).unwrap().entities[0]);
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![entity],
 		gameplay: None,

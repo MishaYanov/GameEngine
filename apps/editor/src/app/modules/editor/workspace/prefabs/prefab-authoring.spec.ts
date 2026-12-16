@@ -19,10 +19,10 @@ import { PrefabAuthoring } from './prefab-authoring';
 import { PrefabSourceEditor } from './prefab-source-editor';
 import { LinkedPrefabInspector } from './linked-prefab-inspector';
 import { PropAssetSelection } from './prop-asset-selection';
-import { entityDraft, sourceEntityFromDraft, slotValues } from './prefab-source-values';
+import { entityDraft, readPrefabSource, sourceEntityFromDraft, slotValues } from './prefab-source-values';
 
 const prefab: PrefabSourceDocument = {
-	schema_version: 3,
+	schema_version: 1,
 	gameplay: null,
 	reference_slots: { Actor: 'external-player' },
 	entities: [
@@ -257,6 +257,15 @@ function controls(root: HTMLElement) {
 }
 
 describe('typed prefab authoring', () => {
+	it('recognizes composition by content and rejects ambiguous or outdated prefab sources', () => {
+		const nested = {...prefab, composition: {pins: [], placements: []}};
+		expect(readPrefabSource(prefab)).toBe(prefab);
+		expect(readPrefabSource(nested)).toBe(nested);
+		expect(() => readPrefabSource({...nested, schema_version: 4})).toThrow('unsupported');
+		expect(() => readPrefabSource({...prefab, base_asset_id: 'base'})).toThrow('unsupported');
+		expect(() => readPrefabSource({...nested, composition: {}})).toThrow('malformed');
+	});
+
 	const prototype = HTMLDialogElement.prototype;
 	const show = Object.getOwnPropertyDescriptor(prototype, 'showModal');
 	const close = Object.getOwnPropertyDescriptor(prototype, 'close');
@@ -310,7 +319,7 @@ describe('typed prefab authoring', () => {
 		expect(backend.savePrefabSource).toHaveBeenCalledWith(
 			'draft-1',
 			expect.objectContaining({
-				schema_version: 3,
+				schema_version: 1,
 				entities: expect.arrayContaining([
 					expect.objectContaining({ key: 'source-door', name: 'Edited source door' }),
 				]),

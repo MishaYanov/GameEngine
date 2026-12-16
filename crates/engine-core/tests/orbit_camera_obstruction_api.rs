@@ -453,7 +453,7 @@ fn second_step_pivot_penetration_rolls_back_the_world_rig_and_collision_state_th
 fn runtime_prefab_blocker_publishes_at_the_same_tick_and_penetrating_spawn_is_atomic() {
 	let mut run = simple_game(authored(vec![entity("actor", [0.0; 3])]));
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![box_at("blocker", [0.0; 3], [2.0, 2.0, 0.25])],
 		gameplay: None,
@@ -522,7 +522,7 @@ fn an_expiring_wall_releases_the_zoomed_arm_on_the_despawn_step() {
 	assert_eq!(run.tick(STEP).unwrap().tick, 1);
 	let request = run.active().pending_runtime_spawns().pop().unwrap();
 	let wall = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![box_at("wall", [0.0; 3], [2.0, 2.0, 0.25])],
 		gameplay: None,

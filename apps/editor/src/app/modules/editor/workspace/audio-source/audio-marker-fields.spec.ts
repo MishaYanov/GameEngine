@@ -13,7 +13,7 @@ function clip(markers: readonly TimelineMarker[]): ClipAssetDocument {
     return {
         workspace_generation: 7,
         asset: {asset_id: assetId, path: 'animations/bell.clip.json', fingerprint: 'a'.repeat(64), revision: 1},
-        clip: {schema_version: 2, name: 'Bell', owner: {kind: 'scene', scene_id: 'yard'},
+        clip: {schema_version: 1, name: 'Bell', owner: {kind: 'scene', scene_id: 'yard'},
             duration_ticks: 500, tracks: [], markers},
     };
 }

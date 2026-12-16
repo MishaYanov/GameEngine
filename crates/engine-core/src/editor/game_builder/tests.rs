@@ -272,6 +272,53 @@ fn essentials_are_reviewable_undoable_repeatable_and_playable() {
 }
 
 #[test]
+fn lighting_review_follows_ancestor_activation_and_preserves_hidden_lights() {
+	use crate::components::NO_MESH_PATH;
+
+	let mut scene = empty();
+	let root = EntityData::new(EntityKey::generate(), "Root", NO_MESH_PATH).with_renderable(false);
+	let parent = EntityData::new(EntityKey::generate(), "Parent", NO_MESH_PATH)
+		.with_renderable(false)
+		.with_parent(Some(root.key.clone()));
+	let lamp = LightData::new(EntityKey::generate(), "Lamp", LightKind::Point)
+		.to_object()
+		.unwrap()
+		.with_parent(Some(parent.key.clone()));
+	let key = root.key.as_str().to_owned();
+	scene.entities = vec![lamp, parent, root];
+	let mut editor = EditorSession::new(scene).unwrap();
+	let draft = GameBuilderDraft {
+		steps: vec!["lighting".into()],
+		..Default::default()
+	};
+	let preview = |editor: &EditorSession| {
+		editor
+			.preview_game_builder(editor.revision(), &draft)
+			.unwrap()
+	};
+	command(&mut editor, Command::SetObjectActive { key, active: false });
+	let hidden = editor.authored_document();
+	assert!(hidden.projected_lights().unwrap().is_empty());
+	assert!(!editor.game_builder_status().lighting);
+	let review = preview(&editor);
+	assert_eq!(review.changes, ["Add directional daylight"]);
+	assert!(review.status.lighting);
+	assert_eq!(editor.authored_document(), hidden);
+	editor
+		.apply_game_builder(editor.revision(), &draft, None)
+		.unwrap();
+	let lights = editor.authored_document().projected_lights().unwrap();
+	assert_eq!(lights.len(), 1);
+	assert_eq!(lights[0].kind, LightKind::Directional);
+	assert_eq!(preview(&editor).created, 0);
+	command(&mut editor, Command::Undo);
+	assert_eq!(editor.authored_document(), hidden);
+	command(&mut editor, Command::Undo);
+	assert!(editor.game_builder_status().lighting);
+	assert_eq!(preview(&editor).changes, ["Keep existing lighting"]);
+}
+
+#[test]
 fn camera_only_edits_preserve_spawn_heading_and_respect_replacement_models() {
 	let mut editor = session();
 	let cube = AssetId::generate();

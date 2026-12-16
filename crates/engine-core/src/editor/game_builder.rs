@@ -248,6 +248,14 @@ impl EditorSession {
 		let activation =
 			crate::scene_data::ValidatedScene::from_validated(scene).effective_activation();
 		let is_active = |i: usize| activation.as_ref().is_none_or(|flags| flags[i]);
+		let lighting = scene.lights.iter().any(|light| light.intensity > 0.)
+			|| scene.entities.iter().enumerate().any(|(i, entity)| {
+				is_active(i)
+					&& entity
+						.light
+						.as_ref()
+						.is_some_and(|light| light.enabled && light.settings.intensity > 0.)
+			});
 		let map = scene.entities.iter().enumerate().any(|(i, e)| {
 			is_active(i)
 				&& e.character_controller.is_none()
@@ -268,7 +276,7 @@ impl EditorSession {
 					.input_profile
 					.as_ref()
 					.is_some_and(|profile| actor::check_bindings(profile, "jump").is_ok()),
-				lighting: has_light(scene),
+				lighting,
 				..Default::default()
 			};
 		};
@@ -310,7 +318,7 @@ impl EditorSession {
 			input: self.check_builder_input(scene, project).is_ok(),
 			spawn,
 			map: map || spawn,
-			lighting: has_light(scene),
+			lighting,
 		}
 	}
 
@@ -366,17 +374,6 @@ impl EditorSession {
 			point = draft.build_map(&mut scene, cube.clone(), &mut review)?;
 			heading -= draft.rotation_degrees;
 		}
-		if draft.includes("lighting") {
-			if has_light(&scene) {
-				review.changes.push("Keep existing lighting".into());
-			} else {
-				scene.entities.push(
-					LightData::new(EntityKey::generate(), "Daylight", LightKind::Directional)
-						.to_object()?,
-				);
-				review.changes.push("Add directional daylight".into());
-			}
-		}
 		draft.configure_actor(&mut scene, &mut project, &mut review)?;
 		if draft.includes("camera") {
 			draft.configure_avatar(&mut scene, cube.clone(), &mut review)?;
@@ -430,6 +427,20 @@ impl EditorSession {
 			self.validate_project_documents(&project, &self.active_scene_id, next)?;
 		}
 		review.status = self.builder_readiness(&document, &project, draft.includes("spawn"));
+		if draft.includes("lighting") {
+			if review.status.lighting {
+				review.changes.push("Keep existing lighting".into());
+			} else {
+				let next = Arc::make_mut(&mut document);
+				next.entities.push(
+					LightData::new(EntityKey::generate(), "Daylight", LightKind::Directional)
+						.to_object()?,
+				);
+				self.validate_project_documents(&project, &self.active_scene_id, next)?;
+				review.status.lighting = true;
+				review.changes.push("Add directional daylight".into());
+			}
+		}
 		let before: HashMap<_, _> = self
 			.data
 			.entities
@@ -463,15 +474,4 @@ impl EditorSession {
 			review,
 		})
 	}
-}
-
-fn has_light(scene: &SceneData) -> bool {
-	scene.lights.iter().any(|light| light.intensity > 0.)
-		|| scene.entities.iter().any(|entity| {
-			entity.active
-				&& entity
-					.light
-					.as_ref()
-					.is_some_and(|light| light.enabled && light.settings.intensity > 0.)
-		})
 }

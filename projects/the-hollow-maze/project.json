@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 1,
   "name": "The Hollow Maze",
   "gameplay_module": "knight_maze",
   "fixed_hz": 60,

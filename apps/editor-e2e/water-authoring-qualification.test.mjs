@@ -151,7 +151,7 @@ test('Native water tools preserve authored recipes and show flow only on the mov
 async function writeFixture(root) {
     const assets = join(root, 'assets');
     await Promise.all(['scenes', 'textures', 'models'].map(directory => mkdir(join(assets, directory), {recursive: true})));
-    const scene = {schema_version: 8, bindings: {}, camera, lights: [],
+    const scene = {schema_version: 1, bindings: {}, camera, lights: [],
         environment: {ambient_linear: [1, 1, 1], sky_exposure_ev: 0}, entities: [
             solid('ground', [0, -.625, 0], [9, 1, 5]),
             solid('bridge', [1.15, .375, 0], [.6, .3, 3.2]),
@@ -164,7 +164,7 @@ async function writeFixture(root) {
             id: patternId, path: patternPath, kind: 'texture', revision: 1, bytes: pattern.length, fingerprint: digest(pattern),
         }]})),
         writeFile(join(assets, scenePath), JSON.stringify(scene)),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: 'Water Qualification', fixed_hz: 60,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: 'Water Qualification', fixed_hz: 60,
             max_catchup_steps: 8, behaviors: [], startup_scene_id: 'water', scenes: [{id: 'water', asset_path: scenePath}]})),
     ]);
     return manifest;

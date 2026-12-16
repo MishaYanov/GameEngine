@@ -179,6 +179,36 @@ fn save_replaces_existing_destination_with_current_scene_and_camera() {
 }
 
 #[test]
+fn rejected_scene_formats_leave_source_bytes_and_directory_untouched() {
+	let directory = TestDirectory::new();
+	let relative = Path::new("robots.json");
+	let path = directory.0.join(relative);
+	let (scene, camera, _) = fixture();
+	let mut current = scene.to_data(&camera).unwrap();
+	let mut old = serde_json::to_value(&current).unwrap();
+	old.as_object_mut().unwrap().remove("bindings");
+	for entity in old["entities"].as_array_mut().unwrap() {
+		entity
+			.as_object_mut()
+			.unwrap()
+			.retain(|field, _| matches!(field.as_str(), "name" | "model_path" | "transform"));
+	}
+	let mut obsolete: serde_json::Value =
+		serde_json::from_str(&current.to_json().unwrap()).unwrap();
+	obsolete["schema_version"] = 8.into();
+	current.schema_version = 8;
+
+	for source in [old.to_string(), obsolete.to_string(), "{".to_owned()] {
+		fs::write(&path, &source).unwrap();
+		assert!(super::load_data(&path).is_err());
+		assert!(super::load_confined_data(&directory.0, relative).is_err());
+		assert!(super::save_data(&path, &current).is_err());
+		assert_eq!(fs::read(&path).unwrap(), source.as_bytes());
+		directory.only_destination_remains();
+	}
+}
+
+#[test]
 fn invalid_live_state_preserves_previous_destination_without_temporary_files() {
 	let directory = TestDirectory::new();
 	let path = directory.0.join("robots.json");

@@ -2,15 +2,13 @@
 
 use std::{
 	collections::BTreeMap,
-	fs::{self, File},
-	io::Read,
 	path::{Path, PathBuf},
-	process::{Command, Stdio},
 	sync::{Arc, OnceLock},
-	time::{Duration, Instant},
 };
 
+mod compilation;
 mod widget;
+pub use compilation::compile;
 pub use widget::{WidgetEvent, WidgetInstance, WidgetProgram, WidgetUpdate};
 
 use bridge::script_assets;
@@ -18,11 +16,11 @@ use engine_core::{
 	asset_catalog::{AssetId, AssetKind, PersistentAsset},
 	components::{
 		MAX_RUST_SCRIPT_BYTES, ParticleBurstSettings, ParticleEmitterSettings, ScriptDescriptor,
-		ScriptProperty, ScriptSettings,
+		ScriptProperty, ScriptSettings, project_script_id,
 	},
 	simulation_session::{
 		ObjectScript, ObjectScriptAction, ObjectScriptCommands, ObjectScriptContext,
-		ProjectScriptRegistration, ProjectileHit,
+		ProjectScriptBinding, ProjectScriptRegistration, ProjectileHit,
 	},
 };
 use engine_script_runtime::{
@@ -40,7 +38,7 @@ pub enum ScriptSource {
 pub(crate) struct ProjectScripts {
 	root: PathBuf,
 	source: ScriptSource,
-	registrations: OnceLock<Result<Vec<ProjectScriptRegistration>, String>>,
+	bindings: OnceLock<Result<Vec<ProjectScriptBinding>, String>>,
 }
 
 impl ProjectScripts {
@@ -48,49 +46,58 @@ impl ProjectScripts {
 		Self {
 			root,
 			source,
-			registrations: OnceLock::new(),
+			bindings: OnceLock::new(),
 		}
 	}
 
-	pub(crate) fn registrations(&self) -> Result<Vec<ProjectScriptRegistration>, String> {
-		self.registrations.get_or_init(|| self.load()).clone()
+	pub(crate) fn bindings(&self) -> Result<Vec<ProjectScriptBinding>, String> {
+		self.bindings.get_or_init(|| self.load()).clone()
 	}
 
-	fn load(&self) -> Result<Vec<ProjectScriptRegistration>, String> {
+	fn load(&self) -> Result<Vec<ProjectScriptBinding>, String> {
 		let assets = script_assets::catalog(&self.root)?;
+		let packaged = matches!(self.source, ScriptSource::Packaged)
+			|| matches!(self.source, ScriptSource::Auto)
+				&& self.root.join("script-compiled").is_dir();
 		let mut entries = Vec::new();
 		for asset in assets
 			.assets
 			.iter()
 			.filter(|asset| asset.kind == AssetKind::RustScript)
 		{
-			let artifact = script_assets::artifact_path(&asset.id);
-			if let ScriptSource::Prepared(files) = &self.source
-				&& !files.contains_key(Path::new(&artifact))
-			{
+			// Snapshot authoring input once, even for prefabs spawned later. Only
+			// an enabled attachment needs its metadata, compiler or diagnostics.
+			if !packaged && !matches!(self.source, ScriptSource::Prepared(_)) {
+				let source = script_assets::read_source(&self.root, asset);
+				let asset = asset.clone();
+				entries.push(ProjectScriptBinding::deferred(
+					project_script_id(&asset.id),
+					move || {
+						let text = source?;
+						let metadata = script_assets::metadata(&asset, &text)?;
+						let bytes = compile(&asset.path, &text)?;
+						Ok(registration(metadata, load_module(&asset.path, &bytes)?))
+					},
+				));
 				continue;
 			}
-			let packaged = matches!(self.source, ScriptSource::Packaged)
-				|| matches!(self.source, ScriptSource::Auto)
-					&& self.root.join("script-compiled").is_dir();
-			let text = if packaged {
-				script_assets::read_packaged_source(&self.root, asset)?
+			// Export preflight and packaged scripts still validate the ABI eagerly.
+			let (text, module) = if let ScriptSource::Prepared(files) = &self.source {
+				let artifact = script_assets::artifact_path(&asset.id);
+				let Some(bytes) = files.get(Path::new(&artifact)) else {
+					continue;
+				};
+				(
+					script_assets::read_source(&self.root, asset)?,
+					load_module(&asset.path, bytes)?,
+				)
 			} else {
-				script_assets::read_source(&self.root, asset)?
+				let text = script_assets::read_packaged_source(&self.root, asset)?;
+				let bytes = script_assets::read_artifact(&self.root, &asset.id)?;
+				(text, load_module(&asset.path, &bytes)?)
 			};
 			let metadata = script_assets::metadata(asset, &text)?;
-			let bytes = match &self.source {
-				ScriptSource::Rust => compile(&asset.path, &text)?,
-				ScriptSource::Packaged => script_assets::read_artifact(&self.root, &asset.id)?,
-				ScriptSource::Auto if self.root.join("script-compiled").is_dir() => {
-					script_assets::read_artifact(&self.root, &asset.id)?
-				}
-				ScriptSource::Auto => compile(&asset.path, &text)?,
-				ScriptSource::Prepared(files) => files[Path::new(&artifact)].clone(),
-			};
-			let module =
-				ScriptModule::load(&bytes).map_err(|error| format!("{}: {error}", asset.path))?;
-			entries.push(registration(metadata, module));
+			entries.push(ProjectScriptBinding::ready(registration(metadata, module)));
 		}
 		Ok(entries)
 	}
@@ -122,125 +129,8 @@ pub fn check_draft(asset: &PersistentAsset, source: &str) -> Result<usize, Strin
 	Ok(bytes.len())
 }
 
-pub fn compile(path: &str, text: &str) -> Result<Vec<u8>, String> {
-	let scratch = Scratch::new()?;
-	fs::write(scratch.0.join("sdk.rs"), engine_script_runtime::SDK_SOURCE)
-		.map_err(|error| error.to_string())?;
-	fs::write(scratch.0.join("script.rs"), text).map_err(|error| error.to_string())?;
-	let rustc = |arguments: &[&str]| {
-		let mut command = Command::new("rustc");
-		command
-			.current_dir(&scratch.0)
-			.args([
-				"--edition=2024",
-				"--target=wasm32-unknown-unknown",
-				"--error-format=short",
-				"-C",
-				"panic=abort",
-			])
-			.args(arguments);
-		#[cfg(windows)]
-		{
-			use std::os::windows::process::CommandExt;
-			command.creation_flags(0x08000000);
-		}
-		run_rustc(command, &scratch.0.join("diagnostics.txt"), path)
-	};
-	rustc(&[
-		"--crate-name",
-		"engine_script_sdk",
-		"--crate-type=rlib",
-		"-O",
-		"sdk.rs",
-		"-o",
-		"libengine_script_sdk.rlib",
-	])?;
-	rustc(&[
-		"--crate-name",
-		"project_script",
-		"--crate-type=cdylib",
-		"-O",
-		"--extern",
-		"engine_script_sdk=libengine_script_sdk.rlib",
-		"script.rs",
-		"-o",
-		"script.wasm",
-	])?;
-	let mut bytes = Vec::new();
-	File::open(scratch.0.join("script.wasm"))
-		.and_then(|file| {
-			file.take(script_assets::MAX_SCRIPT_ARTIFACT_BYTES as u64 + 1)
-				.read_to_end(&mut bytes)
-		})
-		.map_err(|error| error.to_string())?;
-	if bytes.len() > script_assets::MAX_SCRIPT_ARTIFACT_BYTES {
-		return Err(format!(
-			"{path}: Compiled script exceeds the 8 MiB artifact limit"
-		));
-	}
-	Ok(bytes)
-}
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-	fn new() -> Result<Self, String> {
-		let folder = std::env::temp_dir().join(format!(
-			"game-engine-script-{}",
-			AssetId::generate().as_str()
-		));
-		fs::create_dir(&folder).map_err(|error| error.to_string())?;
-		Ok(Self(folder))
-	}
-}
-
-impl Drop for Scratch {
-	fn drop(&mut self) {
-		let _ = fs::remove_dir_all(&self.0);
-	}
-}
-
-fn run_rustc(mut command: Command, log: &Path, asset: &str) -> Result<(), String> {
-	let stderr = File::create(log).map_err(|error| error.to_string())?;
-	let mut child = command
-		.stdin(Stdio::null())
-		.stdout(Stdio::null())
-		.stderr(Stdio::from(stderr))
-		.spawn()
-		.map_err(|error| format!("{asset}: Could not start rustc: {error}"))?;
-	let deadline = Instant::now() + Duration::from_secs(30);
-	let status = loop {
-		match child.try_wait() {
-			Ok(Some(status)) => break status,
-			Ok(None) => {}
-			Err(error) => {
-				let _ = child.kill();
-				let _ = child.wait();
-				return Err(format!("{asset}: Could not monitor rustc: {error}"));
-			}
-		}
-		if Instant::now() >= deadline {
-			let _ = child.kill();
-			let _ = child.wait();
-			return Err(format!(
-				"{asset}: Script compilation took longer than 30 seconds"
-			));
-		}
-		std::thread::sleep(Duration::from_millis(20));
-	};
-	if status.success() {
-		return Ok(());
-	}
-	let mut message = Vec::new();
-	File::open(log)
-		.map_err(|error| error.to_string())?
-		.take(16 * 1024)
-		.read_to_end(&mut message)
-		.map_err(|error| error.to_string())?;
-	Err(format!(
-		"{asset}: Rust script compilation failed\n{}",
-		String::from_utf8_lossy(&message).replace("script.rs:", &format!("{asset}:"))
-	))
+fn load_module(path: &str, bytes: &[u8]) -> Result<ScriptModule, String> {
+	ScriptModule::load(bytes).map_err(|error| format!("{path}: {error}"))
 }
 
 fn registration(

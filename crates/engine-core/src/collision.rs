@@ -758,15 +758,27 @@ pub fn debug_shape(
 	debug_shape_with_bounds(entity, collider, None, world_matrix)
 }
 
+/// Bounds used by the collision broad phase, including sphere scaling and compound parts.
+pub(crate) fn collider_world_bounds(
+	collider: &ColliderData,
+	matrix: Mat4,
+) -> Result<Bounds3, String> {
+	if let ColliderData::ParticleSurface(data) = collider {
+		// Bounds alone do not need the particle triangle acceleration structure.
+		data.validate()?;
+		return data.local_bounds()?.transformed(matrix);
+	}
+	geometry::collider_geometry(collider, matrix).map(|(bounds, _)| bounds)
+}
+
 pub(crate) fn debug_shape_with_bounds(
 	entity: &EntityKey,
 	collider: &ColliderData,
 	prepared_bounds: Option<Bounds3>,
 	world_matrix: Mat4,
 ) -> Result<DebugShape, String> {
-	if let ColliderData::ParticleSurface(data) = collider {
-		data.validate()?;
-		let bounds = data.local_bounds()?.transformed(world_matrix)?;
+	if matches!(collider, ColliderData::ParticleSurface(_)) {
+		let bounds = collider_world_bounds(collider, world_matrix)?;
 		return Ok(DebugShape::ParticleSurface { entity: entity.clone(), min: bounds.min(), max: bounds.max() });
 	}
 	let (bounds, shape) = effective_collider_geometry(collider, prepared_bounds, world_matrix)?;

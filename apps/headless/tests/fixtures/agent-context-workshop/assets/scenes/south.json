@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 1,
   "bindings": {},
   "default_game_camera": "camera",
   "lights": [
@@ -141,9 +141,9 @@
         "source": {
           "source_id": "91000000-0000-4000-8000-000000000008",
           "path": "prefabs/workshop-gate.prefab.json",
-          "fingerprint": "77d89dabe65a8be27b7407a2960c0fc8f8efa823cdf37b7d3688d5749b59af16",
+          "fingerprint": "4e7e5951a449e6ac1a85473c54651ed7a8b0782d4199fc73496b8570f98ebb34",
           "prefab": {
-            "schema_version": 4,
+            "schema_version": 1,
             "entities": [
               {
                 "key": "frame",
@@ -358,7 +358,7 @@
                   "name": "Signal Cap",
                   "target": {
                     "asset_id": "91000000-0000-4000-8000-000000000007",
-                    "fingerprint": "6664d76af9c4d56013aa41d5f47974241698ff71d5254344049f7635c4775e78"
+                    "fingerprint": "65b715c942ecbd81604ab4c8f3e4ee7399da39192694af505c337a4073c2e843"
                   },
                   "parent": "frame",
                   "local": {
@@ -384,7 +384,7 @@
                 {
                   "version": {
                     "asset_id": "91000000-0000-4000-8000-000000000007",
-                    "fingerprint": "6664d76af9c4d56013aa41d5f47974241698ff71d5254344049f7635c4775e78"
+                    "fingerprint": "65b715c942ecbd81604ab4c8f3e4ee7399da39192694af505c337a4073c2e843"
                   },
                   "path": "prefabs/signal-cap.prefab.json",
                   "entities": [

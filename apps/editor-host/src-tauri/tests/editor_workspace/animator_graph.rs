@@ -42,12 +42,12 @@ fn one_animator_asset_validates_each_actors_visual_children() {
 				interpolation: Default::default(),
 				keys: vec![
 					ClipKey {
-						id: None,
+						id: ComponentId::generate(),
 						at: 0,
 						value: [0.0; 3],
 					},
 					ClipKey {
-						id: None,
+						id: ComponentId::generate(),
 						at: 1000,
 						value: [0.0, 2.0, 0.0],
 					},

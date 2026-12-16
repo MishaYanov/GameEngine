@@ -21,7 +21,6 @@ fn local_layouts_follow_default_without_replacing_explicit_conditional_bindings(
 		bindings: bind(Key::E),
 	});
 	let binding_digest = authored.binding_digest().unwrap();
-	authored.schema_version = 2;
 	authored.layouts.push(ConditionalInputLayout {
 		id: "airborne".into(),
 		label: "Airborne".into(),
@@ -486,20 +485,19 @@ fn action_asset_binds_stable_ids_to_keyboard_and_physical_controller() {
 }
 
 #[test]
-fn ordered_conditional_layouts_round_trip_without_changing_schema_one_assets() {
+fn default_and_conditional_layouts_round_trip_in_schema_one() {
 	use engine_core::input::{
 		ConditionalInputLayout, InputActionMap, InputBindingOverride, InputLayoutCondition,
 	};
 	use engine_core::scene_catalog::SceneId;
-	let legacy = InputActionMap::starter();
-	let bytes = legacy.to_json().unwrap();
+	let starter = InputActionMap::starter();
+	let bytes = starter.to_json().unwrap();
 	assert!(!std::str::from_utf8(&bytes).unwrap().contains("\"layouts\""));
 	assert_eq!(
 		InputActionMap::from_json(&bytes).unwrap().binding_digest(),
-		legacy.binding_digest()
+		starter.binding_digest()
 	);
-	let mut map = legacy;
-	map.schema_version = 2;
+	let mut map = starter;
 	map.layouts = vec![
 		ConditionalInputLayout {
 			id: "airborne".into(),
@@ -521,8 +519,10 @@ fn ordered_conditional_layouts_round_trip_without_changing_schema_one_assets() {
 	];
 	let encoded = map.to_json().unwrap();
 	assert_eq!(InputActionMap::from_json(&encoded).unwrap(), map);
-	map.schema_version = 1;
-	assert!(map.to_json().unwrap_err().contains("schema 2"));
+	assert_eq!(map.schema_version, 1);
+	map.schema_version = 2;
+	assert!(map.to_json().is_err());
+	assert!(InputActionMap::from_json(&serde_json::to_vec(&map).unwrap()).is_err());
 }
 
 #[test]
@@ -533,7 +533,6 @@ fn conditional_layout_validation_reports_inherited_conflicts_and_missing_scenes(
 	};
 	use engine_core::scene_catalog::{SceneCatalog, SceneId};
 	let mut map = InputActionMap::starter();
-	map.schema_version = 2;
 	let roof = SceneId::new("roof").unwrap();
 	map.layouts = vec![ConditionalInputLayout {
 		id: "roof".into(),

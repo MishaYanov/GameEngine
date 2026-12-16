@@ -115,7 +115,7 @@ async function writeTimelineFixture(root) {
         return {...record, revision: 1, fingerprint: digest(bytes), bytes: bytes.length};
     }));
     const camera = (key, x) => entity(key, [x, 0, 7], [component('camera', 'camera', {settings: {lens, rig: {mode: 'fixed'}}})]);
-    const document = {schema_version: 8, default_game_camera: 'default', lights: [], bindings: {},
+    const document = {schema_version: 1, default_game_camera: 'default', lights: [], bindings: {},
         environment: {ambient_linear: [.45, .45, .45]}, entities: [
             camera('default', 0), camera('shot', 2),
             entity('landmark', [2, -.95, 0], [component('mesh', 'mesh_renderer', {model_path: 'models/cube.glb',
@@ -130,7 +130,7 @@ async function writeTimelineFixture(root) {
                 offset: [0, 0, 0], interaction: {sensor: true}}})]),
             entity('trigger-actor', [0, -5, 0], [component('body', 'collider', {collider: {kind: 'sphere', radius: .3, offset: [0, 0, 0]}})]),
         ]};
-    const project = {schema_version: 3, name: title, fixed_hz: 30, max_catchup_steps: 8, startup_scene_id: 'main',
+    const project = {schema_version: 1, name: title, fixed_hz: 30, max_catchup_steps: 8, startup_scene_id: 'main',
         behaviors: [], scenes: [{id: 'main', asset_path: scenePath}]};
     const manifest = join(root, 'project.json');
     await Promise.all([writeFile(manifest, JSON.stringify(project)), writeFile(join(assets, scenePath), JSON.stringify(document)),

@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 1,
   "bindings": {},
   "entities": [
     {
@@ -7,48 +7,22 @@
       "name": "Animated controller: WASD + Space",
       "transform": {
         "position": [
-          0,
+          0.0,
           0.901,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "components": [
-        {
-          "id": "collider",
-          "schema_version": 1,
-          "enabled": true,
-          "data": {
-            "kind": "collider",
-            "collider": {
-              "kind": "box",
-              "half_extents": [
-                0.3,
-                0.9,
-                0.3
-              ],
-              "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
-            }
-          }
-        },
         {
           "id": "character",
           "schema_version": 1,
@@ -56,29 +30,18 @@
           "data": {
             "kind": "character_controller",
             "settings": {
-              "walk_speed": 4,
-              "ground_acceleration": 30,
-              "air_acceleration": 8,
-              "gravity": 20,
-              "max_fall_speed": 30,
-              "jump_speed": 7,
+              "walk_speed": 4.0,
+              "ground_acceleration": 30.0,
+              "air_acceleration": 8.0,
+              "gravity": 20.0,
+              "max_fall_speed": 30.0,
+              "jump_speed": 7.0,
               "ground_probe": 0.02,
               "step_height": 0.25,
               "coyote_ticks": 5,
               "jump_buffer_ticks": 5,
               "jump_action": "jump"
             }
-          }
-        },
-        {
-          "id": "mesh",
-          "schema_version": 1,
-          "enabled": true,
-          "data": {
-            "kind": "mesh_renderer",
-            "model_path": "characters/two-joint.glb",
-            "asset_id": "a9a07900-9dc2-4d9f-8ff1-718defec0291",
-            "mesh_index": 0
           }
         },
         {
@@ -105,6 +68,39 @@
               "speed_denominator": 1
             }
           }
+        },
+        {
+          "id": "mesh",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "mesh_renderer",
+            "model_path": "characters/two-joint.glb",
+            "asset_id": "a9a07900-9dc2-4d9f-8ff1-718defec0291",
+            "mesh_index": 0,
+            "material": null
+          }
+        },
+        {
+          "id": "collider",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "collider",
+            "collider": {
+              "kind": "box",
+              "half_extents": [
+                0.3,
+                0.9,
+                0.3
+              ],
+              "offset": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
         }
       ]
     },
@@ -113,14 +109,14 @@
       "name": "Player Visual",
       "transform": {
         "position": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.3,
@@ -128,6 +124,7 @@
           0.3
         ]
       },
+      "parent": "player",
       "components": [
         {
           "id": "mesh",
@@ -136,37 +133,38 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/capsule.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.2,
                 0.65,
-                1,
-                1
+                1.0,
+                1.0
               ]
             }
           }
         }
-      ],
-      "parent": "player"
+      ]
     },
     {
       "key": "floor",
       "name": "Floor",
       "transform": {
         "position": [
-          0,
+          0.0,
           -0.5,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          14,
-          1,
-          14
+          14.0,
+          1.0,
+          14.0
         ]
       },
       "components": [
@@ -177,12 +175,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.4,
                 0.45,
                 0.5,
-                1
+                1.0
               ]
             }
           }
@@ -201,15 +201,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -220,19 +215,19 @@
       "name": "Low Step",
       "transform": {
         "position": [
-          2,
+          2.0,
           0.1,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
+          1.0,
           0.2,
-          2
+          2.0
         ]
       },
       "components": [
@@ -243,12 +238,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.2,
                 0.8,
                 0.35,
-                1
+                1.0
               ]
             }
           }
@@ -267,15 +264,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -286,19 +278,19 @@
       "name": "High Step",
       "transform": {
         "position": [
-          -2,
+          -2.0,
           0.25,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
+          1.0,
           0.5,
-          2
+          2.0
         ]
       },
       "components": [
@@ -309,12 +301,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.9,
                 0.3,
                 0.2,
-                1
+                1.0
               ]
             }
           }
@@ -333,15 +327,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -352,18 +341,18 @@
       "name": "Wall",
       "transform": {
         "position": [
-          0,
-          1,
-          -4
+          0.0,
+          1.0,
+          -4.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          8,
-          2,
+          8.0,
+          2.0,
           0.5
         ]
       },
@@ -375,12 +364,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.65,
                 0.65,
                 0.7,
-                1
+                1.0
               ]
             }
           }
@@ -399,15 +390,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -418,19 +404,19 @@
       "name": "Ceiling",
       "transform": {
         "position": [
-          3,
+          3.0,
           2.05,
-          3
+          3.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          2,
+          2.0,
           0.1,
-          2
+          2.0
         ]
       },
       "components": [
@@ -441,12 +427,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.8,
                 0.5,
                 0.2,
-                1
+                1.0
               ]
             }
           }
@@ -465,15 +453,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -484,19 +467,19 @@
       "name": "Covered Step",
       "transform": {
         "position": [
-          3,
+          3.0,
           0.1,
-          3
+          3.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
+          1.0,
           0.2,
-          2
+          2.0
         ]
       },
       "components": [
@@ -507,12 +490,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.2,
                 0.8,
                 0.35,
-                1
+                1.0
               ]
             }
           }
@@ -531,15 +516,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -550,19 +530,19 @@
       "name": "Lower Landing",
       "transform": {
         "position": [
-          9,
-          -2,
-          0
+          9.0,
+          -2.0,
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          4,
-          1,
-          6
+          4.0,
+          1.0,
+          6.0
         ]
       },
       "components": [
@@ -573,12 +553,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.45,
                 0.3,
                 0.6,
-                1
+                1.0
               ]
             }
           }
@@ -597,15 +579,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -616,19 +593,19 @@
       "name": "Sensor Zone",
       "transform": {
         "position": [
-          0,
+          0.0,
           0.15,
-          3
+          3.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
+          1.0,
           0.3,
-          1
+          1.0
         ]
       },
       "components": [
@@ -639,12 +616,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.8,
                 0.8,
                 0.2,
-                1
+                1.0
               ]
             }
           }
@@ -663,9 +642,9 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": true,
@@ -682,19 +661,19 @@
       "name": "Conservative Obstacle Not Ramp",
       "transform": {
         "position": [
-          -3,
+          -3.0,
           0.4,
-          3
+          3.0
         ],
         "rotation": [
-          0,
-          0,
+          0.0,
+          0.0,
           0.3
         ],
         "scale": [
-          2,
+          2.0,
           0.4,
-          1
+          1.0
         ]
       },
       "components": [
@@ -705,12 +684,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.5,
                 0.2,
                 0.2,
-                1
+                1.0
               ]
             }
           }
@@ -729,15 +710,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -748,33 +724,22 @@
       "name": "Independent looping clip",
       "transform": {
         "position": [
-          3,
+          3.0,
           0.9,
-          2
+          2.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "components": [
-        {
-          "id": "mesh",
-          "schema_version": 1,
-          "enabled": true,
-          "data": {
-            "kind": "mesh_renderer",
-            "model_path": "characters/two-joint.glb",
-            "asset_id": "a9a07900-9dc2-4d9f-8ff1-718defec0291",
-            "mesh_index": 0
-          }
-        },
         {
           "id": "animation",
           "schema_version": 1,
@@ -798,45 +763,87 @@
               "speed_denominator": 1
             }
           }
+        },
+        {
+          "id": "mesh",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "mesh_renderer",
+            "model_path": "characters/two-joint.glb",
+            "asset_id": "a9a07900-9dc2-4d9f-8ff1-718defec0291",
+            "mesh_index": 0,
+            "material": null
+          }
+        }
+      ]
+    },
+    {
+      "key": "legacy-game-camera",
+      "name": "Game Camera",
+      "transform": {
+        "position": [
+          0.0,
+          4.0,
+          8.0
+        ],
+        "rotation": [
+          -0.35,
+          -0.0,
+          -0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "components": [
+        {
+          "id": "camera",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "camera",
+            "settings": {
+              "lens": {
+                "vertical_fov": 1.0471976,
+                "near": 0.1,
+                "far": 200.0
+              },
+              "rig": {
+                "mode": "follow",
+                "settings": {
+                  "target": "player",
+                  "offset": [
+                    0.0,
+                    4.0,
+                    8.0
+                  ],
+                  "look_offset": [
+                    0.0,
+                    0.4,
+                    0.0
+                  ],
+                  "smoothing_seconds": 0.1
+                }
+              }
+            }
+          }
         }
       ]
     }
   ],
-  "camera": {
-    "position": [
-      0,
-      4,
-      8
-    ],
-    "yaw": 0,
-    "pitch": -0.35,
-    "vertical_fov": 1.0471976,
-    "near": 0.1,
-    "far": 200,
-    "follow": {
-      "target": "player",
-      "offset": [
-        0,
-        4,
-        8
-      ],
-      "look_offset": [
-        0,
-        0.4,
-        0
-      ],
-      "smoothing_seconds": 0.1
-    }
-  },
+  "default_game_camera": "legacy-game-camera",
   "lights": [
     {
       "key": "sun",
       "name": "Sun",
       "kind": "directional",
       "position": [
-        0,
-        0,
-        0
+        0.0,
+        0.0,
+        0.0
       ],
       "direction": [
         0.4,
@@ -844,12 +851,12 @@
         -0.6
       ],
       "color": [
-        1,
+        1.0,
         0.95,
         0.85
       ],
       "intensity": 0.9,
-      "range": 10
+      "range": 10.0
     }
   ]
 }

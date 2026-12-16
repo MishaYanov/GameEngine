@@ -409,7 +409,7 @@ mod prefab_dependencies {
 		let (project, scene) = authored_scene_fixture(&source);
 		let model = model_record(&source, "models/cube.glb", "cube.glb");
 		let prefab = PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			composition: Default::default(),
 			entities: vec![
 				EntityData::new(
@@ -540,7 +540,7 @@ mod prefab_dependencies {
 		fs::create_dir(source.join("prefabs")).unwrap();
 		for (file, next) in [("a.json", "b.json"), ("b.json", "a.json")] {
 			let prefab = PrefabData {
-				schema_version: 3,
+				schema_version: PrefabData::SCHEMA_VERSION,
 				composition: Default::default(),
 				entities: vec![spawner("owner", &format!("prefabs/{next}"))],
 				gameplay: None,
@@ -571,7 +571,7 @@ mod prefab_dependencies {
 			&fs::read(assets.join("prefabs/timed-collectible.json")).unwrap(),
 		)
 		.unwrap();
-		assert_eq!(value["schema_version"], 3);
+		assert_eq!(value["schema_version"], 1);
 		assert!(value["entities"][0].get("components").is_some());
 		assert!(value["entities"][0].get("component_views").is_none());
 	}
@@ -615,7 +615,7 @@ mod prefab_dependencies {
 		let assets = staged.path().join("assets");
 		let output = fs::read(assets.join("prefabs/moved.json")).unwrap();
 		let value: serde_json::Value = serde_json::from_slice(&output).unwrap();
-		assert_eq!(value["schema_version"], 3);
+		assert_eq!(value["schema_version"], 1);
 		assert!(value["entities"][0].get("components").is_some());
 		let catalog = dependencies::read_catalog(&assets).unwrap();
 		let exported = catalog.by_id(&record.id).unwrap();
@@ -641,7 +641,7 @@ mod prefab_dependencies {
 		let old_child = EntityKey::new("base-child").unwrap();
 		let local_child = EntityKey::new("variant-child").unwrap();
 		let mut prefab = PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			composition: Default::default(),
 			entities: vec![
 				EntityData::new(key.clone(), "Item", &model.path)
@@ -727,7 +727,7 @@ mod prefab_dependencies {
 		validate_export_snapshot(&staged, None).unwrap();
 		let assets = staged.path().join("assets");
 		let (runtime, digest) = bridge::runtime_prefab::load(&assets, "prefabs/leaf.json").unwrap();
-		assert_eq!(runtime.schema_version, 3);
+		assert_eq!(runtime.schema_version, 1);
 		assert_eq!(runtime.entities[0].name, "Inherited variant name");
 		assert_eq!(runtime.entities[0].transform.position, [6.0, 5.0, 4.0]);
 		assert_eq!(runtime.entities[0].transform.scale, [2.0; 3]);

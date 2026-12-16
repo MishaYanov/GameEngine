@@ -8,7 +8,7 @@ const entity = (key: string, overrides: Partial<SceneEntity> = {}): SceneEntity 
     ...overrides,
 });
 const documentWith = (...entities: SceneEntity[]): SceneDocument => ({
-    schema_version: 4, bindings: {player: 'Player'}, entities, lights: [],
+    schema_version: 1, bindings: {player: 'Player'}, entities, lights: [],
     camera: {
         position: [0, 0, 0], yaw: 0, pitch: 0, vertical_fov: 45, near: 0.1, far: 100,
         follow: {target: 'Player', offset: [0, 3, 4], look_offset: [0, 1, 0], smoothing_seconds: 1},

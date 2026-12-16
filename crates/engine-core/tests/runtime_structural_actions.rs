@@ -97,7 +97,7 @@ fn topology(run: &SimulationSession) -> u64 {
 
 fn prefab() -> PrefabData {
 	PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![entity("copy", [0.; 3])],
 		gameplay: None,

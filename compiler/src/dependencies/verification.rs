@@ -8,7 +8,7 @@ use engine_core::{
 	animation::{AnimationClipRef, AnimatorGraph},
 	asset_catalog::{AssetId, AssetKind},
 	collision::InteractionMatrix,
-	components::{AudioEventBinding, ComponentId, InputActionsRef, ScriptDescriptor, ScriptIssue},
+	components::{AudioEventBinding, ComponentId, InputActionsRef},
 	linked_prefab,
 	project::inspect_physics_contacts,
 	scene_catalog::SceneId,
@@ -23,7 +23,6 @@ struct Verification<'a> {
 	owners: HashMap<&'a EntityKey, &'a EntityKey>,
 	keys: HashSet<&'a EntityKey>,
 	entities: HashMap<&'a EntityKey, &'a EntityData>,
-	script_descriptors: Vec<ScriptDescriptor>,
 	problems: Vec<DependencyProblem>,
 }
 
@@ -45,16 +44,6 @@ pub fn inspect_scene_dependencies(
 		return Err("Asset root must be a directory without symbolic links".into());
 	}
 	let catalog = super::catalog::read_catalog(&root)?;
-	let mut script_descriptors = crate::project_gameplay::script_descriptors();
-	if scene.entities.iter().any(|entity| {
-		entity.scripts.iter().any(|script| {
-			engine_core::components::project_script_asset(&script.settings.script_id).is_some()
-		})
-	}) {
-		script_descriptors.extend(crate::project_gameplay::project_scripts::descriptors(
-			&root,
-		)?);
-	}
 	let mut verification = Verification {
 		closure: Closure::new(project, &root, catalog),
 		owners: scene
@@ -74,7 +63,6 @@ pub fn inspect_scene_dependencies(
 			.iter()
 			.map(|entity| (&entity.key, entity))
 			.collect(),
-		script_descriptors,
 		problems: Vec::new(),
 	};
 	if let Err(message) = linked_prefab::validate_scene_links(scene) {
@@ -204,22 +192,18 @@ impl Verification<'_> {
 			);
 		}
 		for script in entity.scripts.iter().filter(|script| script.enabled) {
-			let descriptor = self
-				.script_descriptors
-				.iter()
-				.find(|descriptor| descriptor.id == script.settings.script_id);
-			let result = match descriptor {
-				Some(descriptor) => descriptor.validate_attachment(
-					entity,
-					&script.settings,
-					|key| self.entities.get(key).copied(),
-					&scene.bindings,
-					|_| false,
-				),
-				None => Err(ScriptIssue::MissingRegistration(
-					script.settings.script_id.clone(),
-				)),
-			};
+			let result = self
+				.closure
+				.script_descriptor(&script.settings.script_id)
+				.and_then(|descriptor| {
+					descriptor.validate_attachment(
+						entity,
+						&script.settings,
+						|key| self.entities.get(key).copied(),
+						&scene.bindings,
+						|_| false,
+					)
+				});
 			if let Err(issue) = result {
 				self.push(DependencyProblem::for_script(entity, script, issue));
 			}

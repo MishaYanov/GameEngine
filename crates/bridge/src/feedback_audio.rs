@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::asset_io::{contained_file, is_link, optional_contained_file, read_bounded};
 
+const CUE_CATALOG_SCHEMA_VERSION: u32 = 1;
 const CATALOG: &str = "audio/cues.json";
 const MAX_CATALOG_BYTES: usize = 16 * 1024;
 const MAX_SCENE_MIXES: usize = 16;
@@ -304,7 +305,7 @@ pub fn prepare_catalog(
 	prepare_authored_catalog(asset_root, cues, None)
 }
 
-/// Checks cue assignments and serializes a version 2 authored mix.
+/// Checks cue assignments and serializes an authored mix.
 pub fn prepare_catalog_with_mix(
 	asset_root: &Path,
 	cues: Vec<CueAssignment>,
@@ -322,12 +323,12 @@ fn prepare_authored_catalog(
 		return Err("Assign at most three audio/cue-<slug>.wav files".into());
 	}
 	cues.sort_by_key(|cue| cue.event);
-	let (schema_version, bus_percent, scene_bus_percent) = match mix {
-		Some(mix) => (2, Some(mix.bus_percent), Some(mix.scene_bus_percent)),
-		None => (1, None, None),
+	let (bus_percent, scene_bus_percent) = match mix {
+		Some(mix) => (Some(mix.bus_percent), Some(mix.scene_bus_percent)),
+		None => (None, None),
 	};
 	let catalog = CueCatalog {
-		schema_version,
+		schema_version: CUE_CATALOG_SCHEMA_VERSION,
 		cues,
 		bus_percent,
 		scene_bus_percent,
@@ -408,18 +409,15 @@ fn prepare(
 	if manifest.len() > MAX_CATALOG_BYTES || catalog.cues.len() > FeedbackCue::ALL.len() {
 		return Err("Feedback cue catalog exceeds its byte or event limit".into());
 	}
-	let mix = match (
-		catalog.schema_version,
-		catalog.bus_percent,
-		catalog.scene_bus_percent,
-	) {
-		(1, None, None) => FeedbackBusMix::default(),
-		(1, _, _) => return Err("Feedback cue schema 1 cannot contain authored bus tables".into()),
-		(2, bus_percent, scene_bus_percent) => FeedbackBusMix {
-			bus_percent: bus_percent.unwrap_or_default(),
-			scene_bus_percent: scene_bus_percent.unwrap_or_default(),
-		},
-		_ => return Err("Feedback cue catalog requires schema 1 or 2".into()),
+	if catalog.schema_version != CUE_CATALOG_SCHEMA_VERSION {
+		return Err(format!(
+			"Unsupported feedback cue catalog schema version: {}",
+			catalog.schema_version
+		));
+	}
+	let mix = FeedbackBusMix {
+		bus_percent: catalog.bus_percent.unwrap_or_default(),
+		scene_bus_percent: catalog.scene_bus_percent.unwrap_or_default(),
 	};
 	let mut events = BTreeMap::new();
 	let mut clips = BTreeMap::new();

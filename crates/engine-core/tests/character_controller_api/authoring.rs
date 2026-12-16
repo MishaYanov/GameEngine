@@ -74,7 +74,7 @@ fn linked_controller_needs_unpack_and_detach_and_disabled_record_is_preserved() 
 		path: "prefabs/player.json".into(),
 		fingerprint: "a".repeat(64),
 		prefab: PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			composition: Default::default(),
 			entities: vec![player()],
 			gameplay: None,

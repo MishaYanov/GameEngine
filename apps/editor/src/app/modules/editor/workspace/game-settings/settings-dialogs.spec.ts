@@ -25,12 +25,12 @@ function snapshot(): EditorSnapshot {
         snap: {enabled: false, translation: 1, rotation_radians: 0.1, scale: 0.1},
         scenes: ['main', 'ending'].map(id => ({id, asset_path: `scenes/${id}.json`, loaded: true, dirty: false})),
         project: {
-            schema_version: 3, name: 'Settings fixture',
+            schema_version: 1, name: 'Settings fixture',
             scenes: ['main', 'ending'].map(id => ({id, asset_path: `scenes/${id}.json`})),
             startup_scene_id: 'main', fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
         },
         document: {
-            schema_version: 3, bindings: {player: 'player'}, lights: [],
+            schema_version: 1, bindings: {player: 'player'}, lights: [],
             camera: {position: [0, 0, 5], yaw: 0, pitch: 0, vertical_fov: 1, near: 0.1, far: 100},
             entities: ['player', 'key-sensor', 'exit-sensor', 'blocker'].map((key, index) => ({
                 key, name: key, renderable: true, model_path: 'props/cube.glb',

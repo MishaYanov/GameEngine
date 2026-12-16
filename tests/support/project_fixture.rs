@@ -37,7 +37,7 @@ pub fn manifest(scene: &str) -> String {
 		.into_iter()
 		.collect();
 	let mut project = serde_json::json!({
-		"schema_version": 3, "name": name, "fixed_hz": 60, "max_catchup_steps": 8,
+		"schema_version": 1, "name": name, "fixed_hz": 60, "max_catchup_steps": 8,
 		"behaviors": behaviors, "scenes": scenes, "startup_scene_id": scene,
 	});
 	if behavior.is_none() {

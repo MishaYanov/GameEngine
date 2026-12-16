@@ -4,8 +4,8 @@ use engine_core::{
 	components::{ComponentData, ComponentId, ComponentRecord, LightSettings, NO_MESH_PATH},
 	editor::PrefabData,
 	linked_prefab::{
-		LinkedPrefabOverrideTarget, LinkedPrefabProperty, LinkedPrefabValue, PrefabVariant,
-		VariantRecoveryTarget,
+		LinkedPrefabOverrideTarget, LinkedPrefabProperty, LinkedPrefabValue, PrefabDocument,
+		PrefabVariant, VariantRecoveryTarget,
 	},
 	scene_data::{EntityData, LightKind},
 };
@@ -22,7 +22,7 @@ fn object(id: &str, parent: Option<&str>) -> EntityData {
 
 fn base(entities: Vec<EntityData>) -> PrefabData {
 	PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities,
 		gameplay: None,
 		reference_slots: Default::default(),
@@ -45,6 +45,42 @@ fn light(id: &str, intensity: f32) -> ComponentRecord {
 			},
 		},
 	}
+}
+
+#[test]
+fn document_kind_uses_exclusive_fields_and_rejects_old_or_ambiguous_shapes() {
+	let prefab = base(vec![object("root", None)]);
+	let variant = PrefabVariant::new(AssetId::generate());
+	let source = prefab.to_json().unwrap();
+	let derived = variant.to_json().unwrap();
+	assert!(matches!(
+		PrefabDocument::from_json(&source).unwrap(),
+		PrefabDocument::Prefab(data) if data == prefab
+	));
+	assert!(matches!(
+		PrefabDocument::from_json(&derived).unwrap(),
+		PrefabDocument::Variant(data) if data == variant
+	));
+
+	for document in [source, derived] {
+		let mut fields: serde_json::Value = serde_json::from_str(&document).unwrap();
+		assert_eq!(fields["schema_version"], 1);
+		for version in [0, 2, 3, 4, 5, 6] {
+			fields["schema_version"] = version.into();
+			assert!(PrefabDocument::from_json(&fields.to_string()).is_err());
+		}
+	}
+	let mut mixed = serde_json::to_value(&variant).unwrap();
+	mixed["entities"] = serde_json::to_value(&prefab.entities).unwrap();
+	assert!(PrefabDocument::from_json(&mixed.to_string()).is_err());
+	assert!(PrefabDocument::from_json(r#"{"schema_version":1}"#).is_err());
+	let mut flat = serde_json::to_value(&prefab).unwrap();
+	flat["entities"][0]
+		.as_object_mut()
+		.unwrap()
+		.remove("components");
+	flat["entities"][0]["model_path"] = "robot.glb".into();
+	assert!(PrefabDocument::from_json(&flat.to_string()).is_err());
 }
 
 #[test]
@@ -96,16 +132,16 @@ fn removed_inherited_component_requires_recovery_while_local_additions_still_inh
 }
 
 #[test]
-fn schema_five_children_are_sparse_editable_and_inherit_through_a_chain() {
+fn variant_children_are_sparse_editable_and_inherit_through_a_chain() {
 	let mut original = base(vec![
 		object("root", None),
 		object("base-child", Some("root")),
 	]);
 	let mut middle = PrefabVariant::new(AssetId::generate());
-	let old_schema_five = middle.to_json().unwrap();
-	assert!(!old_schema_five.contains("structure"));
+	let empty_variant = middle.to_json().unwrap();
+	assert!(!empty_variant.contains("structure"));
 	assert!(
-		PrefabVariant::from_json(&old_schema_five)
+		PrefabVariant::from_json(&empty_variant)
 			.unwrap()
 			.structure
 			.is_empty()
@@ -138,7 +174,7 @@ fn schema_five_children_are_sparse_editable_and_inherit_through_a_chain() {
 		.put_component(key("local-child"), light("lamp", 1.0))
 		.unwrap();
 	let saved = middle.to_json().unwrap();
-	assert!(saved.contains("\"schema_version\": 5"));
+	assert!(saved.contains("\"schema_version\": 1"));
 	let middle = PrefabVariant::from_json(&saved).unwrap();
 	assert_eq!(middle.to_json().unwrap(), saved);
 	original

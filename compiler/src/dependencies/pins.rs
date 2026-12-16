@@ -105,7 +105,7 @@ fn prefab_for_pin(
 		}
 	}
 	Ok(PrefabData {
-		schema_version: if reachable.is_empty() { 3 } else { 4 },
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: pin.entities.clone(),
 		gameplay: None,
 		reference_slots: pin.reference_slots.clone(),

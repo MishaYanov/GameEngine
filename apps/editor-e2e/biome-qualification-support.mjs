@@ -51,12 +51,12 @@ async function writeFixture(root, {
     ]);
     const documents = {[world]: [...tiles, observer, ...worldEntities], [west]: [hand], [east]: [entity('east-marker', [3, 0, 0], [])]};
     await Promise.all(Object.entries(documents).map(([id, entities]) => writeFile(join(assets, 'scenes', `${id}.json`),
-        JSON.stringify({schema_version: 8, camera, entities, bindings: {}, lights: [], environment: {ambient_linear: [1, 1, 1], sky_exposure_ev: 0}}))));
+        JSON.stringify({schema_version: 1, camera, entities, bindings: {}, lights: [], environment: {ambient_linear: [1, 1, 1], sky_exposure_ev: 0}}))));
     const manifest = join(root, 'project.json');
     await Promise.all([
         writeFile(join(assets, modelPath), await redPlant()),
         writeFile(join(assets, 'asset-catalog.json'), JSON.stringify({schema_version: 1, assets: records})),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name, fixed_hz: 60, max_catchup_steps: 8,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name, fixed_hz: 60, max_catchup_steps: 8,
             startup_scene_id: world, behaviors: [], scenes: Object.keys(documents).map(id => ({id, asset_path: `scenes/${id}.json`})),
             input_profile: {schema_version: 1, movement: {negative_x: 'a', positive_x: 'd', negative_y: 's', positive_y: 'w'},
                 actions: [{id: 'jump', key: 'space'}]},
@@ -131,9 +131,10 @@ async function openScene(view, id) {
     await save(view);
     await view.click('button[popovertarget="editor-game-menu"]');
     await view.click('#editor-game-menu button', {label: 'Scene Information…'});
-    const search = 'dialog[open] input[placeholder="Find a scene…"]';
+    const picker = 'dialog[open] editor-search-picker.scene-picker';
+    const search = picker + ' input[role="combobox"]';
     await view.fill(search, `scenes/${id}.json`);
-    const option = '[aria-label="Scene results"] [role="option"][aria-selected="true"] > span';
+    const option = picker + ' [aria-label="Scene results"] [role="option"][aria-selected="true"] > span';
     await view.waitFor(`document.querySelector(${JSON.stringify(option)})?.textContent === ${JSON.stringify(`scenes/${id}.json`)}`,
         `registered scene ${id}`);
     await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13});

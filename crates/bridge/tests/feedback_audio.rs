@@ -4,7 +4,9 @@ use std::{
 	sync::atomic::{AtomicUsize, Ordering},
 };
 
-use bridge::feedback_audio::{CueClip, FeedbackBus, FeedbackCue, combined_percent, load};
+use bridge::feedback_audio::{
+	CueClip, FeedbackBus, FeedbackCue, combined_percent, load, prepare_catalog_with_mix,
+};
 use engine_core::scene_catalog::{SceneCatalog, SceneDescriptor, SceneId};
 use serde_json::{Value, json};
 
@@ -129,20 +131,20 @@ fn linked_audio_directory_is_rejected_even_without_a_catalog() {
 }
 
 #[test]
-fn reads_both_catalog_versions_and_validates_registered_scene_mix() {
+fn catalog_supports_default_mix_and_validates_registered_scene_mix() {
 	let folder = Folder::new();
 	fs::create_dir(folder.path().join("audio")).unwrap();
 	let manifest = folder.path().join("audio/cues.json");
 	let v1 = br#"{ "schema_version": 1, "cues": [] }"#;
 	fs::write(&manifest, v1).unwrap();
-	let legacy = load(folder.path()).unwrap().unwrap();
-	assert_eq!(legacy.manifest(), v1.as_slice());
-	let modern_without_levels = br#"{ "schema_version": 2, "cues": [] }"#;
-	fs::write(&manifest, modern_without_levels).unwrap();
 	let defaults = load(folder.path()).unwrap().unwrap();
-	assert_eq!(defaults.mix(), legacy.mix());
+	assert_eq!(defaults.manifest(), v1.as_slice());
+	assert_eq!(
+		defaults.mix().category_percent(FeedbackBus::Mechanisms),
+		100
+	);
 
-	let authored = br#"{ "schema_version": 2, "cues": [],
+	let authored = br#"{ "schema_version": 1, "cues": [],
 		"bus_percent": {"mechanisms": 80},
 		"scene_bus_percent": {"garden": {"mechanisms": 50}} }"#;
 	fs::write(&manifest, authored).unwrap();
@@ -163,6 +165,12 @@ fn reads_both_catalog_versions_and_validates_registered_scene_mix() {
 			.scene_percent(&garden, FeedbackBus::Mechanisms),
 		50
 	);
+	let written =
+		prepare_catalog_with_mix(folder.path(), Vec::new(), catalog.mix().clone()).unwrap();
+	let json: Value = serde_json::from_slice(written.manifest()).unwrap();
+	assert_eq!(json["schema_version"], 1);
+	fs::write(&manifest, written.manifest()).unwrap();
+	assert_eq!(load(folder.path()).unwrap().unwrap().mix(), catalog.mix());
 	assert_eq!(combined_percent(75, 80, 50), Ok(30));
 	assert_eq!(combined_percent(99, 15, 50), Ok(7));
 	assert_eq!(combined_percent(99, 50, 50), Ok(25));
@@ -174,27 +182,28 @@ fn rejects_wrong_schema_fields_bad_values_duplicates_and_oversized_mix() {
 	fs::create_dir(folder.path().join("audio")).unwrap();
 	let manifest = folder.path().join("audio/cues.json");
 	for catalog in [
-		r#"{"schema_version":1,"cues":[],"bus_percent":{}}"#,
-		r#"{"schema_version":1,"cues":[],"scene_bus_percent":{}}"#,
+		r#"{"schema_version":2,"cues":[]}"#,
+		r#"{"schema_version":2,"cues":[],"bus_percent":{},"scene_bus_percent":{}}"#,
 		r#"{"schema_version":3,"cues":[]}"#,
-		r#"{"schema_version":2,"cues":[],"bus_percent":{"speech":80}}"#,
-		r#"{"schema_version":2,"cues":[],"bus_percent":{"mechanisms":101}}"#,
-		r#"{"schema_version":2,"cues":[],"bus_percent":{"mechanisms":90.5}}"#,
-		r#"{"schema_version":2,"cues":[],"bus_percent":{"mechanisms":null}}"#,
-		r#"{"schema_version":2,"cues":[],"bus_percent":null}"#,
-		r#"{"schema_version":2,"cues":[],"bus_percent":{"mechanisms":80,"mechanisms":20}}"#,
-		r#"{"schema_version":2,"cues":[],"scene_bus_percent":{"bad id":{}}}"#,
-		r#"{"schema_version":2,"cues":[],"scene_bus_percent":{"garden":{},"garden":{}}}"#,
+		r#"{"schema_version":1,"cues":[],"bus_percent":{"speech":80}}"#,
+		r#"{"schema_version":1,"cues":[],"bus_percent":{"mechanisms":101}}"#,
+		r#"{"schema_version":1,"cues":[],"bus_percent":{"mechanisms":90.5}}"#,
+		r#"{"schema_version":1,"cues":[],"bus_percent":{"mechanisms":null}}"#,
+		r#"{"schema_version":1,"cues":[],"bus_percent":null}"#,
+		r#"{"schema_version":1,"cues":[],"bus_percent":{"mechanisms":80,"mechanisms":20}}"#,
+		r#"{"schema_version":1,"cues":[],"scene_bus_percent":{"bad id":{}}}"#,
+		r#"{"schema_version":1,"cues":[],"scene_bus_percent":{"garden":{},"garden":{}}}"#,
 	] {
 		fs::write(&manifest, catalog).unwrap();
 		assert!(load(folder.path()).is_err(), "accepted {catalog}");
+		assert_eq!(fs::read_to_string(&manifest).unwrap(), catalog);
 	}
 	let too_many = (0..17)
 		.map(|index| (format!("scene-{index}"), json!({})))
 		.collect::<serde_json::Map<String, Value>>();
 	fs::write(
 		&manifest,
-		json!({"schema_version": 2, "cues": [], "scene_bus_percent": too_many}).to_string(),
+		json!({"schema_version": 1, "cues": [], "scene_bus_percent": too_many}).to_string(),
 	)
 	.unwrap();
 	assert!(load(folder.path()).is_err());

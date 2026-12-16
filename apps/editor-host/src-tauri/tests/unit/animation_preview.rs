@@ -151,7 +151,7 @@ fn workspace_scopes_nested_instances_and_source_drafts_to_their_own_preview_toke
 		path: "character-prop.json".to_owned(),
 		fingerprint: "a".repeat(64),
 		prefab: PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			entities: vec![actor],
 			gameplay: None,
 			reference_slots: Default::default(),
@@ -161,7 +161,7 @@ fn workspace_scopes_nested_instances_and_source_drafts_to_their_own_preview_toke
 
 	let parent = EntityKey::new("stage").unwrap();
 	let stage = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![
 			EntityData::new(parent.clone(), "Stage", NO_MESH_PATH).with_renderable(false)
 		],
@@ -347,7 +347,7 @@ fn visual_clip_save_reopen_and_preview_keep_scene_and_invalid_assets_separate() 
 			AuthoredClip, AuthoredClipOwner, ClipKey, ScopedTrack, VisualInterpolation,
 			VisualTargetId, VisualTrack,
 		},
-		components::NO_MESH_PATH,
+		components::{ComponentId, NO_MESH_PATH},
 		editor::PrefabData,
 		linked_prefab::PropAddress,
 		scene_data::{ColliderData, EntityData},
@@ -359,7 +359,7 @@ fn visual_clip_save_reopen_and_preview_keep_scene_and_invalid_assets_separate() 
 	let lever = EntityKey::new("lever").unwrap();
 	let prop_path = "lever.json";
 	let mut prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![
 			EntityData::new(pivot.clone(), "Pivot", NO_MESH_PATH).with_renderable(false),
 			EntityData::new(lever.clone(), "Lever", "props/cube.glb").with_parent(Some(pivot)),
@@ -394,12 +394,12 @@ fn visual_clip_save_reopen_and_preview_keep_scene_and_invalid_assets_separate() 
 					interpolation: VisualInterpolation::Linear,
 					keys: vec![
 						ClipKey {
-							id: None,
+							id: ComponentId::generate(),
 							at: 0,
 							value: [0.0; 3],
 						},
 						ClipKey {
-							id: None,
+							id: ComponentId::generate(),
 							at: 1000,
 							value: [2.0, 0.0, 0.0],
 						},
@@ -412,12 +412,12 @@ fn visual_clip_save_reopen_and_preview_keep_scene_and_invalid_assets_separate() 
 					interpolation: VisualInterpolation::Linear,
 					keys: vec![
 						ClipKey {
-							id: None,
+							id: ComponentId::generate(),
 							at: 0,
 							value: [0.0, 0.0, 0.0, 1.0],
 						},
 						ClipKey {
-							id: None,
+							id: ComponentId::generate(),
 							at: 1000,
 							value: [0.0, 1.0, 0.0, 0.0],
 						},
@@ -478,7 +478,7 @@ fn visual_clip_save_reopen_and_preview_keep_scene_and_invalid_assets_separate() 
 	let timeline = workspace
 		.open_clip_timeline_draft(&saved.asset.asset_id, revision)
 		.unwrap();
-	assert_eq!(timeline.clip.schema_version, 2);
+	assert_eq!(timeline.clip, saved.clip);
 	assert_eq!(fs::read(&file_path).unwrap(), old_bytes);
 	assert_eq!(
 		timeline.draft_id,
@@ -488,7 +488,7 @@ fn visual_clip_save_reopen_and_preview_keep_scene_and_invalid_assets_separate() 
 			.draft_id
 	);
 	let key = match &timeline.clip.tracks[0].track {
-		VisualTrack::LocalPosition { keys, .. } => keys[1].id.clone().unwrap(),
+		VisualTrack::LocalPosition { keys, .. } => keys[1].id.clone(),
 		_ => panic!("expected position"),
 	};
 	let preview = workspace
@@ -660,7 +660,7 @@ fn practice_yard_graphs_reopen_and_discarding_a_prop_clip_edit_preserves_play() 
 		.open_clip_timeline_draft(&clip_id, revision)
 		.unwrap();
 	let key = match &timeline.clip.tracks[0].track {
-		VisualTrack::LocalPosition { keys, .. } => keys[1].id.clone().unwrap(),
+		VisualTrack::LocalPosition { keys, .. } => keys[1].id.clone(),
 		_ => panic!("expected a Training Blade position track"),
 	};
 	let edited = workspace

@@ -68,34 +68,18 @@ fn scene_organization_round_trips_in_disk_and_editor_formats() {
 }
 
 #[test]
-fn folders_preserve_runtime_world_and_legacy_camera() {
+fn folders_preserve_runtime_world_and_camera() {
 	let scene = organized_scene();
-	let mut legacy: Value = serde_json::from_str(&scene.to_json().unwrap()).unwrap();
-	legacy["schema_version"] = json!(5);
-	legacy.as_object_mut().unwrap().remove("organization");
-	let migrated = parse_json(&legacy.to_string()).unwrap();
-	assert_eq!(migrated.source_schema_version, 5);
-	assert!(migrated.data.organization.is_empty());
-	assert_eq!(migrated.data.camera, scene.camera);
-	assert_eq!(
-		&migrated.data.entities[..scene.entities.len()],
-		scene.entities
-	);
-	assert_eq!(migrated.data.entities.len(), scene.entities.len() + 1);
-	let left = RuntimeWorld::new(Arc::new(migrated.data)).unwrap();
+	let mut wire: Value = serde_json::from_str(&scene.to_json().unwrap()).unwrap();
+	wire.as_object_mut().unwrap().remove("organization");
+	let bare = parse_json(&wire.to_string()).unwrap().data;
+	assert!(bare.organization.is_empty());
+	assert_eq!(bare.camera, scene.camera);
+	assert_eq!(bare.entities, scene.entities);
+	let left = RuntimeWorld::new(Arc::new(bare)).unwrap();
 	let right = RuntimeWorld::new(Arc::new(scene)).unwrap();
-	assert_eq!(
-		&left.world_matrices()[..right.world_matrices().len()],
-		right.world_matrices()
-	);
+	assert_eq!(left.world_matrices(), right.world_matrices());
 	assert!(!left.data().to_json().unwrap().contains("\"organization\""));
-
-	legacy["organization"] = json!({});
-	assert!(
-		parse_json(&legacy.to_string())
-			.unwrap_err()
-			.contains("requires scene schema 6")
-	);
 }
 
 #[test]

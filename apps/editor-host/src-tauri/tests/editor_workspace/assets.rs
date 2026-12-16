@@ -294,7 +294,7 @@ fn reimport_compatibility_includes_hidden_inactive_scenes_and_uninstantiated_pre
 	let prefab = runtime::editor::PrefabData {
 		composition: Default::default(),
 		reference_slots: Default::default(),
-		schema_version: 2,
+		schema_version: runtime::editor::PrefabData::SCHEMA_VERSION,
 		entities: secondary.entities.clone(),
 		gameplay: None,
 	};

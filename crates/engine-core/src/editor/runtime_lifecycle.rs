@@ -5,7 +5,7 @@ use crate::{
 	runtime_lifecycle::{
 		PreparedRuntimeSpawn, RuntimeEntityHandle, RuntimeInspectionDto, RuntimeSpawnRequest,
 	},
-	simulation_session::LocalInputScope,
+	simulation_session::{LocalInputScope, RuntimeSpawnResources},
 	world::WorldChange,
 };
 
@@ -100,6 +100,16 @@ impl EditorSession {
 			.ok_or("Start Play before spawning runtime entities")?
 			.active()
 			.prepare_runtime_spawn(prefab, fingerprint, position, request)
+	}
+	pub fn runtime_spawn_resources(
+		&self,
+		prepared: &PreparedRuntimeSpawn,
+	) -> Result<RuntimeSpawnResources, String> {
+		self.play
+			.as_ref()
+			.ok_or("Play has stopped")?
+			.active()
+			.runtime_spawn_resources(prepared)
 	}
 	pub fn runtime_spawn_document(
 		&self,

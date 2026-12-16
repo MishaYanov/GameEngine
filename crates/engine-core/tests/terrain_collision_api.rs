@@ -217,7 +217,7 @@ fn game_resolves_startup_transitions_and_restarts_before_installing_a_world() {
 	assert_eq!(&*active.diagonals, &[1]);
 	let heights = Arc::clone(&active.heights);
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![entity("spawned-prop", [0.0; 3])],
 		gameplay: None,

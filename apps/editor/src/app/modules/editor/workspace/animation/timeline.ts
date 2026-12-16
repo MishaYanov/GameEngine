@@ -106,9 +106,8 @@ export class ClipTimeline {
     protected readonly closePending = computed(() => this.resolvingClose() || this.timeline.busy());
     private readonly navigationBlocked = computed(() =>
         this.timeline.playing() || this.timeline.drag() !== null || this.closePending() || this.closing());
-    private readonly identifiedKeys = computed(() => this.keys().filter(key => !!key.id));
     protected readonly adjacentKeys = computed(() => this.navigationBlocked()
-        ? {previous: null, next: null} : adjacentMoments(this.identifiedKeys(), this.timeline.playhead()));
+        ? {previous: null, next: null} : adjacentMoments(this.keys(), this.timeline.playhead()));
     protected readonly adjacentBookmarks = computed(() => this.navigationBlocked()
         ? {previous: null, next: null} : adjacentMoments(this.markers(), this.timeline.playhead()));
     protected readonly timingTracks = computed(() => {
@@ -154,7 +153,6 @@ export class ClipTimeline {
     }
 
     protected selectKey(key: ClipKey<Vec3 | Quaternion>): void {
-        if (!key.id) return;
         this.key.set(key.id);
         this.seekSelection(key.at);
     }
@@ -169,7 +167,7 @@ export class ClipTimeline {
     }
 
     protected startKeyPointer(event: PointerEvent, track: number, key: ClipKey<Vec3 | Quaternion>): void {
-        if (event.button !== 0 || !event.isPrimary || !key.id || this.navigationBlocked() ||
+        if (event.button !== 0 || !event.isPrimary || this.navigationBlocked() ||
             !(event.currentTarget instanceof HTMLButtonElement)) return;
         const button = event.currentTarget;
         const width = button.parentElement?.getBoundingClientRect().width ?? 0;
@@ -228,7 +226,7 @@ export class ClipTimeline {
 
     protected beginDrag(): void {
         const key = this.selected();
-        if (key?.id) this.timeline.beginDrag(key.id, key.at);
+        if (key) this.timeline.beginDrag(key.id, key.at);
     }
 
     protected dragTo(value: number): void {
@@ -357,7 +355,7 @@ export class ClipTimeline {
             case 'ArrowRight': {
                 const delta = event.key === 'ArrowLeft' ? -step : step;
                 const key = this.selected();
-                if (event.shiftKey && key?.id) {
+                if (event.shiftKey && key) {
                     const at = Math.min(this.timeline.duration(), Math.max(0, key.at + delta));
                     void this.edit({kind: 'move_key', key_id: key.id, at});
                 } else this.timeline.seek(this.timeline.playhead() + delta);

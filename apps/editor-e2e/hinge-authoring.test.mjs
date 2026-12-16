@@ -206,7 +206,7 @@ async function writeFixture(root) {
     const assets = join(root, 'assets');
     await Promise.all(['models', 'scenes'].map(directory => mkdir(join(assets, directory), {recursive: true})));
     const scene = {
-        schema_version: 8,
+        schema_version: 1,
         camera: {position: [1, 3, 8], pitch: -.34, yaw: 0, vertical_fov: .86, near: .1, far: 60},
         environment: {ambient_linear: [.8, .8, .8]}, lights: [], bindings: {},
         entities: [
@@ -215,7 +215,7 @@ async function writeFixture(root) {
         ],
     };
     const project = {
-        schema_version: 3, name: projectName, fixed_hz: 60, max_catchup_steps: 8,
+        schema_version: 1, name: projectName, fixed_hz: 60, max_catchup_steps: 8,
         startup_scene_id: sceneId, scenes: [{id: sceneId, asset_path: scenePath}], behaviors: [],
         rigid_body_scenes: [{
             scene_id: sceneId, gravity: [0, -9.81, 0],

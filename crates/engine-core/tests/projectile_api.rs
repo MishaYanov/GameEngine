@@ -82,7 +82,7 @@ fn projectile(lifetime_ticks: u32) -> PrefabData {
 		},
 	});
 	PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![body],
 		gameplay: None,

@@ -227,7 +227,7 @@ impl EditorSession {
 			}
 		}
 		PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			composition: Default::default(),
 			reference_slots,
 			entities,

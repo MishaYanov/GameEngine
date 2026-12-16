@@ -363,7 +363,7 @@ fn check_animated_spawn_retirement(
 		},
 	}];
 	let prefab = runtime::editor::PrefabData {
-		schema_version: 3,
+		schema_version: runtime::editor::PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![entity],
 		gameplay: None,

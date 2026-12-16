@@ -464,6 +464,201 @@ fn save_all_persists_dirty_scene_drafts_and_project_without_switching() {
 	);
 }
 
+fn make_local_player(workspace: &mut EditorWorkspace) {
+	run(workspace, Command::CreatePlayer);
+	let selection = workspace.backend.snapshot().unwrap().selection;
+	run(
+		workspace,
+		Command::SetLocalPlayer {
+			key: Some(EntityKey::new(&selection[0]).unwrap()),
+		},
+	);
+}
+
+#[test]
+fn dependent_saves_check_the_persisted_counterpart_in_both_directions() {
+	let fixture = Fixture::new();
+	let manifest = fixture.write_project("scenes/main.json");
+	let mut workspace = fixture.open();
+	let original = fs::read(&workspace.scene_path).unwrap();
+	make_local_player(&mut workspace);
+	let revision = workspace.backend.session().revision();
+	let error = workspace.save(revision).unwrap_err();
+	assert!(
+		error.contains("Save All") && error.contains("jump"),
+		"{error}"
+	);
+	assert_eq!(fs::read(&workspace.scene_path).unwrap(), original);
+	assert!(fixture
+		.open()
+		.backend
+		.session()
+		.authored_document()
+		.local_player()
+		.is_none());
+	assert!(!workspace.save_all(revision).unwrap().dirty);
+	let mut reopened = fixture.open();
+	assert!(reopened
+		.backend
+		.session()
+		.authored_document()
+		.local_player()
+		.is_some());
+	let saved = fs::read(&manifest).unwrap();
+	run(&mut reopened, Command::SetLocalPlayer { key: None });
+	let mut project = reopened.backend.session().project().clone();
+	project.input_profile = None;
+	run(&mut reopened, Command::SetProject { project });
+	let revision = reopened.backend.session().revision();
+	let error = reopened.save_project(revision).unwrap_err();
+	assert!(
+		error.contains("Save All") && error.contains("jump"),
+		"{error}"
+	);
+	assert_eq!(fs::read(&manifest).unwrap(), saved);
+	assert!(!reopened.save_all(revision).unwrap().dirty);
+	assert!(fixture
+		.open()
+		.backend
+		.session()
+		.project()
+		.input_profile
+		.is_none());
+}
+
+#[test]
+fn dependent_saves_restore_the_previous_pair_after_late_manifest_failure_then_retry() {
+	let fixture = Fixture::new();
+	let manifest = fixture.write_project("scenes/main.json");
+	let mut workspace = fixture.open();
+	let original = fs::read(&workspace.scene_path).unwrap();
+	let settings = fs::read(&manifest).unwrap();
+	make_local_player(&mut workspace);
+	let blocked = block_manifest_write(&workspace);
+	let report = workspace
+		.save_all_report(workspace.backend.session().revision())
+		.unwrap();
+	assert_eq!(
+		report.files[0].outcome,
+		editor::documents::SaveOutcome::Blocked
+	);
+	assert_eq!(
+		report.files[1].outcome,
+		editor::documents::SaveOutcome::Failed
+	);
+	assert!(report.snapshot.project_dirty && report.snapshot.scenes[0].dirty);
+	assert_eq!(fs::read(&workspace.scene_path).unwrap(), original);
+	assert_eq!(fs::read(&manifest).unwrap(), settings);
+	assert!(fixture
+		.open()
+		.backend
+		.session()
+		.authored_document()
+		.local_player()
+		.is_none());
+	for path in blocked {
+		fs::remove_file(path).unwrap();
+	}
+	assert!(!workspace.save_all(report.snapshot.revision).unwrap().dirty);
+	assert!(fixture
+		.open()
+		.backend
+		.session()
+		.authored_document()
+		.local_player()
+		.is_some());
+}
+
+#[test]
+fn dependent_saves_recover_on_restart_only_before_the_manifest_commit() {
+	use sha2::{Digest, Sha256};
+	let fixture = Fixture::new();
+	let manifest = fixture.write_project("scenes/main.json");
+	let mut workspace = fixture.open();
+	let scene = workspace.scene_path.clone();
+	let journal = manifest.with_file_name(".engine-save-v1.json");
+	let original = fs::read_to_string(&scene).unwrap();
+	let before = fs::read(&manifest).unwrap();
+	make_local_player(&mut workspace);
+	workspace
+		.save_all(workspace.backend.session().revision())
+		.unwrap();
+	drop(workspace);
+	let replacement = fs::read(&scene).unwrap();
+	let after = fs::read(&manifest).unwrap();
+	let hash = |bytes: &[u8]| -> [u8; 32] { Sha256::digest(bytes).into() };
+	let pending = serde_json::json!({
+		"before": hash(&before), "after": hash(&after),
+		"scenes": [{
+			"path": "scenes/main.json", "original": original,
+			"baseline": hash(original.as_bytes()), "replacement": hash(&replacement)
+		}]
+	});
+	let reopen = || {
+		EditorWorkspace::open_project_with_notifier(
+			ProjectLocation::from_manifest(&manifest).unwrap(),
+			|| {},
+		)
+	};
+
+	// A crash after committing the manifest only leaves cleanup to do.
+	fs::write(&journal, pending.to_string()).unwrap();
+	assert!(reopen()
+		.unwrap()
+		.backend
+		.session()
+		.authored_document()
+		.local_player()
+		.is_some());
+	assert!(!journal.exists());
+	assert_eq!(fs::read(&scene).unwrap(), replacement);
+
+	// A changed replacement or damaged backup must never be overwritten.
+	fs::write(&manifest, &before).unwrap();
+	fs::write(&journal, pending.to_string()).unwrap();
+	let external = [&replacement[..], b" "].concat();
+	fs::write(&scene, &external).unwrap();
+	assert!(reopen().is_err());
+	assert_eq!(fs::read(&scene).unwrap(), external);
+	assert!(journal.exists());
+	fs::write(&scene, &replacement).unwrap();
+	let mut damaged = pending.clone();
+	damaged["scenes"][0]["original"] = format!("{original} ").into();
+	fs::write(&journal, damaged.to_string()).unwrap();
+	assert!(reopen().is_err());
+	assert_eq!(fs::read(&scene).unwrap(), replacement);
+
+	// A live writer owns the journal until it exits. Then a fresh Editor
+	// restores the prior project before it validates the startup scene.
+	fs::write(&journal, pending.to_string()).unwrap();
+	let lock = fs::File::open(&journal).unwrap();
+	lock.try_lock().unwrap();
+	assert!(reopen().is_err());
+	drop(lock);
+	assert!(reopen()
+		.unwrap()
+		.backend
+		.session()
+		.authored_document()
+		.local_player()
+		.is_none());
+	assert_eq!(fs::read_to_string(&scene).unwrap(), original);
+	assert_eq!(fs::read(&manifest).unwrap(), before);
+	assert!(!journal.exists());
+}
+
+fn block_manifest_write(workspace: &EditorWorkspace) -> Vec<PathBuf> {
+	(0..128)
+		.map(|id| {
+			let path = workspace
+				.project_path
+				.with_file_name(format!("project.json.tmp-{}-{id}", std::process::id()));
+			fs::write(&path, b"held").unwrap();
+			path
+		})
+		.collect()
+}
+
 #[test]
 fn save_all_keeps_successful_scene_baselines_when_manifest_write_fails_then_retries() {
 	let fixture = Fixture::new();
@@ -480,16 +675,7 @@ fn save_all_keeps_successful_scene_baselines_when_manifest_write_fails_then_retr
 	project.name = "Project pending retry".into();
 	run(&mut workspace, Command::SetProject { project });
 	// Exhaust the manifest writer's temporary slots to fail after scene writes.
-	let blocked: Vec<_> = (0..128)
-		.map(|id| {
-			workspace
-				.project_path
-				.with_file_name(format!("project.json.tmp-{}-{id}", std::process::id()))
-		})
-		.collect();
-	for path in &blocked {
-		fs::write(path, b"held").unwrap();
-	}
+	let blocked = block_manifest_write(&workspace);
 	let report = workspace
 		.save_all_report(workspace.backend.session().revision())
 		.unwrap();

@@ -30,7 +30,7 @@ fn prefab_move_rechecks_unsaved_scene_destination_before_any_publication() {
 	let prefab = runtime::editor::PrefabData {
 		composition: Default::default(),
 		reference_slots: Default::default(),
-		schema_version: 2,
+		schema_version: runtime::editor::PrefabData::SCHEMA_VERSION,
 		entities: vec![EntityData::new(
 			EntityKey::new("prefab").unwrap(),
 			"Cube",

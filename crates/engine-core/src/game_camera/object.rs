@@ -330,28 +330,6 @@ impl SceneData {
 			}
 		}
 	}
-
-	pub(crate) fn legacy_camera_object(&self) -> Result<EntityData, String> {
-		let occupied: HashSet<_> = self
-			.entities
-			.iter()
-			.map(|entity| entity.key.as_str())
-			.chain(self.lights.iter().map(|light| light.key.as_str()))
-			.collect();
-		for suffix in 0..=occupied.len() {
-			let candidate = if suffix == 0 {
-				"legacy-game-camera".into()
-			} else {
-				format!("legacy-game-camera-{suffix}")
-			};
-			if !occupied.contains(candidate.as_str()) {
-				return self
-					.camera
-					.to_camera_object(EntityKey::new(candidate)?, "Game Camera");
-			}
-		}
-		Err("Could not allocate a stable migrated Game Camera key".into())
-	}
 }
 
 fn normalized_axis(axis: Vec3) -> Result<Vec3, String> {

@@ -599,7 +599,7 @@ No camera movement requires Angular to accept a new full scene document.
 
 Rust contracts live in `crates/bridge/src/viewport.rs`.
 Their TypeScript mirror is `core/editor/viewport-editor.models.ts`.
-They are separate from scene schema 8 and editor document protocol 2.
+They are separate from scene schema 1 and editor document protocol 2.
 These view/tool settings are not additional fields in project or scene JSON.
 
 | Native command | Input | Result |

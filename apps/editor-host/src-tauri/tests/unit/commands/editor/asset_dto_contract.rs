@@ -71,3 +71,29 @@ fn catalog_dto_carries_stable_identity_and_format_kind() {
 	assert_eq!(audio["path"], "audio/bell.wav");
 	assert!(audio["mesh_count"].is_null());
 }
+
+#[test]
+fn prefab_clipboard_projection_is_distinct_from_the_authored_document() {
+	let source = PrefabData {
+		schema_version: PrefabData::SCHEMA_VERSION,
+		entities: vec![runtime::scene_data::EntityData::new(
+			runtime::EntityKey::new("lamp").unwrap(),
+			"Lamp",
+			"props/lamp.glb",
+		)],
+		gameplay: None,
+		reference_slots: Default::default(),
+		composition: Default::default(),
+	};
+	let copy = serde_json::to_string(&PrefabTransfer::Copy(source.clone())).unwrap();
+	assert!(PrefabData::from_json(&copy).is_err());
+	assert!(matches!(
+		serde_json::from_str::<PrefabTransfer>(&copy).unwrap(),
+		PrefabTransfer::Copy(prefab) if prefab == source
+	));
+	let stored = source.to_json().unwrap();
+	assert!(matches!(
+		serde_json::from_str::<PrefabTransfer>(&stored).unwrap(),
+		PrefabTransfer::Source(prefab) if prefab == source
+	));
+}

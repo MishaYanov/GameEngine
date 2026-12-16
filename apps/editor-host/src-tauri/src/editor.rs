@@ -188,11 +188,12 @@ impl EditorWorkspace {
 		}
 		let relative_scene = scene_path;
 		let scene_path = resolve_existing(&asset_root, relative_scene)?;
-		let (scene, startup_fingerprint) = read_scene_with_fingerprint(&scene_path, "load_scene")?;
 		let project_path = asset_root
 			.parent()
 			.ok_or("Assets need a project directory")?
 			.join("project.json");
+		documents::recover_save(&project_path, &asset_root)?;
+		let (scene, startup_fingerprint) = read_scene_with_fingerprint(&scene_path, "load_scene")?;
 		if project_path.exists()
 			&& fs::symlink_metadata(&project_path)
 				.map_err(|e| e.to_string())?
@@ -260,6 +261,7 @@ impl EditorWorkspace {
 	) -> Result<Self, String> {
 		let asset_root = location.assets().to_path_buf();
 		let project_path = location.manifest().to_path_buf();
+		documents::recover_save(&project_path, &asset_root)?;
 
 		let (project, fingerprint) =
 			read_project_with_fingerprint(location.manifest(), "load_project")?;

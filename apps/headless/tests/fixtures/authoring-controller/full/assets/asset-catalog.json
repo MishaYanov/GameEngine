@@ -28,55 +28,55 @@
       "dependencies": [
         "90000000-0000-4000-8000-000000000001"
       ],
-      "fingerprint": "1e95cdbb4169b02074a3db43782d06889ca40cbc52c9ddf5d7cbb8574ff72397",
+      "fingerprint": "5eff47e508ff5ef56cfe1697e2795efa840dbfa8ef94ca1f08f14a98222301ac",
       "id": "90000000-0000-4000-8000-000000000003",
       "kind": "prefab",
       "path": "prefabs/training-blade.prefab.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 1113,
       "dependencies": [
         "90000000-0000-4000-8000-000000000003"
       ],
-      "fingerprint": "b70be69c1c1c97d499c1c5ef4135352cd081aa193e27700ea26f628792dd6f6b",
+      "fingerprint": "a6e0397e11a58213a7bc2f86c9f20846aac1d23e07f1936d31d9bd87cd88ee8f",
       "id": "90000000-0000-4000-8000-000000000004",
       "kind": "animation_clip",
       "path": "animations/yard-idle.clip.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 1114,
       "dependencies": [
         "90000000-0000-4000-8000-000000000003"
       ],
-      "fingerprint": "e373dbe3a28947a355e7aa2a959fbf6768bb97cf49e9185a4e2498276ce0f21d",
+      "fingerprint": "3dc5bdbf29efeb703a49e0569ac11b5d3970aede8a26017fc3c64b5202cdedea",
       "id": "90000000-0000-4000-8000-000000000005",
       "kind": "animation_clip",
       "path": "animations/yard-walk.clip.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 1113,
       "dependencies": [
         "90000000-0000-4000-8000-000000000003"
       ],
-      "fingerprint": "2d57b8c4d18fc44e82358cc61a53bab4d60522d66219760cc6c7f71b8a26f57b",
+      "fingerprint": "cfd7244b3734bd12c152cd8482e5e71ca1754eca5bbb5dce6fc27a4a91041cd8",
       "id": "90000000-0000-4000-8000-000000000006",
       "kind": "animation_clip",
       "path": "animations/yard-jump.clip.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 1258,
       "dependencies": [
         "90000000-0000-4000-8000-000000000003"
       ],
-      "fingerprint": "14bf00c5cf00ccc2a5f8ac366c9d6dc3e7fd4c90e88ebbf6812bf0d1d64a8856",
+      "fingerprint": "01056627c3b4d50dbdc165520b9f1bedcd870aa2e706fa974776f07f002efb8a",
       "id": "90000000-0000-4000-8000-000000000007",
       "kind": "animation_clip",
       "path": "animations/yard-swing.clip.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 3787,
@@ -86,11 +86,11 @@
         "90000000-0000-4000-8000-000000000006",
         "90000000-0000-4000-8000-000000000007"
       ],
-      "fingerprint": "b4597f7b98e479aaea568e3d79113fcda929218b8fcaa845aee6fdcbe9fa434c",
+      "fingerprint": "89b9ac9b1b25f794c605d163f51e2089ea3f84854150ecbd8b66ff08158b1070",
       "id": "90000000-0000-4000-8000-000000000008",
       "kind": "animator_graph",
       "path": "animations/yard.animator.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 1972,
@@ -105,30 +105,30 @@
       "dependencies": [
         "90000000-0000-4000-8000-000000000001"
       ],
-      "fingerprint": "95d88a8c76d77c0b169a9d53376752e0c9240514ffe33eaeb1509268d601ada3",
+      "fingerprint": "e7354dba5506032ff26d19d2174cfb15a8c848f468eb8697f6fd838f576970d2",
       "id": "90000000-0000-4000-8000-000000000051",
       "kind": "prefab",
       "path": "prefabs/bell.prefab.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 1498,
-      "fingerprint": "531c3f1dff64df4886a4eddacb80d95aa786dbab32a2bea2f3e77d7fd4d6d793",
+      "fingerprint": "ff716e688f0d9791895f50fff5e6eac327958ec8091f376bd2b8ddc96f8e87d6",
       "id": "90000000-0000-4000-8000-000000000053",
       "kind": "animation_clip",
       "path": "animations/practice-bell.clip.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 353,
       "dependencies": [
         "90000000-0000-4000-8000-000000000053"
       ],
-      "fingerprint": "c81df8811a79b1801dab6b7d88561cd6eb7f1cc2a37f0b607dbe534f5ba6cec6",
+      "fingerprint": "7e6da8ec1e24c8bafe79361fe51849157af8dbba9b5bc11f077931bb01c38221",
       "id": "90000000-0000-4000-8000-000000000054",
       "kind": "animator_graph",
       "path": "animations/practice-bell.animator.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "bytes": 8364,
@@ -144,11 +144,11 @@
         "90000000-0000-4000-8000-000000000001",
         "90000000-0000-4000-8000-000000000051"
       ],
-      "fingerprint": "179c8e1bc108c0687fc717e703229626bc2b7a060ac80cf8c24df23b3dd6e30c",
+      "fingerprint": "74b277e224e846313ff454f12734f017c20845582f2d23705b06c60d90e0e98e",
       "id": "90000000-0000-4000-8000-000000000052",
       "kind": "prefab",
       "path": "prefabs/bell-gate.prefab.json",
-      "revision": 1
+      "revision": 2
     },
     {
       "id": "90000000-0000-4000-8000-000000000056",

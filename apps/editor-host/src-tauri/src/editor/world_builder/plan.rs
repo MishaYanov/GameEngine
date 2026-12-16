@@ -3,7 +3,7 @@
 use super::*;
 use bridge::terrain_asset::{self, PreparedTerrainTile};
 use generator::{GenerationInput, GenerationPlan, PlacedTile};
-use runtime::scene_data::{ColliderData, EntityData};
+use runtime::scene_data::EntityData;
 
 #[path = "changes.rs"]
 mod changes;
@@ -66,57 +66,6 @@ fn cancelled(stop: &AtomicBool) -> Result<(), String> {
 	} else {
 		Ok(())
 	}
-}
-fn footprint(input: &mut GenerationInput, e: &EntityData, world: glam::Mat4) {
-	if !e.active || e.terrain_tile.is_some() {
-		return;
-	}
-	let mut pos = world.w_axis.truncate();
-	if e.character_controller.is_some() {
-		input.spawns.push([pos.x, pos.z]);
-		return;
-	}
-	// add_floor already evaluated physical support. A trigger-only volume cannot
-	// serve as a second floor or reserve the entire area below it.
-	if let Some(collider) = &e.collider {
-		let rule = collider.interaction();
-		if !e.collision_enabled || rule.sensor || rule.mask == 0 || rule.layers == 0 {
-			if !e.has_mesh_component() {
-				return;
-			}
-			input
-				.exclusions
-				.push([pos.x - 0.5, pos.z - 0.5, pos.x + 0.5, pos.z + 0.5]);
-			return;
-		}
-	}
-	let mut size = glam::Vec3::splat(0.5);
-	if let Some(
-		ColliderData::Box {
-			half_extents,
-			offset,
-			..
-		}
-		| ColliderData::OrientedBox {
-			half_extents,
-			offset,
-			..
-		},
-	) = &e.collider
-	{
-		pos = world.transform_point3((*offset).into());
-		size = world.x_axis.truncate().abs() * half_extents[0]
-			+ world.y_axis.truncate().abs() * half_extents[1]
-			+ world.z_axis.truncate().abs() * half_extents[2];
-	} else if !e.has_mesh_component() && e.collider.is_none() {
-		return;
-	}
-	input.exclusions.push([
-		pos.x - size.x,
-		pos.z - size.z,
-		pos.x + size.x,
-		pos.z + size.z,
-	]);
 }
 
 fn protect(
@@ -283,11 +232,14 @@ fn protect(
 		));
 	}
 	for (scene, doc) in &snapshot.documents {
-		for (e, world) in doc.entities.iter().zip(doc.world_matrices()?) {
-			if !managed.contains(&(scene.as_str().to_owned(), e.key.as_str().to_owned()))
-				&& !input.add_floor(e, world)?
+		for (e, (world, active)) in doc
+			.entities
+			.iter()
+			.zip(doc.world_matrices_with_activation()?)
+		{
+			if active && !managed.contains(&(scene.as_str().to_owned(), e.key.as_str().to_owned()))
 			{
-				footprint(input, e, world);
+				input.add_scene_object(e, world)?;
 			}
 		}
 	}

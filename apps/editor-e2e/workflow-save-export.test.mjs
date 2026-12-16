@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {cp, mkdir, readFile, readdir, rename, stat, writeFile} from 'node:fs/promises';
+import {cp, mkdir, readFile, readdir, rename, stat, unlink, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -60,6 +60,71 @@ async function openAnimator(view) {
     await view.click('[aria-label="Animator assets"] button', {label: animatorPath});
     await view.waitFor('!!document.querySelector("[aria-label=\\"Selected state\\"] input")', 'the Animator entry state');
 }
+
+test('Save Scene protects a new local player and Save All recovers from a failed manifest write', desktop, async () => {
+    let manifest, sourceRoot;
+    await withEditor('dependent-save', async ({view, root, pid}) => {
+        sourceRoot = root;
+        const project = join(root, 'Essentials');
+        manifest = join(project, 'project.json');
+        await view.resize(1440, 900);
+        await view.fill('#project-name', 'Essentials');
+        await view.fill('#destination', root);
+        await view.click('app-project-setup button[type=submit]');
+        const fresh = await view.waitFor(snapshot + '.then(s => s.project.name === "Essentials" && s)', 'blank project');
+        const scenePath = fresh.scenes.find(scene => scene.id === fresh.active_scene_id).asset_path;
+        const scene = join(project, 'assets', scenePath);
+        const original = await readFile(scene);
+        const settings = await readFile(manifest);
+        await view.click('button[aria-label="Game Builder"]');
+        const action = label => view.click('editor-game-builder button:enabled', {label});
+        await action('Build Essentials');
+        await view.waitFor('document.querySelector("editor-game-builder .review")', 'review');
+        await action('Apply Changes');
+        const built = await view.waitFor(snapshot + '.then(s => s.document.entities.some(e => e.player_controller?.settings.local) && s)',
+            'local player');
+        await view.click('workspace-tabs [role="tab"]', {label: 'Scene'});
+        await view.click(toolbar + '[aria-label="Save Scene"]');
+        await view.waitFor('document.querySelector("workspace-toolbar [role=alert]")?.textContent.includes("Save All")',
+            'guidance to save both files');
+        assert.deepEqual(await readFile(scene), original);
+        assert.deepEqual(await readFile(manifest), settings);
+
+        // Exhaust the manifest writer's temporary slots after preflight succeeds.
+        const blocked = Array.from({length: 128}, (_, i) => manifest + '.tmp-' + pid + '-' + i);
+        await Promise.all(blocked.map(path => writeFile(path, 'held', {flag: 'wx'})));
+        await view.click(saveAll);
+        await view.click('workspace-toolbar .save-summary.save-issue');
+        const results = '#workspace-save-results:popover-open';
+        for (const text of [scenePath + ' · Waiting to save', 'project.json · Could not save', 'Cannot allocate temporary file']) {
+            await view.waitFor('document.querySelector(' + JSON.stringify(results) + ')?.textContent.includes(' +
+                JSON.stringify(text) + ')', text);
+        }
+        const pending = await view.invoke('editor_snapshot');
+        assert.equal(pending.revision, built.revision);
+        assert.ok(pending.project_dirty && pending.scenes.some(s => s.dirty));
+        assert.deepEqual(await readFile(scene), original);
+        assert.deepEqual(await readFile(manifest), settings);
+        await view.click(results + ' button', {label: 'Dismiss save results'});
+        await Promise.all(blocked.map(path => unlink(path)));
+        await view.click(saveAll);
+        await view.waitFor(snapshot + '.then(s => !s.dirty && !s.project_dirty)', 'retry saved both files');
+        assert.ok((await readJson(manifest)).input_profile.actions.some(a => a.id === 'jump' && a.key === 'space'));
+        assert.ok((await readJson(scene)).entities.some(e => e.components.some(c =>
+            c.data.kind === 'player_controller' && c.data.settings.local)));
+    }, {openSample: false});
+
+    await withEditor('dependent-reopen', async ({view, pid}) => {
+        await view.resize(1440, 900);
+        await view.click('app-project-setup button', {label: 'Open Existing Project…'});
+        await acceptPicker(pid, sourceRoot, 'manifest', manifest);
+        await view.waitFor(snapshot + '.then(s => !s.dirty && s.document.entities.some(e => e.player_controller?.settings.local))',
+            'fresh Editor opens the saved player');
+        await view.click(toolbar, {label: 'Play'});
+        await view.waitFor(snapshot + '.then(s => s.mode === "play" && !s.paused)', 'Play running');
+        await view.waitFor(viewport + '.then(s => s.visible && !s.error && s.draw_calls > 0)', 'native game frame');
+    }, {openSample: false});
+});
 
 test('Save All writes an independent Animator during a scene conflict and retries the retained scene', desktop, async () => {
     let savedProject;
@@ -160,6 +225,13 @@ test('Project Export Game uses the native folder picker and runs the bundled Pla
         assert.deepEqual(await readFile(join(exported, 'game.exe')),
             await readFile(join(packageDirectory, 'release', 'player', 'game.exe')));
         const manifest = await readJson(join(exported, 'project.json'));
+        assert.equal((await readJson(join(source, 'project.json'))).schema_version, 1);
+        assert.equal(manifest.schema_version, 1);
+        for (const {asset_path} of manifest.scenes) {
+            const saved = await readJson(join(exported, 'assets', asset_path));
+            assert.equal(saved.schema_version, 1, asset_path);
+            assert.ok(saved.entities.every(entity => entity.key && Array.isArray(entity.components)), asset_path);
+        }
         assert.ok(manifest.game_hud, 'the exported project retains its authored HUD');
         const scene = manifest.scenes.find(item => item.id === manifest.startup_scene_id);
         assert.ok(scene, 'the exported manifest resolves its startup scene');

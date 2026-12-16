@@ -192,7 +192,7 @@ fn legacy_scene_lights_keep_identity_and_rendered_pose_after_edit_and_save() {
 }
 
 #[test]
-fn particle_emitter_round_trips_in_v8_and_rejects_invalid_or_legacy_payloads() {
+fn particle_emitter_round_trips_and_rejects_invalid_or_unsupported_payloads() {
 	let mut session = EditorSession::new(scene(vec![])).unwrap();
 	execute(&mut session, Command::CreateParticleEmitter).unwrap();
 	let selected = session.selection()[0].clone();
@@ -203,7 +203,7 @@ fn particle_emitter_round_trips_in_v8_and_rejects_invalid_or_legacy_payloads() {
 	let expected = saved.entities[0].component_records();
 	let serialized = saved.to_json().unwrap();
 	let mut value: serde_json::Value = serde_json::from_str(&serialized).unwrap();
-	assert_eq!(value["schema_version"], 8);
+	assert_eq!(value["schema_version"], CURRENT_SCHEMA_VERSION);
 	assert_eq!(
 		value["entities"][0]["components"][0]["data"]["kind"],
 		"particle_emitter"
@@ -238,8 +238,9 @@ fn particle_emitter_round_trips_in_v8_and_rejects_invalid_or_legacy_payloads() {
 	assert!(
 		SceneData::from_json(&value.to_string())
 			.unwrap_err()
-			.contains("requires scene schema 8")
+			.contains("Unsupported schema version")
 	);
+	value["schema_version"] = json!(CURRENT_SCHEMA_VERSION);
 	value["entities"][0]["components"] = json!([]);
 	assert!(SceneData::from_json(&value.to_string()).is_ok());
 
@@ -294,7 +295,7 @@ fn linked_light_values_round_trip_as_instance_overrides() {
 				path: "prefabs/lamp.json".into(),
 				fingerprint: "1".repeat(64),
 				prefab: PrefabData {
-					schema_version: 4,
+					schema_version: PrefabData::SCHEMA_VERSION,
 					entities: vec![source],
 					composition: Default::default(),
 					gameplay: None,
@@ -352,7 +353,7 @@ fn linked_particle_edits_persist_as_instance_overrides() {
 				path: "prefabs/emitter.prefab.json".into(),
 				fingerprint: "1".repeat(64),
 				prefab: PrefabData {
-					schema_version: 4,
+					schema_version: PrefabData::SCHEMA_VERSION,
 					entities: vec![object],
 					composition: Default::default(),
 					gameplay: None,
@@ -459,12 +460,12 @@ fn linked_particle_edits_persist_as_instance_overrides() {
 	assert!(
 		SceneData::from_json(&mislabeled.to_string())
 			.unwrap_err()
-			.contains("requires scene schema 8")
+			.contains("Unsupported schema version")
 	);
 	mislabeled["entities"][index]["linked_prefab"]["overrides"] = json!([]);
 	assert!(
 		SceneData::from_json(&mislabeled.to_string())
 			.unwrap_err()
-			.contains("requires scene schema 8")
+			.contains("Unsupported schema version")
 	);
 }

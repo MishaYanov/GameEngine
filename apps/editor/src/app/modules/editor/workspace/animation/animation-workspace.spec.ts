@@ -253,12 +253,15 @@ describe('Animation workspace', () => {
     it('preloads an authored marker and opens its precise timeline instead of a library default', async () => {
         const {fixture, workspace, views, openAuthoredClip, saveAuthoredClip} = setup(true);
         const document = await saveAuthoredClip('props/knight.clip.json', {
-            schema_version: 2, name: 'Knight Turn', duration_ticks: 1000,
+            schema_version: 1, name: 'Knight Turn', duration_ticks: 1000,
             owner: {kind: 'scene', scene_id: 'arena'},
             markers: [{id: 'turn-finish', label: 'Turn finish', at: 376}],
             tracks: [{target: {kind: 'scene', entity_key: actor.key}, track: {
                 kind: 'local_position', interpolation: 'linear',
                 keys: [{id: 'start', at: 0, value: [0, 0, 0]}, {id: 'end', at: 1000, value: [1, 0, 0]}],
+            }}, {target: {kind: 'scene', entity_key: actor.key}, track: {
+                kind: 'local_rotation', interpolation: 'linear',
+                keys: [{id: 'first', at: 0, value: [0, 0, 0, 1]}, {id: 'last', at: 1000, value: [0, 1, 0, 0]}],
             }}],
         });
         const request: AnimationPaneRequest = {
@@ -272,6 +275,7 @@ describe('Animation workspace', () => {
         await fixture.whenStable();
         const timeline = fixture.nativeElement.querySelector('editor-clip-timeline') as HTMLElement;
         expect(openAuthoredClip).toHaveBeenCalledExactlyOnceWith(document.asset.asset_id, 1);
+        expect(fixture.nativeElement.textContent).not.toContain('Clip Settings');
         expect(timeline.querySelector('[aria-label="Timeline bookmarks"] [aria-pressed="true"]')?.textContent)
             .toContain('Turn finish · 376 ms');
     });
@@ -407,7 +411,7 @@ describe('Animation workspace', () => {
         const pinVersion = {asset_id: '10000000-0000-0000-0000-000000000002', fingerprint: 'b'.repeat(64)};
         const item: NestedPropPlacement = {id: 'performer', name: 'Performer', target: pinVersion, parent: 'root', local: transform};
         const prefab: PrefabSourceDocument = {
-            schema_version: 4, gameplay: null, reference_slots: {},
+            schema_version: 1, gameplay: null, reference_slots: {},
             entities: [{key: 'root', name: 'Stage', transform, components: []}],
             composition: {
                 placements: [item], pins: [{version: pinVersion, path: 'prefabs/knight.json',
@@ -639,10 +643,14 @@ describe('Animation workspace', () => {
             name: 'Lever Turn', duration_ticks: 1000,
             owner: {kind: 'scene', scene_id: 'arena'},
         }), null, {workspaceGeneration: 1, nativeGeneration: 11, revision: 4});
-        expect(saveAuthoredClip.mock.calls[0][1].tracks[0]).toEqual({
+        const createdClip = saveAuthoredClip.mock.calls[0][1];
+        expect(createdClip.schema_version).toBe(1);
+        const keyIds = (clip: AuthoredClip) => clip.tracks.flatMap(({track}) => track.keys.map(key => key.id));
+        expect(new Set(keyIds(createdClip)).size).toBe(4);
+        expect(createdClip.tracks[0]).toEqual({
             target: {kind: 'scene', entity_key: 'lever'},
             track: {kind: 'local_position', interpolation: 'linear', keys: [
-                {at: 0, value: [0, 0, 0]}, {at: 1000, value: [4, 0, 0]},
+                {id: expect.any(String), at: 0, value: [0, 0, 0]}, {id: expect.any(String), at: 1000, value: [4, 0, 0]},
             ]},
         });
         await pickAnimationOption(fixture, 'Saved visual clips', 'lever-turn.clip.json');
@@ -676,6 +684,7 @@ describe('Animation workspace', () => {
         });
         expect([...library.keys()]).toEqual(['authored-clip-id']);
         expect(library.get('authored-clip-id')?.asset.revision).toBe(2);
+        expect(keyIds(saveAuthoredClip.mock.calls[1][1])).toEqual(keyIds(createdClip));
 
         await pickAnimationOption(fixture, 'Saved visual clips', 'lever-turn.clip.json');
         expect(openClipTimelineDraft).toHaveBeenCalledTimes(2);

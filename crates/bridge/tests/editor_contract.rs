@@ -12,7 +12,7 @@ fn gameplay_module_catalog_roundtrips_scene_overrides_and_accepts_legacy_capabil
 	let legacy = json!({
 		"incremental_commands": true,
 		"protocol_version": 2,
-		"scene_schema_version": 3,
+		"scene_schema_version": 1,
 		"commands": [],
 		"max_selection": 4096,
 		"max_history_entries": 128,
@@ -156,7 +156,7 @@ fn typed_component_commands_reject_unknown_fields_and_malformed_component_shapes
 #[test]
 fn scene_lifecycle_commands_roundtrip_stable_ids_and_reject_extra_transport_fields() {
 	let document = json!({
-		"schema_version":3,"entities":[],"bindings":{},"lights":[],
+		"schema_version":1,"entities":[],"bindings":{},"lights":[],
 		"camera":{"position":[0,0,3],"yaw":0,"pitch":0,"vertical_fov":1,"near":0.1,"far":100}
 	});
 	for command in [

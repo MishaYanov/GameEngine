@@ -58,26 +58,7 @@ pub enum TimelineEdit {
 }
 
 impl AuthoredClip {
-	/// Upgrade a legacy clip only when it first enters the Timeline. The caller
-	/// keeps this canonical v2 draft in memory until the author saves it.
-	pub fn into_timeline(mut self) -> Result<Self, String> {
-		self.validate()?;
-		if self.schema_version == 1 {
-			self.schema_version = 2;
-			for entry in &mut self.tracks {
-				match &mut entry.track {
-					VisualTrack::LocalPosition { keys, .. } => assign_key_ids(keys),
-					VisualTrack::LocalRotation { keys, .. } => assign_key_ids(keys),
-				}
-			}
-		}
-		Ok(self)
-	}
-
 	pub fn with_timeline_edit(&self, edit: TimelineEdit) -> Result<Self, String> {
-		if self.schema_version != 2 {
-			return Err("Open the clip in the Timeline before editing its keys".into());
-		}
 		self.validate()?;
 		let mut next = self.clone();
 		match edit {
@@ -123,16 +104,12 @@ impl AuthoredClip {
 	pub(super) fn validate_timeline_ids(&self) -> Result<(), String> {
 		let mut used_keys = BTreeSet::new();
 		for scoped in &self.tracks {
-			if scoped.track.ids().iter().any(|id| match id {
-				Some(id) => self.schema_version != 2 || !used_keys.insert(*id),
-				None => self.schema_version == 2,
-			}) {
+			if scoped.track.any_key_id(|id| !used_keys.insert(id)) {
 				return Err("Timeline clips require one unique native ID per key".into());
 			}
 		}
 		let mut used_markers = BTreeSet::new();
-		if !self.markers.is_empty() && self.schema_version != 2
-			|| self.markers.len() > MAX_MARKERS
+		if self.markers.len() > MAX_MARKERS
 			|| self.markers.iter().any(|marker| {
 				marker.at > self.duration_ticks
 					|| marker.label.trim().is_empty()
@@ -158,13 +135,8 @@ impl AuthoredClip {
 	fn track_with_key_mut(&mut self, id: &ComponentId) -> Result<&mut VisualTrack, String> {
 		self.tracks
 			.iter_mut()
-			.find_map(|scoped| {
-				scoped
-					.track
-					.ids()
-					.contains(&Some(id))
-					.then_some(&mut scoped.track)
-			})
+			.find(|scoped| scoped.track.any_key_id(|key| key == id))
+			.map(|scoped| &mut scoped.track)
 			.ok_or_else(|| "The selected timeline key is missing".into())
 	}
 }
@@ -188,10 +160,10 @@ impl ResolvedAuthoredClip {
 }
 
 impl VisualTrack {
-	fn ids(&self) -> Vec<Option<&ComponentId>> {
+	fn any_key_id<'a>(&'a self, mut predicate: impl FnMut(&'a ComponentId) -> bool) -> bool {
 		match self {
-			Self::LocalPosition { keys, .. } => keys.iter().map(|key| key.id.as_ref()).collect(),
-			Self::LocalRotation { keys, .. } => keys.iter().map(|key| key.id.as_ref()).collect(),
+			Self::LocalPosition { keys, .. } => keys.iter().any(|key| predicate(&key.id)),
+			Self::LocalRotation { keys, .. } => keys.iter().any(|key| predicate(&key.id)),
 		}
 	}
 
@@ -204,8 +176,8 @@ impl VisualTrack {
 
 	fn remove_key(&mut self, id: &ComponentId) {
 		match self {
-			Self::LocalPosition { keys, .. } => keys.retain(|key| key.id.as_ref() != Some(id)),
-			Self::LocalRotation { keys, .. } => keys.retain(|key| key.id.as_ref() != Some(id)),
+			Self::LocalPosition { keys, .. } => keys.retain(|key| &key.id != id),
+			Self::LocalRotation { keys, .. } => keys.retain(|key| &key.id != id),
 		}
 	}
 
@@ -260,18 +232,12 @@ impl VisualTrack {
 	}
 }
 
-fn assign_key_ids<T>(keys: &mut [ClipKey<T>]) {
-	for key in keys {
-		key.id = Some(ComponentId::generate());
-	}
-}
-
 fn key_mut<'a, T>(
 	keys: &'a mut [ClipKey<T>],
 	id: &ComponentId,
 ) -> Result<&'a mut ClipKey<T>, String> {
 	keys.iter_mut()
-		.find(|key| key.id.as_ref() == Some(id))
+		.find(|key| &key.id == id)
 		.ok_or_else(|| "The selected timeline key is missing".into())
 }
 
@@ -289,7 +255,7 @@ fn insert_key<T>(keys: &mut Vec<ClipKey<T>>, at: u32, value: T) -> Result<(), St
 	keys.insert(
 		index,
 		ClipKey {
-			id: Some(ComponentId::generate()),
+			id: ComponentId::generate(),
 			at,
 			value,
 		},
@@ -303,7 +269,7 @@ fn insert_or_record<T>(keys: &mut Vec<ClipKey<T>>, at: u32, value: T) {
 		Err(index) => keys.insert(
 			index,
 			ClipKey {
-				id: Some(ComponentId::generate()),
+				id: ComponentId::generate(),
 				at,
 				value,
 			},

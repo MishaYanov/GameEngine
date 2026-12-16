@@ -42,12 +42,12 @@ test('Sequential Blender prop-pack reimports preserve authored objects and the l
         .map(path => mkdir(path, {recursive: true})));
     const blenderVersion = await exportPack(pack);
     const scene = {
-        schema_version: 8, entities: [], bindings: {}, lights: [],
+        schema_version: 1, entities: [], bindings: {}, lights: [],
         camera: {position: [0, 2, 8], yaw: 0, pitch: -.12, vertical_fov: .85, near: .1, far: 50},
         environment: {ambient_linear: [.8, .8, .8]},
     };
     await Promise.all([...props.map(prop => copyFile(join(pack, `original-${prop}.glb`), join(assets, modelPath(prop)))),
-        writeJson(sceneFile, scene), writeJson(manifest, {schema_version: 3, name: projectName, startup_scene_id: 'workshop',
+        writeJson(sceneFile, scene), writeJson(manifest, {schema_version: 1, name: projectName, startup_scene_id: 'workshop',
             fixed_hz: 60, max_catchup_steps: 8, scenes: [{id: 'workshop', asset_path: scenePath}], behaviors: []})]);
     await withEditor('prop-pack-catalog', async ({view}) => {
         await openProject(view, manifest);
@@ -65,7 +65,7 @@ test('Sequential Blender prop-pack reimports preserve authored objects and the l
     ];
     await writeJson(sceneFile, {...scene, entities: authored, bindings: {'loading-crate': 'crate-loading'}});
     // The doomed subasset is used only in a dependent Prop, outside the open Scene.
-    await writeJson(join(assets, prefabPath), {schema_version: 3, entities: [
+    await writeJson(join(assets, prefabPath), {schema_version: 1, entities: [
         placement('spare-brace', trestle, 'trestle-brace', [0, 0, 0], [.6, .45, .3, 1]),
     ]});
     let installed, expected, failedMessage;

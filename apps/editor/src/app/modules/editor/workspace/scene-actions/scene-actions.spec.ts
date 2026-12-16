@@ -74,13 +74,13 @@ function snapshot(): EditorSnapshot {
             {id: 'second', asset_path: 'scenes/second.json', dirty: false, loaded: false},
         ],
         project: {
-            schema_version: 3, name: 'Scene actions fixture', startup_scene_id: 'main',
+            schema_version: 1, name: 'Scene actions fixture', startup_scene_id: 'main',
             gameplay_module: sampleModule.id,
             scenes: [{id: 'main', asset_path: 'scenes/main.json'}, {id: 'second', asset_path: 'scenes/second.json'}],
             fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
         },
         document: {
-            schema_version: 3, bindings: {}, entities: [], lights: [],
+            schema_version: 1, bindings: {}, entities: [], lights: [],
             camera: {position: [0, 0, 3], yaw: 0, pitch: 0, vertical_fov: 1, near: 0.1, far: 100},
         },
         snap: {enabled: false, translation: 1, rotation_radians: 0.1, scale: 0.1},

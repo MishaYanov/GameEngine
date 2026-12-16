@@ -84,7 +84,10 @@ fn versions_and_unknown_fields_are_rejected_at_every_nesting_level() {
 		let mut data = valid_data();
 		data.schema_version = version;
 		assert_rejected(&data);
-		assert!(SceneData::from_json(&serde_json::to_string(&data).unwrap()).is_err());
+		assert!(serde_json::to_string(&data).is_err());
+		let mut wire = as_value();
+		wire["schema_version"] = json!(version);
+		assert!(SceneData::from_json(&wire.to_string()).is_err());
 	}
 	for pointer in ["", "/entities/0", "/entities/0/transform", "/camera"] {
 		let mut value = as_value();
@@ -251,88 +254,27 @@ fn bundled_scene_remains_valid_and_binds_demo_roles_to_persistent_keys() {
 	);
 }
 
-fn legacy_value() -> Value {
+#[test]
+fn historical_version_one_without_bindings_and_entity_keys_is_rejected() {
 	let mut value = as_value();
 	value["schema_version"] = json!(1);
 	value.as_object_mut().unwrap().remove("bindings");
 	value.as_object_mut().unwrap().remove("lights");
 	for entity in value["entities"].as_array_mut().unwrap() {
-		// Construct the actual historical entity shape, independently of later
-		// additive fields serialized by the current DTO.
 		entity
 			.as_object_mut()
 			.unwrap()
 			.retain(|field, _| matches!(field.as_str(), "name" | "model_path" | "transform"));
 	}
-	value
-}
+	assert!(parse_json(&value.to_string()).is_err());
+	assert!(serde_json::from_value::<SceneData>(value.clone()).is_err());
+	value["bindings"] = json!({});
+	assert!(parse_json(&value.to_string()).is_err());
+	assert!(serde_json::from_value::<SceneData>(value).is_err());
 
-#[test]
-fn legacy_json_migrates_deterministically_and_saves_as_current_version() {
-	let legacy = legacy_value();
-	let original = legacy.to_string();
-	let parsed = parse_json(&original).unwrap();
-	assert_eq!(parsed.source_schema_version, 1);
-	assert_eq!(parsed.data.schema_version, CURRENT_SCHEMA_VERSION);
-	assert!(parsed.data.bindings.is_empty());
-	let legacy_entities = legacy["entities"].as_array().unwrap();
-	assert_eq!(parsed.data.entities.len(), legacy_entities.len() + 1);
-	assert!(parsed.data.default_game_camera.is_some());
-	for (index, entity) in parsed
-		.data
-		.entities
-		.iter()
-		.take(legacy_entities.len())
-		.enumerate()
-	{
-		assert!(entity.collision_enabled);
-		assert!(entity.renderable);
-		assert!(entity.asset_id.is_none());
-		assert_eq!(entity.key.as_str(), format!("legacy-entity-{index}"));
-		assert_eq!(
-			serde_json::to_value(&entity.transform).unwrap(),
-			legacy["entities"][index]["transform"]
-		);
-		assert_eq!(
-			entity.name,
-			legacy["entities"][index]["name"].as_str().unwrap()
-		);
-	}
-	let repeated = parse_json(&original).unwrap();
-	let saved = parsed.data.to_json().unwrap();
-	assert_eq!(saved, repeated.data.to_json().unwrap());
-	let reloaded = parse_json(&saved).unwrap();
-	assert_eq!(reloaded.source_schema_version, CURRENT_SCHEMA_VERSION);
-	assert_eq!(reloaded.data.to_json().unwrap(), saved);
-}
-
-#[test]
-fn legacy_json_still_rejects_unknown_fields_including_version_two_metadata() {
-	for (pointer, field, extra) in [
-		("", "bindings", json!({})),
-		("/entities/0", "key", json!("unexpected-key")),
-		("/entities/0", "collision_enabled", json!(true)),
-		(
-			"/entities/0",
-			"asset_id",
-			json!("11111111-1111-4111-8111-111111111111"),
-		),
-		("/entities/0/transform", "unexpected", json!(true)),
-		("/camera", "unexpected", json!(true)),
-	] {
-		let mut legacy = legacy_value();
-		legacy
-			.pointer_mut(pointer)
-			.unwrap()
-			.as_object_mut()
-			.unwrap()
-			.insert(field.into(), extra);
-		assert!(
-			SceneData::from_json(&legacy.to_string())
-				.unwrap_err()
-				.contains("unknown field")
-		);
-	}
+	let mut without_bindings = as_value();
+	without_bindings.as_object_mut().unwrap().remove("bindings");
+	assert!(parse_json(&without_bindings.to_string()).is_err());
 }
 
 #[test]

@@ -74,7 +74,7 @@ body bindings. Project settings store the bindings under `rigid_body_scenes`.
 
 ## Multi-scene documents and native adapter
 
-Project schema 3 retains independent authored/saved scene drafts and transient per-scene selections. Switching requires
+Project schema 1 retains independent authored/saved scene drafts and transient per-scene selections. Switching requires
 Edit/no transaction, keeps unsaved drafts and the outgoing selection, and restores the incoming scene's selection after
 validating it. Cross-scene undo/redo can activate the scene owning an earlier edit and restores that history record's
 selection; it validates the restored selection before changing history or activation. Structural catalog changes share

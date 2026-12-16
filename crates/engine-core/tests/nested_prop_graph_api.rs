@@ -157,7 +157,7 @@ fn repeated_nested_scripts_keep_their_local_sensor_and_bind_named_external_slots
 		place
 	});
 	let prefab = PrefabData {
-		schema_version: 4,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: base,
 		reference_slots: slots,
 		gameplay: None,
@@ -344,7 +344,7 @@ fn repeated_large_pin_is_rejected_before_expanding_any_frame() {
 fn saved_nested_sources_link_and_reopen_with_distinct_scene_member_keys() {
 	let parent_id = asset_catalog::AssetId::generate();
 	let outer = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![entity("floor", [0.0; 3])],
 		gameplay: None,
 		reference_slots: BTreeMap::new(),
@@ -355,7 +355,7 @@ fn saved_nested_sources_link_and_reopen_with_distinct_scene_member_keys() {
 		path: "prefabs/grate.json".into(),
 		fingerprint: "a".repeat(64),
 		prefab: PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			entities: vec![entity("grate", [0.0; 3])],
 			gameplay: None,
 			reference_slots: BTreeMap::new(),
@@ -380,13 +380,14 @@ fn saved_nested_sources_link_and_reopen_with_distinct_scene_member_keys() {
 	assert_eq!(staged.composition.pins.len(), 1);
 	let file = staged.to_json().unwrap();
 	let parsed = PrefabData::from_json(&file).unwrap();
-	assert_eq!(parsed.schema_version, 4);
+	assert_eq!(parsed.schema_version, PrefabData::SCHEMA_VERSION);
+	assert!(!parsed.composition.is_empty());
 	assert_eq!(parsed, staged);
 	assert_eq!(
 		PrefabData::from_json(&outer.to_json().unwrap())
 			.unwrap()
 			.schema_version,
-		3
+		PrefabData::SCHEMA_VERSION
 	);
 
 	let mut tampered = child;
@@ -462,24 +463,12 @@ fn saved_nested_sources_link_and_reopen_with_distinct_scene_member_keys() {
 		.root_membership
 		.insert(anchor.key.clone(), folder);
 	assert!(anchor.linked_prefab.as_ref().unwrap().overrides.len() == 1);
-	let mut previous_wire: serde_json::Value =
-		serde_json::from_str(&previous.to_json().unwrap()).unwrap();
-	previous_wire["schema_version"] = 6.into();
-	let migrated = scene_data::parse_json(&previous_wire.to_string())
-		.unwrap()
-		.data;
-	assert_eq!(migrated.organization, previous.organization);
+	let grouped = scene_data::parse_json(&previous.to_json().unwrap()).unwrap();
 	assert_eq!(
-		&migrated.entities[..previous.entities.len()],
-		previous.entities
+		grouped.source_schema_version,
+		scene_data::CURRENT_SCHEMA_VERSION
 	);
-	assert!(migrated.default_game_camera.is_some());
-	assert_eq!(
-		scene_data::parse_json(&migrated.to_json().unwrap())
-			.unwrap()
-			.data,
-		migrated
-	);
+	assert_eq!(grouped.data, previous);
 	let maps: Vec<_> = reopened
 		.entities
 		.iter()
@@ -515,7 +504,7 @@ fn source(name: &str, fingerprint: &str) -> LinkedPrefabSource {
 		path: format!("prefabs/{name}.json"),
 		fingerprint: fingerprint.repeat(64),
 		prefab: PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			entities: vec![entity(name, [0.0; 3])],
 			gameplay: None,
 			reference_slots: BTreeMap::new(),

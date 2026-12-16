@@ -161,9 +161,10 @@ async function waitForScene(view, exact) {
 async function switchScene(view, id, path) {
     await view.click('button[popovertarget="editor-game-menu"]');
     await view.click('#editor-game-menu button', {label: 'Scene Information…'});
-    const search = 'dialog[open] input[placeholder="Find a scene…"]';
+    const picker = 'dialog[open] editor-search-picker.scene-picker';
+    const search = picker + ' input[role="combobox"]';
     await view.fill(search, path);
-    const option = '[aria-label="Scene results"] [role="option"][aria-selected="true"] > span';
+    const option = picker + ' [aria-label="Scene results"] [role="option"][aria-selected="true"] > span';
     await view.waitFor('document.querySelector(' + JSON.stringify(option) + ')?.textContent === ' +
         JSON.stringify(path), 'the exact registered scene');
     const started = performance.now();

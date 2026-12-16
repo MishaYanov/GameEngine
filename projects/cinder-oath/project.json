@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 1,
   "name": "Cinder Oath",
   "gameplay_module": "cinder_oath",
   "fixed_hz": 60,

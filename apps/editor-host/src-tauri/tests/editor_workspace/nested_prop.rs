@@ -145,7 +145,7 @@ fn reviewed_child_is_reused_with_independent_transforms_and_shared_draft_history
 		)
 		.unwrap();
 	assert!(second.dirty);
-	assert_eq!(second.prefab["schema_version"], 4);
+	assert_eq!(second.prefab["schema_version"], 1);
 	assert_eq!(
 		second.prefab["composition"]["placements"]
 			.as_array()

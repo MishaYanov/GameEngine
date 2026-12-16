@@ -13,7 +13,7 @@ const regions = [{world: 'forest', scene: 'forest-cell'}, {world: 'other', scene
 }));
 
 it('authors exact optional budgets through SetProject and retains the other world when resetting defaults', async () => {
-    const project = signal<ProjectData>({schema_version: 3, name: 'World', startup_scene_id: 'forest', fixed_hz: 60,
+    const project = signal<ProjectData>({schema_version: 1, name: 'World', startup_scene_id: 'forest', fixed_hz: 60,
         max_catchup_steps: 6, scenes: [], behaviors: [], behavior_definitions: [], world_regions: regions,
         world_residency: [otherBudget]});
     const revision = signal(7);

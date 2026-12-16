@@ -34,7 +34,7 @@ use crate::{
 	scene_data::SceneData,
 };
 
-pub const PROJECT_SCHEMA_VERSION: u32 = 3;
+pub const PROJECT_SCHEMA_VERSION: u32 = 1;
 pub const MAX_PROJECT_BYTES: usize = 1024 * 1024;
 pub const MAX_BEHAVIORS: usize = 1024;
 pub const MAX_BEHAVIOR_DEFINITIONS: usize = 1024;
@@ -79,6 +79,7 @@ pub fn validate_gameplay_payload(settings: &serde_json::Value) -> Result<(), Str
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectData {
+	#[serde(deserialize_with = "crate::project_format::read_project_version")]
 	pub schema_version: u32,
 	pub name: String,
 	pub scenes: SceneCatalog,
@@ -93,7 +94,7 @@ pub struct ProjectData {
 	pub behavior_definitions: Vec<BehaviorDefinition>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub input_profile: Option<InputProfile>,
-	/// An optional v3 extension. Omission preserves the legacy all-allowed pair policy.
+	/// Omission allows every pair of layers to interact.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub physics_layers: Option<PhysicsLayers>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -141,7 +142,7 @@ fn default_catchup() -> u32 {
 
 impl ProjectData {
 	/// A new authored project starts with no implicit game behavior. Applications
-	/// may explicitly provide migration/demo behavior through `behaviors`.
+	/// may explicitly provide scene behavior through `behaviors`.
 	pub fn for_scene(
 		name: impl Into<String>,
 		startup_scene: impl Into<String>,

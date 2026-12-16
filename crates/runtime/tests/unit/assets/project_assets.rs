@@ -15,7 +15,7 @@ fn prefab_variant_inherits_current_base_and_reverts_explicit_properties() {
 	let root = fixture.root();
 	let key = EntityKey::new("prop").unwrap();
 	let mut prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![EntityData::new(key.clone(), "Base", NO_MESH_PATH).with_renderable(false)],
 		gameplay: None,
 		reference_slots: Default::default(),
@@ -887,11 +887,11 @@ fn migration_ignores_registered_scenes_and_camera_component_scene_files() {
 
 	let f = Fixture::new();
 	let root = f.root();
-	let component_scene = r#"{"schema_version":8,"bindings":{},"entities":[],"default_game_camera":"camera","lights":[]}"#;
+	let component_scene = r#"{"schema_version":1,"bindings":{},"entities":[],"default_game_camera":"camera","lights":[]}"#;
 	fs::write(root.join("component-camera.json"), component_scene).unwrap();
 	fs::write(
 		root.join("registered-scene.json"),
-		r#"{"schema_version":8,"bindings":{},"entities":[]}"#,
+		r#"{"schema_version":1,"bindings":{},"entities":[]}"#,
 	)
 	.unwrap();
 	let mut scenes = SceneCatalog::default();
@@ -907,7 +907,7 @@ fn migration_ignores_registered_scenes_and_camera_component_scene_files() {
 
 	fs::write(
 		root.join("malformed-prefab.json"),
-		r#"{"schema_version":3,"entities":[],"unexpected":true}"#,
+		r#"{"schema_version":1,"entities":[],"unexpected":true}"#,
 	)
 	.unwrap();
 	assert!(
@@ -928,7 +928,7 @@ fn migration_is_repeatable_and_prefab_catalog_retains_dependencies() {
 	let prefab = engine_core::editor::PrefabData {
 		composition: Default::default(),
 		reference_slots: Default::default(),
-		schema_version: 2,
+		schema_version: engine_core::editor::PrefabData::SCHEMA_VERSION,
 		entities: vec![
 			engine_core::scene_data::EntityData::new(
 				engine_core::EntityKey::new("prefab-root").unwrap(),

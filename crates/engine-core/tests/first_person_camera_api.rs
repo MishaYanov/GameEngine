@@ -6,7 +6,7 @@ use engine_core::{
 	camera_preview::FrozenFirstPersonPreview,
 	components::{ComponentData, ComponentId, ComponentRecord},
 	game_camera::{CameraRig, CameraSettings, FirstPersonCameraSettings, GameCameraController},
-	scene_data::parse_json,
+	scene_data::{CURRENT_SCHEMA_VERSION, parse_json},
 	world::RuntimeWorld,
 };
 use serde_json::json;
@@ -48,9 +48,9 @@ fn optional_tuning_roundtrips_and_wrong_version_or_target_is_rejected() {
 	assert!(
 		parse_json(&disk.to_string())
 			.unwrap_err()
-			.contains("schema 8")
+			.contains("Unsupported schema version")
 	);
-	disk["schema_version"] = json!(8);
+	disk["schema_version"] = json!(CURRENT_SCHEMA_VERSION);
 	let camera = disk["entities"][1]["components"]
 		.as_array_mut()
 		.unwrap()
@@ -59,14 +59,15 @@ fn optional_tuning_roundtrips_and_wrong_version_or_target_is_rejected() {
 		.unwrap();
 	camera["data"]["settings"]["rig"]["settings"]["target"] = json!("missing");
 	assert!(parse_json(&disk.to_string()).is_err());
-	let mut legacy = scene(vec![entity("actor", [0.0; 3])]);
-	legacy.camera.first_person = Some(rig);
-	let mut projection = serde_json::to_value(legacy).unwrap();
+	let mut fallback = scene(vec![entity("actor", [0.0; 3])]);
+	fallback.camera.first_person = Some(rig);
+	let mut projection = serde_json::to_value(fallback).unwrap();
 	projection["schema_version"] = json!(7);
 	assert!(
-		parse_json(&projection.to_string())
+		serde_json::from_value::<engine_core::scene_data::SceneData>(projection)
 			.unwrap_err()
-			.contains("schema 8")
+			.to_string()
+			.contains("Unsupported schema version")
 	);
 }
 
@@ -129,18 +130,16 @@ fn invalid_comfort_ranges_are_rejected() {
 }
 
 #[test]
-fn older_scene_authors_edits_undoes_replays_and_saves_a_first_person_camera() {
+fn scene_authors_edits_undoes_replays_and_saves_a_first_person_camera() {
 	use engine_core::{
 		Engine,
 		command::{EditorCommandDto as Command, EditorCommandRequest},
 		project::ProjectData,
 	};
-	let fixed = scene(vec![entity("actor", [0.0; 3])]);
-	let mut old: serde_json::Value = serde_json::from_str(&fixed.to_json().unwrap()).unwrap();
-	old["schema_version"] = json!(5);
-	let parsed = parse_json(&old.to_string()).unwrap();
-	assert_eq!(parsed.source_schema_version, 5);
-	assert_eq!(parsed.data.schema_version, 8);
+	let fixed = support::with_game_camera(scene(vec![entity("actor", [0.0; 3])]));
+	let parsed = parse_json(&fixed.to_json().unwrap()).unwrap();
+	assert_eq!(parsed.source_schema_version, CURRENT_SCHEMA_VERSION);
+	assert_eq!(parsed.data.schema_version, CURRENT_SCHEMA_VERSION);
 	let project = ProjectData::for_scene("FPS", "scenes/main.json", &parsed.data).unwrap();
 	let mut engine = Engine::new(parsed.data, project).unwrap();
 	let run = |engine: &mut Engine, command| {
@@ -197,7 +196,7 @@ fn older_scene_authors_edits_undoes_replays_and_saves_a_first_person_camera() {
 	run(&mut engine, Command::Redo);
 	assert_eq!(engine.session().authored_document(), saved);
 	let reopened = parse_json(&saved.to_json().unwrap()).unwrap();
-	assert_eq!(reopened.source_schema_version, 8);
+	assert_eq!(reopened.source_schema_version, CURRENT_SCHEMA_VERSION);
 	assert_eq!(reopened.data.camera, projection);
 	let world = RuntimeWorld::new(Arc::new(reopened.data)).unwrap();
 	assert!(

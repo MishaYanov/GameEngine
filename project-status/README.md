@@ -8,6 +8,9 @@ generation and reviewed scene composition are the next capabilities. [Developmen
 
 ## Checkout and handoff
 
+The [authored format baseline](tasks/authored-formats-v1.md) covers the current v1 project, scene and asset
+formats, the installed Windows tools and the Castle and Crossroads project conversion.
+
 The engine work for world authoring, environment rendering, and large worlds is tracked in the
 [World design engine roadmap](roadmaps/world-design-engine.md) and [current handoff](tasks/world-design-engine.md).
 The 17 production acceptance milestones are tracked in the [production engine handoff](tasks/engine-production-milestones.md).

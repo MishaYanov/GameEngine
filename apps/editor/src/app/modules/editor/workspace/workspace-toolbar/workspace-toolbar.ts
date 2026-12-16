@@ -8,8 +8,10 @@ import type {WorkspaceViewKind} from '../../../../core/editor/workspace/workspac
 import {EditorIcon, type EditorIconName} from '../../../../shared/icons/editor-icon';
 import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
 import {AnimationWorkspaceService} from '../animation/animation-workspace.service';
+import {ControlGraphWorkspaceService} from '../control-graph/control-graph-workspace.service';
 import {PropWorkspaceService} from '../prop-workspace/prop-workspace.service';
 import {SceneEditingService} from '../scene-editing.service';
+import {UiEditorService} from '../ui-editor/ui-editor.service';
 import {WorkspaceDraftReview, type WorkspaceDraftTarget} from '../workspace-draft-review';
 
 interface ToolbarEdit {
@@ -68,6 +70,8 @@ export class WorkspaceToolbar {
     protected readonly sceneEditing = inject(SceneEditingService, {optional: true});
     private readonly animator = inject(AnimatorWorkspaceService, {optional: true});
     private readonly animation = inject(AnimationWorkspaceService, {optional: true});
+    private readonly gameUi = inject(UiEditorService, {optional: true});
+    private readonly controlsGraph = inject(ControlGraphWorkspaceService, {optional: true});
     private readonly props = inject(PropWorkspaceService, {optional: true});
     private readonly drafts = inject(WorkspaceDraftReview);
     private readonly injector = inject(Injector);
@@ -76,7 +80,8 @@ export class WorkspaceToolbar {
     protected readonly playAction = computed(() => this.editorService.playing() ? 'stop' : 'play');
     protected readonly unsaved = computed(() =>
         this.editorService.dirty() || this.sceneEditing?.hasChanges() === true || this.animator?.dirty() === true ||
-        this.animation?.hasDirty() === true || !!this.props?.dirtySourcePaths().length || this.drafts.hasSceneDrafts());
+        this.animation?.hasDirty() === true || this.gameUi?.dirty() === true || this.controlsGraph?.dirty() === true ||
+        !!this.props?.dirtySourcePaths().length || this.drafts.hasSceneDrafts());
     private readonly sceneUnsaved = computed(() => {
         const snapshot = this.editorService.snapshot();
         return this.sceneEditing?.hasChanges() === true ||
@@ -180,8 +185,16 @@ export class WorkspaceToolbar {
         const files: SaveFileReport[] = [];
         const current = () => this.drafts.current(target);
         const fail = (path: string, message: string): SaveFileReport => ({
-            path, message, outcome: /changed on disk|conflict/i.test(message) ? 'conflict' : 'failed',
+            path, message, outcome: /changed on disk|changed after opening|conflict/i.test(message) ? 'conflict' : 'failed',
         });
+        const saveDraft = async (path: string, save: () => Promise<boolean>, failure: () => string) => {
+            try {
+                const saved = await save();
+                if (current()) files.push(saved ? {path, outcome: 'written', message: null} : fail(path, failure()));
+            } catch (error) {
+                files.push(fail(path, error instanceof Error ? error.message : String(error)));
+            }
+        };
         if (this.editorService.dirty()) {
             try {
                 await this.editorService.saveAll();
@@ -192,19 +205,25 @@ export class WorkspaceToolbar {
         }
         if (!current()) return;
         if (this.props?.dirtySourcePaths().length) files.push(...await this.props.saveDirtySources());
-        if (!current()) return;
-        if (this.animation?.hasDirty()) {
-            const path = this.animation.draftPath() ?? 'Animation Clip';
-            const saved = await this.animation.saveDraft();
-            files.push(saved ? {path, outcome: 'written', message: null} :
-                fail(path, this.animation.saveError() ?? 'Review the Animation draft.'));
+        const {animation, animator, gameUi, controlsGraph} = this;
+        if (current() && animation?.hasDirty()) {
+            await saveDraft(animation.draftPath() ?? 'Animation Clip', () => animation.saveDraft(),
+                () => animation.saveError() ?? 'Review the Animation draft.');
         }
-        if (!current()) return;
-        if (this.animator?.dirty()) {
-            const path = this.animator.document()?.asset.path ?? 'Animator';
-            const saved = await this.animator.save();
-            files.push(saved ? {path, outcome: 'written', message: null} :
-                fail(path, this.animator.error() ?? 'Review the Animator draft.'));
+        if (current() && animator?.dirty()) {
+            await saveDraft(animator.document()?.asset.path ?? 'Animator', () => animator.save(),
+                () => animator.error() ?? 'Review the Animator draft.');
+        }
+        if (current() && gameUi?.dirty()) {
+            const path = gameUi.asset()?.path ?? gameUi.path().trim();
+            await saveDraft(path || 'UI Document', () => gameUi.save(),
+                () => gameUi.error() ?? 'Review the UI Document and its .ui.json path.');
+        }
+        if (current() && controlsGraph?.dirty()) {
+            const path = controlsGraph.asset()?.path ?? controlsGraph.destination();
+            await saveDraft(path || 'Controls Graph', () => controlsGraph.save(),
+                () => controlsGraph.error() ?? controlsGraph.issues()[0]?.message ??
+                    'Review the Controls Graph and its .controls.json path.');
         }
         if (!current()) return;
         this.workspaceReport.set(files.length ? {generation: target.generation, files} : null);

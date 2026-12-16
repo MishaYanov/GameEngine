@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 1,
   "bindings": {},
   "entities": [
     {
@@ -7,48 +7,22 @@
       "name": "Animated controller: WASD + Space",
       "transform": {
         "position": [
-          0,
+          0.0,
           0.901,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "components": [
-        {
-          "id": "collider",
-          "schema_version": 1,
-          "enabled": true,
-          "data": {
-            "kind": "collider",
-            "collider": {
-              "kind": "box",
-              "half_extents": [
-                0.3,
-                0.9,
-                0.3
-              ],
-              "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
-            }
-          }
-        },
         {
           "id": "character",
           "schema_version": 1,
@@ -56,29 +30,18 @@
           "data": {
             "kind": "character_controller",
             "settings": {
-              "walk_speed": 4,
-              "ground_acceleration": 30,
-              "air_acceleration": 8,
-              "gravity": 20,
-              "max_fall_speed": 30,
-              "jump_speed": 7,
+              "walk_speed": 4.0,
+              "ground_acceleration": 30.0,
+              "air_acceleration": 8.0,
+              "gravity": 20.0,
+              "max_fall_speed": 30.0,
+              "jump_speed": 7.0,
               "ground_probe": 0.02,
               "step_height": 0.25,
               "coyote_ticks": 5,
               "jump_buffer_ticks": 5,
               "jump_action": "jump"
             }
-          }
-        },
-        {
-          "id": "mesh",
-          "schema_version": 1,
-          "enabled": true,
-          "data": {
-            "kind": "mesh_renderer",
-            "model_path": "characters/two-joint.glb",
-            "asset_id": "a9a07900-9dc2-4d9f-8ff1-718defec0291",
-            "mesh_index": 0
           }
         },
         {
@@ -105,6 +68,39 @@
               "speed_denominator": 1
             }
           }
+        },
+        {
+          "id": "mesh",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "mesh_renderer",
+            "model_path": "characters/two-joint.glb",
+            "asset_id": "a9a07900-9dc2-4d9f-8ff1-718defec0291",
+            "mesh_index": 0,
+            "material": null
+          }
+        },
+        {
+          "id": "collider",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "collider",
+            "collider": {
+              "kind": "box",
+              "half_extents": [
+                0.3,
+                0.9,
+                0.3
+              ],
+              "offset": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
         }
       ]
     },
@@ -113,14 +109,14 @@
       "name": "Player Visual",
       "transform": {
         "position": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.3,
@@ -128,6 +124,7 @@
           0.3
         ]
       },
+      "parent": "player",
       "components": [
         {
           "id": "mesh",
@@ -136,37 +133,38 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/capsule.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.2,
                 0.65,
-                1,
-                1
+                1.0,
+                1.0
               ]
             }
           }
         }
-      ],
-      "parent": "player"
+      ]
     },
     {
       "key": "floor",
       "name": "Floor",
       "transform": {
         "position": [
-          0,
+          0.0,
           -0.5,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          24,
-          1,
-          24
+          24.0,
+          1.0,
+          24.0
         ]
       },
       "components": [
@@ -177,12 +175,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.4,
                 0.45,
                 0.5,
-                1
+                1.0
               ]
             }
           }
@@ -201,15 +201,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -220,18 +215,18 @@
       "name": "Camera wall",
       "transform": {
         "position": [
-          0,
-          2,
-          8
+          0.0,
+          2.0,
+          8.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           2.4,
-          4,
+          4.0,
           0.4
         ]
       },
@@ -243,12 +238,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.56,
                 0.21,
                 0.12,
-                1
+                1.0
               ]
             }
           }
@@ -267,15 +264,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -286,18 +278,18 @@
       "name": "Camera sensor",
       "transform": {
         "position": [
-          0,
-          2,
-          3
+          0.0,
+          2.0,
+          3.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           1.6,
-          2,
+          2.0,
           0.4
         ]
       },
@@ -309,12 +301,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.65,
                 0.65,
                 0.7,
-                1
+                1.0
               ]
             }
           }
@@ -333,9 +327,9 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": true,
@@ -352,19 +346,19 @@
       "name": "Doorway left",
       "transform": {
         "position": [
-          5,
+          5.0,
           1.5,
-          -4
+          -4.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.5,
-          3,
-          2
+          3.0,
+          2.0
         ]
       },
       "components": [
@@ -375,12 +369,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.22,
                 0.41,
                 0.42,
-                1
+                1.0
               ]
             }
           }
@@ -399,15 +395,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -418,19 +409,19 @@
       "name": "Doorway right",
       "transform": {
         "position": [
-          7,
+          7.0,
           1.5,
-          -4
+          -4.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.5,
-          3,
-          2
+          3.0,
+          2.0
         ]
       },
       "components": [
@@ -441,12 +432,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.22,
                 0.41,
                 0.42,
-                1
+                1.0
               ]
             }
           }
@@ -465,15 +458,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -484,19 +472,19 @@
       "name": "Doorway lintel",
       "transform": {
         "position": [
-          6,
-          3,
-          -4
+          6.0,
+          3.0,
+          -4.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           2.5,
           0.5,
-          2
+          2.0
         ]
       },
       "components": [
@@ -507,12 +495,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.22,
                 0.41,
                 0.42,
-                1
+                1.0
               ]
             }
           }
@@ -531,15 +521,10 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
-              }
+                0.0,
+                0.0,
+                0.0
+              ]
             }
           }
         }
@@ -550,18 +535,18 @@
       "name": "Rotated wall (conservative bounds)",
       "transform": {
         "position": [
-          -5,
-          1,
-          -4
+          -5.0,
+          1.0,
+          -4.0
         ],
         "rotation": [
-          0,
+          0.0,
           0.7,
-          0
+          0.0
         ],
         "scale": [
-          2,
-          2,
+          2.0,
+          2.0,
           0.8
         ]
       },
@@ -573,12 +558,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.44,
                 0.3,
                 0.19,
-                1
+                1.0
               ]
             }
           }
@@ -597,14 +584,70 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
-              ],
-              "interaction": {
-                "sensor": false,
-                "layers": 1,
-                "mask": 4294967295
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "legacy-game-camera",
+      "name": "Game Camera",
+      "transform": {
+        "position": [
+          0.0,
+          4.0,
+          8.0
+        ],
+        "rotation": [
+          -0.35,
+          -0.0,
+          -0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "components": [
+        {
+          "id": "camera",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "camera",
+            "settings": {
+              "lens": {
+                "vertical_fov": 1.0471976,
+                "near": 0.1,
+                "far": 200.0
+              },
+              "rig": {
+                "mode": "orbit",
+                "settings": {
+                  "target": "player",
+                  "pivot_offset": [
+                    0.0,
+                    0.7,
+                    0.0
+                  ],
+                  "initial_yaw": 0.0,
+                  "initial_pitch": -0.34906584,
+                  "initial_distance": 5.0,
+                  "min_distance": 1.0,
+                  "max_distance": 8.0,
+                  "min_pitch": -1.2,
+                  "max_pitch": 0.6,
+                  "follow_seconds": 0.1,
+                  "recovery_seconds": 0.2,
+                  "teleport_distance": 8.0,
+                  "probe_radius": 0.25,
+                  "obstruction_mask": 1
+                }
               }
             }
           }
@@ -612,47 +655,16 @@
       ]
     }
   ],
-  "camera": {
-    "position": [
-      0,
-      4,
-      8
-    ],
-    "yaw": 0,
-    "pitch": -0.35,
-    "vertical_fov": 1.0471976,
-    "near": 0.1,
-    "far": 200,
-    "orbit": {
-      "target": "player",
-      "pivot_offset": [
-        0,
-        0.7,
-        0
-      ],
-      "initial_yaw": 0,
-      "initial_pitch": -0.34906585,
-      "initial_distance": 5,
-      "min_distance": 1,
-      "max_distance": 8,
-      "min_pitch": -1.2,
-      "max_pitch": 0.6,
-      "follow_seconds": 0.1,
-      "recovery_seconds": 0.2,
-      "teleport_distance": 8,
-      "probe_radius": 0.25,
-      "obstruction_mask": 1
-    }
-  },
+  "default_game_camera": "legacy-game-camera",
   "lights": [
     {
       "key": "sun",
       "name": "Sun",
       "kind": "directional",
       "position": [
-        0,
-        0,
-        0
+        0.0,
+        0.0,
+        0.0
       ],
       "direction": [
         0.4,
@@ -660,12 +672,12 @@
         -0.6
       ],
       "color": [
-        1,
+        1.0,
         0.95,
         0.85
       ],
       "intensity": 0.9,
-      "range": 10
+      "range": 10.0
     }
   ]
 }

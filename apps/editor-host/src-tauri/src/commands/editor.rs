@@ -555,14 +555,43 @@ pub async fn editor_import_model(
 	})
 	.await
 }
+
+// The editor clipboard carries the flat scene projection. File-backed Props
+// always use component records, including captures inside a scene or variant.
+#[derive(Serialize, serde::Deserialize)]
+#[serde(remote = "PrefabData", deny_unknown_fields)]
+struct CopiedPrefab {
+	schema_version: u32,
+	entities: Vec<runtime::scene_data::EntityData>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	gameplay: Option<runtime::editor::PrefabGameplay>,
+	#[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+	reference_slots: std::collections::BTreeMap<String, runtime::EntityKey>,
+	#[serde(
+		default,
+		skip_serializing_if = "runtime::linked_prefab::PropComposition::is_empty"
+	)]
+	composition: runtime::linked_prefab::PropComposition,
+}
+
+#[derive(Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PrefabTransfer {
+	Source(PrefabData),
+	Copy(#[serde(with = "CopiedPrefab")] PrefabData),
+}
+
 #[tauri::command]
 pub async fn editor_export_prefab(
 	window: WebviewWindow,
 	state: State<'_, EditorState>,
-) -> Result<PrefabData, String> {
+) -> Result<PrefabTransfer, String> {
 	trusted_window(&window)?;
 	workspace(state, false, Some("export_prefab"), |w| {
-		w.backend.session().export_prefab()
+		w.backend
+			.session()
+			.export_prefab()
+			.map(PrefabTransfer::Copy)
 	})
 	.await
 }
@@ -570,12 +599,13 @@ pub async fn editor_export_prefab(
 pub async fn editor_instantiate_prefab(
 	window: WebviewWindow,
 	state: State<'_, EditorState>,
-	prefab: PrefabData,
+	prefab: PrefabTransfer,
 	position: [f32; 3],
 	expected_revision: u64,
 ) -> Result<EditorSnapshotDto, String> {
 	trusted_window(&window)?;
 	workspace(state, true, Some("instantiate_prefab"), move |w| {
+		let (PrefabTransfer::Copy(prefab) | PrefabTransfer::Source(prefab)) = prefab;
 		w.instantiate_prefab(prefab, position, expected_revision)
 	})
 	.await

@@ -25,12 +25,12 @@ function initialSnapshot(): EditorSnapshot {
         snap: {enabled: false, translation: 1, rotation_radians: 0.1, scale: 0.1},
         scenes: [{id: 'main', asset_path: 'scenes/main.json', loaded: true, dirty: false}],
         project: {
-            schema_version: 3, name: 'Editing fixture',
+            schema_version: 1, name: 'Editing fixture',
             scenes: [{id: 'main', asset_path: 'scenes/main.json'}], startup_scene_id: 'main',
             fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
         },
         document: {
-            schema_version: 3, bindings: {}, entities, lights: [],
+            schema_version: 1, bindings: {}, entities, lights: [],
             camera: {position: [0, 0, 3], yaw: 0, pitch: 0, vertical_fov: 1, near: 0.1, far: 100},
         },
     };

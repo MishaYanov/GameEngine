@@ -9,19 +9,42 @@ export type ClipOwner =
 export type VisualClipTarget =
     | {readonly kind: 'scene'; readonly entity_key: EntityKey}
     | {readonly kind: 'prop'; readonly address: PropAddress};
-export type ClipKey<Value> = {readonly id?: string; readonly at: number; readonly value: Value};
+export type ClipKey<Value> = {readonly id: string; readonly at: number; readonly value: Value};
 type Interpolation = 'hold' | 'linear';
 type VisualTrack =
     | {readonly kind: 'local_position'; readonly interpolation: Interpolation; readonly keys: readonly ClipKey<Vec3>[]}
     | {readonly kind: 'local_rotation'; readonly interpolation: Interpolation; readonly keys: readonly ClipKey<Quaternion>[]};
 
+export const AUTHORED_CLIP_SCHEMA_VERSION = 1;
+
 export interface AuthoredClip {
-    readonly schema_version: 1 | 2;
+    readonly schema_version: typeof AUTHORED_CLIP_SCHEMA_VERSION;
     readonly name: string;
     readonly owner: ClipOwner;
     readonly duration_ticks: number;
     readonly markers?: readonly TimelineMarker[];
     readonly tracks: readonly {readonly target: VisualClipTarget; readonly track: VisualTrack}[];
+}
+
+/** Do not expose legacy or ambiguous key identities to Timeline selection and edits. */
+export function validateClipKeys(clip: AuthoredClip): void {
+    if (clip?.schema_version !== AUTHORED_CLIP_SCHEMA_VERSION ||
+        !Array.isArray(clip.tracks) || !clip.tracks.length || clip.tracks.length > 64) {
+        throw new Error('The editor returned an incompatible animation clip.');
+    }
+    const ids = new Set<string>();
+    for (const entry of clip.tracks) {
+        const keys = entry?.track?.keys;
+        if (!Array.isArray(keys) || !keys.length || ids.size + keys.length > 4096) {
+            throw new Error('The editor returned invalid animation keys.');
+        }
+        for (const key of keys) {
+            if (typeof key?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(key.id) || ids.has(key.id)) {
+                throw new Error('Animation keys must have unique, stable IDs.');
+            }
+            ids.add(key.id);
+        }
+    }
 }
 
 export interface ClipAssetIndex {

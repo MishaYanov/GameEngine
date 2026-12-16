@@ -256,10 +256,24 @@ mod staging {
 		let fixture = AssetFixture::new();
 		let source = fixture.0.join("source");
 		fs::create_dir(source.join("prefabs")).unwrap();
-		let scene = br#"{"schema_version":3,"entities":[],"lights":[]}"#;
-		let prefab = br#"{"schema_version":1,"entities":[{"name":"Robot"}]}"#;
-		fs::write(source.join("scene.json"), scene).unwrap();
-		fs::write(source.join("prefabs/robot.JSON"), prefab).unwrap();
+		let (_, scene) = authored_scene_fixture(&source);
+		let scene = scene.to_json().unwrap().into_bytes();
+		let prefab = engine_core::editor::PrefabData {
+			schema_version: engine_core::editor::PrefabData::SCHEMA_VERSION,
+			entities: vec![engine_core::scene_data::EntityData::new(
+				engine_core::EntityKey::new("robot").unwrap(),
+				"Robot",
+				"models/robot.glb",
+			)],
+			gameplay: None,
+			reference_slots: Default::default(),
+			composition: Default::default(),
+		}
+		.to_json()
+		.unwrap()
+		.into_bytes();
+		fs::write(source.join("scene.json"), &scene).unwrap();
+		fs::write(source.join("prefabs/robot.JSON"), &prefab).unwrap();
 		let destination = fixture.0.join("installed");
 		copy_assets(&source, &destination).unwrap();
 		assert_eq!(fs::read(destination.join("scene.json")).unwrap(), scene);

@@ -21,14 +21,15 @@ async function openScene(view, sceneId, path) {
     const start = performance.now();
     await view.click('button[popovertarget="editor-game-menu"]');
     await view.click('#editor-game-menu button', {label: 'Scene Information…'});
-    await view.fill('dialog[open] input[placeholder="Find a scene…"]', path);
+    const picker = 'dialog[open] editor-search-picker.scene-picker input[role="combobox"]';
+    await view.fill(picker, path);
     const option = '[aria-label="Scene results"] [role="option"][aria-selected="true"] > span';
     await view.waitFor('document.querySelector(' + JSON.stringify(option) + ')?.textContent === ' + JSON.stringify(path),
         'the exact registered scene');
     await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13});
     const revision = await view.waitFor(state + '.then(snapshot => snapshot.active_scene_id === ' +
         JSON.stringify(sceneId) + ' && snapshot.scene_revision)', 'the requested scene loaded');
-    if (await view.evaluate('!!document.querySelector(\'dialog[open] input[placeholder="Find a scene…"]\')')) {
+    if (await view.evaluate('!!document.querySelector(' + JSON.stringify(picker) + ')')) {
         await view.click('dialog[open] button', {label: 'Close Scene Information'});
     }
     await view.waitFor('!document.querySelector("dialog[open]")', 'Scene Information closed');

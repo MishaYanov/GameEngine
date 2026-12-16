@@ -5,7 +5,7 @@ use engine_core::{
 		VisualTrack,
 	},
 	asset_catalog::{AssetCatalog, AssetId, AssetKind, PersistentAsset},
-	components::NO_MESH_PATH,
+	components::{ComponentId, NO_MESH_PATH},
 	editor::{EditorSession, PrefabData},
 	linked_prefab::{LinkedPrefabSource, PropAddress},
 	project::ProjectData,
@@ -83,7 +83,7 @@ fn packages_registered_clip_with_its_prop_and_rejects_missing_file_or_object() {
 	let frame = EntityKey::new("frame").unwrap();
 	let lever = EntityKey::new("lever").unwrap();
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![
 			EntityData::new(frame.clone(), "Frame", NO_MESH_PATH).with_renderable(false),
 			EntityData::new(lever.clone(), "Lever", "props/cube.glb").with_parent(Some(frame)),
@@ -115,12 +115,12 @@ fn packages_registered_clip_with_its_prop_and_rejects_missing_file_or_object() {
 				interpolation: VisualInterpolation::Linear,
 				keys: vec![
 					ClipKey {
-						id: None,
+						id: ComponentId::generate(),
 						at: 0,
 						value: [0.0; 3],
 					},
 					ClipKey {
-						id: None,
+						id: ComponentId::generate(),
 						at: 1000,
 						value: [2.0, 0.0, 0.0],
 					},

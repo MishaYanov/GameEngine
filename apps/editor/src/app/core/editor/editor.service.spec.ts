@@ -53,7 +53,7 @@ function snapshot(revision: number): EditorSnapshot {
         active_scene_id: 'main',
         scenes: [{id: 'main', asset_path: 'scenes/main.json', loaded: true, dirty: false}],
         project: {
-            schema_version: 3,
+            schema_version: 1,
             name: 'Service fixture',
             scenes: [{id: 'main', asset_path: 'scenes/main.json'}],
             startup_scene_id: 'main',
@@ -67,7 +67,7 @@ function snapshot(revision: number): EditorSnapshot {
         transaction: null,
         snap: {enabled: false, translation: 0.25, rotation_radians: Math.PI / 12, scale: 0.1},
         document: {
-            schema_version: 3,
+            schema_version: 1,
             entities: [],
             bindings: {},
             lights: [],
@@ -138,12 +138,11 @@ it('accepts oriented and compound collider edits in both views of a native entit
     }
 });
 
-it('preserves scene folders from a version six snapshot', () => {
+it('preserves scene folders from a snapshot', () => {
     const previous = snapshot(1);
     const next = snapshot(2);
     const document = {
         ...next.document,
-        schema_version: 6 as const,
         organization: {
             folders: [{id: 'floor', name: 'Floor'}, {id: 'stone', name: 'Stone', parent: 'floor'}],
             root_membership: {},
@@ -153,11 +152,10 @@ it('preserves scene folders from a version six snapshot', () => {
         .toEqual(document.organization);
 });
 
-it('rejects a cyclic organization before accepting a version six snapshot', () => {
+it('rejects a cyclic organization before accepting a snapshot', () => {
     const next = snapshot(2);
     const document = {
         ...next.document,
-        schema_version: 6 as const,
         organization: {
             folders: [{id: 'floor', name: 'Floor', parent: 'stone'}, {id: 'stone', name: 'Stone', parent: 'floor'}],
             root_membership: {},
@@ -166,7 +164,7 @@ it('rejects a cyclic organization before accepting a version six snapshot', () =
     expect(() => applyEditorUpdate(snapshot(1), commandUpdate({...next, document}))).toThrow('inconsistent');
 });
 
-it('preserves a migrated Camera object alongside scene folders and the native game-camera projection', () => {
+it('preserves a Camera object alongside scene folders and the native game-camera projection', () => {
     const next = snapshot(2);
     const camera: SceneEntity = {
         key: 'scene-camera',
@@ -185,7 +183,6 @@ it('preserves a migrated Camera object alongside scene folders and the native ga
     };
     const document = {
         ...next.document,
-        schema_version: 7 as const,
         default_game_camera: camera.key,
         entities: [camera],
         organization: {folders: [{id: 'floor', name: 'Floor'}], root_membership: {}},
@@ -201,7 +198,7 @@ it('reads the authored Scene camera projection and rejects out-of-range wire val
     const next = snapshot(2);
     const projection = {mode: 'orthographic', vertical_height: 6} as const;
     const orthographic = {...next.document.camera, projection};
-    const document = {...next.document, schema_version: 8 as const, camera: orthographic};
+    const document = {...next.document, camera: orthographic};
     expect(applyEditorUpdate(previous, commandUpdate({...next, document})).document.camera).toEqual(orthographic);
     for (const vertical_height of [0, 1e-8, 1e40]) {
         const camera = {...orthographic, projection: {...projection, vertical_height}};
@@ -242,7 +239,6 @@ it('applies an empty organization delta when the last folder is removed', () => 
         ...initial,
         document: {
             ...initial.document,
-            schema_version: 6,
             organization: {folders: [{id: 'floor', name: 'Floor'}], root_membership: {}},
         },
     };
@@ -256,7 +252,7 @@ it('applies an empty organization delta when the last folder is removed', () => 
     expect(result.document.organization).toEqual(update.organization);
     expect(result.document.entities).toBe(previous.document.entities);
     expect(() => applyEditorUpdate(previous, {...update, organization: undefined})).toThrow('inconsistent');
-    expect(() => applyEditorUpdate(initial, update)).toThrow('inconsistent');
+    expect(applyEditorUpdate(initial, update).document.organization).toEqual(update.organization);
 });
 
 function entity(key: string): SceneEntity {
@@ -271,7 +267,7 @@ function entity(key: string): SceneEntity {
 
 const capabilities: EditorCapabilities = {
     protocol_version: 2,
-    scene_schema_version: 3,
+    scene_schema_version: 1,
     commands: [],
     max_selection: 4096,
     max_history_entries: 128,
@@ -357,6 +353,41 @@ describe('EditorService native command and viewport queues', () => {
         expect(service.snapshot()).toBe(opened);
     });
 
+    it('rejects incompatible snapshots before replacing a workspace or publishing recovery data', async () => {
+        const service = TestBed.inject(EditorService);
+        const current = snapshot(3);
+        const next = snapshot(4);
+        vi.mocked(invoke)
+            .mockResolvedValueOnce(current)
+            .mockResolvedValueOnce({...next, project: {...next.project, schema_version: 3}})
+            .mockRejectedValueOnce(new Error('Invalid scene'))
+            .mockResolvedValueOnce({...next, document: {...next.document, schema_version: 8}});
+        await service.open('assets', 'current.json');
+        const generation = service.workspaceGeneration();
+        await expect(service.open('assets', 'other.json')).rejects.toThrow('incompatible');
+        expect(service.workspaceGeneration()).toBe(generation);
+        await expect(service.reload()).rejects.toThrow('Invalid scene');
+        expect(service.workspaceGeneration()).toBe(generation);
+        expect(service.snapshot()).toBe(current);
+    });
+
+    it('rejects obsolete clips and missing or duplicate key identities at the native boundary', async () => {
+        const service = TestBed.inject(EditorService);
+        const generation = service.workspaceGeneration();
+        const key = {id: 'start', at: 0, value: [0, 0, 0]};
+        const sample = (schema_version: number, keys: unknown[]) => ({
+            clip: {schema_version, tracks: [{track: {kind: 'local_position', keys}}]},
+        });
+        vi.mocked(invoke)
+            .mockResolvedValueOnce(sample(2, [key]))
+            .mockResolvedValueOnce(sample(1, [{at: 0, value: [0, 0, 0]}]))
+            .mockResolvedValueOnce(sample(1, [key, {...key, at: 500}]));
+        await expect(service.openAuthoredClip('bell', generation)).rejects.toThrow('incompatible');
+        await expect(service.openClipTimelineDraft('bell', generation, 1)).rejects.toThrow('unique, stable IDs');
+        await expect(service.editClipTimelineDraft('bell', 1, {type: 'undo'}, generation))
+            .rejects.toThrow('unique, stable IDs');
+    });
+
     it('publishes a clip catalog change for both accepted clip saves and skips ordinary snapshots and failed saves', async () => {
         const asset = {
             asset_id: '90000000-0000-4000-8000-000000000053', path: 'animations/bell.clip.json',
@@ -364,8 +395,11 @@ describe('EditorService native command and viewport queues', () => {
         };
         const document: ClipAssetDocument = {
             asset, workspace_generation: 5, clip: {
-                schema_version: 2, name: 'Bell', owner: {kind: 'scene', scene_id: 'main'},
-                duration_ticks: 500, tracks: [],
+                schema_version: 1, name: 'Bell', owner: {kind: 'scene', scene_id: 'main'},
+                duration_ticks: 500, tracks: [{
+                    target: {kind: 'scene', entity_key: 'bell'},
+                    track: {kind: 'local_position', interpolation: 'linear', keys: [{id: 'ring', at: 0, value: [0, 0, 0]}]},
+                }],
             },
         };
         const draft: ClipTimelineDraft = {
@@ -980,7 +1014,7 @@ describe('EditorService native command and viewport queues', () => {
                         ...next,
                         ...(malformed === 'document'
                             ? {document: {entities: []}}
-                            : {project: {schema_version: 2}}),
+                            : {project: {...next.project, schema_version: 2}}),
                     } as unknown as EditorSnapshot);
             const recovered = snapshot(4);
             vi.mocked(invoke)
@@ -1458,7 +1492,7 @@ describe('EditorService native command and viewport queues', () => {
         });
     });
 
-    it('accepts schema 5 orbit cameras through a full snapshot and a camera-only delta', async () => {
+    it('accepts orbit cameras through a full snapshot and a camera-only delta', async () => {
         const start = snapshot(1);
         const orbit = {
             target: 'actor', pivot_offset: [0, 0.7, 0] as const, initial_yaw: 0, initial_pitch: -0.3,
@@ -1468,14 +1502,14 @@ describe('EditorService native command and viewport queues', () => {
         };
         const original = {
             ...start,
-            document: {...start.document, schema_version: 5 as const, entities: [entity('actor')]}
+            document: {...start.document, entities: [entity('actor')]}
         };
         const camera = {...original.document.camera, orbit};
         const authored = {...original, revision: 2, scene_revision: 2, document: {...original.document, camera}};
         const tuned = {...camera, orbit: {...orbit, initial_distance: 6}};
         const next = {...authored, revision: 3, scene_revision: 3};
         vi.mocked(invoke).mockResolvedValueOnce(original)
-            .mockResolvedValueOnce({...capabilities, scene_schema_version: 5})
+            .mockResolvedValueOnce(capabilities)
             .mockResolvedValueOnce(commandUpdate(authored))
             .mockResolvedValueOnce(delta(next, [], tuned));
         const service = TestBed.inject(EditorService);
@@ -1486,20 +1520,20 @@ describe('EditorService native command and viewport queues', () => {
         expect(service.document()?.camera).toEqual(tuned);
     });
 
-    it('accepts schema4 component metadata and carries its per-entity views through deltas', async () => {
+    it('accepts component metadata and carries its per-entity views through deltas', async () => {
         const component = {id: 'mesh', schema_version: 1 as const, enabled: true,
             data: {kind: 'mesh_renderer' as const, model_path: 'actor.glb', asset_id: null, mesh_index: null, material: null}};
-        const original = {...snapshot(1), document: {...snapshot(1).document, schema_version: 4 as const,
+        const original = {...snapshot(1), document: {...snapshot(1).document,
             entities: [{...entity('actor'), component_views: [component]}]}};
         const next = {...original, revision: 2, scene_revision: 2, document: {...original.document,
             entities: [{...original.document.entities[0], renderable: false, component_views: [{...component, enabled: false}]}]}};
-        vi.mocked(invoke).mockResolvedValueOnce(original).mockResolvedValueOnce({...capabilities, scene_schema_version: 4,
+        vi.mocked(invoke).mockResolvedValueOnce(original).mockResolvedValueOnce({...capabilities,
             component_types: [{type_id: 'engine.mesh_renderer', kind: 'mesh_renderer', label: 'Mesh Renderer', description: 'Shared model', max_per_object: 1}]})
             .mockResolvedValueOnce(delta(next, next.document.entities));
         const service = TestBed.inject(EditorService);
         await service.openProject('project.json');
         await service.execute({type: 'set_component_enabled', key: 'actor', component_id: 'mesh', enabled: false});
-        expect(service.document()?.schema_version).toBe(4);
+        expect(service.document()?.schema_version).toBe(1);
         expect(service.document()?.entities[0].component_views?.[0].enabled).toBe(false);
         expect(service.document()?.entities[0].renderable).toBe(false);
     });
@@ -1630,7 +1664,7 @@ describe('EditorService native command and viewport queues', () => {
         const read = (environment: unknown, attachment: unknown = view, projected: unknown = settings) => {
             const next = snapshot(2);
             return applyEditorUpdate(snapshot(1), {kind: 'snapshot', receipt: receipt(next),
-                snapshot: {...next, document: {...next.document, schema_version: 8, environment,
+                snapshot: {...next, document: {...next.document, environment,
                     entities: [{...entity('lamp'), light: attachment}],
                     lights: [{key: 'lamp', name: 'Lamp', position: [0, 0, 0], direction: [0, -1, 0], ...projected as object}],
                 }},
@@ -1662,7 +1696,7 @@ describe('EditorService native command and viewport queues', () => {
                 data: {kind: 'mesh_renderer', model_path: 'stone.glb', material: componentMaterial}};
             const next = snapshot(2);
             return applyEditorUpdate(snapshot(1), {kind: 'snapshot', receipt: receipt(next),
-                snapshot: {...next, document: {...next.document, schema_version: 8,
+                snapshot: {...next, document: {...next.document,
                     entities: [{...renderable, material: entityMaterial, component_views: [view]}],
                 }},
             }).document.entities[0];
@@ -1683,7 +1717,7 @@ describe('EditorService native command and viewport queues', () => {
     it('reads Terrain Tile capabilities and accepts a single compatible tile view', async () => {
         const type: ComponentTypeDescriptor = {kind: 'terrain_tile', type_id: 'engine.terrain_tile', label: 'Terrain Tile',
             description: 'Terrain revision and collision settings.', max_per_object: 1};
-        vi.mocked(invoke).mockResolvedValueOnce({...capabilities, scene_schema_version: 8, component_types: [type]});
+        vi.mocked(invoke).mockResolvedValueOnce({...capabilities, component_types: [type]});
         const service = TestBed.inject(EditorService);
         expect((await service.loadCapabilities()).component_types).toEqual([type]);
 
@@ -1696,7 +1730,7 @@ describe('EditorService native command and viewport queues', () => {
         const next = snapshot(2);
         const hill = {...entity('hill'), renderable: false, terrain_tile: tile, component_views: [view]};
         const replace = (entities: readonly unknown[]) => ({kind: 'snapshot', receipt: receipt(next),
-            snapshot: {...next, document: {...next.document, schema_version: 8, entities}}});
+            snapshot: {...next, document: {...next.document, entities}}});
         expect(applyEditorUpdate(snapshot(1), replace([hill])).document.entities).toEqual([hill]);
         expect(applyEditorUpdate(snapshot(1), replace([{...hill, terrain_tile: {...tile, settings}}]))
             .document.entities[0].terrain_tile?.settings).toEqual(settings);
@@ -1716,7 +1750,7 @@ describe('EditorService native command and viewport queues', () => {
     it('decodes a standalone Water Surface with its authored catalog reference', async () => {
         const type: ComponentTypeDescriptor = {kind: 'water_surface', type_id: 'engine.water_surface', label: 'Water Surface',
             description: 'Authored water recipe.', max_per_object: 1};
-        vi.mocked(invoke).mockResolvedValueOnce({...capabilities, scene_schema_version: 8, component_types: [type]});
+        vi.mocked(invoke).mockResolvedValueOnce({...capabilities, component_types: [type]});
         const service = TestBed.inject(EditorService);
         expect((await service.loadCapabilities()).component_types).toEqual([type]);
 
@@ -1726,7 +1760,7 @@ describe('EditorService native command and viewport queues', () => {
         const lake: SceneEntity = {...entity('lake'), renderable: false, water_surface: attachment, component_views: [view]};
         const next = snapshot(2);
         const read = (surface: SceneEntity) => applyEditorUpdate(snapshot(1), commandUpdate({...next,
-            document: {...next.document, schema_version: 8, entities: [surface]},
+            document: {...next.document, entities: [surface]},
         }));
         expect(read(lake).document.entities[0].water_surface).toEqual(attachment);
         expect(() => read({...lake, water_surface: {...attachment, settings: {asset_id: '../river.water.json'}}})).toThrow('inconsistent');
@@ -1734,7 +1768,7 @@ describe('EditorService native command and viewport queues', () => {
     });
 
     it('adopts a source-save snapshot while preserving catalog selection until a fresh query', async () => {
-        const prefab = {schema_version: 3 as const, gameplay: null, reference_slots: {}, entities: [{key: 'source', name: 'Source',
+        const prefab = {schema_version: 1 as const, gameplay: null, reference_slots: {}, entities: [{key: 'source', name: 'Source',
             transform: {position: [0, 0, 0] as const, rotation: [0, 0, 0] as const, scale: [1, 1, 1] as const}, components: []}]};
         const draft = {draft_id: 'draft', workspace_generation: 101, revision: 1, path: 'source.json', asset_id: 'source-id', fingerprint: 'updated', prefab};
         const old = [{name: 'Source', path: 'source.json', kind: 'prefab', asset_id: 'source-id', fingerprint: 'old'}];

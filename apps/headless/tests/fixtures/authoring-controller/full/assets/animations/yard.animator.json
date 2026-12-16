@@ -8,7 +8,7 @@
       "clip": {
         "kind": "authored",
         "asset_id": "90000000-0000-4000-8000-000000000004",
-        "expected_sha256": "b70be69c1c1c97d499c1c5ef4135352cd081aa193e27700ea26f628792dd6f6b"
+        "expected_sha256": "a6e0397e11a58213a7bc2f86c9f20846aac1d23e07f1936d31d9bd87cd88ee8f"
       },
       "looping": true
     },
@@ -18,7 +18,7 @@
       "clip": {
         "kind": "authored",
         "asset_id": "90000000-0000-4000-8000-000000000005",
-        "expected_sha256": "e373dbe3a28947a355e7aa2a959fbf6768bb97cf49e9185a4e2498276ce0f21d"
+        "expected_sha256": "3dc5bdbf29efeb703a49e0569ac11b5d3970aede8a26017fc3c64b5202cdedea"
       },
       "looping": true
     },
@@ -28,7 +28,7 @@
       "clip": {
         "kind": "authored",
         "asset_id": "90000000-0000-4000-8000-000000000006",
-        "expected_sha256": "2d57b8c4d18fc44e82358cc61a53bab4d60522d66219760cc6c7f71b8a26f57b"
+        "expected_sha256": "cfd7244b3734bd12c152cd8482e5e71ca1754eca5bbb5dce6fc27a4a91041cd8"
       },
       "looping": false
     },
@@ -38,7 +38,7 @@
       "clip": {
         "kind": "authored",
         "asset_id": "90000000-0000-4000-8000-000000000007",
-        "expected_sha256": "14bf00c5cf00ccc2a5f8ac366c9d6dc3e7fd4c90e88ebbf6812bf0d1d64a8856"
+        "expected_sha256": "01056627c3b4d50dbdc165520b9f1bedcd870aa2e706fa974776f07f002efb8a"
       },
       "looping": false
     }

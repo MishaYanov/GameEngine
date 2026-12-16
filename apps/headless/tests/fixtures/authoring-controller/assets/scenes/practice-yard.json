@@ -1,5 +1,5 @@
 {
-  "schema_version": 7,
+  "schema_version": 1,
   "bindings": {
     "player": "yard-player"
   },
@@ -9,64 +9,22 @@
       "name": "Player",
       "transform": {
         "position": [
-          0,
+          0.0,
           0.901,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "components": [
-        {
-          "id": "body",
-          "schema_version": 1,
-          "enabled": true,
-          "data": {
-            "kind": "collider",
-            "collider": {
-              "kind": "box",
-              "half_extents": [
-                0.35,
-                0.9,
-                0.35
-              ],
-              "offset": [
-                0,
-                0,
-                0
-              ]
-            }
-          }
-        },
-        {
-          "id": "character",
-          "schema_version": 1,
-          "enabled": true,
-          "data": {
-            "kind": "character_controller",
-            "settings": {
-              "walk_speed": 4,
-              "ground_acceleration": 30,
-              "air_acceleration": 8,
-              "gravity": 20,
-              "max_fall_speed": 30,
-              "jump_speed": 7,
-              "ground_probe": 0.02,
-              "step_height": 0.25,
-              "coyote_ticks": 5,
-              "jump_buffer_ticks": 5,
-              "jump_action": "jump"
-            }
-          }
-        },
         {
           "id": "player",
           "schema_version": 1,
@@ -82,6 +40,48 @@
               "local": true
             }
           }
+        },
+        {
+          "id": "character",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "character_controller",
+            "settings": {
+              "walk_speed": 4.0,
+              "ground_acceleration": 30.0,
+              "air_acceleration": 8.0,
+              "gravity": 20.0,
+              "max_fall_speed": 30.0,
+              "jump_speed": 7.0,
+              "ground_probe": 0.02,
+              "step_height": 0.25,
+              "coyote_ticks": 5,
+              "jump_buffer_ticks": 5,
+              "jump_action": "jump"
+            }
+          }
+        },
+        {
+          "id": "body",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "collider",
+            "collider": {
+              "kind": "box",
+              "half_extents": [
+                0.35,
+                0.9,
+                0.35
+              ],
+              "offset": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
         }
       ]
     },
@@ -90,14 +90,14 @@
       "name": "Player body",
       "transform": {
         "position": [
-          0,
+          0.0,
           -0.14,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.66,
@@ -105,6 +105,7 @@
           0.56
         ]
       },
+      "parent": "yard-player",
       "components": [
         {
           "id": "mesh",
@@ -125,22 +126,21 @@
             }
           }
         }
-      ],
-      "parent": "yard-player"
+      ]
     },
     {
       "key": "yard-player-head",
       "name": "Player head",
       "transform": {
         "position": [
-          0,
+          0.0,
           0.71,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.48,
@@ -148,6 +148,7 @@
           0.44
         ]
       },
+      "parent": "yard-player",
       "components": [
         {
           "id": "mesh",
@@ -168,27 +169,26 @@
             }
           }
         }
-      ],
-      "parent": "yard-player"
+      ]
     },
     {
       "key": "yard-camera",
       "name": "Orbit Camera",
       "transform": {
         "position": [
-          0,
+          0.0,
           2.05,
-          5
+          5.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "components": [
@@ -202,28 +202,28 @@
               "lens": {
                 "vertical_fov": 1.0471976,
                 "near": 0.1,
-                "far": 100
+                "far": 100.0
               },
               "rig": {
                 "mode": "orbit",
                 "settings": {
                   "target": "yard-player",
                   "pivot_offset": [
-                    0,
+                    0.0,
                     0.65,
-                    0
+                    0.0
                   ],
-                  "initial_yaw": 0,
+                  "initial_yaw": 0.0,
                   "initial_pitch": -0.1,
-                  "initial_distance": 5,
+                  "initial_distance": 5.0,
                   "min_distance": 0.5,
-                  "max_distance": 12,
+                  "max_distance": 12.0,
                   "min_pitch": -1.3,
                   "max_pitch": 0.9,
                   "follow_seconds": 0.1,
                   "recovery_seconds": 0.22,
-                  "teleport_distance": 8,
-                "probe_radius": 0.25,
+                  "teleport_distance": 8.0,
+                  "probe_radius": 0.25,
                   "obstruction_mask": 1
                 }
               }
@@ -237,19 +237,19 @@
       "name": "Stone floor",
       "transform": {
         "position": [
-          0,
+          0.0,
           -0.1,
-          0
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          16,
+          16.0,
           0.2,
-          16
+          16.0
         ]
       },
       "components": [
@@ -286,9 +286,9 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ]
             }
           }
@@ -300,14 +300,14 @@
       "name": "Camera wall",
       "transform": {
         "position": [
-          0,
+          0.0,
           1.4,
           2.3
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           2.4,
@@ -349,9 +349,9 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ]
             }
           }
@@ -368,9 +368,9 @@
           -1.35
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           1.25,
@@ -412,9 +412,9 @@
                 0.5
               ],
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ]
             }
           }
@@ -429,9 +429,9 @@
       "name": "Sun",
       "kind": "directional",
       "position": [
-        0,
-        0,
-        0
+        0.0,
+        0.0,
+        0.0
       ],
       "direction": [
         0.4,
@@ -439,12 +439,12 @@
         -0.6
       ],
       "color": [
-        1,
-        1,
-        1
+        1.0,
+        1.0,
+        1.0
       ],
       "intensity": 0.75,
-      "range": 10
+      "range": 10.0
     }
   ]
 }

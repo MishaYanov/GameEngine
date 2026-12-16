@@ -13,7 +13,7 @@ import {starterInputActions} from '../../../../core/game-input/input-actions.mod
 import {SceneEditingService} from '../scene-editing.service';
 
 const project: ProjectData = {
-    schema_version: 3, name: 'Input fixture', scenes: [{id: 'main', asset_path: 'scenes/main.json'}],
+    schema_version: 1, name: 'Input fixture', scenes: [{id: 'main', asset_path: 'scenes/main.json'}],
     startup_scene_id: 'main', fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
     gameplay_module: 'campaign',
 };

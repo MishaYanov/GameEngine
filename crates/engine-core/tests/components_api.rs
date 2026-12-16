@@ -402,7 +402,7 @@ fn canonical_scene_has_one_typed_payload_and_flat_transport_is_a_read_projection
 	assert!(SceneData::from_json(&mixed.to_string()).is_err());
 }
 #[test]
-fn version_three_migration_preserves_ids_assets_flags_and_optional_values() {
+fn projection_without_component_views_preserves_ids_assets_flags_and_optional_values() {
 	let mut actor = entity("actor", [1., 2., 3.]).with_collider(Some(ColliderData::Sphere {
 		radius: 0.5,
 		offset: [0.2, 0., 0.],
@@ -411,32 +411,19 @@ fn version_three_migration_preserves_ids_assets_flags_and_optional_values() {
 	actor.renderable = false;
 	actor.collision_enabled = false;
 	let data = scene(vec![actor]);
-	let mut legacy = serde_json::to_value(&data).unwrap();
-	legacy["schema_version"] = serde_json::json!(3);
-	legacy["entities"][0]
+	let mut projection = serde_json::to_value(&data).unwrap();
+	projection["entities"][0]
 		.as_object_mut()
 		.unwrap()
 		.remove("component_views");
-	let migrated = SceneData::from_json(&legacy.to_string()).unwrap();
-	assert_eq!(migrated.entities[0], data.entities[0]);
-	assert_eq!(migrated.entities.len(), 2);
-	let camera = &migrated.entities[1];
-	assert_eq!(migrated.default_game_camera.as_ref(), Some(&camera.key));
-	assert!(
-		camera
-			.camera
-			.as_ref()
-			.is_some_and(|component| component.enabled)
-	);
-	assert_eq!(migrated.camera, data.camera);
-	let saved = migrated.to_json().unwrap();
-	assert_eq!(SceneData::from_json(&saved).unwrap(), migrated);
+	assert!(SceneData::from_json(&projection.to_string()).is_err());
+	let parsed: SceneData = serde_json::from_value(projection).unwrap();
+	assert_eq!(parsed, data);
+	let saved = parsed.to_json().unwrap();
+	assert_eq!(SceneData::from_json(&saved).unwrap(), parsed);
+	assert_eq!(parsed.entities[0].component_id(MESH_TYPE).as_str(), "mesh");
 	assert_eq!(
-		migrated.entities[0].component_id(MESH_TYPE).as_str(),
-		"mesh"
-	);
-	assert_eq!(
-		migrated.entities[0].component_id(COLLIDER_TYPE).as_str(),
+		parsed.entities[0].component_id(COLLIDER_TYPE).as_str(),
 		"collider"
 	);
 }

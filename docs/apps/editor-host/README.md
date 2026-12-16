@@ -89,8 +89,8 @@ Game. [Runtime and authoring identity](../../project-lifecycle.md#editor-play-an
 ## Project lifecycle and multi-scene persistence
 
 `editor_open_project` uses ProjectLocation and prepares every catalog scene before installing a candidate. Project
-schema 3 uses stable scene IDs, scene-scoped behaviors, shared settings, and an optional `gameplay_module`.
-Inline-only schema-2 JSON upgrades on load. Capabilities advertise protocol 2 and scene schema 8.
+schema 1 uses stable scene IDs, scene-scoped behaviors, shared settings, and an optional `gameplay_module`.
+Capabilities advertise protocol 2 and scene schema 1. Unsupported documents fail before editing.
 The host installs the shared project resolver when opening or reloading a workspace. `StartPlay` resolves the
 current in-memory manifest before creating a runtime session. An unsupported ID rejects Play and preserves the
 authored state. The existing project snapshot and `set_project` command carry the field over protocol 2.

@@ -16,8 +16,10 @@ export interface PrefabSourceEntity {
 	readonly components: readonly ComponentRecord[];
 }
 
+export const PREFAB_SCHEMA_VERSION = 1;
+
 export interface PrefabSourceDocument {
-	readonly schema_version: 3 | 4;
+	readonly schema_version: typeof PREFAB_SCHEMA_VERSION;
 	readonly entities: readonly PrefabSourceEntity[];
 	readonly gameplay: null;
 	readonly reference_slots: Readonly<Record<string, string>>;

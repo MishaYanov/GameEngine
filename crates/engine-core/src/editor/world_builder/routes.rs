@@ -21,7 +21,7 @@ fn bake(
 	let mut copy = scene.clone();
 	copy.navigation = None;
 	let mut floors = Vec::new();
-	let matrices = copy.world_matrices()?;
+	let matrices = scene.world_matrices_with_activation()?;
 	// Joined pavement is 10 cm above a checked, continuous floor. Its narrow
 	// triangles can split the underlying navigation cells into slivers. Use
 	// that floor for walking, retaining physical pavement in the actual scene.
@@ -32,8 +32,8 @@ fn bake(
 		.filter(|s| !s.sidewalks.is_empty())
 		.map(|s| s.sidewalk_collider())
 		.collect::<Result<Vec<_>, _>>()?;
-	for (e, world) in copy.entities.iter_mut().zip(matrices) {
-		if !e.active || !e.collision_enabled || e.character_controller.is_some() {
+	for (e, (world, active)) in copy.entities.iter_mut().zip(matrices) {
+		if !active || !e.collision_enabled || e.character_controller.is_some() {
 			continue;
 		}
 		let Some(collider) = terrain.collider_for_entity(e) else {

@@ -436,12 +436,12 @@ test('Long scene names remain readable and selectable with the keyboard', deskto
         await view.waitFor(predicate('scene', '!scene.dirty && !scene.project_dirty'), 'a saved scene catalog');
         await view.click('button[popovertarget="editor-game-menu"]');
         await view.click('#editor-game-menu button', {label: 'Scene Information…'});
-        const picker = 'dialog[open] input[placeholder="Find a scene…"]';
+        const picker = 'dialog[open] editor-search-picker.scene-picker input[role="combobox"]';
         await view.fill(picker, 'oath.json');
         await view.waitFor(textAt('[aria-label="Scene results"] [aria-selected="true"] > span', 'scenes/oath.json'), 'the startup scene result');
         await view.key('Enter', {code: 'Enter', windowsVirtualKeyCode: 13});
         await view.waitFor(predicate('scene', 'scene.active_scene_id === ' + JSON.stringify(original.active_scene_id)), 'original scene restored');
-        if (!await view.evaluate('!!document.querySelector(\'dialog[open] input[placeholder="Find a scene…"]\')')) {
+        if (!await view.evaluate('!!document.querySelector(' + JSON.stringify(picker) + ')')) {
             await view.click('button[popovertarget="editor-game-menu"]');
             await view.click('#editor-game-menu button', {label: 'Scene Information…'});
         }

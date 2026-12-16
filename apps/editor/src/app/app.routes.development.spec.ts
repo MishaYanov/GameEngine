@@ -12,7 +12,7 @@ describe('Development startup', () => {
     it.each([false, true])('initializes the editor at startup (Tauri: %s)', async (desktop) => {
         vi.mocked(isTauri).mockReturnValue(desktop);
         vi.mocked(invoke).mockReset().mockImplementation(async operation => {
-            if (operation === 'editor_capabilities') return {protocol_version: 2, scene_schema_version: 5};
+            if (operation === 'editor_capabilities') return {protocol_version: 2, scene_schema_version: 1};
             if (operation === 'editor_snapshot') throw new Error('Open a scene before using the editor');
             return null;
         });

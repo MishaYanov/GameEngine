@@ -137,7 +137,7 @@ fn existing_unknown_module_remains_editable_and_can_be_cleared_then_restored() {
 fn capabilities_from_before_the_module_catalog_remain_readable() {
 	let capabilities: EditorCapabilitiesDto = serde_json::from_value(serde_json::json!({
 		"protocol_version": 2,
-		"scene_schema_version": 3,
+		"scene_schema_version": engine_core::scene_data::CURRENT_SCHEMA_VERSION,
 		"commands": [],
 		"max_selection": 4096,
 		"max_history_entries": 128,

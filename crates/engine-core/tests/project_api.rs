@@ -20,7 +20,7 @@ fn a_new_authored_project_has_no_implicit_demo_behavior_and_roundtrips_without_s
 		project
 	);
 	let defaults = ProjectData::from_json(
-		r#"{"schema_version":2,"name":"Project","scenes":[{"id":"main","asset_path":"scenes/main.json"}],"startup_scene_id":"main"}"#,
+		r#"{"schema_version":1,"name":"Project","scenes":[{"id":"main","asset_path":"scenes/main.json"}],"startup_scene_id":"main"}"#,
 	)
 	.unwrap();
 	assert!(defaults.behaviors.is_empty());
@@ -80,7 +80,7 @@ fn gameplay_module_roundtrips_and_validates_the_version_and_id() {
 		assert!(
 			ProjectData::from_json(&manifest.to_string())
 				.unwrap_err()
-				.contains("requires project schema version 3")
+				.contains("Unsupported project schema version: 2")
 		);
 	}
 }
@@ -246,12 +246,12 @@ fn malformed_behavior_configuration_is_rejected_without_requiring_gpu_or_demo_ro
 }
 
 #[test]
-fn v2_manifest_rejects_v1_duplicate_catalog_entries_and_missing_scene_references() {
+fn rejects_historical_path_manifest_duplicate_entries_and_missing_scene_references() {
 	let legacy = r#"{"schema_version":1,"name":"Old","startup_scene":"scenes/main.json"}"#;
 	assert!(
 		ProjectData::from_json(legacy)
 			.unwrap_err()
-			.contains("Unsupported project schema version: 1")
+			.contains("startup_scene")
 	);
 	let project = ProjectData::for_scene("Project", "scenes/main.json", &scene(vec![])).unwrap();
 	let original = serde_json::to_value(&project).unwrap();
@@ -336,7 +336,7 @@ fn project_loader_bounds_reads_and_preserves_the_source_file() {
 }
 
 #[test]
-fn v2_migration_preserves_inline_behaviors_and_rejects_v3_only_fields() {
+fn current_manifest_keeps_inline_behaviors_and_rejects_other_versions() {
 	let data = scene(vec![entity("actor", [0.0; 3])]);
 	let mut project = ProjectData::for_scene("Project", "scenes/main.json", &data).unwrap();
 	project.add_behavior(BehaviorSpec::ControlledMove {
@@ -344,38 +344,19 @@ fn v2_migration_preserves_inline_behaviors_and_rejects_v3_only_fields() {
 		speed: 2.5,
 		space: BehaviorSpace::Local,
 	});
-	let mut legacy = serde_json::to_value(&project).unwrap();
-	legacy["schema_version"] = json!(2);
-	legacy
-		.as_object_mut()
-		.unwrap()
-		.remove("behavior_definitions");
-	let migrated = ProjectData::from_json(&legacy.to_string()).unwrap();
-	assert_eq!(migrated, project);
-	assert_eq!(migrated.schema_version, PROJECT_SCHEMA_VERSION);
-	assert_eq!(
-		ProjectData::from_json(&migrated.to_json().unwrap()).unwrap(),
-		migrated
-	);
-	for definitions in [
-		json!([]),
-		json!([{"id":"move","settings":{"kind":"controlled_move","speed":1}}]),
-	] {
-		let mut invalid = legacy.clone();
-		invalid["behavior_definitions"] = definitions;
-		assert!(
-			ProjectData::from_json(&invalid.to_string())
-				.unwrap_err()
-				.contains("require project schema version 3")
-		);
+	assert_eq!(PROJECT_SCHEMA_VERSION, 1);
+	let source = project.to_json().unwrap();
+	assert_eq!(ProjectData::from_json(&source).unwrap(), project);
+	let mut wire = serde_json::to_value(&project).unwrap();
+	wire.as_object_mut().unwrap().remove("behavior_definitions");
+	assert_eq!(ProjectData::from_json(&wire.to_string()).unwrap(), project);
+	for version in [0, 2, 3, 4, u32::MAX] {
+		wire["schema_version"] = json!(version);
+		assert!(ProjectData::from_json(&wire.to_string()).is_err());
+		assert!(serde_json::from_value::<ProjectData>(wire.clone()).is_err());
+		project.schema_version = version;
+		assert!(project.to_json().is_err());
 	}
-	legacy["behaviors"][0]["behavior"] =
-		json!({"kind":"shared","entity":"actor","definition":"move"});
-	assert!(
-		ProjectData::from_json(&legacy.to_string())
-			.unwrap_err()
-			.contains("require project schema version 3")
-	);
 }
 
 #[test]

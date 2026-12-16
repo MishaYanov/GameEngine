@@ -41,12 +41,12 @@ function snapshot(): EditorSnapshot {
             {id: 'courtyard', asset_path: 'scenes/courtyard.json', dirty: false, loaded: false},
         ],
         project: {
-            schema_version: 3, name: 'Asset fixture', startup_scene_id: 'main',
+            schema_version: 1, name: 'Asset fixture', startup_scene_id: 'main',
             scenes: [{id: 'main', asset_path: 'scenes/main.json'}, {id: 'courtyard', asset_path: 'scenes/courtyard.json'}],
             fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
         },
         document: {
-            schema_version: 3, bindings: {}, entities: [], lights: [],
+            schema_version: 1, bindings: {}, entities: [], lights: [],
             camera: {position: [0, 0, 3], yaw: 0, pitch: 0, vertical_fov: 1, near: 0.1, far: 100},
         },
         snap: {enabled: false, translation: 1, rotation_radians: 0.1, scale: 0.1},
@@ -161,6 +161,7 @@ async function createPanel(options: PanelOptions = {}) {
         contextAction,
         current,
         modelAssets,
+        catalogueFiles,
         workspaceGeneration,
         audioClipDetails,
         busy,
@@ -264,6 +265,89 @@ describe('AssetsPanel', () => {
         panel.button('Missing references (1)').click();
         await panel.fixture.whenStable();
         expect(panel.fixture.nativeElement.textContent).toContain('Broken object');
+    });
+
+    it('tracks terrain tiles and water recipes from component views and legacy attachments', async () => {
+        const tile: ProjectAssetFile = {kind: 'terrain_tile', name: 'Bank', path: 'bank.json', asset_id: 'bank'};
+        const water: ProjectAssetFile = {kind: 'water_recipe', name: 'Pond', path: 'pond.json', asset_id: 'pond'};
+        const panel = await createPanel({models: [], files: [tile]});
+        const terrain_tile = {id: 'tile', enabled: true, settings: {asset_id: 'bank', max_walkable_slope_degrees: 30}};
+        const water_surface = {id: 'water', enabled: true, settings: {asset_id: 'pond'}};
+        const base = {
+            renderable: false, model_path: '', terrain_tile, water_surface,
+            transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
+        } as const;
+        panel.current.update(current => ({...current, document: {...current.document, entities: [
+            {...base, key: 'old', name: 'Legacy'},
+            {...base, key: 'new', name: 'Current', component_views: [
+                {id: 'tile', schema_version: 1, enabled: true, data: {kind: 'terrain_tile', settings: terrain_tile.settings}},
+                {id: 'water', schema_version: 1, enabled: true, data: {kind: 'water_surface', settings: water_surface.settings}},
+            ]},
+        ]}}));
+        await panel.fixture.whenStable();
+        panel.button('Used in Scene').click();
+        panel.button('Missing references (2)').click();
+        await panel.fixture.whenStable();
+        expect(panel.file(tile.path)).toBeTruthy();
+        expect(panel.root.querySelector('.asset-warnings')?.textContent).toContain('Current · Water Recipe');
+        expect(panel.root.querySelector('.asset-warnings')?.textContent).toContain('Legacy · Water Recipe');
+
+        panel.catalogueFiles.set([water]);
+        await panel.fixture.whenStable();
+        expect(panel.file(water.path)).toBeTruthy();
+        expect(panel.root.querySelector('.asset-warnings')?.textContent).toContain('Current · Terrain Tile');
+        expect(panel.root.querySelector('.asset-warnings')?.textContent).toContain('Legacy · Terrain Tile');
+        panel.catalogueFiles.set([tile, water]);
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelectorAll('.asset-file')).toHaveLength(2);
+        expect(panel.root.querySelector('.asset-warnings')).toBeNull();
+    });
+
+    it('reuses scene references across selection and catalog changes and refreshes changed paths', async () => {
+        const panel = await createPanel({models: [robot]});
+        const readPath = vi.fn(() => robot.path);
+        panel.current.update(current => ({...current, document: {...current.document, entities: [{
+            key: 'robot', name: 'Robot', renderable: true, get model_path() { return readPath(); },
+            transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
+        }]}}));
+        panel.button('Used in Scene').click();
+        await panel.fixture.whenStable();
+        expect(panel.file(robot.path)).toBeTruthy();
+        expect(readPath).toHaveBeenCalledTimes(1);
+        const entries = panel.fixture.componentInstance.searchEntries;
+        const original = entries();
+        panel.current.update(current => ({
+            ...current, selection: ['robot'], revision: 2, dirty: true,
+            scenes: current.scenes.map(scene => ({...scene, dirty: true})),
+        }));
+        await panel.fixture.whenStable();
+        expect(entries()).toBe(original);
+
+        panel.current.update(current => ({...current, scenes: current.scenes.map(scene =>
+            scene.id === 'main' ? {...scene, asset_path: 'renamed.json'} : scene)}));
+        await panel.fixture.whenStable();
+        expect(entries()).toContainEqual(expect.objectContaining({sceneId: 'main', path: 'renamed.json'}));
+        panel.modelAssets.set([{...robot, path: 'props/replacement.glb'}]);
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelectorAll('.asset-file')).toHaveLength(0);
+        expect(panel.button('Missing references (1)')).toBeTruthy();
+        expect(readPath).toHaveBeenCalledTimes(1);
+
+        panel.current.update(current => ({...current, document: {...current.document, entities: []}}));
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelector('.asset-warnings')).toBeNull();
+    });
+
+    it('refreshes project screen references without a scene edit', async () => {
+        const panel = await createPanel({models: []});
+        panel.current.update(current => ({...current, project: {...current.project, game_hud: 'hud'}}));
+        await panel.fixture.whenStable();
+        panel.button('Missing references (1)').click();
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelector('.asset-warnings')?.textContent).toContain('Asset fixture · HUD');
+        panel.current.update(current => ({...current, project: {...current.project, game_hud: null, game_pause_ui: 'menu'}}));
+        await panel.fixture.whenStable();
+        expect(panel.root.querySelector('.asset-warnings')?.textContent).toContain('Asset fixture · Pause Menu');
     });
 
     it('opens only the clicked Rust script in RustRover and reports a missing IDE', async () => {

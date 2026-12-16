@@ -106,13 +106,13 @@ async function writeFixture(root) {
         transform: {position: [x, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
         components: [{id: 'display', schema_version: 1, enabled: true,
             data: {kind: 'mesh_renderer', model_path: 'models/cube.glb', material: {base_color_factor: color}}}]});
-    const scene = (...entities) => ({schema_version: 8, camera, lights: [], bindings: {}, entities});
+    const scene = (...entities) => ({schema_version: 1, camera, lights: [], bindings: {}, entities});
     const group = {key: 'moving-group', name: 'Moving group', active: true, parent: 'shared-cube',
         transform: {position: [0, 1, 0], rotation: [0, 0, 0], scale: [1, 1, 1]}, components: []};
     const manifest = join(root, 'project.json');
     const main = join(assets, 'scenes/main.json');
     const second = join(assets, 'scenes/second.json');
-    const project = {schema_version: 3, name: 'Additive Qualification', startup_scene_id: 'main',
+    const project = {schema_version: 1, name: 'Additive Qualification', startup_scene_id: 'main',
         scenes: [{id: 'main', asset_path: 'scenes/main.json'}, {id: 'second', asset_path: 'scenes/second.json'}]};
     await Promise.all(['models', 'scenes'].map(folder => mkdir(join(assets, folder), {recursive: true})));
     await Promise.all([

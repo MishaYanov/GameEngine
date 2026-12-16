@@ -40,8 +40,10 @@ impl Drop for Fixture {
 fn semantic_scene_diff_uses_entity_identity_and_ignores_json_whitespace() {
 	let fixture = Fixture::new();
 	let scene = r#"{
-		"schema_version":3,"bindings":{},"lights":[],"entities":[
-			{"key":"gate","name":"Gate","model_path":"models/gate.glb",
+		"schema_version":1,"bindings":{},"lights":[],"entities":[
+			{"key":"gate","name":"Gate",
+			 "components":[{"id":"mesh","schema_version":1,"enabled":true,
+			    "data":{"kind":"mesh_renderer","model_path":"models/gate.glb"}}],
 			 "transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}}
 		],"camera":{"position":[0,0,5],"yaw":0,"pitch":0,"vertical_fov":1,"near":0.1,"far":100}
 	}"#;
@@ -80,8 +82,8 @@ fn semantic_scene_diff_uses_entity_identity_and_ignores_json_whitespace() {
 fn semantic_prefab_diff_reports_reordering_and_rejects_invalid_documents() {
 	let fixture = Fixture::new();
 	let object = |key| json!({"key": key, "name": key, "transform": {"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}, "components": []});
-	let before = json!({"schema_version": 3, "entities": [object("gate"), object("post")]});
-	let after = json!({"schema_version": 3, "entities": [object("post"), object("gate")]});
+	let before = json!({"schema_version": 1, "entities": [object("gate"), object("post")]});
+	let after = json!({"schema_version": 1, "entities": [object("post"), object("gate")]});
 	fs::write(fixture.0.join("before.json"), before.to_string()).unwrap();
 	fs::write(fixture.0.join("after.json"), after.to_string()).unwrap();
 	let invoke = || {
@@ -109,7 +111,7 @@ fn semantic_prefab_diff_reports_reordering_and_rejects_invalid_documents() {
 #[test]
 fn semantic_conflicts_distinguish_disjoint_fields_and_delete_versus_edit() {
 	let fixture = Fixture::new();
-	let base = json!({"schema_version": 3, "entities": [
+	let base = json!({"schema_version": 1, "entities": [
 		{"key":"gate", "name":"Gate", "components":[], "transform": {"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}},
 		{"key":"post", "name":"Post", "components":[], "transform": {"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]}}
 	]});
@@ -155,7 +157,7 @@ fn semantic_conflicts_distinguish_disjoint_fields_and_delete_versus_edit() {
 fn semantic_conflicts_reports_incompatible_insertions_rejected_by_merge() {
 	let fixture = Fixture::new();
 	let object = |key: &str| json!({"key":key,"name":key,"transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[]});
-	let prefab = |keys: &[&str]| json!({"schema_version":3,"entities":keys.iter().map(|key| object(*key)).collect::<Vec<_>>()});
+	let prefab = |keys: &[&str]| json!({"schema_version":1,"entities":keys.iter().map(|key| object(*key)).collect::<Vec<_>>()});
 	let paths = ["base.json", "left.json", "right.json"];
 	let cases = [
 		(
@@ -203,7 +205,7 @@ fn semantic_conflicts_reports_incompatible_insertions_rejected_by_merge() {
 fn semantic_merge_emits_valid_prefab_with_independent_edits_and_preserved_insertions() {
 	let fixture = Fixture::new();
 	let object = |key| json!({"key":key,"name":key,"transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[]});
-	let base = json!({"schema_version":3,"entities":[object("gate"),object("post")]});
+	let base = json!({"schema_version":1,"entities":[object("gate"),object("post")]});
 	let mut left = base.clone();
 	left["entities"][0]["name"] = json!("Main Gate");
 	left["entities"]
@@ -266,7 +268,7 @@ fn stage_cli_exports_authored_inputs_without_a_native_build_and_never_overwrites
 	fs::create_dir(&destination).unwrap();
 	let scene = SceneData::from_json(
 		r#"{
-		"schema_version":3,"bindings":{},"entities":[],"lights":[],
+		"schema_version":1,"bindings":{},"entities":[],"lights":[],
 		"camera":{"position":[0,0,5],"yaw":0,"pitch":0,"vertical_fov":1,"near":0.1,"far":100}
 	}"#,
 	)
@@ -390,7 +392,7 @@ fn audio_stage_preserves_only_referenced_bytes_and_rejects_malformed_clips() {
 	fs::create_dir(&audio).unwrap();
 	fs::create_dir(&destination).unwrap();
 	let source = r#"{
-		"schema_version":3,"bindings":{},"entities":[],"lights":[],
+		"schema_version":1,"bindings":{},"entities":[],"lights":[],
 		"camera":{"position":[0,0,5],"yaw":0,"pitch":0,"vertical_fov":1,"near":0.1,"far":100}
 	}"#;
 	let scene = SceneData::from_json(source).unwrap();
@@ -454,7 +456,7 @@ fn audio_stage_preserves_only_referenced_bytes_and_rejects_malformed_clips() {
 	fs::write(&manifest, project.to_json().unwrap()).unwrap();
 	fs::write(
 		audio.join("cues.json"),
-		br#"{"schema_version":2,"cues":[],"scene_bus_percent":{"unregistered":{}}}"#,
+		br#"{"schema_version":1,"cues":[],"scene_bus_percent":{"unregistered":{}}}"#,
 	)
 	.unwrap();
 	let unknown = stage();

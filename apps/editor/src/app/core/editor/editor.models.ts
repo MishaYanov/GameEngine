@@ -5,7 +5,8 @@ import type {ComponentRecord, ComponentTypeDescriptor, NativeBehaviorAttachment}
 import type {
     LinkedPrefabOverrideTarget,
     LinkedPrefabReferenceView,
-    PrefabSourceDocument
+    PrefabSourceDocument,
+    PREFAB_SCHEMA_VERSION
 } from './linked-prefabs.models';
 import type {CharacterControllerAttachment} from './character-controller.models';
 import type {AnimationAttachment} from './animation.models';
@@ -50,8 +51,10 @@ export type SceneBindingTarget =
     | { readonly kind: 'assign' | 'assign_new'; readonly key: EntityKey }
     | { readonly kind: 'clear' };
 
+export const PROJECT_SCHEMA_VERSION = 1;
+
 export interface ProjectData {
-    readonly schema_version: 3;
+    readonly schema_version: typeof PROJECT_SCHEMA_VERSION;
     readonly name: string;
     readonly scenes: readonly SceneDescriptor[];
     readonly startup_scene_id: SceneId;
@@ -249,10 +252,11 @@ export interface Light {
     readonly spot?: SpotCone | null;
 }
 
-export type SceneSchemaVersion = 3 | 4 | 5 | 6 | 7 | 8;
+export const SCENE_SCHEMA_VERSION = 1;
+export type SceneSchemaVersion = typeof SCENE_SCHEMA_VERSION;
 
 export function isSceneSchemaVersion(value: unknown): value is SceneSchemaVersion {
-    return value === 3 || value === 4 || value === 5 || value === 6 || value === 7 || value === 8;
+    return value === SCENE_SCHEMA_VERSION;
 }
 
 export type FolderId = string;
@@ -282,7 +286,7 @@ export interface SceneDocument {
 }
 
 export interface CopiedPrefab {
-    readonly schema_version: 1 | 2 | 3;
+    readonly schema_version: typeof PREFAB_SCHEMA_VERSION;
     readonly entities: readonly SceneEntity[];
     readonly gameplay?: unknown;
     readonly reference_slots?: Readonly<Record<string, string>>;

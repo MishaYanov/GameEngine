@@ -299,7 +299,7 @@ export async function writeNavigationFixture(root, baked = false) {
     const surface = (key, position, half, color) => [entity(key, position, [box(half)]),
         {...entity(key + '-visual', zero, [mesh(color)], half.map(size => size * 2)), parent: key}];
     const scene = {
-        schema_version: 8, camera: {position: [3, 5, 9], pitch: -.43, yaw: .25, vertical_fov: .87, near: .1, far: 55},
+        schema_version: 1, camera: {position: [3, 5, 9], pitch: -.43, yaw: .25, vertical_fov: .87, near: .1, far: 55},
         ...(baked ? {navigation} : {}),
         environment: {ambient_linear: [.8, .8, .8]}, lights: [], bindings: {},
         entities: [
@@ -316,7 +316,7 @@ export async function writeNavigationFixture(root, baked = false) {
         ],
     };
     const manifest = join(root, 'project.json');
-    const project = {schema_version: 3, name, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: 'court',
+    const project = {schema_version: 1, name, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: 'court',
         scenes: [{id: 'court', asset_path: scenePath}],
         behaviors: [{scene_id: 'court', behavior: {kind: 'controlled_move', entity: 'observer', speed: 0}}],
         input_profile: {schema_version: 1,

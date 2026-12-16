@@ -140,12 +140,12 @@ async function native(pid, image, action, ...args) {
 async function writeFixture(root) {
     const assets = join(root, 'assets');
     await Promise.all(['scenes', 'models'].map(dir => mkdir(join(assets, dir), {recursive: true})));
-    const scene = (key, x) => ({schema_version: 8, lights: [], bindings: {},
+    const scene = (key, x) => ({schema_version: 1, lights: [], bindings: {},
         camera: {position: [1, 3, 9], yaw: 0, pitch: -.23, vertical_fov: .89, near: .1, far: 50},
         entities: [{key, name: key, active: true, transform: {position: [x, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
             components: [{id: 'mesh', schema_version: 1, enabled: true, data: {kind: 'mesh_renderer', model_path: 'models/cube.glb'}}]}]});
     const manifest = join(root, 'project.json');
-    const project = {schema_version: 3, name: 'Runtime Additive Qualification', startup_scene_id: 'main',
+    const project = {schema_version: 1, name: 'Runtime Additive Qualification', startup_scene_id: 'main',
         scenes: ['main', 'annex', 'gallery'].map(id => ({id, asset_path: `scenes/${id}.json`})),
         behaviors: [{scene_id: 'main', behavior: {kind: 'controlled_move', entity: 'player', speed: 0}}],
         world_regions: [

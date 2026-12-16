@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 1,
   "bindings": {},
   "default_game_camera": "workbench-camera",
   "entities": [

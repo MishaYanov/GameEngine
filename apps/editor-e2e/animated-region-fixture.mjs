@@ -28,7 +28,7 @@ export async function writeAnimatedRegionFixture(root) {
     catalog.assets = catalog.assets.filter(asset => asset.path === animationAsset);
     if (catalog.assets.length !== 1) throw new Error('The animated prop requires its real catalog receipt');
     const camera = {position: [0, 6.8, 10], pitch: -.52, yaw: 0, vertical_fov: .9, near: .1, far: 65};
-    const scene = entities => ({schema_version: 8, camera, lights: [], bindings: {}, entities});
+    const scene = entities => ({schema_version: 1, camera, lights: [], bindings: {}, entities});
     const owner = scene([
         entity('floor', [0, -.24, 0], [mesh([.40, .42, .5, 1]), box('floor-shape', [.5, .5, .5])], [16, .48, 28]),
         entity('walker', [0, .925, 4.8], [mesh([.76, .23, .09, 1]), box('body', [.26, .9, .22]),
@@ -46,7 +46,7 @@ export async function writeAnimatedRegionFixture(root) {
     const region = (id, min, max, preload, release) => ({world: worldId, scene: id,
         bounds: {min, max}, preload_distance: preload, release_distance: release});
     const scenePath = id => `scenes/${id}.json`;
-    const project = {schema_version: 3, name, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: worldId,
+    const project = {schema_version: 1, name, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: worldId,
         scenes: [...installed.keys()].map(id => ({id, asset_path: scenePath(id)})), behaviors: [],
         input_profile: {schema_version: 1, movement: {negative_x: 'a', positive_x: 'd', negative_y: 's', positive_y: 'w'},
             actions: [{id: 'jump', key: 'space'}]},

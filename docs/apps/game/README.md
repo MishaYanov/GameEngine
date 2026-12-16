@@ -44,7 +44,7 @@ For a source launch, use `--development` or `--player` with the project argument
 detection selects Player by default; the older environment switch remains a compatibility input. Development retains
 existing controls, but native SceneEditor delegates edits/history to core EditorSession.
 
-Project schema 3 identifies `startup_scene_id` in its scene catalog. The player loads that document and applies its
+Project schema 1 identifies `startup_scene_id` in its scene catalog. The player loads that document and applies its
 scene-scoped ControlledMove/Spin behaviors, including shared settings, through the same SimulationSession used by
 editor Play. Both paths resolve the manifest's optional `gameplay_module` through `gameplay-catalog` when Play
 starts. An omitted selector uses configured behaviors. GameSession owns the current simulation and explicit

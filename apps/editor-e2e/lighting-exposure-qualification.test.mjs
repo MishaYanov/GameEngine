@@ -158,9 +158,9 @@ async function writeFixture(root) {
         writeFile(join(assets, 'models/cube.glb'), cube),
         writeFile(join(assets, hudPath), hud),
         writeFile(join(assets, 'asset-catalog.json'), JSON.stringify(catalog)),
-        writeFile(join(assets, assetPath), JSON.stringify({schema_version: 8, bindings: {}, camera,
+        writeFile(join(assets, assetPath), JSON.stringify({schema_version: 1, bindings: {}, camera,
             environment: {ambient_linear: [.18, .18, .18], sky_exposure_ev: 0}, lights, entities})),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: 'Lighting Court Qualification', fixed_hz: 60,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: 'Lighting Court Qualification', fixed_hz: 60,
             max_catchup_steps: 8, startup_scene_id: sceneId, behaviors: [], scenes: [{id: sceneId, asset_path: assetPath}],
             game_hud: hudId})),
     ]);

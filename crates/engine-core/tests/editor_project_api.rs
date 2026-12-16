@@ -98,26 +98,18 @@ fn static_glb_import_presets_round_trip_and_follow_project_history() {
 fn static_glb_import_presets_validate_project_wire_and_bounds() {
 	let data = scene(vec![entity("actor", [0.0; 3])]);
 	let mut project = ProjectData::for_scene("Presets", "main.json", &data).unwrap();
-	let legacy = serde_json::json!({
-		"schema_version": 2,
+	let minimal = serde_json::json!({
+		"schema_version": 1,
 		"name": project.name,
 		"scenes": project.scenes,
 		"startup_scene_id": project.startup_scene_id,
 	});
 	assert!(
-		ProjectData::from_json(&legacy.to_string())
+		ProjectData::from_json(&minimal.to_string())
 			.unwrap()
 			.static_glb_import_presets
 			.is_empty()
 	);
-	let mut version_two = legacy;
-	version_two["static_glb_import_presets"] = serde_json::json!([]);
-	assert!(
-		ProjectData::from_json(&version_two.to_string())
-			.unwrap_err()
-			.contains("schema version 3")
-	);
-
 	project.static_glb_import_presets = (0..32)
 		.map(|index| StaticGlbImportPreset {
 			name: format!("Preset {index}"),

@@ -121,7 +121,7 @@ impl EditorWorkspace {
 			return Err("Close an Animation Clip draft before opening another (limit four)".into());
 		}
 		let source = self.open_authored_clip_asset(asset_id)?;
-		let saved = encode(&source.clip.into_timeline()?)?;
+		let saved = encode(&source.clip)?;
 		let draft = ClipDraft {
 			asset: source.asset,
 			generation: self.generation,

@@ -183,7 +183,7 @@ fn subassembly_source(
 		path: root.path.clone(),
 		fingerprint: root.version.fingerprint.clone(),
 		prefab: PrefabData {
-			schema_version: if root.placements.is_empty() { 3 } else { 4 },
+			schema_version: PrefabData::SCHEMA_VERSION,
 			entities: root.entities.clone(),
 			gameplay: None,
 			reference_slots: root.reference_slots.clone(),

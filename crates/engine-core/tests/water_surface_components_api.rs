@@ -70,7 +70,7 @@ fn water_surface_roundtrips_in_both_scene_forms_and_requires_current_schema() {
 	assert!(
 		SceneData::from_json(&stored_json.to_string())
 			.unwrap_err()
-			.contains("Water Surface requires scene schema 8")
+			.contains("Unsupported schema version")
 	);
 	assert!(
 		engine_core::components::descriptors()
@@ -109,7 +109,7 @@ fn water_must_be_a_standalone_root_and_cannot_enter_props_or_streamed_regions() 
 		.is_err()
 	);
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![object.clone()],
 		gameplay: None,

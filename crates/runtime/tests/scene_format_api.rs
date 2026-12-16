@@ -3,68 +3,30 @@ use runtime::scene_data::{
 	CURRENT_SCHEMA_VERSION, ColliderData, LightData, LightKind, MaterialOverrideData,
 	TransformData, parse_json,
 };
-use serde_json::json;
 use support::*;
 
 #[test]
-fn v1_and_v2_migrate_one_collision_free_default_light_but_v3_empty_lights_stay_empty() {
-	for version in [1, 2] {
-		let mut value = serde_json::to_value(scene(vec![entity(
-			"legacy-default-directional-light",
-			[0.0; 3],
-		)]))
-		.unwrap();
-		value["schema_version"] = json!(version);
-		value.as_object_mut().unwrap().remove("lights");
-		for e in value["entities"].as_array_mut().unwrap() {
-			// Version 2 added identity; neither historical entity schema had
-			// current collision, visibility, asset identity or material fields.
-			e.as_object_mut().unwrap().retain(|field, _| {
-				matches!(field.as_str(), "name" | "model_path" | "transform")
-					|| (version == 2 && field == "key")
-			});
-		}
-		if version == 1 {
-			value.as_object_mut().unwrap().remove("bindings");
-		}
-		let parsed = parse_json(&value.to_string()).unwrap();
-		assert_eq!(parsed.source_schema_version, version);
-		assert_eq!(parsed.data.schema_version, CURRENT_SCHEMA_VERSION);
-		assert_eq!(parsed.data.lights.len(), 1);
-		assert_eq!(parsed.data.lights[0].kind, LightKind::Directional);
-		assert_ne!(parsed.data.entities[0].key, parsed.data.lights[0].key);
-		assert!(parsed.data.entities[0].collision_enabled);
-		assert!(parsed.data.entities[0].renderable);
-		assert!(parsed.data.entities[0].asset_id.is_none());
-		for (field, extra) in [
-			("collision_enabled", json!(true)),
-			("asset_id", json!("11111111-1111-4111-8111-111111111111")),
-		] {
-			let mut invalid = value.clone();
-			invalid["entities"][0][field] = extra;
-			assert!(
-				parse_json(&invalid.to_string())
-					.unwrap_err()
-					.contains("unknown field"),
-				"version {version} accepted current field {field}"
-			);
-		}
-		assert_eq!(
-			runtime::SceneData::from_json(&parsed.data.to_json().unwrap()).unwrap(),
-			parsed.data
-		);
-	}
-	let data = scene(vec![]);
-	assert!(
-		runtime::SceneData::from_json(&data.to_json().unwrap())
-			.unwrap()
-			.lights
-			.is_empty()
+fn loading_does_not_add_light_or_camera_objects() {
+	let source = scene(vec![entity("actor", [0.0; 3])]);
+	let projected = serde_json::to_string(&source).unwrap();
+	assert!(parse_json(&projected).is_err());
+	assert_eq!(
+		serde_json::from_str::<runtime::SceneData>(&projected).unwrap(),
+		source
+	);
+	let mut value: serde_json::Value = serde_json::from_str(&source.to_json().unwrap()).unwrap();
+	value.as_object_mut().unwrap().remove("lights");
+	let parsed = parse_json(&value.to_string()).unwrap();
+	assert_eq!(parsed.source_schema_version, CURRENT_SCHEMA_VERSION);
+	assert_eq!(parsed.data, source);
+	assert_eq!(
+		runtime::SceneData::from_json(&parsed.data.to_json().unwrap()).unwrap(),
+		source
 	);
 }
 
 #[test]
-fn schema3_extras_roundtrip_with_child_before_parent_and_resolve_full_world_trs() {
+fn extras_roundtrip_with_child_before_parent_and_resolve_full_world_trs() {
 	let mut parent = entity("parent", [4.0, 2.0, 1.0]);
 	parent.transform.rotation[2] = std::f32::consts::FRAC_PI_2;
 	parent.transform.scale = [-2.0, 3.0, 1.0];

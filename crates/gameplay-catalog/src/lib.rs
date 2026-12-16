@@ -9,8 +9,8 @@ use engine_core::{
 	scene_catalog::SceneId,
 	simulation_session::{
 		GameModule, GameModuleFactory, GameModuleResolver, ModuleSettingReferences,
-		ObjectScriptRegistration, PreparedModuleConfig, ProjectScriptRegistration,
-		resolve_default_gameplay,
+		ObjectScriptRegistration, PreparedModuleConfig, ProjectScriptBinding,
+		ProjectScriptRegistration, resolve_default_gameplay,
 	},
 };
 
@@ -126,9 +126,16 @@ impl GameModuleFactory for RegisteredFactory {
 	}
 
 	fn project_scripts(&self) -> Result<Vec<ProjectScriptRegistration>, String> {
-		let mut registrations = self.module.project_scripts()?;
+		self.project_script_bindings()?
+			.iter()
+			.map(|binding| binding.resolve().cloned())
+			.collect()
+	}
+
+	fn project_script_bindings(&self) -> Result<Vec<ProjectScriptBinding>, String> {
+		let mut registrations = self.module.project_script_bindings()?;
 		if let Some(scripts) = &self.scripts {
-			registrations.extend(scripts.registrations()?);
+			registrations.extend(scripts.bindings()?);
 		}
 		Ok(registrations)
 	}

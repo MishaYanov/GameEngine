@@ -6,7 +6,9 @@ import type {EditorSnapshot} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {AnimationWorkspaceService} from '../animation/animation-workspace.service';
 import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
+import {ControlGraphWorkspaceService} from '../control-graph/control-graph-workspace.service';
 import {SceneEditingService} from '../scene-editing.service';
+import {UiEditorService} from '../ui-editor/ui-editor.service';
 import {WorkspaceDraftReview} from '../workspace-draft-review';
 import {WorkspaceToolbar} from './workspace-toolbar';
 
@@ -16,6 +18,16 @@ function deferred() {
         resolve = finish;
     });
     return {resolve, promise};
+}
+
+function assetDraft() {
+    const dirty = signal(false);
+    const error = signal<string | null>(null);
+    const save = vi.fn(async () => {
+        dirty.set(false);
+        return true;
+    });
+    return {dirty, error, save};
 }
 
 async function setup(
@@ -47,10 +59,17 @@ async function setup(
         animatorDirty.set(false);
         return true;
     });
+    const gameUi = {...assetDraft(), asset: () => ({path: 'screens/hud.ui.json'})};
+    const controlsGraph = {
+        ...assetDraft(), asset: () => null, destination: signal('controls/player.controls.json'),
+        issues: signal<readonly {message: string}[]>([]),
+    };
     const clearSaveReport = vi.fn(() => savedFiles.set([]));
     TestBed.configureTestingModule({
         providers: [
             WorkspaceDraftReview,
+            {provide: UiEditorService, useValue: gameUi},
+            {provide: ControlGraphWorkspaceService, useValue: controlsGraph},
             {provide: AnimationWorkspaceService, useValue: {
                 hasDirty: animationDirty, draftPath: () => null, saveDraft: saveAnimation,
                 saveError: () => 'Choose a filename for the clip.',
@@ -96,6 +115,8 @@ async function setup(
         saveAnimator,
         animationDirty,
         saveAnimation,
+        gameUi,
+        controlsGraph,
         clearSaveReport
     };
 }
@@ -169,6 +190,85 @@ describe('Workspace Toolbar presentation', () => {
 });
 
 describe('Workspace Toolbar saving', () => {
+    it('saves a changed HUD or a new Controls Graph even when the scene and project are clean', async () => {
+        const {fixture, root, save, saveScene, gameUi, controlsGraph} = await setup(async () => true);
+        const saveAll = root.querySelector<HTMLButtonElement>('[aria-label="Save All"]')!;
+        for (const [draft, path] of [[gameUi, gameUi.asset().path], [controlsGraph, controlsGraph.destination()]] as const) {
+            draft.dirty.set(true);
+            await fixture.whenStable();
+            expect(root.querySelector('.save-state')?.textContent?.trim()).toBe('Unsaved changes');
+            expect(saveAll.disabled).toBe(false);
+            expect(fixture.componentInstance.canPerform('save')).toBe(false);
+            saveAll.click();
+            await fixture.whenStable();
+            expect(draft.save).toHaveBeenCalledOnce();
+            expect(saveAll.disabled).toBe(true);
+            expect(root.querySelector('#workspace-save-results')?.textContent).toContain(path + ' · Saved');
+        }
+        expect(save).not.toHaveBeenCalled();
+        expect(saveScene).not.toHaveBeenCalled();
+    });
+
+    it('keeps a conflicting HUD dirty while saving the independent Controls Graph', async () => {
+        const {fixture, root, gameUi, controlsGraph} = await setup(async () => true);
+        gameUi.dirty.set(true);
+        gameUi.error.set('Asset changed after opening; reopen it before saving');
+        gameUi.save.mockResolvedValueOnce(false);
+        controlsGraph.dirty.set(true);
+        await fixture.whenStable();
+        const saveAll = root.querySelector<HTMLButtonElement>('[aria-label="Save All"]')!;
+        saveAll.click();
+        await fixture.whenStable();
+        expect(gameUi.save).toHaveBeenCalledBefore(controlsGraph.save);
+        expect(saveAll.disabled).toBe(false);
+        const report = root.querySelector('#workspace-save-results')?.textContent;
+        expect(report).toContain('screens/hud.ui.json · Changed on disk');
+        expect(report).toContain(gameUi.error());
+        expect(report).toContain('controls/player.controls.json · Saved');
+        saveAll.click();
+        await fixture.whenStable();
+        expect(controlsGraph.save).toHaveBeenCalledOnce();
+        expect(saveAll.disabled).toBe(true);
+        expect(root.querySelector('.save-summary')?.textContent).toContain('1 file saved');
+    });
+
+    it('reports a rejected UI save and a pathless invalid graph separately', async () => {
+        const {fixture, root, gameUi, controlsGraph} = await setup(async () => true);
+        gameUi.dirty.set(true);
+        gameUi.save.mockRejectedValueOnce(new Error('Disk full'));
+        controlsGraph.dirty.set(true);
+        controlsGraph.destination.set('');
+        controlsGraph.issues.set([{message: 'Add at least one intent or Animator output.'}]);
+        controlsGraph.save.mockResolvedValueOnce(false);
+        await fixture.whenStable();
+        root.querySelector<HTMLButtonElement>('[aria-label="Save All"]')!.click();
+        await fixture.whenStable();
+        expect(root.querySelector('.save-summary')?.textContent).toContain('2 files need attention');
+        const report = root.querySelector('#workspace-save-results')?.textContent;
+        expect(report).toContain('screens/hud.ui.json · Could not save');
+        expect(report).toContain('Disk full');
+        expect(report).toContain('Controls Graph · Could not save');
+        expect(report).toContain(controlsGraph.issues()[0].message);
+    });
+
+    it.each(['project', 'scene'])('stops Save All when the %s changes during a HUD save', async changed => {
+        const {fixture, root, gameUi, controlsGraph, generation, snapshot} = await setup(async () => true);
+        const pending = deferred();
+        gameUi.dirty.set(true);
+        gameUi.save.mockReturnValueOnce(pending.promise);
+        controlsGraph.dirty.set(true);
+        await fixture.whenStable();
+        root.querySelector<HTMLButtonElement>('[aria-label="Save All"]')!.click();
+        await vi.waitFor(() => expect(gameUi.save).toHaveBeenCalledOnce());
+        expect(fixture.componentInstance.dispatch('saveAll')).toBe(false);
+        if (changed === 'project') generation.set(3);
+        else snapshot.update(current => ({...current, active_scene_id: 'other'}));
+        pending.resolve(true);
+        await fixture.whenStable();
+        expect(controlsGraph.save).not.toHaveBeenCalled();
+        expect(root.querySelector('#workspace-save-results')).toBeNull();
+    });
+
     it('saves Animator and scene changes from a non-Scene workspace', async () => {
         const {fixture, root, dirty, animatorDirty, saveAnimator, save} = await setup(async () => true);
         animatorDirty.set(true);

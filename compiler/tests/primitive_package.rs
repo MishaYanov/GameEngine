@@ -129,7 +129,7 @@ fn primitives_and_stable_meshes_survive_pinned_prop_two_scenes_and_export() {
 		.with_mesh_index(Some(5))
 		.with_mesh_id(Some(sphere_mesh.clone()));
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![sphere],
 		gameplay: None,
 		reference_slots: Default::default(),

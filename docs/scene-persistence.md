@@ -1,18 +1,18 @@
 # Scene data, save, and reload
 
 Scene documents are owned by engine-core and exposed through runtime adapters. Current authoring retains multiple drafts
-under project schema 3, while scene saves use schema 8. Read [project lifecycle](project-lifecycle.md) for scene IDs,
+under project schema 1. Scenes also use schema 1. Read [project lifecycle](project-lifecycle.md) for scene IDs,
 project opening, per-scene dirty state, Save As, register, reload policies and catalog-wide build checks. Native visual
 acceptance remains separate.
 
 ## Scene schema and persistent identity
 
-Current saves use version **8**, retaining entity keys/bindings/transforms/camera, optional parent keys and scene
+Current saves use version **1**, retaining entity keys/bindings/transforms/camera, optional parent keys and scene
 lights.
 The scene format supports an optional `camera.orbit` definition. Its target is a persistent entity key. The arm's authored
 distance limits, pivot offset, response times, probe radius and obstruction mask survive save/reopen. Play keeps
-the changing eye position, current blocker and recovery progress in runtime state. A camera can use fixed, follow
-or orbit behavior. [Orbit camera obstruction](timing-input-camera.md#orbit-camera-obstruction).
+the changing eye position, current blocker and recovery progress in runtime state. A camera can use fixed, follow,
+orbit or first-person behavior. [Orbit camera obstruction](timing-input-camera.md#orbit-camera-obstruction).
 
 **Game Camera…** edits one complete definition. Preview samples live in an edit-only native session. Apply uses the
 existing scene revision and undo history, and Save All persists the accepted
@@ -29,14 +29,25 @@ default settings serialize omitted. Both filters must match for detection, and s
 These remain authored component fields, participate in ordinary undo/save/reopen and are separate from editor-only
 outline visibility. Sensor edges drive the implemented trigger lifecycle. [Collider reference](scene-editing.md#colliders-and-interaction-settings).
 
-Supported legacy scenes migrate in memory. Version 1 receives deterministic legacy keys. Version 2 preserves
-keys and bindings. Both receive legacy lighting defaults. Loading leaves the existing file in place, and the next
-save writes the current scene schema.
+The reader requires schema 1 with explicit bindings and stable entity keys. It never generates
+identity or lighting for an earlier scene format. A scene can name a `default_game_camera` or
+store a camera record when there is no assigned object. Editor snapshots project the active camera
+and object lights into the fields used by the Inspector.
 
 Validation rejects malformed identities/paths, duplicates, missing/cyclic parents, invalid world transforms, non-finite
 values, projection errors, and invalid materials/colliders/lights. The ceiling is 32 MiB scene JSON, 100,000 entities
 and 16 lights, not a tested real-time scene size. Local TRS remains the format: keep-world reparent can fail when a
 required transform contains shear or cannot be safely inverted.
+
+## Authored assets
+
+Authored animation clips use schema 1. Every key has a stable ID, unique within the clip. Timeline edits
+preserve those IDs and can add markers. Saving a changed clip changes its digest. Review the Animator
+references before exporting. Input Actions schema 1 supports conditional layouts. Feedback cue catalogs
+use schema 1 with optional project and scene bus levels. Omitted levels use the mixer defaults.
+
+Asset catalog revisions identify specific content. A schema number alone cannot validate a linked
+Prop or an Animator reference. The compiler verifies the pinned content before staging the Player.
 
 ## Document history and prefabs
 
@@ -45,15 +56,15 @@ commands. It provides multi-key selection, grouped transactions and bounded patc
 Save/reload reject an active transaction; commit/cancel is explicit. Authored content is separate from the temporary
 Play copy and saving never implicitly adopts simulated changes.
 
-Flat Prop sources save as schema 3. Nested sources use schema 4 to store their placements and pinned
+Flat and nested Props use schema 1 with an `entities` array. Nested sources store placements and pinned
 child versions. Both preserve bounded entity trees, typed components and explicit external reference slots.
 Only flat sources accept legacy gameplay data. Copy export detaches external roots. Instantiating
 a copy creates new keys and remaps parents as one edit. Linked instances separately retain a
 source identity/version and typed overrides with explicit update/revert/unpack. See the
 [linked Prop workflow](authoring-objects.md#reuse-a-group-as-a-prop).
 
-A [Prop variant](authoring-objects.md#create-a-prop-variant) uses schema 5. Its `base_asset_id`
-identifies the base. The document stores property `overrides` and optional `structure` changes
+A [Prop variant](authoring-objects.md#create-a-prop-variant) also uses schema 1. Its required `base_asset_id`
+identifies the base. A file containing both `entities` and `base_asset_id` is invalid. The variant stores property `overrides` and optional `structure` changes
 for added children, removed branches and component edits. A removed inherited component keeps its
 identity with a null value. Base resolution accepts up to 16 variant levels and 64 MiB across the
 chain. Cycles are rejected. The host checks the draft and base versions before saving. Repair

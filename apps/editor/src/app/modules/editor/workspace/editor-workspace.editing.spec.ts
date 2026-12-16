@@ -82,12 +82,12 @@ function initialSnapshot(): EditorSnapshot {
         snap: {enabled: false, translation: 1, rotation_radians: 0.1, scale: 0.1},
         scenes: [{id: 'main', asset_path: 'scenes/main.json', loaded: true, dirty: false}],
         project: {
-            schema_version: 3, name: 'Editing fixture', startup_scene_id: 'main',
+            schema_version: 1, name: 'Editing fixture', startup_scene_id: 'main',
             scenes: [{id: 'main', asset_path: 'scenes/main.json'}],
             fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
         },
         document: {
-            schema_version: 3, bindings: {}, lights: [],
+            schema_version: 1, bindings: {}, lights: [],
             camera: {position: [0, 0, 3], yaw: 0, pitch: 0, vertical_fov: 1, near: 0.1, far: 100},
             entities: ['robot', 'crate'].map(key => ({
                 key, name: key, model_path: `props/${key}.glb`, renderable: true,
@@ -130,7 +130,7 @@ const authoredClip: ClipAssetDocument = {
     workspace_generation: 1, asset: {asset_id: clipAssetId, path: 'blade.animation.json', fingerprint: clipFingerprint, revision: 1},
     clip: {schema_version: 1, name: 'Blade', owner: {kind: 'prop', asset_id: rigPropId}, duration_ticks: 500, tracks: [{
         target: {kind: 'prop', address: {kind: 'object', placement_path: [], source_entity: 'blade'}},
-        track: {kind: 'local_position', interpolation: 'linear', keys: [{at: 0, value: [0, 0, 0]}]},
+        track: {kind: 'local_position', interpolation: 'linear', keys: [{id: 'blade-first', at: 0, value: [0, 0, 0]}]},
     }]},
 };
 const animatorClip = {kind: 'authored', asset_id: clipAssetId, expected_sha256: clipFingerprint} as const;
@@ -155,7 +155,7 @@ function propSource(revision: number): PrefabSourceDraft {
     return {
         draft_id: 'arch-draft', workspace_generation: 1, revision,
         path: propAsset.path, asset_id: propAsset.asset_id, fingerprint: 'arch-fingerprint',
-        prefab: {schema_version: 3, gameplay: null, reference_slots: {actor: 'external-actor'}, entities: [
+        prefab: {schema_version: 1, gameplay: null, reference_slots: {actor: 'external-actor'}, entities: [
             {key: 'arch', name: 'Arch root', transform, components: []},
             {key: 'stone', name: 'Stone', parent: 'arch', transform, components: []},
         ]},
@@ -169,7 +169,7 @@ function nestedSourceFixture(revision: number, path: string): PrefabSourceDraft 
     }
     const target = {asset_id: nestedAsset.asset_id, fingerprint: 'b'.repeat(64)};
     const local = draft.prefab.entities[0].transform;
-    return {...draft, prefab: {...draft.prefab, schema_version: 4, composition: {
+    return {...draft, prefab: {...draft.prefab, schema_version: 1, composition: {
         pins: [{version: target, path: 'old-grate.prefab.json', entities: draft.prefab.entities}],
         placements: ['left', 'right'].map(id => ({id, name: id, parent: 'arch', target, local})),
     }}};
@@ -303,7 +303,7 @@ describe('Workspace live editing flow', () => {
             if (operation === 'editor_mcp_revoke') return true;
             if (operation === 'editor_capabilities') return {
                 protocol_version: 2,
-                scene_schema_version: 3,
+                scene_schema_version: 1,
                 incremental_commands: true,
                 primitive_assets: true,
                 commands: [...folderCapabilities, ...cameraCapabilities, ...playerCapabilities], embedded_viewport_supported: true,
@@ -518,7 +518,7 @@ describe('Workspace live editing flow', () => {
                 const existing = draft.prefab.composition?.placements ?? [];
                 previousProp = draft.prefab;
                 propDraft = {...draft, draft_revision: expectedDraftRevision + 1, dirty: true, can_undo: true, prefab: {
-                    ...draft.prefab, schema_version: 4, composition: {
+                    ...draft.prefab, schema_version: 1, composition: {
                         pins: [{version: target, path: nestedAsset.path, entities: draft.prefab.entities}],
                         placements: [...existing, {id: 'grate-' + (existing.length + 1), target,
                             name: placement.name, parent: placement.parent, local: placement.local, bindings: placement.bindings}],
@@ -620,7 +620,7 @@ describe('Workspace live editing flow', () => {
                     undo.push(nativeState.document);
                     redo = [];
                     nativeState = {...nativeState, selection: [key], dirty: true, can_undo: true, can_redo: false,
-                        document: {...nativeState.document, schema_version: 7,
+                        document: {...nativeState.document, schema_version: 1,
                             default_game_camera: nativeState.document.default_game_camera ?? key,
                             entities: [...nativeState.document.entities, {
                                 key, name: 'Camera', model_path: '__no_mesh__', renderable: false,
@@ -650,7 +650,7 @@ describe('Workspace live editing flow', () => {
                     undo.push(nativeState.document);
                     redo = [];
                     nativeState = {...nativeState, selection: [key], dirty: true, can_undo: true, can_redo: false,
-                        document: {...nativeState.document, schema_version: 7, entities: [...nativeState.document.entities, {
+                        document: {...nativeState.document, schema_version: 1, entities: [...nativeState.document.entities, {
                             key, name: 'Player', model_path: '__no_mesh__', renderable: false, collider: playerCollider,
                             transform: {position: [0, 0.9, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
                             player_controller: controller, character_controller: motor, component_views,
@@ -1421,7 +1421,8 @@ describe('Workspace live editing flow', () => {
             .toBe('Pressed');
         motion.focus();
         button('Save Input Actions', controls).click();
-        await vi.waitFor(() => expect(inputActions.get(controlsAssetId)?.map.schema_version).toBe(2));
+        await vi.waitFor(() => expect(inputActions.get(controlsAssetId)?.map.layouts).toHaveLength(2));
+        expect(inputActions.get(controlsAssetId)?.map.schema_version).toBe(1);
         const layouts = inputActions.get(controlsAssetId)?.map.layouts ?? [];
         expect(layouts.map(layout => layout.label)).toEqual(['Air controls', 'Air controls']);
         expect(new Set(layouts.map(layout => layout.id)).size).toBe(2);
@@ -2335,7 +2336,7 @@ describe('Workspace live editing flow', () => {
     });
 
     it('organizes accepted root selections through the live hierarchy controls and restores placement on undo', async () => {
-        nativeState = {...nativeState, document: {...nativeState.document, schema_version: 6, organization: {
+        nativeState = {...nativeState, document: {...nativeState.document, schema_version: 1, organization: {
             folders: [{id: 'floor', name: 'Floor'}], root_membership: {},
         }}};
         await editor.loadCapabilities();
@@ -2581,7 +2582,7 @@ describe('Workspace live editing flow', () => {
     it('places a primitive in its elected folder with one Undo step', async () => {
         nativeState = {
             ...nativeState, document: {
-                ...nativeState.document, schema_version: 6,
+                ...nativeState.document, schema_version: 1,
                 organization: {folders: [{id: 'floor', name: 'Floor', parent: null}], root_membership: {}},
             }
         };

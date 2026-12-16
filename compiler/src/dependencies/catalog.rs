@@ -5,6 +5,7 @@ use engine_core::{
 	animation::AnimationClipRef,
 	asset_catalog::{AssetCatalog, AssetId, AssetKind, CATALOG_FILE, MAX_CATALOG_BYTES, PersistentAsset},
 	biome::BiomeAssignment,
+	components::{ScriptDescriptor, ScriptIssue, project_script_asset},
 	terrain::TerrainTile,
 };
 
@@ -13,6 +14,26 @@ use super::{
 };
 
 impl Closure<'_> {
+	// Resolve a declaration once across all owners and prefabs in this pass.
+	// Leave owner-specific validation to the caller, even for a cached failure.
+	pub(super) fn script_descriptor(&mut self, id: &str) -> Result<&ScriptDescriptor, ScriptIssue> {
+		let registration = self
+			.script_descriptors
+			.entry(id.to_owned())
+			.or_insert_with(|| {
+				let asset = self.catalog.by_id(&project_script_asset(id)?)?;
+				(asset.kind == AssetKind::RustScript).then(|| {
+					bridge::script_assets::read_source(self.root, asset)
+						.and_then(|text| bridge::script_assets::descriptor(asset, &text))
+				})
+			});
+		match registration {
+			Some(Ok(descriptor)) => Ok(descriptor),
+			Some(Err(error)) => Err(ScriptIssue::InvalidConfiguration(error.clone())),
+			None => Err(ScriptIssue::MissingRegistration(id.to_owned())),
+		}
+	}
+
 	pub(super) fn record_weathering_mask(&mut self, id: &AssetId) -> Result<(), String> {
 		let asset = bridge::weathering_mask::entry(&self.catalog, id)?.clone();
 		self.record_png_revision(asset, bridge::weathering_mask::read)

@@ -13,7 +13,7 @@ const crate: SceneEntity = {
 };
 const other: SceneEntity = {...crate, key: 'stand', name: 'Support stand'};
 const project: ProjectData = {
-    schema_version: 3, name: 'Physics study', scenes: [{id: 'hall', asset_path: 'hall.json'}, {id: 'yard', asset_path: 'yard.json'}],
+    schema_version: 1, name: 'Physics study', scenes: [{id: 'hall', asset_path: 'hall.json'}, {id: 'yard', asset_path: 'yard.json'}],
     startup_scene_id: 'yard', fixed_hz: 60, max_catchup_steps: 4, behaviors: [], behavior_definitions: [],
     gameplay_settings: {weather: 'clear'},
 };

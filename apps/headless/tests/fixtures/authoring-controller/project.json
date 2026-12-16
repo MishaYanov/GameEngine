@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 1,
   "name": "Controller Practice Yard",
   "fixed_hz": 60,
   "max_catchup_steps": 8,

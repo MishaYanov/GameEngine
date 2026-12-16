@@ -20,18 +20,18 @@ const sourceObject: PropWorkspaceObject = {key: 'lamp', name: 'Lamp', transform,
 const draft: PrefabSourceDraft = {
     draft_id: 'draft-one', workspace_generation: scope.nativeGeneration, revision: 14, draft_revision: 3,
     path: 'props/lamp.json', asset_id: 'lamp-prop', fingerprint: 'a'.repeat(64),
-    prefab: {schema_version: 3, entities: [sourceObject], gameplay: null, reference_slots: {}},
+    prefab: {schema_version: 1, entities: [sourceObject], gameplay: null, reference_slots: {}},
 };
 
 function snapshot(entities: readonly SceneEntity[] = [first, second], selection = first.key): EditorSnapshot {
     return {
         active_scene_id: 'room', revision: scope.revision, scene_revision: 5, project_dirty: false, scenes: [],
         project: {
-            schema_version: 3, name: 'Agent fixture', scenes: [], startup_scene_id: 'room',
+            schema_version: 1, name: 'Agent fixture', scenes: [], startup_scene_id: 'room',
             fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
         },
         document: {
-            schema_version: 3, bindings: {}, lights: [], entities,
+            schema_version: 1, bindings: {}, lights: [], entities,
             camera: {position: [0, 0, 3], yaw: 0, pitch: 0, vertical_fov: 1, near: 0.1, far: 100},
         },
         selection: [selection], transaction: null, mode: 'edit', paused: false, can_undo: false, can_redo: false,

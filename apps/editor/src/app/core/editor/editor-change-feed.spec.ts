@@ -5,7 +5,9 @@ import {EditorService} from './editor.service';
 import {readEditorChangePage} from './editor-change-feed';
 import type {EditorSnapshot} from './editor.models';
 
-const snapshot = (revision: number) => ({revision, scene_revision: revision} as EditorSnapshot);
+const snapshot = (revision: number) => ({
+    revision, scene_revision: revision, project: {schema_version: 1}, document: {schema_version: 1},
+} as EditorSnapshot);
 
 describe('Editor transport and change feed', () => {
     function setup(pages: readonly unknown[], onChangeReady?: EditorTransport['onChangeReady']) {
@@ -19,7 +21,7 @@ describe('Editor transport and change feed', () => {
                 calls.push({operation, arguments_});
                 if (operation === 'editor_snapshot' || operation === 'editor_open') return snapshot(++nextSnapshot) as T;
                 if (operation === 'editor_changes') return pages[nextPage++] as T;
-                if (operation === 'editor_capabilities') return {protocol_version: 2, scene_schema_version: 8, resumable_changes: !!onChangeReady} as T;
+                if (operation === 'editor_capabilities') return {protocol_version: 2, scene_schema_version: 1, resumable_changes: !!onChangeReady} as T;
                 if (operation === 'editor_execute') throw {code: 'conflict', message: 'Stale revision'};
                 throw new Error('Unexpected operation ' + operation);
             },

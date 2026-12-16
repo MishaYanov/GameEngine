@@ -24,7 +24,7 @@ demand in the host, not unconditionally before the window opens.
 
 | File under src/app/core/editor | Role                                                                                                           |
 |--------------------------------|----------------------------------------------------------------------------------------------------------------|
-| `editor.models.ts`             | Typed scene4 transport documents with legacy scene3 compatibility, commands and editor state                  |
+| `editor.models.ts`             | Typed schema-1 scene and project documents, commands and editor state                  |
 | `editor.service.ts`            | Read-only signals, native command queues, revision-aware edits, imports/prefabs/collisions, viewport lifecycle |
 | `editor-updates.ts`            | Validate incremental command replies and merge authoritative deltas before publishing signals                  |
 | `engine-viewport.directive.ts` | Attach a native child to one existing Angular DOM pane; observe bounds/visibility and emit input/status/errors |
@@ -60,10 +60,9 @@ EditorService does not assign shortcuts. Native ViewportInteraction owns focused
 
 ## Project and scene operations
 
-The service requires editor protocol 2 and accepts scene schemas 3 through 8. ProjectData mirrors project schema 3,
+The service requires editor protocol 2 and accepts scene schema 1. ProjectData mirrors project schema 1,
 including reusable behavior definitions and scene/entity attachments. Incremental validation checks typed component
-views in changed entities. Schema-2
-project files are upgraded by the native JSON loader before reaching the frontend.
+views in changed entities. The native loader and frontend reject incompatible snapshots.
 `openProject(manifestPath)`, `registerScene(path)`, `switchScene(id)`, `saveSceneAs(path)` and `saveProject()` wrap the
 host APIs. Snapshots expose active scene identity, project state and per-scene dirty flags. `save()` persists only the
 active scene; `saveProject()` persists only the manifest. `reload()` explicitly sends `discard_unsaved`, while

@@ -130,13 +130,13 @@ async function fixture(root) {
                 material: {base_color_factor: [.5, .4, .3, key === 'pillar' ? .7 : 1], pbr: {roughness: .62}}}},
             ...collider ? [{id: 'collider', schema_version: 1, enabled: true, data: {kind: 'collider', collider}}] : [],
         ]});
-    const scene = {schema_version: 8, entities: [mesh('arch', -2), mesh('pillar', 0, {kind: 'sphere', radius: .7, offset: [0, 0, 0]}), mesh('spare', 2)],
+    const scene = {schema_version: 1, entities: [mesh('arch', -2), mesh('pillar', 0, {kind: 'sphere', radius: .7, offset: [0, 0, 0]}), mesh('spare', 2)],
         bindings: {}, lights: [], camera: {position: [0, 1.5, 7], yaw: 0, pitch: -.15, vertical_fov: .8, near: .1, far: 40}};
     const manifest = join(root, 'project.json');
     await Promise.all([
         copyFile(new URL('../editor-host/src-tauri/assets/primitives/cube.glb', import.meta.url), join(assets, modelPath)),
         writeFile(join(assets, scenePath), JSON.stringify(scene)),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: projectName, startup_scene_id: 'court', fixed_hz: 60,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: projectName, startup_scene_id: 'court', fixed_hz: 60,
             max_catchup_steps: 8, scenes: [{id: 'court', asset_path: scenePath}], behaviors: []})),
     ]);
     return manifest;

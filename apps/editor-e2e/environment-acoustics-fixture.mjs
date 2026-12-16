@@ -34,7 +34,7 @@ export async function writeEnvironmentAcousticsFixture(root) {
     const rain = weather([.015, .11, .62], [.036, .15, .56], [.17, .23, .34], .06, 1, .85);
     const members = [sceneId, secondSceneId].map(scene_id => ({scene_id, sun: 'courtyard-sun', precipitation: 'rain',
         cue_bindings: {rain: `rain-${scene_id}`, clear: `clear-${scene_id}`}}));
-    const project = {schema_version: 3, name: projectName, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: sceneId,
+    const project = {schema_version: 1, name: projectName, fixed_hz: 60, max_catchup_steps: 8, startup_scene_id: sceneId,
         behaviors: [], game_hud: hudId, scenes: members.map(({scene_id}) => ({id: scene_id, asset_path: `scenes/${scene_id}.json`})),
         environment: {profiles: [{id: profileId, schema_version: 1, duration_ticks: 360, start_phase_ticks: 0, members,
             keyframes: [{tick: 0, values: dry}, {tick: 56, values: dry}, {tick: 108, values: rain, cue_slot: 'rain'},
@@ -56,7 +56,7 @@ export async function writeEnvironmentAcousticsFixture(root) {
         },
     };
     const neutral = [.12, .36, .14];
-    const document = {schema_version: 8, camera, bindings: {}, environment: {active_sky: 'authored-sky', ambient_linear: [.3, .3, .3]},
+    const document = {schema_version: 1, camera, bindings: {}, environment: {active_sky: 'authored-sky', ambient_linear: [.3, .3, .3]},
         lights: [{key: 'courtyard-sun', name: 'Courtyard sun', kind: 'directional', position: [0, 0, 0],
             direction: [.08, -.98, -.14], color: [1, .91, .73], intensity: 2.1, range: 25}],
         entities: [

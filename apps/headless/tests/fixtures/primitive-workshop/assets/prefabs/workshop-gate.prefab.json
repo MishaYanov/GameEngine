@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 1,
   "entities": [
     {
       "key": "frame",
@@ -212,7 +212,7 @@
         "name": "Signal Cap",
         "target": {
           "asset_id": "91000000-0000-4000-8000-000000000007",
-          "fingerprint": "6664d76af9c4d56013aa41d5f47974241698ff71d5254344049f7635c4775e78"
+          "fingerprint": "65b715c942ecbd81604ab4c8f3e4ee7399da39192694af505c337a4073c2e843"
         },
         "parent": "frame",
         "local": {
@@ -238,7 +238,7 @@
       {
         "version": {
           "asset_id": "91000000-0000-4000-8000-000000000007",
-          "fingerprint": "6664d76af9c4d56013aa41d5f47974241698ff71d5254344049f7635c4775e78"
+          "fingerprint": "65b715c942ecbd81604ab4c8f3e4ee7399da39192694af505c337a4073c2e843"
         },
         "path": "prefabs/signal-cap.prefab.json",
         "entities": [

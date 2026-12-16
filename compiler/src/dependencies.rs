@@ -7,7 +7,7 @@ use super::{
 use engine_core::{
 	animation::{AnimationAsset, AnimationSourceRef},
 	asset_catalog::{AssetCatalog, AssetId, AssetKind},
-	components::ParticleEmitterSettings,
+	components::{ParticleEmitterSettings, ScriptDescriptor},
 	scene_data::{EntityData, SceneData},
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -25,6 +25,9 @@ pub(super) use catalog::read_catalog;
 use prefab::prefab_paths_excluding;
 
 const MAX_URI_EDGES: usize = 100_000;
+
+// None is a missing registration. A registered script can still have invalid metadata.
+type ScriptRegistration = Option<Result<ScriptDescriptor, String>>;
 
 pub(super) struct DependencySnapshot {
 	pub files: Vec<PackageAsset>,
@@ -59,6 +62,7 @@ struct Closure<'a> {
 	bytes: u64,
 	asset_stack: HashSet<AssetId>,
 	asset_failures: HashMap<AssetId, String>,
+	script_descriptors: HashMap<String, ScriptRegistration>,
 	uri_edges: usize,
 	#[cfg(test)]
 	file_reads: usize,
@@ -96,6 +100,10 @@ impl<'a> Closure<'a> {
 			bytes: 0,
 			asset_stack: HashSet::new(),
 			asset_failures: HashMap::new(),
+			script_descriptors: crate::project_gameplay::script_descriptors()
+				.into_iter()
+				.map(|descriptor| (descriptor.id.clone(), Some(Ok(descriptor))))
+				.collect(),
 			uri_edges: 0,
 			#[cfg(test)]
 			file_reads: 0,

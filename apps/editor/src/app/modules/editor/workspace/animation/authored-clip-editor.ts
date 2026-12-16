@@ -17,8 +17,9 @@ import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import type {AnimationPreviewDocument} from '../../../../core/editor/animation-workspace.models';
 import {reserveAnimationPreviewRequest} from '../../../../core/editor/animation-workspace.models';
-import type {
-    AuthoredClip, ClipAssetDocument, ClipAssetIndex, ClipTimelineDraft, ClipOwner, Quaternion, VisualClipPreview, VisualClipTarget,
+import {
+    AUTHORED_CLIP_SCHEMA_VERSION, type AuthoredClip, type ClipAssetDocument, type ClipAssetIndex,
+    type ClipTimelineDraft, type ClipOwner, type Quaternion, type VisualClipPreview, type VisualClipTarget,
 } from '../../../../core/editor/authored-clip.models';
 import type {SceneEntity, Transform, Vec3} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
@@ -37,6 +38,8 @@ interface DraftTarget {
 }
 
 interface ClipDraft {
+    readonly keyIds: Readonly<Record<KeyField, string>>;
+    readonly positionFirst: boolean;
     readonly name: string;
     readonly path: string;
     readonly duration: string;
@@ -267,6 +270,11 @@ export class AuthoredClipEditor {
         const rotation = fromEuler(target.transform.rotation).map(String);
         this.setDraft({
             name: '', path: '', duration: '1000', owner: target.owner, target: target.target, targetName: target.name,
+            positionFirst: true,
+            keyIds: {
+                fromPosition: crypto.randomUUID(), toPosition: crypto.randomUUID(),
+                fromRotation: crypto.randomUUID(), toRotation: crypto.randomUUID(),
+            },
             fromPosition: position, toPosition: position, fromRotation: rotation, toRotation: rotation,
         });
     }
@@ -474,22 +482,27 @@ function buildClip(form: ClipDraft): AuthoredClip {
     if (!Number.isSafeInteger(duration) || duration < 1 || duration > 600_000) {
         throw new Error('Duration must be a whole number of milliseconds between 1 and 600000.');
     }
+    const position: AuthoredClip['tracks'][number] = {
+        target: form.target, track: {kind: 'local_position', interpolation: 'linear', keys: [
+            {id: form.keyIds.fromPosition, at: 0, value: numeric(form.fromPosition) as Vec3},
+            {id: form.keyIds.toPosition, at: duration, value: numeric(form.toPosition) as Vec3},
+        ]},
+    };
+    const rotation: AuthoredClip['tracks'][number] = {
+        target: form.target, track: {kind: 'local_rotation', interpolation: 'linear', keys: [
+            {id: form.keyIds.fromRotation, at: 0, value: numeric(form.fromRotation) as Quaternion},
+            {id: form.keyIds.toRotation, at: duration, value: numeric(form.toRotation) as Quaternion},
+        ]},
+    };
     return {
-        schema_version: 1, name: form.name.trim(), owner: form.owner, duration_ticks: duration,
-        tracks: [
-            {target: form.target, track: {kind: 'local_position', interpolation: 'linear', keys: [
-                {at: 0, value: numeric(form.fromPosition) as Vec3}, {at: duration, value: numeric(form.toPosition) as Vec3},
-            ]}},
-            {target: form.target, track: {kind: 'local_rotation', interpolation: 'linear', keys: [
-                {at: 0, value: numeric(form.fromRotation) as Quaternion}, {at: duration, value: numeric(form.toRotation) as Quaternion},
-            ]}},
-        ],
+        schema_version: AUTHORED_CLIP_SCHEMA_VERSION, name: form.name.trim(), owner: form.owner,
+        duration_ticks: duration, tracks: form.positionFirst ? [position, rotation] : [rotation, position],
     };
 }
 
 function openForm(document: ClipAssetDocument): ClipDraft | null {
     const clip = document.clip;
-    if (clip.schema_version === 2) return null;
+    if (clip.markers?.length) return null;
     const position = clip.tracks.find(entry => entry.track.kind === 'local_position'),
         rotation = clip.tracks.find(entry => entry.track.kind === 'local_rotation');
     if (!position || !rotation || clip.tracks.length !== 2 || JSON.stringify(position.target) !== JSON.stringify(rotation.target) ||
@@ -499,6 +512,11 @@ function openForm(document: ClipAssetDocument): ClipDraft | null {
     return {
         name: clip.name, path: document.asset.path, duration: String(clip.duration_ticks), owner: clip.owner, target,
         targetName: target.kind === 'scene' ? target.entity_key : target.address.kind === 'object' ? target.address.source_entity : '',
+        positionFirst: position === clip.tracks[0],
+        keyIds: {
+            fromPosition: position.track.keys[0].id, toPosition: position.track.keys[1].id,
+            fromRotation: rotation.track.keys[0].id, toRotation: rotation.track.keys[1].id,
+        },
         fromPosition: position.track.keys[0].value.map(String), toPosition: position.track.keys[1].value.map(String),
         fromRotation: rotation.track.keys[0].value.map(String), toRotation: rotation.track.keys[1].value.map(String),
     };

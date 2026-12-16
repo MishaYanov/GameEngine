@@ -42,6 +42,21 @@ pub fn scene(entities: Vec<EntityData>) -> SceneData {
 		},
 	}
 }
+/// Author a real Camera object from the current pose, just as the editor does.
+pub fn with_game_camera(scene: SceneData) -> SceneData {
+	use engine_core::{
+		command::{EditorCommandDto, EditorCommandRequest},
+		editor::EditorSession,
+	};
+	let mut session = EditorSession::new(scene).unwrap();
+	session
+		.execute_command(EditorCommandRequest {
+			expected_revision: session.revision(),
+			command: EditorCommandDto::CreateCamera,
+		})
+		.unwrap();
+	session.authored_document().as_ref().clone()
+}
 pub fn close(a: f32, b: f32) {
 	assert!((a - b).abs() < 1e-5, "{a} != {b}");
 }

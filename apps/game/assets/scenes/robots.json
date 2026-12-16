@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 1,
   "bindings": {
     "robot_a": "robot-left",
     "robot_b": "robot-right"
@@ -8,7 +8,6 @@
     {
       "key": "robot-left",
       "name": "Left Robot",
-      "model_path": "props/robot.glb",
       "transform": {
         "position": [
           -0.876909,
@@ -25,12 +24,25 @@
           7.584298,
           7.584298
         ]
-      }
+      },
+      "components": [
+        {
+          "id": "mesh",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "mesh_renderer",
+            "model_path": "props/robot.glb",
+            "asset_id": null,
+            "mesh_index": null,
+            "material": null
+          }
+        }
+      ]
     },
     {
       "key": "robot-right",
       "name": "Right Robot",
-      "model_path": "props/robot.glb",
       "transform": {
         "position": [
           -0.06850351,
@@ -47,19 +59,87 @@
           0.7,
           0.7
         ]
-      }
+      },
+      "components": [
+        {
+          "id": "mesh",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "mesh_renderer",
+            "model_path": "props/robot.glb",
+            "asset_id": null,
+            "mesh_index": null,
+            "material": null
+          }
+        }
+      ]
+    },
+    {
+      "key": "legacy-game-camera",
+      "name": "Game Camera",
+      "transform": {
+        "position": [
+          0.5411804,
+          0.0,
+          3.6055243
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "components": [
+        {
+          "id": "camera",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "camera",
+            "settings": {
+              "lens": {
+                "vertical_fov": 1.0471976,
+                "near": 0.1,
+                "far": 100.0
+              },
+              "rig": {
+                "mode": "fixed"
+              }
+            }
+          }
+        }
+      ]
     }
   ],
-  "camera": {
-    "position": [
-      0.5411804,
-      0.0,
-      3.6055243
-    ],
-    "yaw": 0.0,
-    "pitch": 0.0,
-    "vertical_fov": 1.0471976,
-    "near": 0.1,
-    "far": 100.0
-  }
+  "default_game_camera": "legacy-game-camera",
+  "lights": [
+    {
+      "key": "legacy-default-directional-light",
+      "name": "Default directional light",
+      "kind": "directional",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.4,
+        -0.8,
+        -0.6
+      ],
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.75,
+      "range": 10.0
+    }
+  ]
 }

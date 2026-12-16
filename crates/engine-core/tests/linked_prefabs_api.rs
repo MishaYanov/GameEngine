@@ -20,7 +20,7 @@ fn source() -> LinkedPrefabSource {
 		path: "prefabs/assembly.json".into(),
 		fingerprint: "1".repeat(64),
 		prefab: PrefabData {
-			schema_version: 3,
+			schema_version: PrefabData::SCHEMA_VERSION,
 			composition: Default::default(),
 			entities: vec![
 				entity("body", [0.0; 3]),

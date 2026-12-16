@@ -56,7 +56,7 @@ it('waits for the retained workspace check before offering to open a project', a
     vi.mocked(invoke).mockReset().mockImplementation(async operation => {
         if (operation === 'editor_snapshot') return restore;
         if (operation === 'editor_capabilities') return {
-            protocol_version: 2, scene_schema_version: 3, embedded_viewport_supported: true,
+            protocol_version: 2, scene_schema_version: 1, embedded_viewport_supported: true,
         };
         return null;
     });
@@ -86,7 +86,7 @@ describe('desktop close review', () => {
         vi.mocked(invoke).mockReset().mockImplementation(async command => {
             if (command === 'editor_snapshot') throw new Error('Open a scene before using the editor');
             if (command === 'editor_capabilities') return {
-                protocol_version: 2, scene_schema_version: 3, embedded_viewport_supported: true,
+                protocol_version: 2, scene_schema_version: 1, embedded_viewport_supported: true,
             };
             // Cancel the native confirmation after the Angular draft review.
             if (command === 'editor_exit') return false;

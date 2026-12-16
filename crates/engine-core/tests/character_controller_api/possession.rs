@@ -234,7 +234,7 @@ impl GameModule for Handoff {
 
 fn spawn_actor(run: &mut SimulationSession, name: &str, x: f32) -> RuntimeEntityHandle {
 	let prefab = engine_core::editor::PrefabData {
-		schema_version: 3,
+		schema_version: engine_core::editor::PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![actor(name, x, false)],
 		gameplay: None,
@@ -361,7 +361,6 @@ fn physical_queue_overflow_retires_the_scope_and_mutes_held_input() {
 	};
 	let mut run = SimulationSession::new(possession_project(&authored), authored).unwrap();
 	let mut map = InputActionMap::starter();
-	map.schema_version = 2;
 	map.layouts.push(ConditionalInputLayout {
 		id: "room".into(),
 		label: "Room".into(),

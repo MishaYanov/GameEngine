@@ -126,7 +126,6 @@ mod tests {
 	fn keyboard_reports_layout_conflicts_and_uses_defaults_when_saved_digest_is_stale() {
 		let asset = AssetId::generate();
 		let mut map = InputActionMap::starter();
-		map.schema_version = 2;
 		map.layouts.push(ConditionalInputLayout {
 			id: "land".into(),
 			label: "Land".into(),

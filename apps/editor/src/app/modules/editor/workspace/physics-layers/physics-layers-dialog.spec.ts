@@ -8,7 +8,7 @@ import {SceneEditingService} from '../scene-editing.service';
 import {PhysicsLayersDialog} from './physics-layers-dialog';
 
 const project: ProjectData = {
-    schema_version: 3, name: 'Fixture', startup_scene_id: 'level',
+    schema_version: 1, name: 'Fixture', startup_scene_id: 'level',
     scenes: [{id: 'level', asset_path: 'scenes/level.json'}],
     fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
 };

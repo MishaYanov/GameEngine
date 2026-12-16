@@ -7,7 +7,7 @@ import {DEFAULT_GAME_INPUT} from '../../../../core/game-input/game-input.models'
 import {ExpeditionSettings} from './expedition-settings';
 
 const project: ProjectData = {
-    name: 'My village', schema_version: 3, startup_scene_id: 'lane',
+    name: 'My village', schema_version: 1, startup_scene_id: 'lane',
     scenes: [{id: 'lane', asset_path: 'scenes/lane.json'}],
     fixed_hz: 90, max_catchup_steps: 4, behaviors: [], behavior_definitions: [],
     input_profile: {...DEFAULT_GAME_INPUT, actions: [

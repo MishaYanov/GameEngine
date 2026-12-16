@@ -175,7 +175,7 @@ fn launcher_prop_and_impact_sprite_run_from_the_staged_assets() {
 		},
 	));
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![body],
 		gameplay: None,

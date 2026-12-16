@@ -17,20 +17,20 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use support::{entity, key, scene};
 
-const LEGACY: &str = r#"{
-    "schema_version": 3,
-    "name": "Legacy",
+const MINIMAL: &str = r#"{
+    "schema_version": 1,
+    "name": "Minimal",
     "scenes": [{"id": "room", "asset_path": "content/room.scene.json"}],
     "startup_scene_id": "room"
 }"#;
 
 #[test]
-fn legacy_round_trip_and_named_highest_bit() {
-	let mut original = ProjectData::from_json(LEGACY).unwrap();
+fn minimal_round_trip_and_named_highest_bit() {
+	let mut original = ProjectData::from_json(MINIMAL).unwrap();
 	assert!(original.physics_layers.is_none());
 	assert!(!original.to_json().unwrap().contains("physics_layers"));
 
-	let mut source: Value = serde_json::from_str(LEGACY).unwrap();
+	let mut source: Value = serde_json::from_str(MINIMAL).unwrap();
 	source["physics_layers"] = json!({
 		"layers": [{ "id": "land", "bit": 31, "label": "Land" }],
 		"ignored_pairs": [[0, 31], [31, 31]]
@@ -74,7 +74,7 @@ fn rejects_invalid_catalogs_and_pair_records() {
 			"Duplicate physics layer ID",
 		),
 	] {
-		let mut source: Value = serde_json::from_str(LEGACY).unwrap();
+		let mut source: Value = serde_json::from_str(MINIMAL).unwrap();
 		source["physics_layers"] = policy;
 		assert!(
 			ProjectData::from_json(&source.to_string())

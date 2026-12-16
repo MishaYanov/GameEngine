@@ -247,7 +247,7 @@ fn short_jump_survives_spawn_admission_drain_without_being_replayed() {
 	let mut whole = session(data.clone());
 	let mut split = session(data);
 	let item = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities: vec![entity("item", [0.; 3])],
 		gameplay: None,

@@ -2,7 +2,7 @@ import type {AnimationSettings} from '../../../../core/editor/animation.models';
 import type {AnimationPreviewDocument, AnimationWorkspaceTarget} from '../../../../core/editor/animation-workspace.models';
 import type {ComponentRecord} from '../../../../core/editor/editor-components';
 import type {EntityKey, SceneEntity, SceneId} from '../../../../core/editor/editor.models';
-import type {NestedPropPlacement, PrefabSourceEntity} from '../../../../core/editor/linked-prefabs.models';
+import {type NestedPropPlacement, type PrefabSourceEntity, PREFAB_SCHEMA_VERSION} from '../../../../core/editor/linked-prefabs.models';
 import type {PropWorkspaceDocument, PropWorkspaceObject} from '../prop-workspace/prop-workspace.service';
 import {readPrefabSource} from '../prefabs/prefab-source-values';
 import type {InspectorAddress} from '../inspector-panel/inspector-subject';
@@ -78,7 +78,7 @@ export function propAnimationTargets(
         let child = frames.get(version);
         if (!child) {
             child = readPrefabSource({
-                schema_version: 3, gameplay: null, entities: pin.entities, reference_slots: pin.reference_slots ?? {},
+                schema_version: PREFAB_SCHEMA_VERSION, gameplay: null, entities: pin.entities, reference_slots: pin.reference_slots ?? {},
             }).entities;
             frames.set(version, child);
         }

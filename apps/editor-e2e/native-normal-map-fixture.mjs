@@ -28,7 +28,7 @@ export async function writeNormalMapFixture(root) {
     ));
     const scenePath = 'scenes/normal.json';
     await writeFile(join(assets, scenePath), JSON.stringify({
-        schema_version: 7,
+        schema_version: 1,
         bindings: {},
         organization: {folders: [], root_membership: {}},
         camera: {
@@ -41,14 +41,15 @@ export async function writeNormalMapFixture(root) {
             direction: [-.8, 0, -.6], color: [1, 1, 1], intensity: .85, range: 20,
         }],
         entities: panels.map(([key, model, x, y, sign]) => ({
-            key, name: key, model_path: 'models/' + model + '.glb', mesh_index: 0,
-            active: true, renderable: true, collision_enabled: false,
+            key, name: key, active: true,
             transform: {position: [x, y, 0], rotation: [0, 0, 0], scale: [sign * 1.03, .77, 1.29]},
+            components: [{id: 'mesh', schema_version: 1, enabled: true,
+                data: {kind: 'mesh_renderer', model_path: 'models/' + model + '.glb', mesh_index: 0}}],
         })),
     }));
     const manifestPath = join(root, 'project.json');
     await writeFile(manifestPath, JSON.stringify({
-        schema_version: 3, name: 'Normal Map Check', fixed_hz: 60, max_catchup_steps: 8, behaviors: [],
+        schema_version: 1, name: 'Normal Map Check', fixed_hz: 60, max_catchup_steps: 8, behaviors: [],
         startup_scene_id: 'normal', scenes: [{id: 'normal', asset_path: scenePath}],
     }));
     return manifestPath;

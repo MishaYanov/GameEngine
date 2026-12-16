@@ -7,6 +7,10 @@ use runtime::{
 };
 use sha2::{Digest, Sha256};
 
+#[path = "documents/dependent.rs"]
+mod dependent;
+pub(super) use dependent::recover_save;
+
 pub(super) type Fingerprint = [u8; 32];
 
 #[derive(Clone, Default)]
@@ -137,6 +141,16 @@ impl EditorWorkspace {
 		let id = self.backend.session().active_scene_id().clone();
 		let path = self.backend.session().project().scene_path(&id)?.to_owned();
 		let document = self.backend.session().authored_document();
+		dependent::ensure_available(&self.project_path)?;
+		dependent::validate_scene(
+			&self.asset_root,
+			self.saved_manifest()?.as_ref(),
+			&path,
+			&document,
+		)
+		.map_err(|error| {
+			format!("Use Save All to save '{path}' and project.json together. {error}")
+		})?;
 		self.checkpoint_grouped_edit_before_save()?;
 		self.write_save_target(&SaveTarget::Scene { id, path, document })
 			.map_err(|(_, message)| message)?;
@@ -169,6 +183,7 @@ impl EditorWorkspace {
 					.into(),
 			);
 		}
+		recover_save(&self.project_path, &self.asset_root)?;
 		let next_kind = if matches!(self.workspace_kind, WorkspaceKind::ManifestBacked)
 			|| self.project_path.try_exists().map_err(|e| e.to_string())?
 		{
@@ -402,6 +417,7 @@ impl EditorWorkspace {
 
 	pub fn save_project(&mut self, revision: u64) -> Result<EditorSnapshotDto, String> {
 		self.check_revision(revision)?;
+		dependent::ensure_available(&self.project_path)?;
 		if self.backend.session().has_transaction() || self.backend.session().is_playing() {
 			return Err(
 				"Stop Play and finish the grouped edit before saving project settings".into(),
@@ -411,9 +427,20 @@ impl EditorWorkspace {
 		self.backend.session().validate_all_documents()?;
 		let mut files = HashSet::new();
 		for entry in project.scenes.iter() {
-			if !files.insert(resolve_existing(&self.asset_root, entry.asset_path())?) {
+			let path = entry.asset_path();
+			let output = resolve_existing(&self.asset_root, path)?;
+			if !files.insert(output.clone()) {
 				return Err("Catalog scenes resolve to the same file".into());
 			}
+			let (saved, hash) = read_scene_with_fingerprint(&output, "check_saved_scene")?;
+			if Some(hash) != self.saved_files.scene(path) {
+				return Err(format!("Save conflict: '{path}' changed on disk. Review the disk version before saving."));
+			}
+			project
+				.validate_scene_for(entry.id(), &saved)
+				.map_err(|error| {
+					format!("Use Save All to save project.json and '{path}' together. {error}")
+				})?;
 		}
 		self.write_save_target(&SaveTarget::Manifest { project })
 			.map_err(|(_, message)| message)?;
@@ -435,6 +462,7 @@ impl EditorWorkspace {
 	/// Check every destination before publication and keep successful baselines on partial failure.
 	pub(crate) fn save_all_report(&mut self, revision: u64) -> Result<SaveAllReport, String> {
 		self.check_revision(revision)?;
+		dependent::ensure_available(&self.project_path)?;
 		let session = self.backend.session();
 		if session.is_playing() || session.has_transaction() {
 			return Err("Stop Play and finish the grouped edit before saving all".into());
@@ -528,16 +556,45 @@ impl EditorWorkspace {
 				return self.save_report(files);
 			}
 		}
+		let mut coupled = Vec::new();
+		let mut independent = Vec::new();
+		if write_manifest {
+			let saved = self.saved_manifest()?;
+			for (index, target) in targets.iter().enumerate() {
+				match target {
+					SaveTarget::Scene { path, document, .. }
+						if self.saved_files.scene(path).is_some()
+							&& dependent::validate_scene(
+								&self.asset_root,
+								saved.as_ref(),
+								path,
+								document,
+							)
+							.is_err() =>
+					{
+						coupled.push(index)
+					}
+					SaveTarget::Manifest { .. } if !coupled.is_empty() => coupled.push(index),
+					_ => independent.push(index),
+				}
+			}
+		} else {
+			independent.extend(0..targets.len());
+		}
 		self.checkpoint_grouped_edit_before_save()?;
-		for (target, file) in targets.into_iter().zip(&mut files) {
-			match self.write_save_target(&target) {
+		for index in independent {
+			let file = &mut files[index];
+			match self.write_save_target(&targets[index]) {
 				Ok(()) => file.outcome = SaveOutcome::Written,
 				Err((outcome, message)) => {
 					file.outcome = outcome;
 					file.message = Some(message);
-					break;
+					return self.save_report(files);
 				}
 			}
+		}
+		if !coupled.is_empty() {
+			self.publish_dependent(&targets, &coupled, &mut files)?;
 		}
 		self.save_report(files)
 	}
@@ -555,6 +612,14 @@ impl EditorWorkspace {
 	}
 
 	fn write_save_target(&mut self, target: &SaveTarget) -> Result<(), (SaveOutcome, String)> {
+		self.publish_target(target)?;
+		self.mark_target_saved(target)
+			.map_err(|error| (SaveOutcome::Failed, error))?;
+		self.recovery_after_save();
+		Ok(())
+	}
+
+	fn publish_target(&mut self, target: &SaveTarget) -> Result<(), (SaveOutcome, String)> {
 		let (output, baseline, limit) = target
 			.destination(self)
 			.map_err(|error| (SaveOutcome::Failed, error))?;
@@ -580,19 +645,22 @@ impl EditorWorkspace {
 		file_operation("save_document", result).map_err(|error| (SaveOutcome::Failed, error))?;
 		let fingerprint = fingerprint(bytes.as_bytes());
 		match target {
-			SaveTarget::Scene { id, path, .. } => {
-				self.saved_files.record_scene(path, fingerprint);
-				self.backend.mark_scene_saved_by_id(id)
-			}
+			SaveTarget::Scene { path, .. } => self.saved_files.record_scene(path, fingerprint),
+			SaveTarget::Manifest { .. } => self.saved_files.manifest = Some(fingerprint),
+		}
+		Ok(())
+	}
+
+	fn mark_target_saved(&mut self, target: &SaveTarget) -> Result<(), String> {
+		match target {
+			SaveTarget::Scene { id, .. } => self.backend.mark_scene_saved_by_id(id),
 			SaveTarget::Manifest { .. } => {
-				self.saved_files.manifest = Some(fingerprint);
 				self.workspace_kind = WorkspaceKind::ManifestBacked;
 				self.backend.mark_project_saved()
 			}
 		}
-		.map_err(|error| (SaveOutcome::Failed, error.to_string()))?;
-		self.recovery_after_save();
-		Ok(())
+		.map(|_| ())
+		.map_err(|error| error.to_string())
 	}
 }
 

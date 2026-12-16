@@ -352,11 +352,11 @@ async function writeFixture(root) {
     await Promise.all([
         writeFile(join(assets, catalogFile), JSON.stringify({schema_version: 1, assets: records})),
         writeFile(join(assets, scenePath), JSON.stringify({
-            schema_version: 7, bindings: {}, entities: [], lights: [],
+            schema_version: 1, bindings: {}, entities: [], lights: [],
             camera: {position: [0, 8, 6], pitch: -Math.atan2(8, 6), yaw: 0, vertical_fov: .8, near: .1, far: 100},
             environment: {ambient_linear: [1, 1, 1], sky_exposure_ev: 0},
         })),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: 'Terrain Qualification', fixed_hz: 60,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: 'Terrain Qualification', fixed_hz: 60,
             max_catchup_steps: 8, behaviors: [], startup_scene_id: 'terrain', scenes: [{id: 'terrain', asset_path: scenePath}]})),
     ]);
     return manifest;

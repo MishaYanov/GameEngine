@@ -389,10 +389,10 @@ async function writeFixture(root) {
             new URL(`../editor-host/src-tauri/assets/primitives/${model.primitive}.glb`, import.meta.url), sources[index],
         )),
         writeFile(broken, 'Invalid GLB fixture'),
-        writeFile(join(assets, relativeScene), JSON.stringify({schema_version: 8, entities: [], bindings: {}, lights: [],
+        writeFile(join(assets, relativeScene), JSON.stringify({schema_version: 1, entities: [], bindings: {}, lights: [],
             camera: {position: [0, 2, 7], yaw: 0, pitch: -.24, vertical_fov: .85, near: .1, far: 40},
             environment: {ambient_linear: [.8, .8, .8]}})),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: projectName, fixed_hz: 60, max_catchup_steps: 8,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: projectName, fixed_hz: 60, max_catchup_steps: 8,
             startup_scene_id: 'main', scenes: [{id: 'main', asset_path: relativeScene}], behaviors: []})),
     ]);
     return {project, assets, manifest, catalog: join(assets, 'asset-catalog.json'), input, target, sources, broken};

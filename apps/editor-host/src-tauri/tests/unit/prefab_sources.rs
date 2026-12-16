@@ -87,7 +87,7 @@ fn variant_conflict_recovery_opens_repairs_and_saves_only_targeted_edits() {
 		.put_component(light("base-lamp", 1.0), false)
 		.unwrap();
 	let mut base = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![
 			parent,
 			make(

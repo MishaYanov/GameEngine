@@ -16,6 +16,10 @@ pub(super) fn visuals(
 		copy.audio_source = None;
 		copy.light = None;
 		copy.terrain_tile = entity.terrain_tile;
+		copy.water_surface = entity.water_surface;
+		if let Some(water) = &copy.water_surface {
+			assets.require(&water.settings.asset_id)?;
+		}
 		if copy.has_mesh_component() {
 			let id = copy.asset_id.clone().or_else(|| {
 				assets
@@ -58,6 +62,7 @@ impl EditorWorkspace {
 			.map_err(|e| e.to_string())?;
 		p.assets.preview_files(dir.path())?;
 		bridge::terrain_asset::prepare_scene(dir.path(), &document)?;
+		bridge::water_asset::prepare_scene(dir.path(), &document)?;
 		self.open_world_view(document, dir)
 	}
 }

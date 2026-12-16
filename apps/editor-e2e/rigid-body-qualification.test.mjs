@@ -180,11 +180,11 @@ async function writeFixture(root, scenario) {
         transform: {position: zero, rotation: zero, scale: scales},
     });
     const scene = {
-        schema_version: 8, camera: {position: [1, 3, 8], pitch: -.34, yaw: 0, vertical_fov: .86, near: .1, far: 60},
+        schema_version: 1, camera: {position: [1, 3, 8], pitch: -.34, yaw: 0, vertical_fov: .86, near: .1, far: 60},
         environment: {ambient_linear: [.8, .8, .8]}, lights: [], bindings: {}, entities,
     };
     const project = {
-        schema_version: 3, name: `${fixtureName} ${scenario.id}`, fixed_hz: 60, max_catchup_steps: 8,
+        schema_version: 1, name: `${fixtureName} ${scenario.id}`, fixed_hz: 60, max_catchup_steps: 8,
         startup_scene_id: main, scenes: [{id: main, asset_path: scenePath}],
         behaviors: [{scene_id: main, behavior: {kind: 'controlled_move', entity: observer, speed: 0}}],
         rigid_body_scenes: [{

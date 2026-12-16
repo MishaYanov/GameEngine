@@ -359,7 +359,7 @@ impl Worker {
 			let result = (|| {
 				let (prefab, fingerprint) =
 					bridge::runtime_prefab::load(&root, &request.prefab_path)?;
-				let (mut prepared, data) = {
+				let (mut prepared, resources) = {
 					let shared = self
 						.shared
 						.lock()
@@ -379,9 +379,15 @@ impl Worker {
 						request.position,
 						Some(request.id),
 					)?;
-					let data = workspace.backend.runtime_spawn_document(&prepared)?;
-					(prepared, data)
+					let resources = workspace
+						.backend
+						.session()
+						.runtime_spawn_resources(&prepared)?;
+					(prepared, resources)
 				};
+				// First use of a prefab script can invoke rustc. Keep it outside
+				// the document lock, then revalidate the run and topology below.
+				let data = resources.prepare()?;
 				let gpu = self.gpu.as_mut().ok_or("Native viewport is unavailable")?;
 				let candidate = scene_io::instantiate(&data, &mut gpu.assets, &gpu.renderer);
 				gpu.renderer.wait_idle()?;

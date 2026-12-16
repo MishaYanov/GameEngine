@@ -39,7 +39,7 @@ fn component(behavior: NativeBehaviorSpec) -> NativeBehaviorComponent {
 }
 fn prefab(entities: Vec<EntityData>) -> PrefabData {
 	PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		composition: Default::default(),
 		entities,
 		gameplay: None,

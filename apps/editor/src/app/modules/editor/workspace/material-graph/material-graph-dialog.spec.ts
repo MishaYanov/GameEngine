@@ -146,12 +146,16 @@ describe('Material Graph dialog', () => {
     });
 
     it('leaves the graph open for native diagnostics and rejects a stale apply', async () => {
+        // A debounced preview and Apply can both request compilation for the same graph.
+        vi.mocked(invoke).mockRejectedValue({code: 'missing_input', node: 'material', port: 'color', message: 'Connect a color.'});
         const {click, execute, root, snapshot} = await setup();
-        vi.mocked(invoke).mockRejectedValueOnce({code: 'missing_input', node: 'material', port: 'color', message: 'Connect a color.'});
         await click('Apply to Mesh');
         expect(root.querySelector('[role=alert]')?.textContent).toContain('material · color · Connect a color.');
         expect(root.querySelector('dialog[open]')).not.toBeNull();
-        vi.mocked(invoke).mockResolvedValueOnce({base_color_factor: [0.5, 0.5, 0.5, 1]});
+        vi.mocked(invoke).mockImplementation(async (_command, args) => ({
+            source_graph: args && 'graph' in args ? args['graph'] : undefined,
+            base_color_factor: [0.5, 0.5, 0.5, 1],
+        }));
         snapshot.update(value => ({...value, revision: 9, scene_revision: 4}));
         await click('Apply to Mesh');
         expect(root.querySelector('[role=alert]')?.textContent).toContain('The scene changed.');

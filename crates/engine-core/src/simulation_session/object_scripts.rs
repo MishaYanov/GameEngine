@@ -2,7 +2,7 @@
 
 use std::{
 	collections::{BTreeMap, BTreeSet, HashSet},
-	sync::Arc,
+	sync::{Arc, LazyLock},
 };
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
 		ScriptReferenceKind, ScriptSettings,
 	},
 	runtime_lifecycle::{RuntimeEntityHandle, RuntimeLifecycle},
-	scene_data::{EntityData, TransformData},
+	scene_data::{EntityData, SceneData, TransformData},
 	triggers::{TriggerEvent, TriggerPhase},
 	world::RuntimeWorld,
 };
@@ -118,6 +118,43 @@ dyn Fn(&ScriptSettings) -> Result<Box<dyn ObjectScript>, String> + Send + Sync;
 pub struct ProjectScriptRegistration {
 	pub descriptor: ScriptDescriptor,
 	pub instantiate: Arc<ScriptConstructor>,
+}
+
+type RegistrationResult = Result<ProjectScriptRegistration, String>;
+type RegistrationLoader = Box<dyn FnOnce() -> RegistrationResult + Send + Sync>;
+
+/// All scene and prefab admissions in a run share a registration or its diagnostic.
+/// Each enabled attachment still receives its own instance after settings validation.
+#[derive(Clone)]
+pub struct ProjectScriptBinding {
+	id: String,
+	registration: Arc<LazyLock<RegistrationResult, RegistrationLoader>>,
+}
+
+impl ProjectScriptBinding {
+	pub fn ready(registration: ProjectScriptRegistration) -> Self {
+		Self::deferred(registration.descriptor.id.clone(), move || Ok(registration))
+	}
+
+	pub fn deferred(
+		id: String,
+		load: impl FnOnce() -> RegistrationResult + Send + Sync + 'static,
+	) -> Self {
+		Self {
+			id,
+			registration: Arc::new(LazyLock::new(Box::new(load))),
+		}
+	}
+
+	pub fn resolve(&self) -> Result<&ProjectScriptRegistration, String> {
+		let registration = LazyLock::force(&self.registration)
+			.as_ref()
+			.map_err(Clone::clone)?;
+		if registration.descriptor.id != self.id {
+			return Err(format!("Unexpected script registration for {}", self.id));
+		}
+		Ok(registration)
+	}
 }
 
 pub struct ObjectScriptContext<'a> {
@@ -333,9 +370,56 @@ impl Instance {
 	}
 }
 
+type ScriptBindings = Arc<BTreeMap<String, ProjectScriptBinding>>;
+
+/// A validated candidate can load first-use scripts without borrowing the live session.
+pub struct RuntimeSpawnResources {
+	document: SceneData,
+	first_spawned: usize,
+	bindings: ScriptBindings,
+}
+
+impl RuntimeSpawnResources {
+	pub fn prepare(self) -> Result<SceneData, String> {
+		for entity in &self.document.entities[self.first_spawned..] {
+			for attachment in entity.scripts.iter().filter(|script| script.enabled) {
+				registration_for(&self.bindings, attachment)
+					.map_err(|error| error.at_attachment(&entity.key, &attachment.id))?;
+			}
+		}
+		Ok(self.document)
+	}
+}
+
+impl super::SimulationSession {
+	pub fn runtime_spawn_resources(
+		&self,
+		prepared: &crate::runtime_lifecycle::PreparedRuntimeSpawn,
+	) -> Result<RuntimeSpawnResources, String> {
+		let document = self.runtime_spawn_document(prepared)?;
+		Ok(RuntimeSpawnResources {
+			first_spawned: self.world.data().entities.len(),
+			document,
+			bindings: self.object_scripts.registrations.clone(),
+		})
+	}
+}
+
+fn registration_for<'a>(
+	bindings: &'a ScriptBindings,
+	attachment: &ScriptComponent,
+) -> Result<&'a ProjectScriptRegistration, ScriptIssue> {
+	let id = &attachment.settings.script_id;
+	bindings
+		.get(id)
+		.ok_or_else(|| ScriptIssue::MissingRegistration(id.clone()))?
+		.resolve()
+		.map_err(ScriptIssue::InvalidConfiguration)
+}
+
 #[derive(Clone, Default)]
 pub(super) struct ObjectScripts {
-	registrations: Arc<BTreeMap<String, ProjectScriptRegistration>>,
+	registrations: ScriptBindings,
 	active: BTreeMap<(EntityKey, ComponentId), Instance>,
 	subscribers: Arc<BTreeMap<EntityKey, BTreeSet<(EntityKey, ComponentId)>>>,
 	pending: BTreeMap<(EntityKey, ComponentId), Vec<ObjectScriptTrigger>>,
@@ -348,7 +432,7 @@ impl ObjectScripts {
 		world: &RuntimeWorld,
 		lifecycle: &RuntimeLifecycle,
 		registrations: &[ObjectScriptRegistration],
-		project: &[ProjectScriptRegistration],
+		project: &[ProjectScriptBinding],
 	) -> Result<Self, String> {
 		let mut scripts = Self::default();
 		for registration in registrations
@@ -357,10 +441,11 @@ impl ObjectScripts {
 				descriptor: (registration.descriptor)(),
 				instantiate: Arc::new(registration.instantiate),
 			})
+			.map(ProjectScriptBinding::ready)
 			.chain(project.iter().cloned())
 		{
 			if Arc::make_mut(&mut scripts.registrations)
-				.insert(registration.descriptor.id.clone(), registration)
+				.insert(registration.id.clone(), registration)
 				.is_some()
 			{
 				return Err("Duplicate object script registration".into());
@@ -387,12 +472,7 @@ impl ObjectScripts {
 				}
 				let address = (entity.key.clone(), attachment.id.clone());
 				let prepare = || {
-					let registration = self
-						.registrations
-						.get(&attachment.settings.script_id)
-						.ok_or_else(|| {
-							ScriptIssue::MissingRegistration(attachment.settings.script_id.clone())
-						})?;
+					let registration = registration_for(&self.registrations, attachment)?;
 					Instance::prepare(
 						world,
 						lifecycle,

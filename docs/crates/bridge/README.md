@@ -12,10 +12,10 @@ decoded for the animated material subset; uploading them remains a runtime/rende
 ## Editor protocol
 
 `bridge::editor` adds typed command requests, snapshots, capabilities, transforms, snapping, prefab/collision and
-viewport status/input DTOs. The host advertises protocol version 2 and scene schema 8. The Angular
-adapter accepts scene schemas 3 through 8. Typed component metadata and per-entity views extend that protocol.
+viewport status/input DTOs. The host advertises protocol version 2 and scene schema 1. The Angular
+adapter accepts scene schema 1. Typed component metadata and per-entity views extend that protocol.
 Project manifests
-use schema 3, including shared behavior definitions; the native parser upgrades inline-only schema-2 files. Core
+use schema 1 with shared and inline behavior definitions. Core
 command/snapshot DTOs are re-exported from engine-core, while viewport DTOs remain bridge-owned. The
 Angular
 mirrors live under apps/editor/src/app/core/editor/editor.models.ts; update both sides together.

@@ -269,9 +269,12 @@ export class AssetsPanel {
     protected readonly canLoadModels = this.canRunAction;
     protected readonly canOpenProp = computed(() => this.canRunAction() && this.propWorkspace?.canOpen() === true);
     private catalogContext: { readonly generation: number; readonly version: number } | null = null;
-    private readonly scenes = computed(() => this.editor.snapshot()?.scenes);
+    private readonly scenes = computed(() => this.editor.snapshot()?.scenes ?? [], {
+        equal: (a, b) => a === b || a.length === b.length && a.every((scene, i) =>
+            scene.id === b[i].id && scene.asset_path === b[i].asset_path),
+    });
     private readonly entries = computed<readonly AssetEntry[]>(() => [
-        ...(this.scenes() ?? []).map(scene => ({
+        ...this.scenes().map(scene => ({
             path: scene.asset_path,
             name: scene.asset_path.split('/').at(-1) ?? scene.id,
             kind: 'scene' as const,
@@ -292,16 +295,24 @@ export class AssetsPanel {
         this.revealAsset(file);
     }
 
+    // Selection and dirty-state updates preserve the entities that sceneAssetUses reads.
+    private readonly referenceSnapshot = computed(() => this.editor.snapshot(), {
+        equal: (a, b) => a?.document.entities === b?.document.entities && a?.project.name === b?.project.name &&
+            a?.project.game_hud === b?.project.game_hud && a?.project.game_pause_ui === b?.project.game_pause_ui,
+    });
+    private readonly sceneReferences = computed(() => {
+        const snapshot = this.referenceSnapshot();
+        return snapshot ? sceneAssetUses(snapshot) : [];
+    });
     private readonly sceneAssetIndex = computed(() => {
-        const snapshot = this.editor.snapshot();
         const byEntry = new Map<AssetEntry, SceneAssetUse[]>();
         const missing: SceneAssetUse[] = [];
-        if (!snapshot || this.models() === null) return {byEntry, missing};
+        if (!this.projectOpen() || this.models() === null) return {byEntry, missing};
         const entries = this.entries();
         const byPath = new Map(entries.map(entry => [entry.path, entry]));
         const byId = new Map(entries.flatMap(entry => entry.kind === 'scene' || !entry.asset_id
             ? [] : [[entry.asset_id, entry] as const]));
-        for (const reference of sceneAssetUses(snapshot)) {
+        for (const reference of this.sceneReferences()) {
             const entry = reference.id ? byId.get(reference.id)
                 : reference.path ? byPath.get(reference.path) : undefined;
             if (!entry) {

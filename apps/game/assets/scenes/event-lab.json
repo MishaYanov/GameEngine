@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 1,
   "bindings": {},
   "entities": [
     {
@@ -7,14 +7,14 @@
       "name": "Player",
       "transform": {
         "position": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.5,
@@ -30,12 +30,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/capsule.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.2,
                 0.65,
-                1,
-                1
+                1.0,
+                1.0
               ]
             }
           }
@@ -50,9 +52,9 @@
               "kind": "sphere",
               "radius": 0.5,
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": false,
@@ -69,14 +71,14 @@
       "name": "a-left",
       "transform": {
         "position": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.6,
@@ -92,12 +94,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/sphere.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
-                1,
+                1.0,
                 0.65,
                 0.1,
-                1
+                1.0
               ]
             }
           }
@@ -112,9 +116,9 @@
               "kind": "sphere",
               "radius": 0.5,
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": true,
@@ -196,14 +200,14 @@
       "name": "a-right",
       "transform": {
         "position": [
-          0,
-          0,
-          -2
+          0.0,
+          0.0,
+          -2.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.6,
@@ -219,12 +223,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/sphere.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
-                1,
+                1.0,
                 0.65,
                 0.1,
-                1
+                1.0
               ]
             }
           }
@@ -239,9 +245,9 @@
               "kind": "sphere",
               "radius": 0.5,
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": true,
@@ -323,19 +329,19 @@
       "name": "a-door",
       "transform": {
         "position": [
-          0,
-          0,
-          -4
+          0.0,
+          0.0,
+          -4.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "components": [
@@ -346,12 +352,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.7,
                 0.2,
                 0.15,
-                1
+                1.0
               ]
             }
           }
@@ -370,9 +378,9 @@
                 0.25
               ],
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": false,
@@ -539,14 +547,14 @@
       "name": "a-pickup",
       "transform": {
         "position": [
-          0,
-          0,
+          0.0,
+          0.0,
           -5.5
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.6,
@@ -562,12 +570,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/robot.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.8,
                 0.15,
-                1,
-                1
+                1.0,
+                1.0
               ]
             }
           }
@@ -582,9 +592,9 @@
               "kind": "sphere",
               "radius": 0.5,
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": true,
@@ -664,14 +674,14 @@
       "name": "a-complete",
       "transform": {
         "position": [
-          0,
-          1,
+          0.0,
+          1.0,
           -6.5
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.6,
@@ -687,12 +697,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/sphere.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.1,
-                1,
+                1.0,
                 0.2,
-                1
+                1.0
               ]
             }
           }
@@ -750,14 +762,14 @@
       "name": "b-left",
       "transform": {
         "position": [
-          6,
-          0,
-          0
+          6.0,
+          0.0,
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.6,
@@ -773,12 +785,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/sphere.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
-                1,
+                1.0,
                 0.65,
                 0.1,
-                1
+                1.0
               ]
             }
           }
@@ -793,9 +807,9 @@
               "kind": "sphere",
               "radius": 0.5,
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": true,
@@ -877,14 +891,14 @@
       "name": "b-right",
       "transform": {
         "position": [
-          6,
-          0,
-          -2
+          6.0,
+          0.0,
+          -2.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.6,
@@ -900,12 +914,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/sphere.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
-                1,
+                1.0,
                 0.65,
                 0.1,
-                1
+                1.0
               ]
             }
           }
@@ -920,9 +936,9 @@
               "kind": "sphere",
               "radius": 0.5,
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": true,
@@ -1004,19 +1020,19 @@
       "name": "b-door",
       "transform": {
         "position": [
-          6,
-          0,
-          -4
+          6.0,
+          0.0,
+          -4.0
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "components": [
@@ -1027,12 +1043,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/cube.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.7,
                 0.2,
                 0.15,
-                1
+                1.0
               ]
             }
           }
@@ -1051,9 +1069,9 @@
                 0.25
               ],
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": false,
@@ -1220,14 +1238,14 @@
       "name": "b-pickup",
       "transform": {
         "position": [
-          6,
-          0,
+          6.0,
+          0.0,
           -5.5
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.6,
@@ -1243,12 +1261,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/robot.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.8,
                 0.15,
-                1,
-                1
+                1.0,
+                1.0
               ]
             }
           }
@@ -1263,9 +1283,9 @@
               "kind": "sphere",
               "radius": 0.5,
               "offset": [
-                0,
-                0,
-                0
+                0.0,
+                0.0,
+                0.0
               ],
               "interaction": {
                 "sensor": true,
@@ -1345,14 +1365,14 @@
       "name": "b-complete",
       "transform": {
         "position": [
-          6,
-          1,
+          6.0,
+          1.0,
           -6.5
         ],
         "rotation": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "scale": [
           0.6,
@@ -1368,12 +1388,14 @@
           "data": {
             "kind": "mesh_renderer",
             "model_path": "props/sphere.glb",
+            "asset_id": null,
+            "mesh_index": null,
             "material": {
               "base_color_factor": [
                 0.1,
-                1,
+                1.0,
                 0.2,
-                1
+                1.0
               ]
             }
           }
@@ -1425,34 +1447,64 @@
           }
         }
       ]
+    },
+    {
+      "key": "legacy-game-camera",
+      "name": "Game Camera",
+      "transform": {
+        "position": [
+          0.0,
+          3.0,
+          7.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "components": [
+        {
+          "id": "camera",
+          "schema_version": 1,
+          "enabled": true,
+          "data": {
+            "kind": "camera",
+            "settings": {
+              "lens": {
+                "vertical_fov": 1.0471976,
+                "near": 0.1,
+                "far": 100.0
+              },
+              "rig": {
+                "mode": "follow",
+                "settings": {
+                  "target": "event-player",
+                  "offset": [
+                    0.0,
+                    3.0,
+                    7.0
+                  ],
+                  "look_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "smoothing_seconds": 0.1
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   ],
-  "camera": {
-    "position": [
-      0,
-      3,
-      7
-    ],
-    "yaw": 0.0,
-    "pitch": 0.0,
-    "vertical_fov": 1.0471976,
-    "near": 0.1,
-    "far": 100.0,
-    "follow": {
-      "target": "event-player",
-      "offset": [
-        0,
-        3,
-        7
-      ],
-      "look_offset": [
-        0,
-        0,
-        0
-      ],
-      "smoothing_seconds": 0.1
-    }
-  },
+  "default_game_camera": "legacy-game-camera",
   "lights": [
     {
       "key": "courtyard-sun",

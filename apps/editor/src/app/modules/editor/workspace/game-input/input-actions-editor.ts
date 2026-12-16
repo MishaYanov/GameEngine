@@ -341,7 +341,7 @@ export class InputActionsEditor {
     }
 
     private setLayouts(layouts: readonly ConditionalInputLayout[]): void {
-        this.draft.update(draft => draft && {...draft, schema_version: 2, layouts});
+        this.draft.update(draft => draft && {...draft, layouts});
     }
 
     private updateLayout(update: (layout: ConditionalInputLayout) => ConditionalInputLayout): void {

@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 1,
   "name": "First Playable",
   "scenes": [{"id": "first-playable", "asset_path": "scenes/main.json"}],
   "startup_scene_id": "first-playable",

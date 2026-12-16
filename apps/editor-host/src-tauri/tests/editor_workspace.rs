@@ -171,52 +171,28 @@ fn desktop_workspace_maps_legacy_light_keys_and_only_writes_on_save() {
 }
 
 #[test]
-fn legacy_scene_opens_without_writing_and_explicit_save_publishes_its_camera_object() {
+fn unsupported_scene_cannot_open_or_rewrite_the_source() {
 	let fixture = Fixture::new();
 	let path = fixture.0.join("scenes/main.json");
 	let mut wire: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
 	wire["schema_version"] = 5.into();
 	let historical = serde_json::to_vec_pretty(&wire).unwrap();
 	fs::write(&path, &historical).unwrap();
-	let mut workspace = fixture.open();
-	let camera = workspace
-		.backend
-		.session()
-		.authored_document()
-		.default_game_camera
-		.clone()
-		.unwrap();
+	let error = EditorWorkspace::open(fixture.0.to_str().unwrap(), "scenes/main.json")
+		.err()
+		.expect("old scenes must be rejected");
+	assert!(error.contains("Unsupported"), "{error}");
 	assert_eq!(fs::read(&path).unwrap(), historical);
-	workspace
-		.save(workspace.backend.session().revision())
-		.unwrap();
-	let published: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-	assert_eq!(
-		published["schema_version"],
-		runtime::scene_data::CURRENT_SCHEMA_VERSION
-	);
-	assert!(published.get("camera").is_none());
-	assert_eq!(published["default_game_camera"], camera.as_str());
-	let reopened = fixture.open();
-	assert_eq!(
-		reopened
-			.backend
-			.session()
-			.authored_document()
-			.default_game_camera
-			.as_ref(),
-		Some(&camera)
-	);
 }
 
 #[test]
 fn selected_camera_preview_is_scoped_and_can_see_an_unassigned_follow_camera() {
 	let fixture = Fixture::new();
 	let path = fixture.0.join("scenes/main.json");
-	let mut legacy: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-	legacy["schema_version"] = 5.into();
-	let migrated = runtime::SceneData::from_json(&legacy.to_string()).unwrap();
-	let mut scene: serde_json::Value = serde_json::from_str(&migrated.to_json().unwrap()).unwrap();
+	let mut author = fixture.open();
+	run(&mut author, Command::CreateCamera);
+	let authored = author.backend.session().authored_document();
+	let mut scene: serde_json::Value = serde_json::from_str(&authored.to_json().unwrap()).unwrap();
 	let mut follow_object = scene["entities"][1].clone();
 	follow_object["key"] = "inspection-camera".into();
 	follow_object["components"][0]["data"]["settings"]["rig"] = serde_json::json!({
@@ -229,7 +205,7 @@ fn selected_camera_preview_is_scoped_and_can_see_an_unassigned_follow_camera() {
 		.push(follow_object);
 	fs::write(&path, serde_json::to_vec_pretty(&scene).unwrap()).unwrap();
 	let mut workspace = fixture.open();
-	let fixed = migrated.default_game_camera.unwrap();
+	let fixed = authored.default_game_camera.clone().unwrap();
 	let follow = EntityKey::new("inspection-camera").unwrap();
 	let generation = workspace.generation;
 	let scene_id = workspace

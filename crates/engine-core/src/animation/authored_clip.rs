@@ -85,8 +85,7 @@ pub enum VisualInterpolation {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClipKey<T> {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub id: Option<ComponentId>,
+	pub id: ComponentId,
 	pub at: u32,
 	pub value: T,
 }
@@ -141,6 +140,8 @@ pub struct ResolvedAuthoredClip {
 }
 
 impl AuthoredClip {
+	pub const SCHEMA_VERSION: u32 = 1;
+
 	pub fn from_json(bytes: &[u8]) -> Result<Self, String> {
 		if bytes.len() > MAX_AUTHORED_CLIP_BYTES {
 			return Err("Authored clip exceeds the 1 MiB size limit".into());
@@ -161,7 +162,7 @@ impl AuthoredClip {
 	}
 
 	pub fn validate(&self) -> Result<(), String> {
-		if !matches!(self.schema_version, 1 | 2) {
+		if self.schema_version != Self::SCHEMA_VERSION {
 			return Err("Unsupported authored clip schema".into());
 		}
 		if self.name.trim().is_empty()

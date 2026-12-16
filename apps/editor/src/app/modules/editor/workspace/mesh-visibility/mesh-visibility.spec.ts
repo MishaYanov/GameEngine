@@ -13,7 +13,7 @@ const silhouette = {model: simplified.model, mesh: '20000000-0000-4000-8000-0000
 const chimney = {model: '10000000-0000-4000-8000-000000000003', mesh: '20000000-0000-4000-8000-000000000004'};
 const scene = {id: 'room', asset_path: 'scenes/room.json'};
 const initialProject: ProjectData = {
-    schema_version: 3, name: 'Visibility test', scenes: [scene], startup_scene_id: scene.id,
+    schema_version: 1, name: 'Visibility test', scenes: [scene], startup_scene_id: scene.id,
     fixed_hz: 60, max_catchup_steps: 8, behaviors: [], behavior_definitions: [],
 };
 const models: readonly ModelAsset[] = [

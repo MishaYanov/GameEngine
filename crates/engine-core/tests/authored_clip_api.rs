@@ -6,6 +6,7 @@ use engine_core::{
 		VisualInterpolation, VisualTargetId, VisualTrack,
 	},
 	asset_catalog::AssetId,
+	components::ComponentId,
 	editor::{EditorSession, PrefabData},
 	linked_prefab::{LinkedPrefabSource, PropAddress},
 	project::ProjectData,
@@ -28,12 +29,12 @@ fn clip(owner: AuthoredClipOwner, target: VisualTargetId) -> AuthoredClip {
 					interpolation: VisualInterpolation::Linear,
 					keys: vec![
 						ClipKey {
-							id: None,
+							id: ComponentId::generate(),
 							at: 0,
 							value: [0.0; 3],
 						},
 						ClipKey {
-							id: None,
+							id: ComponentId::generate(),
 							at: 1000,
 							value: [2.0, 4.0, 0.0],
 						},
@@ -46,12 +47,12 @@ fn clip(owner: AuthoredClipOwner, target: VisualTargetId) -> AuthoredClip {
 					interpolation: VisualInterpolation::Linear,
 					keys: vec![
 						ClipKey {
-							id: None,
+							id: ComponentId::generate(),
 							at: 0,
 							value: [0.0, 0.0, 0.0, 1.0],
 						},
 						ClipKey {
-							id: None,
+							id: ComponentId::generate(),
 							at: 1000,
 							value: [0.0, 1.0, 0.0, 0.0],
 						},
@@ -67,7 +68,7 @@ fn authored_clip_roundtrips_and_resolves_to_distinct_placed_instances() {
 	let prop = AssetId::generate();
 	let lever = entity("lever", [0.0; 3]).with_parent(Some(key("frame")));
 	let data = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![entity("frame", [0.0; 3]), lever],
 		gameplay: None,
 		reference_slots: Default::default(),
@@ -130,6 +131,35 @@ fn authored_clip_roundtrips_and_resolves_to_distinct_placed_instances() {
 	assert_ne!(poses[0].entity_key, poses[1].entity_key);
 	assert_eq!(poses[0].position, poses[1].position);
 	assert_eq!(session.authored_document(), document);
+}
+
+#[test]
+fn clips_require_current_schema_and_unique_stable_key_ids() {
+	let original = clip(
+		AuthoredClipOwner::Scene {
+			scene_id: SceneId::new("room").unwrap(),
+		},
+		VisualTargetId::Scene {
+			entity_key: key("lever"),
+		},
+	);
+	let mut wire: serde_json::Value = serde_json::from_slice(&original.to_json().unwrap()).unwrap();
+	assert_eq!(wire["schema_version"], 1);
+	assert_eq!(
+		AuthoredClip::from_json(&original.to_json().unwrap()).unwrap(),
+		original
+	);
+	wire["schema_version"] = 2.into();
+	assert!(AuthoredClip::from_json(&serde_json::to_vec(&wire).unwrap()).is_err());
+	wire["schema_version"] = 1.into();
+	wire["tracks"][1]["track"]["keys"][1]["id"] =
+		wire["tracks"][0]["track"]["keys"][0]["id"].clone();
+	assert!(AuthoredClip::from_json(&serde_json::to_vec(&wire).unwrap()).is_err());
+	wire["tracks"][1]["track"]["keys"][1]
+		.as_object_mut()
+		.unwrap()
+		.remove("id");
+	assert!(AuthoredClip::from_json(&serde_json::to_vec(&wire).unwrap()).is_err());
 }
 
 #[test]

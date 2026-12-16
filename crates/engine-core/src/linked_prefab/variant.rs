@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 pub use structure::{PrefabVariantComponentOverride, PrefabVariantStructure};
 
-const VARIANT_SCHEMA: u32 = 5;
 const MAX_OVERRIDES: usize = 4096;
 
 pub enum PrefabDocument {
@@ -26,16 +25,18 @@ pub enum PrefabDocument {
 impl PrefabDocument {
 	pub fn from_json(source: &str) -> Result<Self, String> {
 		#[derive(Deserialize)]
-		struct Schema {
-			schema_version: u32,
+		struct Shape {
+			entities: Option<serde::de::IgnoredAny>,
+			base_asset_id: Option<serde::de::IgnoredAny>,
 		}
+
 		check_size(source)?;
-		let schema: Schema = serde_json::from_str(source)
+		let shape: Shape = serde_json::from_str(source)
 			.map_err(|error| format!("Invalid prefab JSON: {error}"))?;
-		if schema.schema_version == VARIANT_SCHEMA {
-			PrefabVariant::from_json(source).map(Self::Variant)
-		} else {
-			PrefabData::from_json(source).map(Self::Prefab)
+		match (shape.entities, shape.base_asset_id) {
+			(Some(_), None) => PrefabData::from_json(source).map(Self::Prefab),
+			(None, Some(_)) => PrefabVariant::from_json(source).map(Self::Variant),
+			_ => Err("A prefab must contain exactly one of entities or base_asset_id".into()),
 		}
 	}
 	pub fn to_json(&self) -> Result<String, String> {
@@ -64,11 +65,11 @@ pub struct PrefabVariantOverride {
 }
 
 impl PrefabVariant {
-	pub const SCHEMA_VERSION: u32 = VARIANT_SCHEMA;
+	pub const SCHEMA_VERSION: u32 = PrefabData::SCHEMA_VERSION;
 
 	pub fn new(base_asset_id: AssetId) -> Self {
 		Self {
-			schema_version: VARIANT_SCHEMA,
+			schema_version: Self::SCHEMA_VERSION,
 			base_asset_id,
 			overrides: Vec::new(),
 			structure: PrefabVariantStructure::default(),
@@ -174,8 +175,11 @@ impl PrefabVariant {
 	}
 
 	fn validate(&self) -> Result<(), String> {
-		if self.schema_version != VARIANT_SCHEMA {
-			return Err("Prefab variant requires schema 5".into());
+		if self.schema_version != Self::SCHEMA_VERSION {
+			return Err(format!(
+				"Unsupported prefab variant schema version: {}",
+				self.schema_version
+			));
 		}
 		if self.overrides.len() > MAX_OVERRIDES {
 			return Err("A prefab variant supports up to 4096 overrides".into());

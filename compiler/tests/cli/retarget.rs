@@ -140,7 +140,7 @@ fn retarget_cli_bakes_a_second_character_rig_and_plays_the_staged_clip() {
 	)
 	.unwrap();
 	let mut scene = SceneData::from_json(
-		r#"{"schema_version":3,"entities":[],"bindings":{},"lights":[],
+		r#"{"schema_version":1,"entities":[],"bindings":{},"lights":[],
 		"camera":{"position":[0,0,5],"yaw":0,"pitch":0,"vertical_fov":1,"near":0.1,"far":100}}"#,
 	)
 	.unwrap();

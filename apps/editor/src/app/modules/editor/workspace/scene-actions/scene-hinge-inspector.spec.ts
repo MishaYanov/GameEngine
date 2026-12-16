@@ -25,7 +25,7 @@ const hall: RigidBodyScene = {
 };
 const yard: RigidBodyScene = {scene_id: 'yard', gravity: [0, -3, 0], bodies: [{entity: 'ball', settings: rigidBodyDefaults}]};
 const project: ProjectData = {
-    schema_version: 3, name: 'Door study', scenes: [{id: 'hall', asset_path: 'hall.json'}, {id: 'yard', asset_path: 'yard.json'}],
+    schema_version: 1, name: 'Door study', scenes: [{id: 'hall', asset_path: 'hall.json'}, {id: 'yard', asset_path: 'yard.json'}],
     startup_scene_id: 'yard', fixed_hz: 60, max_catchup_steps: 4, behaviors: [], behavior_definitions: [],
     gameplay_settings: {weather: 'clear'},
 };

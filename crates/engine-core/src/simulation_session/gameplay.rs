@@ -338,6 +338,15 @@ pub trait GameModuleFactory: Send + Sync {
 		Ok(Vec::new())
 	}
 
+	/// Factories with source assets can defer preparation until an enabled attachment needs them.
+	fn project_script_bindings(&self) -> Result<Vec<super::ProjectScriptBinding>, String> {
+		Ok(self
+			.project_scripts()?
+			.into_iter()
+			.map(super::ProjectScriptBinding::ready)
+			.collect())
+	}
+
 	/// Explicit references for portable authored assemblies. Modules define these
 	/// paths; core must never infer identities from arbitrary matching strings.
 	fn prefab_references(

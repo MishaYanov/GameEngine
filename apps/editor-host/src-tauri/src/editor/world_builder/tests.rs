@@ -40,6 +40,54 @@ pub(super) fn preview(w: &mut EditorWorkspace, recipe: &WorldRecipe) -> Value {
 }
 
 #[test]
+fn parent_toggle_alone_invalidates_world_navigation() {
+	let root = tempfile::tempdir().unwrap();
+	let dir = compiler::create_blank_project("Floors", root.path().to_str().unwrap()).unwrap();
+	let mut w = open(&dir);
+	command(&mut w, Command::CreateEmpty);
+	let parent = w.backend.snapshot().unwrap().selection[0].clone();
+	command(&mut w, Command::CreateEmpty);
+	let key = w.backend.snapshot().unwrap().selection[0].clone();
+	// Place the floor outside the generated terrain so it has its own route.
+	command(
+		&mut w,
+		Command::SetCollider {
+			key: key.clone(),
+			collider: Some(runtime::scene_data::ColliderData::Box {
+				half_extents: [2., 0.2, 2.],
+				offset: [42., 0., 0.],
+				interaction: Default::default(),
+			}),
+		},
+	);
+	command(
+		&mut w,
+		Command::Reparent {
+			key,
+			parent: Some(parent.clone()),
+			keep_world: true,
+		},
+	);
+	let mut recipe = generator::forest();
+	recipe.pins.clear();
+	recipe.drawings.retain(|d| d.layer == "ground");
+	for active in [true, false, true] {
+		command(
+			&mut w,
+			Command::SetObjectActive {
+				key: parent.clone(),
+				active,
+			},
+		);
+		let review = preview(&mut w, &recipe);
+		call(&mut w, "apply", review).unwrap();
+		let scene = w.backend.session().authored_document();
+		let nav = scene.navigation.as_ref().expect("terrain navigation");
+		assert_eq!(nav.source().cells.iter().any(|c| c.min[0] > 32.), active);
+	}
+}
+
+#[test]
 fn sidewalk_street_and_short_bridge_have_physical_geometry_and_route() {
 	let root = tempfile::tempdir().unwrap();
 	let dir = compiler::create_blank_project("Roads", root.path().to_str().unwrap()).unwrap();
@@ -67,6 +115,25 @@ fn sidewalk_street_and_short_bridge_have_physical_geometry_and_route() {
 	}
 }
 
+fn review_river(
+	w: &mut EditorWorkspace,
+	review: &Value,
+) -> bridge::water_asset::PreparedWaterSurface {
+	let revision = w.backend.session().revision();
+	call(w, "view", review.clone()).unwrap();
+	let root = w.world_review_directory().unwrap().path().to_owned();
+	let document = w.active_prop_preview().unwrap().document;
+	let mut surfaces = bridge::water_asset::prepare_scene(&root, &document).unwrap();
+	assert_eq!(surfaces.len(), 1);
+	assert!(document.entities.iter().any(|e| {
+		e.key == surfaces[0].entity_key && e.water_surface.as_ref().is_some_and(|c| c.enabled)
+	}));
+	call(w, "close_view", json!({})).unwrap();
+	assert!(!root.exists());
+	assert_eq!(w.backend.session().revision(), revision);
+	surfaces.pop().unwrap()
+}
+
 #[test]
 fn crossroads_applies_curved_streets_and_walkable_inn() {
 	let root = tempfile::tempdir().unwrap();
@@ -74,6 +141,9 @@ fn crossroads_applies_curved_streets_and_walkable_inn() {
 	let mut w = open(&dir);
 	let recipe = crossroads();
 	let initial = preview(&mut w, &recipe);
+	let before = load_catalog(&w.asset_root).unwrap();
+	let river = review_river(&mut w, &initial);
+	assert_eq!(load_catalog(&w.asset_root).unwrap(), before);
 	call(&mut w, "apply", initial).unwrap();
 	let scene = w.backend.session().authored_document();
 	assert!(scene
@@ -88,12 +158,11 @@ fn crossroads_applies_curved_streets_and_walkable_inn() {
 			.count(),
 		2
 	);
-	assert_eq!(
-		bridge::water_asset::prepare_scene(&w.asset_root, &scene)
-			.unwrap()
-			.len(),
-		1
-	);
+	let applied = bridge::water_asset::prepare_scene(&w.asset_root, &scene).unwrap();
+	assert_eq!(applied.len(), 1);
+	assert_eq!(applied[0].entity_key, river.entity_key);
+	assert_eq!(applied[0].asset, river.asset);
+	assert_eq!(applied[0].geometry, river.geometry);
 	let nav = scene.navigation.as_ref().expect("Crossroads navigation");
 	let agent = runtime::npc_navigation::NavigationAgent {
 		radius: 0.3,
@@ -119,8 +188,42 @@ fn crossroads_applies_curved_streets_and_walkable_inn() {
 	let repeat = preview(&mut w, &recipe);
 	assert_eq!(repeat["added"], 0);
 	assert_eq!(repeat["moved"], 0);
-	call(&mut w, "view", repeat).unwrap();
-	call(&mut w, "close_view", json!({})).unwrap();
+	assert_eq!(review_river(&mut w, &repeat).asset, river.asset);
+}
+
+#[test]
+fn preview_copies_patterns_for_staged_and_existing_water() {
+	use runtime::water::{WaterRecipe, WaterShape};
+	let root = tempfile::tempdir().unwrap();
+	let mut textures = WorldAssets::new(root.path()).unwrap();
+	let pattern = textures.texture(starter::layer("meadow").unwrap()).unwrap();
+	textures.publish().unwrap();
+	let mut assets = WorldAssets::new(root.path()).unwrap();
+	let recipe = WaterRecipe {
+		schema_version: 1,
+		shape: WaterShape::Body {
+			boundary: vec![[0., 0.], [2., 0.], [0., 2.]],
+			elevation: 1.,
+		},
+		color_linear: [0.1, 0.3, 0.5],
+		opacity: 0.5,
+		surface_pattern: Some(pattern.id.clone()),
+	};
+	let water = assets.river(&recipe).unwrap();
+	let check = |assets: &mut WorldAssets| {
+		let entity = objects::river("pond", water.id.clone()).unwrap();
+		let visuals = review::visuals(vec![entity.clone()], assets, &mut vec![]).unwrap();
+		assert_eq!(visuals[0].water_surface, entity.water_surface);
+		let dir = tempfile::tempdir().unwrap();
+		assets.preview_files(dir.path()).unwrap();
+		let (_, loaded) = bridge::water_asset::load_project(dir.path(), &water.id).unwrap();
+		assert_eq!(loaded, recipe);
+		let (texture, _) = bridge::water_asset::read_pattern(dir.path(), &pattern.id).unwrap();
+		assert_eq!(texture, pattern);
+	};
+	check(&mut assets);
+	assets.publish().unwrap();
+	check(&mut WorldAssets::new(root.path()).unwrap());
 }
 
 #[test]

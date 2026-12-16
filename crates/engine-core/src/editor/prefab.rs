@@ -24,11 +24,14 @@ pub const MAX_PREFAB_BYTES: usize = 16 * 1024 * 1024;
 #[serde(deny_unknown_fields)]
 pub struct PrefabData {
 	pub schema_version: u32,
-	#[serde(deserialize_with = "crate::scene_format::deserialize_entities")]
+	#[serde(
+		serialize_with = "crate::scene_format::serialize_entities",
+		deserialize_with = "crate::scene_format::deserialize_entities"
+	)]
 	pub entities: Vec<EntityData>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[serde(default)]
 	pub gameplay: Option<PrefabGameplay>,
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[serde(default)]
 	pub reference_slots: BTreeMap<String, EntityKey>,
 	#[serde(default, skip_serializing_if = "PropComposition::is_empty")]
 	pub composition: PropComposition,
@@ -57,6 +60,7 @@ pub struct PrefabGameplay {
 }
 
 impl PrefabData {
+	pub const SCHEMA_VERSION: u32 = 1;
 	pub const MAX_ENTITIES: usize = MAX_PREFAB_ENTITIES;
 	pub const MAX_JSON_BYTES: usize = MAX_PREFAB_BYTES;
 	pub fn from_json(source: &str) -> Result<Self, String> {
@@ -96,75 +100,53 @@ impl PrefabData {
 
 	pub fn to_json(&self) -> Result<String, String> {
 		self.validate()?;
-		struct Canonical<'a>(&'a PrefabData);
-		impl Serialize for Canonical<'_> {
-			fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-				self.0.serialize_canonical(serializer)
-			}
-		}
-		let source =
-			serde_json::to_string_pretty(&Canonical(self)).map_err(|error| error.to_string())?;
+		let source = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
 		if source.len() > MAX_PREFAB_BYTES {
 			return Err("Formatted prefab JSON exceeds the 16 MiB size limit".into());
 		}
 		Ok(source)
 	}
-	pub fn serialize_canonical<S: serde::Serializer>(
-		&self,
-		serializer: S,
-	) -> Result<S::Ok, S::Error> {
-		#[derive(Serialize)]
-		struct Stored<'a> {
-			schema_version: u32,
-			#[serde(serialize_with = "crate::scene_format::serialize_entities")]
-			entities: &'a [EntityData],
-			gameplay: &'a Option<PrefabGameplay>,
-			reference_slots: &'a BTreeMap<String, EntityKey>,
-			#[serde(skip_serializing_if = "PropComposition::is_empty")]
-			composition: &'a PropComposition,
-		}
-		Stored {
-			schema_version: if self.composition.is_empty() { 3 } else { 4 },
-			entities: &self.entities,
-			gameplay: &self.gameplay,
-			reference_slots: &self.reference_slots,
-			composition: &self.composition,
-		}
-		.serialize(serializer)
-	}
 
 	fn validated(self) -> Result<Self, String> {
-		if self.entities.iter().any(|entity| entity.terrain_tile.is_some()) {
-			return Err("Prefab sources cannot contain Terrain Tiles; author tiles in a scene".into());
+		if self.schema_version != Self::SCHEMA_VERSION {
+			return Err(format!(
+				"Unsupported prefab schema version: {}",
+				self.schema_version
+			));
 		}
-		if self.entities.iter().any(|entity| entity.water_surface.is_some()) {
-			return Err("Prefab sources cannot contain Water Surfaces; author water in a scene".into());
-		}
-		if self.entities.iter().any(|entity| entity.biome_provenance.is_some()) {
-			return Err("Keep generated biome foliage as manual before including it in a Prop".into());
-		}
-		if self.schema_version == 4 {
-			return self.validated_composition();
-		}
-		self.validate_settings()?;
-		if !matches!(self.schema_version, 1..=3)
-			|| self.entities.is_empty()
-			|| self.entities.len() > MAX_PREFAB_ENTITIES
-			|| (self.schema_version == 1 && self.gameplay.is_some())
-			|| (self.schema_version < 3 && !self.reference_slots.is_empty())
-			|| (self.schema_version < 3
-				&& self.entities.iter().any(|e| {
-					e.character_controller.is_some()
-						|| e.animation.is_some()
-						|| e.interactable.is_some()
-						|| e.player_controller.is_some()
-				})) {
+		if self
+			.entities
+			.iter()
+			.any(|entity| entity.terrain_tile.is_some())
+		{
 			return Err(
-				"A version-1/2/3 prefab requires 1–4096 entities; gameplay requires version 2 and reference slots version 3".into(),
+				"Prefab sources cannot contain Terrain Tiles; author tiles in a scene".into(),
+			);
+		}
+		if self
+			.entities
+			.iter()
+			.any(|entity| entity.water_surface.is_some())
+		{
+			return Err(
+				"Prefab sources cannot contain Water Surfaces; author water in a scene".into(),
+			);
+		}
+		if self
+			.entities
+			.iter()
+			.any(|entity| entity.biome_provenance.is_some())
+		{
+			return Err(
+				"Keep generated biome foliage as manual before including it in a Prop".into(),
 			);
 		}
 		if !self.composition.is_empty() {
-			return Err("Nested Prop composition requires prefab schema 4".into());
+			return self.validated_composition();
+		}
+		self.validate_settings()?;
+		if self.entities.is_empty() || self.entities.len() > MAX_PREFAB_ENTITIES {
+			return Err("A prefab requires 1–4096 entities".into());
 		}
 		if self
 			.entities
@@ -338,7 +320,7 @@ impl PrefabData {
 			}
 		}
 		Ok(Self {
-			schema_version: 3,
+			schema_version: Self::SCHEMA_VERSION,
 			entities: validation.entities,
 			gameplay: self.gameplay,
 			reference_slots: self.reference_slots,
@@ -351,10 +333,6 @@ impl PrefabData {
 			return Err(
 				"Nested Props support component sources with no project gameplay payload".into(),
 			);
-		}
-		if self.composition.is_empty() {
-			self.schema_version = 3;
-			return self.validated();
 		}
 		self.composition
 			.validate(None, &self.entities, &self.reference_slots)?;
@@ -375,7 +353,7 @@ impl PrefabData {
 		slots: &BTreeMap<String, EntityKey>,
 	) -> Result<Vec<EntityData>, String> {
 		Self {
-			schema_version: 3,
+			schema_version: Self::SCHEMA_VERSION,
 			entities,
 			gameplay: None,
 			reference_slots: slots.clone(),
@@ -388,9 +366,9 @@ impl PrefabData {
 	fn validate_size(&self) -> Result<(), String> {
 		// Check the owned DTO without allocating a second JSON document.
 		let result = if self.composition.is_empty() {
-			self.serialize_canonical(&mut serde_json::Serializer::new(SizeBudget(0)))
+			self.serialize(&mut serde_json::Serializer::new(SizeBudget(0)))
 		} else {
-			self.serialize_canonical(&mut serde_json::Serializer::pretty(SizeBudget(0)))
+			self.serialize(&mut serde_json::Serializer::pretty(SizeBudget(0)))
 		};
 		result.map_err(|error| format!("Prefab size validation failed: {error}"))
 	}
@@ -568,8 +546,7 @@ impl PrefabData {
 		Ok(())
 	}
 
-	fn validate_nested_draft(mut self, owner: &AssetId) -> Result<Self, String> {
-		self.schema_version = 4;
+	fn validate_nested_draft(self, owner: &AssetId) -> Result<Self, String> {
 		self.composition
 			.validate(Some(owner), &self.entities, &self.reference_slots)?;
 		self.validated()
@@ -683,7 +660,6 @@ impl PrefabData {
 			return Err("This selection contains legacy project gameplay. Use Instantiate Copy or convert its gameplay to entity components before creating a linked source".into());
 		}
 		self.gameplay = None;
-		self.schema_version = if self.composition.is_empty() { 3 } else { 4 };
 		self.validated()
 	}
 }

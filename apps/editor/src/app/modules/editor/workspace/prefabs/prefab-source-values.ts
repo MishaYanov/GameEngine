@@ -1,6 +1,7 @@
-import type {
-	PrefabSourceDocument,
-	PrefabSourceEntity,
+import {
+	PREFAB_SCHEMA_VERSION,
+	type PrefabSourceDocument,
+	type PrefabSourceEntity,
 } from '../../../../core/editor/linked-prefabs.models';
 import type { Transform, Vec3 } from '../../../../core/editor/editor.models';
 import { validComponentViews } from '../../../../core/editor/editor-components';
@@ -96,13 +97,13 @@ function validComposition(value: unknown): boolean {
 export function readPrefabSource(value: unknown): PrefabSourceDocument {
 	if (
 		!record(value) ||
-		(value['schema_version'] !== 3 && value['schema_version'] !== 4) ||
+		value['schema_version'] !== PREFAB_SCHEMA_VERSION ||
 		value['gameplay'] !== null ||
 		!record(value['reference_slots']) ||
 		Object.keys(value).some(
 			(key) => !['schema_version', 'entities', 'gameplay', 'reference_slots', 'composition'].includes(key),
 		) ||
-		(value['composition'] !== undefined && (value['schema_version'] !== 4 || !validComposition(value['composition']))) ||
+		(value['composition'] !== undefined && !validComposition(value['composition'])) ||
 		!Array.isArray(value['entities']) ||
 		value['entities'].length < 1 ||
 		value['entities'].length > 4096 ||

@@ -82,8 +82,8 @@
       "path": "prefabs/signal-cap.prefab.json",
       "kind": "prefab",
       "bytes": 897,
-      "fingerprint": "6664d76af9c4d56013aa41d5f47974241698ff71d5254344049f7635c4775e78",
-      "revision": 1,
+      "fingerprint": "65b715c942ecbd81604ab4c8f3e4ee7399da39192694af505c337a4073c2e843",
+      "revision": 2,
       "dependencies": [
         "91000000-0000-4000-8000-000000000003"
       ]
@@ -93,8 +93,8 @@
       "path": "prefabs/workshop-gate.prefab.json",
       "kind": "prefab",
       "bytes": 6014,
-      "fingerprint": "77d89dabe65a8be27b7407a2960c0fc8f8efa823cdf37b7d3688d5749b59af16",
-      "revision": 1,
+      "fingerprint": "4e7e5951a449e6ac1a85473c54651ed7a8b0782d4199fc73496b8570f98ebb34",
+      "revision": 2,
       "dependencies": [
         "91000000-0000-4000-8000-000000000002",
         "91000000-0000-4000-8000-000000000007"
@@ -105,16 +105,16 @@
       "path": "animations/workshop-bell.clip.json",
       "kind": "animation_clip",
       "bytes": 1486,
-      "fingerprint": "5be7fdd8fc3415386b716866fe139b546aa3415e591bd872c1fde00ad69c81c8",
-      "revision": 1
+      "fingerprint": "edc04116d71383d928feacc55dea8588ff232b6097cb2ff5d3a8b05537f71a26",
+      "revision": 2
     },
     {
       "id": "91000000-0000-4000-8000-000000000010",
       "path": "animations/workshop-bell.animator.json",
       "kind": "animator_graph",
       "bytes": 353,
-      "fingerprint": "aff69d380d0b890a4dd16ccd3d79b6ebc76d14f81346e4706b29072f35b7dde8",
-      "revision": 1,
+      "fingerprint": "d36111565f11d3ff1066fb08de9ff6bdad3905dd5a886dcd82cc9f3849b33866",
+      "revision": 2,
       "dependencies": [
         "91000000-0000-4000-8000-000000000009"
       ]

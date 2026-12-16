@@ -178,13 +178,10 @@ fn camera_authoring_creates_aligns_and_edits_one_undoable_object_at_a_time() {
 }
 
 #[test]
-fn migrated_camera_drives_play_and_legacy_edits_read_and_write_the_object() {
-	let legacy = followed();
-	let mut wire: serde_json::Value = serde_json::from_str(&legacy.to_json().unwrap()).unwrap();
-	wire["schema_version"] = 5.into();
-	let migrated = engine_core::SceneData::from_json(&wire.to_string()).unwrap();
-	let default_key = migrated.default_game_camera.clone().unwrap();
-	let mut standalone = migrated.clone();
+fn assigned_camera_drives_play_and_projection_edits_read_and_write_the_object() {
+	let scene = support::with_game_camera(followed());
+	let default_key = scene.default_game_camera.clone().unwrap();
+	let mut standalone = scene.clone();
 	standalone.camera.follow = None;
 	standalone.camera.position = [100.0; 3];
 	let world = RuntimeWorld::new(Arc::new(standalone)).unwrap();
@@ -192,10 +189,8 @@ fn migrated_camera_drives_play_and_legacy_edits_read_and_write_the_object() {
 		GameCameraController::new(&world).unwrap().camera().position,
 		[3.0, 2.0, 5.0]
 	);
-	let project = ProjectData::for_scene("Camera", "scenes/main.json", &migrated).unwrap();
-	let mut engine = EngineBuilder::new(migrated.clone(), project)
-		.build()
-		.unwrap();
+	let project = ProjectData::for_scene("Camera", "scenes/main.json", &scene).unwrap();
+	let mut engine = EngineBuilder::new(scene.clone(), project).build().unwrap();
 	let run = |engine: &mut engine_core::Engine, command| {
 		engine
 			.execute(EditorCommandRequest {
@@ -204,7 +199,7 @@ fn migrated_camera_drives_play_and_legacy_edits_read_and_write_the_object() {
 			})
 			.unwrap();
 	};
-	let mut camera = migrated.camera.clone();
+	let mut camera = scene.camera.clone();
 	camera.position = [4.0, 1.0, 8.0];
 	camera.vertical_fov = 0.9;
 	run(&mut engine, Command::SetCamera { camera });
@@ -236,7 +231,7 @@ fn migrated_camera_drives_play_and_legacy_edits_read_and_write_the_object() {
 		edited.as_ref()
 	);
 	run(&mut engine, Command::Undo);
-	assert_eq!(engine.session().authored_document().as_ref(), &migrated);
+	assert_eq!(engine.session().authored_document().as_ref(), &scene);
 }
 
 #[test]

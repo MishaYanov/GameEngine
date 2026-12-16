@@ -60,10 +60,10 @@ export async function writeMeshVisibilityFixture(root, includeVisibility = true)
     };
     await Promise.all([
         writeFile(join(assets, 'asset-catalog.json'), JSON.stringify({schema_version: 1, assets: catalog})),
-        writeFile(scene, JSON.stringify({schema_version: 8, bindings: {}, camera,
+        writeFile(scene, JSON.stringify({schema_version: 1, bindings: {}, camera,
             environment: {ambient_linear: [.25, .25, .25], sky_exposure_ev: 0},
             lights: [light], entities})),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: 'Mesh Visibility Qualification', fixed_hz: 60,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: 'Mesh Visibility Qualification', fixed_hz: 60,
             max_catchup_steps: 8, startup_scene_id: visibilitySceneId, behaviors: [],
             scenes: [{id: visibilitySceneId, asset_path: 'scenes/' + visibilitySceneId + '.json'}],
             game_hud: ids.hud, ...(includeVisibility ? {visibility} : {})})),

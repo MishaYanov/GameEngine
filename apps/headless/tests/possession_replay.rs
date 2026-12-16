@@ -8,7 +8,6 @@ fn replay_switches_between_two_characters_and_restarts_the_authored_owner() {
 	let root = manifest.parent().unwrap();
 	let scene = root.join("assets/scenes/controller-room.json");
 	let mut source: Value = serde_json::from_slice(&fs::read(&scene).unwrap()).unwrap();
-	source["schema_version"] = json!(7);
 	let entities = source["entities"].as_array_mut().unwrap();
 	let first = entities
 		.iter_mut()

@@ -1,7 +1,6 @@
 {
-  "schema_version": 7,
+  "schema_version": 1,
   "bindings": {},
-  "default_game_camera": "yard-camera",
   "entities": [
     {
       "key": "yard-player",
@@ -305,6 +304,7 @@
       ]
     }
   ],
+  "default_game_camera": "yard-camera",
   "lights": [
     {
       "key": "yard-sun",

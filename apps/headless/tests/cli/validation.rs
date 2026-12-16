@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn version_one_manifest_is_rejected_without_migration_or_output_files() {
+fn historical_path_manifest_is_rejected_without_writes() {
 	let fixture = Fixture::new();
 	let legacy = json!({"schema_version":1,"name":"Legacy project","startup_scene":"scenes/main.json","fixed_hz":60,"max_catchup_steps":8,"behaviors":[]}).to_string();
 	fs::write(&fixture.project, legacy.as_bytes()).unwrap();
@@ -23,7 +23,7 @@ fn version_one_manifest_is_rejected_without_migration_or_output_files() {
 			.as_str()
 			.unwrap()
 			.to_ascii_lowercase()
-			.contains("version"),
+			.contains("startup_scene"),
 		"{error}"
 	);
 	assert!(!output.exists());
@@ -115,7 +115,7 @@ fn audio_catalog_is_validated_before_headless_reports_are_published() {
 	let project = ProjectData::load(&fixture.project).unwrap();
 	let variant = |scene: &str| {
 		json!({
-			"schema_version": 2,
+			"schema_version": 1,
 			"cues": [{"event":"key_collected","path":"audio/cue-key.wav"}],
 			"bus_percent": {"collection": 60},
 			"scene_bus_percent": { (scene): {"collection": 20} },

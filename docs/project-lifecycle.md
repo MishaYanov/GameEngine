@@ -9,15 +9,19 @@ working with objects, components and linked Props.
 
 ## Project format and scene identity
 
-Project manifests use **schema 3**, while individual scene documents save as **schema 8**. These versions are
-independent of **editor protocol 2**. `ProjectData::from_json` upgrades a schema-2 manifest containing only inline
-behaviors to schema 3 in memory. Subsequent serialization writes schema 3. Schema 2 rejects
-`behavior_definitions`, shared behavior attachments, `input_profile`, and `gameplay_module`. Unsupported versions,
-including schema 1, are rejected. Older scene schemas still use the scene parser's existing migration behavior.
+The current development baseline uses **schema 1** for both `project.json` and each scene. The Editor
+and Player require the current document structure. A project declares a scene catalog and a
+`startup_scene_id`. An older single-path manifest lacks these fields even if its number is 1.
+The loader rejects unsupported files without rewriting them. Changing the header alone cannot
+convert old content. Keep the originating development build with any archived project.
+
+The schema is independent of **editor protocol 2** and of the installed application version.
+Changes to project or scene contents can create a new save identity. Existing progress stays in
+its original slot.
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 1,
   "name": "Example Game",
   "scenes": [
     {"id": "main", "asset_path": "scenes/main.json"},
@@ -63,7 +67,7 @@ entity keys.
 
 ## Gameplay module selection
 
-Project schema 3 accepts an optional `gameplay_module`. A Blank project starts with the generic configured
+Project schema 1 accepts an optional `gameplay_module`. A Blank project starts with the generic configured
 behavior module and one editable Main scene. The demo build's **File → Open Demo Project…** copies Cinder Oath
 with its authored `cinder_oath` module.
 
@@ -213,8 +217,8 @@ size limit. Commit an active edit before relying on recovery. Undo history start
 
 ## Angular and host contract
 
-The host advertises editor protocol 2 and scene schema 8. `EditorService.loadCapabilities()` requires protocol 2 and
-accepts scene schema versions 3 through 8. Models mirror project schema 3, scene descriptors, scene-scoped/shared
+The host advertises editor protocol 2 and scene schema 1. `EditorService.loadCapabilities()` requires both
+values. Models mirror project schema 1, scene descriptors, scene-scoped/shared
 behaviors,
 typed component views and expanded snapshots. The current workspace connects scene controls, component editing and
 linked prefab authoring; [editor workspace](editor-workspace.md) records the controls and their limits.
@@ -263,7 +267,7 @@ random run IDs and timing/status diagnostics are not part of that hash. [Headles
 
 | Source                                                                                              | Role                                                                         |
 |-----------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
-| `crates/engine-core/src/scene_catalog.rs`, `project.rs`, `project_format.rs`                        | IDs/catalogs, schema-3 validation/shared settings and schema-2 read upgrade  |
+| `crates/engine-core/src/scene_catalog.rs`, `project.rs`, `project_format.rs`                        | IDs/catalogs, schema-1 validation, shared settings and scene identities  |
 | `crates/engine-core/src/game_session.rs`, `simulation_session.rs`                                   | Prepared scene replacement, simulation identity and resolved behaviors       |
 | `crates/engine-core/src/editor/scene_documents.rs`, `history.rs`, `mod.rs`                          | Retained drafts, save baselines, navigation, cross-scene history and budgets |
 | `crates/engine-core/src/command.rs`, `editor/factory.rs`, `engine.rs`, `events.rs`                  | Typed scene intent, snapshots, receipts and change publication               |

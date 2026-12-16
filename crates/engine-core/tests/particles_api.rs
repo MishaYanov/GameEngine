@@ -91,7 +91,7 @@ fn invalid_lifetime_keys_fail_above_budget_and_at_invalid_interpolation_domains(
 fn a_saved_two_emitter_prefab_plays_at_each_placement_with_its_own_pool() {
 	let root = EntityData::new(key("effect"), "Effect", NO_MESH_PATH).with_renderable(false);
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![
 			root.clone(),
 			emitter("top", [0.0, 1.0, 0.0], ParticleEmitterSettings {
@@ -416,7 +416,7 @@ fn spawn_short_lived_emitter(settings: ParticleEmitterSettings) -> SimulationSes
 	run.tick(STEP * 2.0).unwrap();
 	let request = run.pending_runtime_spawns().into_iter().next().unwrap();
 	let prefab = PrefabData {
-		schema_version: 3,
+		schema_version: PrefabData::SCHEMA_VERSION,
 		entities: vec![emitter(
 			"spark",
 			[0.; 3],

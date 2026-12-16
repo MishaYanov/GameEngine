@@ -106,7 +106,7 @@ async function fixture(root) {
     const object = (key, position, scale) => ({key, name: key, active: true,
         transform: {position, rotation: [0, 0, 0], scale}, components: [{id: 'mesh', schema_version: 1,
             enabled: true, data: {kind: 'mesh_renderer', model_path: 'models/cube.glb', material: {base_color_factor: [.02, .02, .02, 1]}}}]});
-    const scene = {schema_version: 8, camera: {position: eye, yaw: 0, pitch: 0, vertical_fov: vFov, near: .1, far: 45},
+    const scene = {schema_version: 1, camera: {position: eye, yaw: 0, pitch: 0, vertical_fov: vFov, near: .1, far: 45},
         bindings: {}, environment: {ambient_linear: [.15, .15, .15], lighting: {exposure: {mode: 'manual', compensation_ev: 0}}},
         lights: [{key: 'sun', name: 'Sun', kind: 'directional', position: [0, 0, 0], direction: [.35, -.9, -.3],
             color: [1, .94, .84], intensity: 8.0, range: 20}],
@@ -120,7 +120,7 @@ async function fixture(root) {
         writeFile(join(assets, 'models/cube.glb'), cube), writeFile(join(assets, hudPath), hud),
         writeFile(join(assets, 'asset-catalog.json'), JSON.stringify(catalog)),
         writeFile(join(assets, assetPath), JSON.stringify(scene)),
-        writeFile(manifest, JSON.stringify({schema_version: 3, name: panel, fixed_hz: 60, max_catchup_steps: 8,
+        writeFile(manifest, JSON.stringify({schema_version: 1, name: panel, fixed_hz: 60, max_catchup_steps: 8,
             startup_scene_id: sceneId, behaviors: [], scenes: [{id: sceneId, asset_path: assetPath}], game_hud: hudId})),
     ]);
     return manifest;
