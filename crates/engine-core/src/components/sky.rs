@@ -91,6 +91,8 @@ pub struct SceneEnvironment {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub lighting: Option<super::SceneLighting>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub post_process: Option<super::PostProcessSettings>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub volumetric_fog: Option<super::VolumetricFog>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub acoustics: Option<super::SceneAcoustics>,
@@ -117,6 +119,7 @@ impl Default for SceneEnvironment {
 			sky_exposure_ev: 0.0,
 			fog: None,
 			lighting: None,
+			post_process: None,
 			volumetric_fog: None,
 			acoustics: None,
 		}
@@ -177,6 +180,16 @@ impl SceneData {
 		}
 		if let Some(fog) = self.environment.volumetric_fog {
 			fog.validate()?;
+		}
+		if let Some(profile) = self.environment.post_process {
+			profile.validate()?;
+			if profile.is_active()
+				&& self.environment.lighting.as_ref().is_none_or(|lighting| {
+					matches!(lighting.exposure, super::ExposureSettings::Legacy)
+				})
+			{
+				return Err("Active post-processing requires Manual or Adaptive exposure".into());
+			}
 		}
 		if let Some(acoustics) = &self.environment.acoustics {
 			acoustics.validate()?;

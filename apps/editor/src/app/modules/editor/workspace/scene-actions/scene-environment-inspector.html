@@ -26,6 +26,31 @@
         }
     </fieldset>
 }
+@if (postProcessSupported()) {
+    <fieldset [disabled]="!editable() || busy() || !hdrExposure()">
+        <legend>Post-processing</legend>
+        @if (!hdrExposure()) {
+            <small role="status">Choose Manual or Adaptive exposure in Scene Lighting, then select Apply Lighting.</small>
+        } @else {
+            <small>Apply to preview in the viewport. Undo restores the previous settings. Bloom intensity 0 turns bloom off.</small>
+        }
+        <div class="grading-fields">
+            @for (field of gradingControls; track field.key) {
+                <label>{{ field.label }}
+                    <input inputmode="decimal" [formField]="gradingFields[field.key]"
+                           [attr.aria-invalid]="gradingCandidate().invalid === field.key ? 'true' : null"
+                           [placeholder]="'0–' + field.max"/>
+                </label>
+            }
+        </div>
+        @if (gradingCandidate().error; as message) { <small role="status">{{ message }}</small> }
+        <div class="grading-actions">
+            <button type="button" (click)="resetPostProcess()">Reset Post-processing</button>
+            <button type="button" class="apply" [disabled]="!canApplyPostProcess()"
+                    (click)="applyPostProcess()">Apply Post-processing</button>
+        </div>
+    </fieldset>
+}
 @if (fogSupported() || volumetricFogSupported()) {
     <fieldset [disabled]="!editable() || busy()">
         <legend>Atmospheric Fog</legend>

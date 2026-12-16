@@ -26,20 +26,42 @@ fieldset > label:not(:has(input[type=checkbox])) {
   color: var(--color-text-secondary);
 }
 
-fieldset > button {
+.grading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--space-2);
+}
+
+fieldset > button,
+.grading-actions button {
   justify-self: end;
   padding-inline: var(--space-3);
 }
 
-fieldset > button:enabled {
+fieldset > button:enabled,
+.grading-actions .apply:enabled {
   background: var(--color-action);
   color: var(--color-on-action);
   border-color: transparent;
   font-weight: var(--font-weight-semibold);
 }
 
-fieldset > button:hover:enabled {
+fieldset > button:hover:enabled,
+.grading-actions .apply:hover:enabled {
   background: var(--color-action-hover);
+}
+
+.grading-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: var(--space-2);
+}
+
+.grading-fields input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .fog-settings {
@@ -48,7 +70,8 @@ fieldset > button:hover:enabled {
   gap: var(--space-2);
 }
 
-.fog-settings label {
+.fog-settings label,
+.grading-fields label {
   display: grid;
   align-content: end;
   gap: var(--space-1);

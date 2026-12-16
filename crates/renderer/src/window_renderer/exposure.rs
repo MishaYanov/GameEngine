@@ -8,7 +8,7 @@ use super::{WindowRenderer, adaptive_wake::AdaptiveWake};
 use crate::{
 	EditorShadingMode,
 	vulkan::{
-		ExposureSettings, LightingUniform, VulkanMaterialPipelines,
+		ExposureSettings, LightingUniform, PostProcessSettings, VulkanMaterialPipelines,
 		exposure::{ExposureFrame, ExposureTarget, HDR_COLOR},
 		exposure_reference::frame_delta,
 		sky::SkyPass,
@@ -25,6 +25,7 @@ struct TargetKey {
 
 pub(super) struct ExposureState {
 	settings: ExposureSettings,
+	post_process: PostProcessSettings,
 	reset_key: u64,
 	region: Option<vk::Rect2D>,
 	last_present: Option<Instant>,
@@ -53,6 +54,7 @@ impl Default for ExposureState {
 	fn default() -> Self {
 		Self {
 			settings: ExposureSettings::Legacy,
+			post_process: PostProcessSettings::default(),
 			reset_key: 0,
 			region: None,
 			last_present: None,
@@ -80,7 +82,19 @@ impl ExposureState {
 			}
 		}
 		self.settings = settings;
+		if settings == ExposureSettings::Legacy {
+			self.post_process = PostProcessSettings::default();
+		}
 		self.reset_key = reset_key;
+		Ok(())
+	}
+
+	fn set_post_process(&mut self, settings: PostProcessSettings) -> Result<(), String> {
+		settings.validate().map_err(str::to_owned)?;
+		if settings.active() && self.settings == ExposureSettings::Legacy {
+			return Err("Post-processing requires Manual or Adaptive exposure".into());
+		}
+		self.post_process = settings;
 		Ok(())
 	}
 
@@ -147,7 +161,7 @@ impl ExposureState {
 			target: &resources.target,
 			world_pipelines: &resources.world_pipelines,
 			meter,
-			present,
+			present: present.with_post_process(self.post_process),
 		})
 	}
 }
@@ -164,6 +178,13 @@ impl WindowRenderer {
 		reset_key: u64,
 	) -> Result<(), String> {
 		self.exposure.set(settings, reset_key)
+	}
+
+	/// Set after exposure for this view. Active effects require Manual or Adaptive exposure.
+	/// Legacy clears the profile. Unsupported HDR and diagnostic views bypass it.
+	/// The meter sees the original world radiance, and overlays draw after the composite.
+	pub fn set_post_process(&mut self, settings: PostProcessSettings) -> Result<(), String> {
+		self.exposure.set_post_process(settings)
 	}
 
 	/// The most recent reason the selected view rendered in legacy mode.
@@ -357,6 +378,33 @@ pub(super) fn prepare_sky<'a>(
 mod tests {
 	use super::*;
 	use crate::vulkan::AdaptiveExposure;
+
+	#[test]
+	fn post_process_preserves_meter_and_rejects_invalid_values_without_partial_updates() {
+		let mut state = ExposureState::default();
+		let neutral = PostProcessSettings { bloom_threshold: 0.0, ..Default::default() };
+		let active = PostProcessSettings { saturation: 0.0, ..neutral };
+		assert!(state.set_post_process(active).is_err());
+		state.set_post_process(neutral).unwrap();
+		state.set(ExposureSettings::Manual { compensation_ev: 0.0 }, 1).unwrap();
+		let now = Instant::now();
+		state.finish(now, true);
+		state.set_post_process(active).unwrap();
+		for invalid in [
+			PostProcessSettings { saturation: -0.1, ..neutral },
+			PostProcessSettings { contrast: f32::INFINITY, ..neutral },
+			PostProcessSettings { tint: [1.0, f32::NAN, 1.0], ..neutral },
+			PostProcessSettings { vignette: 1.1, ..neutral },
+			PostProcessSettings { bloom_intensity: 2.1, ..neutral },
+			PostProcessSettings { bloom_threshold: 16.1, ..neutral },
+		] {
+			assert!(state.set_post_process(invalid).is_err());
+			assert_eq!(state.post_process, active);
+			assert_eq!(state.last_present, Some(now));
+		}
+		state.set(ExposureSettings::Legacy, 1).unwrap();
+		assert_eq!(state.post_process, PostProcessSettings::default());
+	}
 
 	#[test]
 	fn view_clock_resets_for_new_region_key_and_adaptive_reentry() {

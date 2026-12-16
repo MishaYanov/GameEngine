@@ -16,6 +16,7 @@ import type {SceneRoute, SequenceLibrary, WorldRegion} from './scene-flow.models
 import type {PbrMaterialOverride} from './pbr-material.models';
 import type {MaterialBinding} from './material-assets.models';
 import type {LightKind, SceneLighting, SpotCone} from './lighting.models';
+import type {PostProcessSettings} from './post-process.models';
 import type {VolumetricFog} from './volumetric-fog.models';
 import type {SceneAcoustics} from './scene-acoustics.models';
 import type {EnvironmentLibrary} from './environment-profiles.models';
@@ -408,6 +409,7 @@ export type EditorCommand =
     | { readonly type: 'set_scene_navigation'; readonly navigation: import('./npc-navigation.models').SceneNavigation | null }
     | { readonly type: 'set_scene_volumetric_fog'; readonly fog: VolumetricFog | null }
     | { readonly type: 'set_scene_lighting'; readonly lighting: SceneLighting | null }
+    | { readonly type: 'set_scene_post_process'; readonly post_process: PostProcessSettings | null }
     | { readonly type: 'set_scene_acoustics'; readonly acoustics: SceneAcoustics | null }
     | { readonly type: 'create_player' }
     | { readonly type: 'create_audio_source' }

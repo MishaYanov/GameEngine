@@ -261,6 +261,7 @@ impl Worker {
 			.as_mut()
 			.ok_or("Viewport renderer is not initialized")?;
 		gpu.renderer.set_surface_weather(0.0, 0.0);
+		gpu.renderer.set_post_process(Default::default())?;
 		gpu.renderer.set_exposure(renderer::vulkan::ExposureSettings::Legacy, 0)?;
 		gpu.renderer.set_probe_grid(None)?;
 		gpu.renderer.set_volumetric_fog(None)?;

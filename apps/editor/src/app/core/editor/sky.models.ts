@@ -1,6 +1,7 @@
 import type {EntityKey, Vec3} from './editor.models';
 import {validInputActionsId} from '../game-input/input-actions.models';
 import {type SceneLighting, validSceneLighting} from './lighting.models';
+import {type PostProcessSettings, postProcessActive, validPostProcess} from './post-process.models';
 import {type VolumetricFog, validVolumetricFog} from './volumetric-fog.models';
 import {type SceneAcoustics, validSceneAcoustics} from './scene-acoustics.models';
 
@@ -33,6 +34,7 @@ export interface SceneEnvironment {
     readonly sky_exposure_ev?: number;
     readonly fog?: SceneFog | null;
     readonly lighting?: SceneLighting | null;
+    readonly post_process?: PostProcessSettings | null;
     readonly volumetric_fog?: VolumetricFog | null;
     readonly acoustics?: SceneAcoustics | null;
 }
@@ -83,7 +85,7 @@ export function validSkyAttachment(value: unknown): value is SkyAttachment {
 
 export function validSceneEnvironment(value: unknown): value is SceneEnvironment {
     return record(value) && Object.keys(value).every(key =>
-            ['active_sky', 'ambient_linear', 'sky_exposure_ev', 'fog', 'lighting', 'volumetric_fog', 'acoustics'].includes(key)) &&
+            ['active_sky', 'ambient_linear', 'sky_exposure_ev', 'fog', 'lighting', 'post_process', 'volumetric_fog', 'acoustics'].includes(key)) &&
         (value['active_sky'] == null ||
             typeof value['active_sky'] === 'string' && value['active_sky'].length > 0 && !/\s/.test(value['active_sky'])) &&
         (value['ambient_linear'] === undefined || validSkyColor(value['ambient_linear'])) &&
@@ -91,6 +93,8 @@ export function validSceneEnvironment(value: unknown): value is SceneEnvironment
             typeof value['sky_exposure_ev'] === 'number' && Math.abs(value['sky_exposure_ev']) <= SKY_EXPOSURE_LIMIT) &&
         (value['fog'] == null || validSceneFog(value['fog'])) &&
         (value['lighting'] == null || validSceneLighting(value['lighting'])) &&
+        (value['post_process'] == null || (validPostProcess(value['post_process']) &&
+            (!postProcessActive(value['post_process']) || (value['lighting']?.exposure.mode ?? 'legacy') !== 'legacy'))) &&
         (value['volumetric_fog'] == null || validVolumetricFog(value['volumetric_fog'])) &&
         (value['acoustics'] == null || validSceneAcoustics(value['acoustics']));
 }

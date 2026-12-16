@@ -7,6 +7,7 @@ mod light;
 mod native_behavior;
 mod particle_emitter;
 mod player_controller;
+mod post_process;
 mod projectile;
 mod scene_validation;
 mod script;
@@ -28,6 +29,7 @@ pub use interactable::{
 	interaction_reachable, InteractableComponent, InteractableSettings, MAX_INTERACTION_REACH,
 };
 pub use light::{LightComponent, LightSettings, SpotCone};
+pub use post_process::PostProcessSettings;
 mod scene_lighting;
 pub use scene_lighting::{ExposureSettings, SceneLighting};
 mod scene_acoustics;

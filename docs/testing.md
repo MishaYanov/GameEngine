@@ -109,6 +109,22 @@ reference colors in Editor Play and a separately launched exported Player with i
 moved offline. Pixel samples establish the visible result, while replay establishes the tick at
 which a particular parameter value is reached.
 
+## Scene post-processing checks
+
+Run the [scene post-processing](graphics-and-assets.md#scene-post-processing) schema and editor
+command tests first. The second command requires a Vulkan 1.3 GPU and validation layers. It
+checks grading, bloom at the viewport boundary and overlay colors.
+
+```powershell
+cargo test --locked --offline -p engine-core --test post_process_api
+cargo test --locked --offline -p renderer --lib post_process_grades_the_world -- --ignored
+```
+
+With the [Windows desktop settings](#runtime-material-checks) configured, run
+`node --test --test-concurrency=1 apps/editor-e2e/post-process-qualification.test.mjs`.
+Check that the case ran. It saves a grayscale profile through the Inspector and compares three
+color samples in Play with the exported Player after moving the disposable source offline.
+
 ## Orbit camera obstruction checks
 
 ```powershell

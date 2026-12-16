@@ -175,6 +175,10 @@ pub enum EditorCommandDto {
 		#[serde(deserialize_with = "Option::deserialize")]
 		lighting: Option<crate::components::SceneLighting>,
 	},
+	SetScenePostProcess {
+		#[serde(deserialize_with = "Option::deserialize")]
+		post_process: Option<crate::components::PostProcessSettings>,
+	},
 	SetSceneVolumetricFog {
 		#[serde(deserialize_with = "Option::deserialize")]
 		fog: Option<crate::components::VolumetricFog>,

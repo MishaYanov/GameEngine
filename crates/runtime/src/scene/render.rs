@@ -669,7 +669,16 @@ impl Scene {
 				})
 			}
 		};
-		renderer.set_exposure(settings, reset_key)
+		renderer.set_exposure(settings, reset_key)?;
+		let post = self.environment.post_process.unwrap_or_default();
+		renderer.set_post_process(renderer::vulkan::PostProcessSettings {
+			saturation: post.saturation,
+			contrast: post.contrast,
+			tint: post.tint,
+			vignette: post.vignette,
+			bloom_intensity: post.bloom_intensity,
+			bloom_threshold: post.bloom_threshold,
+		})
 	}
 
 	pub fn apply_renderer_probe_grid(&self, renderer: &mut WindowRenderer, assets: Option<&mut crate::assets::AssetManager>) -> Result<(), String> {

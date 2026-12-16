@@ -289,16 +289,18 @@ impl ExposureTarget {
 		seconds: f32,
 		reset: bool,
 	) -> Result<(Option<MeterPush>, PresentPush), &'static str> {
+		let surface = [self.extent.width, self.extent.height];
+		let content_rect = [
+			region.offset.x as u32,
+			region.offset.y as u32,
+			region.extent.width,
+			region.extent.height,
+		];
 		let meter = if let ExposureSettings::Adaptive(settings) = settings {
 			Some(MeterPush::new(
 				settings,
-				[self.extent.width, self.extent.height],
-				[
-					region.offset.x as u32,
-					region.offset.y as u32,
-					region.extent.width,
-					region.extent.height,
-				],
+				surface,
+				content_rect,
 				seconds,
 				reset,
 			)?)
@@ -307,7 +309,7 @@ impl ExposureTarget {
 		};
 		Ok((
 			meter,
-			PresentPush::new(settings, self.encode_srgb)?
+			PresentPush::new(settings, self.encode_srgb, surface, content_rect)?
 				.ok_or("The HDR path requires an exposure mode")?,
 		))
 	}

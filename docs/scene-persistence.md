@@ -18,6 +18,13 @@ orbit or first-person behavior. [Orbit camera obstruction](timing-input-camera.m
 existing scene revision and undo history, and Save All persists the accepted
 defaults. [Camera setup](timing-input-camera.md#orbit-camera-obstruction).
 
+The optional `environment.post_process` object stores [scene post-processing](graphics-and-assets.md#scene-post-processing).
+With Manual or Adaptive exposure, `{"saturation":0}` gives a grayscale world. Omitted fields
+inherit neutral defaults. The other keys are `contrast`, `tint` (three RGB multipliers), `vignette`,
+`bloom_intensity` and `bloom_threshold`. Unknown keys, nonfinite numbers and out-of-range values
+fail validation. Changing only the threshold leaves bloom inactive. The editor command
+`{"type":"set_scene_post_process","post_process":null}` removes the profile in one undoable edit.
+
 Each stored object requires a `key`, `name`, `transform`, and `components` array. A transform-only node can
 use an empty array. Mesh rendering, material overrides, colliders and native behaviors use typed component
 records. Names are labels. Keys provide document identity. Runtime EntityIds and GPU handles stay in memory.

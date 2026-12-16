@@ -5,6 +5,7 @@ use std::{
 
 use super::*;
 mod atmosphere;
+mod post_process;
 use crate::vulkan::{AdaptiveExposure, VulkanInstance, upload};
 
 pub(in crate::vulkan) const DISPLAY: vk::Format = vk::Format::R8G8B8A8_UNORM;

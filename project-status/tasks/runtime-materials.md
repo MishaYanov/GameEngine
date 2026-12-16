@@ -3,7 +3,7 @@
 Started 2026-12-16 on local main at 7cf6bd5. The primary agent coordinates the
 [ten milestones](../roadmaps/runtime-materials.md) and independent acceptance checks.
 
-## M01 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· In progress
+## M01 · Verified locally
 
 Two static mesh renderers share an imported glTF material. A local action in a sensor animates
 only the selected target from grayscale to color in two seconds. Keep Play state separate from
@@ -32,7 +32,7 @@ stationary grayscale control. It adds no example game or project-owned rules to 
   No installation was changed. Independent concurrent workspace edits were excluded.
 - Static site rebuilt with 30 pages, eight checks passed, and the approved help corpus passed.
 
-## M02 Ã‚Â· Gate A
+## M02 · Gate A
 
 M01 landed in b3c0b9d. Reusable material files now use UUID catalog entries, bounded typed
 defaults and sparse instance overrides. Mesh Renderer editing, shared definition publication,
@@ -69,7 +69,20 @@ across scenes. Held poses and water avoid redundant redraws.
   timing, incorporated in the harness while preserving process and foreground checks.
 - The documentation build covered 30 pages, eight site tests and five help corpus tests.
 
-## M04 · In progress
+## M04 · Verified locally
 
-Verify authored HDR color grading, bloom, vignette, resource reuse and overlays in both hosts.
-M05 through M10 remain open.
+Scene Information edits a validated scene HDR profile, with Undo and a neutral default.
+The existing present pass applies bounded bloom before tone mapping, then color grading
+and vignette before UI. It needs no new render target or extra draw.
+
+- 107 renderer tests including Vulkan, SPIR-V validation, 18 core checks, strict Angular
+  compilation, 74 focused Angular cases and the production frontend passed.
+- The help content changed during the first package build. The combined M04/M05 package
+  passed the native gate after correcting menu selection and waiting for a fresh Play frame.
+  Packaged Play and the exported Player with source offline produced grayscale patch
+  readings 109, 139 and 75 in both hosts.
+- The documentation site passed 30 pages, eight tests and five corpus checks.
+
+## M05 · In progress
+
+Verify object masks and spatial weights in the same presentation path. M06 through M10 remain open.

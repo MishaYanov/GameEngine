@@ -150,6 +150,9 @@ pub(super) fn apply(
 		}
 		EditorCommandDto::SetSceneFog { fog } => data.environment.fog = fog,
 		EditorCommandDto::SetSceneLighting { lighting } => data.environment.lighting = lighting,
+		EditorCommandDto::SetScenePostProcess { post_process } => {
+			data.environment.post_process = post_process;
+		}
 		EditorCommandDto::SetSceneAcoustics { acoustics } => data.environment.acoustics = acoustics,
 		EditorCommandDto::SetSceneNavigation { navigation } => {
 			if let Some(navigation) = &navigation {

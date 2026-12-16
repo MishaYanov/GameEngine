@@ -358,6 +358,11 @@ impl CommandFactory {
 					lighting.validate()?;
 				}
 			}
+			EditorCommandDto::SetScenePostProcess { post_process } => {
+				if let Some(profile) = post_process {
+					profile.validate()?;
+				}
+			}
 			EditorCommandDto::SetSceneVolumetricFog { fog } => {
 				if let Some(fog) = fog {
 					fog.validate()?;
@@ -501,6 +506,7 @@ impl CommandFactory {
 			),
 			("set_scene_fog", "Configure Scene Fog", "scene", true, false),
 			("set_scene_lighting", "Configure Scene Lighting", "scene", true, false),
+			("set_scene_post_process", "Configure Post-Processing", "scene", true, false),
 			("set_scene_volumetric_fog", "Configure Volumetric Fog", "scene", true, false),
 			("set_scene_acoustics", "Configure Scene Acoustics", "scene", true, false),
 			("set_scene_navigation", "Set Scene Navigation", "scene", true, false),

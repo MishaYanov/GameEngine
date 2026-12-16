@@ -1,17 +1,17 @@
 {
-  "last_checked_commit": "94978861e5805981a3bc7f2d5d5272d2f7a525e8",
+  "last_checked_commit": "c3c5628e09a95a2c4748339f9ba46a53e570a92a",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "94978861e5805981a3bc7f2d5d5272d2f7a525e8",
+  "last_documentation_update_commit": "c3c5628e09a95a2c4748339f9ba46a53e570a92a",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared b3c0b9df through 94978861 and inspected the index, unstaged edits and untracked files. The eight previous pending guide edits landed in 94978861. The paths below cover only the environmental time changes in the isolated M03 source.",
-  "documentation_scope": "Engine Developer guidance for environmental time, Timeline and State Machine controls, participating effects, fixed steps, scene changes and replay.",
+  "baseline_note": "Compared 94978861 through c3c5628e and inspected the index, unstaged edits and untracked files. The three previous pending guide edits landed in c3c5628e. The paths below cover only the staged M04 scene post-processing changes.",
+  "documentation_scope": "Engine Developer guidance for scene post-processing controls, HDR rendering order, saved profiles and native qualification.",
   "pending_documentation_changes": [
-    "update docs/crates/runtime/README.md",
-    "update docs/editor-workspace.md",
-    "update docs/graphics-and-assets.md"
+    "update docs/graphics-and-assets.md",
+    "update docs/scene-persistence.md",
+    "update docs/testing.md"
   ],
   "verification": [
-    "Compared the examples with the isolated M03 environment clock, simulation session, scene validation, Inspector, Timeline and State Machine sources.",
+    "Compared the examples with the staged M04 scene schema, environment Inspector, renderer, presentation shader and qualification sources.",
     "The verification agent rebuilt and link-checked 30 pages. All eight static site checks and five help corpus tests passed."
   ],
   "verification_limits": [

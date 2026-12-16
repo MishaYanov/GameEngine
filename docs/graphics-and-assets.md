@@ -313,6 +313,31 @@ brightening and darkening. The exposure resets when entering a new view or play 
 idle viewport stops waking solely for exposure until the observed scene changes. Legacy rendering is available
 and remains the fallback when the required HDR format is unavailable.
 
+### Scene post-processing
+
+1. In **Scene Information → Scene Lighting**, choose **Manual** or **Adaptive** exposure and
+   select **Apply Lighting**.
+2. Under **Post-processing**, try **Saturation** at `0` with all other fields at their defaults.
+   Choose **Apply Post-processing**. The entire world image becomes grayscale, including colored
+   lights and emission. The HUD retains its colors.
+3. Use **Undo** to restore the previous settings or **Save All** to keep the change. To clear the
+   profile before switching back to Legacy exposure, choose **Reset Post-processing** and then
+   **Apply Post-processing**.
+
+| Control | Range | Default | Effect |
+| --- | --- | --- | --- |
+| Saturation | 0–2 | 1 | Scales color relative to luminance. |
+| Contrast | 0–2 | 1 | Adjusts contrast around 18% gray. |
+| Red, Green and Blue tint | 0–2 each | 1 each | Multiplies each channel independently. |
+| Vignette | 0–1 | 0 | Darkens the edges of the view. |
+| Bloom intensity | 0–2 | 0 | Adds a glow around highlights. Zero skips bloom. |
+| Bloom threshold | 0–16 | 1 | Sets the minimum linear luminance for bloom. |
+
+Adaptive exposure meters the original scene. The renderer adds bloom before exposure mapping
+and limits its samples to the active viewport. It then applies saturation, contrast, tint and
+vignette in that order before display encoding and overlays. Diagnostic views and the Legacy
+fallback bypass these effects.
+
 ### Volumetric fog
 
 In **Scene Information → Scene Lighting**, set **Exposure mode** to **Manual** or **Adaptive** and choose

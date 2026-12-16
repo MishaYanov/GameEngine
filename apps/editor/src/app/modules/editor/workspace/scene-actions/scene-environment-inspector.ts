@@ -11,12 +11,14 @@ import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/co
 import {validCatalogAssetId} from '../../../../core/editor/asset-identity.models';
 import type {ProbeGridBakeResult} from '../../../../core/editor/probe-grid.models';
 import {type VolumetricFog, VOLUMETRIC_FOG_COMMAND} from '../../../../core/editor/volumetric-fog.models';
+import {POST_PROCESS_COMMAND, postProcessActive} from '../../../../core/editor/post-process.models';
 import {skyColorDraft, skyColorFromDraft} from '../components/sky-component-draft';
 import {LinearColorField} from './linear-color-field';
 import {SceneEditingService} from '../scene-editing.service';
 import {SceneAcousticsEditor} from '../audio-source/scene-acoustics-editor';
 import {exposureDraft, exposureValues} from './exposure-draft';
 import {SceneExposureFields} from './scene-exposure-fields';
+import {equalPostProcess, POST_PROCESS_FIELDS, postProcessCandidate, postProcessDraft} from './post-process-draft';
 import {SceneProbeBaker} from './scene-probe-baker';
 import {volumetricFogDraft, volumetricFogFromDraft} from './volumetric-fog-draft';
 import {VolumetricFogFields} from './volumetric-fog-fields';
@@ -89,9 +91,24 @@ export class SceneEnvironmentInspector {
     protected readonly volumetricFields = form(this.volumetricDraft);
     protected readonly clearingVolumetricFog = computed(() => this.volumetricFogSupported() &&
         this.volumetricDraft().mode === 'analytic' && this.sceneVolumetricFog().value !== null);
-    private readonly hdrExposure = computed(() => {
+    protected readonly hdrExposure = computed(() => {
         const mode = this.editor.snapshot()?.document.environment?.lighting?.exposure.mode;
         return mode === 'manual' || mode === 'adaptive';
+    });
+    protected readonly postProcessSupported = computed(() =>
+        this.editor.capabilities()?.commands?.some(command => command.name === POST_PROCESS_COMMAND) === true);
+    private readonly scenePostProcess = computed(() => ({
+        scope: this.scope(),
+        value: this.editor.snapshot()?.document.environment?.post_process ?? null,
+    }), {equal: (a, b) => a.scope === b.scope && equalPostProcess(a.value, b.value)});
+    private readonly grading = linkedSignal(() => postProcessDraft(this.scenePostProcess().value));
+    protected readonly gradingFields = form(this.grading);
+    protected readonly gradingControls = POST_PROCESS_FIELDS;
+    protected readonly gradingCandidate = computed(() => postProcessCandidate(this.grading()));
+    protected readonly canApplyPostProcess = computed(() => {
+        const {value, error} = this.gradingCandidate();
+        return this.editable() && this.postProcessSupported() && this.hdrExposure() && !this.busy() &&
+            error === null && !equalPostProcess(this.scenePostProcess().value, value);
     });
     protected readonly volumetricExposureHint = computed(() => {
         if (this.hdrExposure() || this.volumetricDraft().mode !== 'volumetric') return null;
@@ -154,6 +171,9 @@ export class SceneEnvironmentInspector {
                 throw new Error('Choose an enabled Point or Spot Light to cast local shadows.');
             }
             const exposure = exposureValues(draft.exposure);
+            if (exposure.mode === 'legacy' && postProcessActive(this.scenePostProcess().value)) {
+                throw new Error('Reset Post-processing and apply it before switching to Legacy exposure.');
+            }
             const probe = draft.probeGrid;
             return {value: draft.localShadow || probe || exposure.mode !== 'legacy' ? {
                 ...(draft.localShadow ? {local_shadow_light: draft.localShadow} : {}),
@@ -265,6 +285,20 @@ export class SceneEnvironmentInspector {
         this.recentProbe.set(result);
         this.lightingFields.probeGrid().value.set(result.asset_id);
         void this.editor.assets().catch(() => undefined);
+    }
+
+    protected resetPostProcess(): void {
+        if (!this.editable() || !this.hdrExposure() || this.busy()) return;
+        this.grading.set(postProcessDraft(null));
+        this.error.set(null);
+    }
+
+    protected async applyPostProcess(): Promise<void> {
+        if (!this.canApplyPostProcess()) return;
+        const context = this.scenePostProcess();
+        const sceneRevision = this.editor.snapshot()?.scene_revision;
+        await this.commit({type: POST_PROCESS_COMMAND, post_process: this.gradingCandidate().value},
+            () => this.scenePostProcess() === context && this.hdrExposure(), sceneRevision);
     }
 
     protected async applyLighting(): Promise<void> {
