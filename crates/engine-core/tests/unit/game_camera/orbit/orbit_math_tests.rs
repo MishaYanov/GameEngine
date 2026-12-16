@@ -388,13 +388,18 @@ fn lifecycle_removal_clears_input_freezes_pose_and_never_rebinds() {
 			clear_room(p, f, d)
 		})
 		.unwrap();
-	let yaw = CameraIntent {
-		yaw_delta: 0.25,
-		..Default::default()
+	let step = |tick| CameraStep {
+		elapsed: 1.0 / 60.0,
+		intent: CameraIntent {
+			yaw_delta: 0.25,
+			..Default::default()
+		},
+		tick,
+		grounded: false,
 	};
 	assert!(
 		!controller
-			.step(&world, &lifecycle, 1.0 / 60.0, yaw, 1, false, |_, _, p, f, d| {
+			.step(&world, &lifecycle, step(1), |_, _, p, f, d| {
 				clear_room(p, f, d)
 			})
 			.unwrap()
@@ -407,15 +412,9 @@ fn lifecycle_removal_clears_input_freezes_pose_and_never_rebinds() {
 	assert!(controller.needs_tick(&world));
 	assert!(
 		controller
-			.step(
-				&world,
-				&lifecycle,
-				1.0 / 60.0,
-				yaw,
-				2,
-				false,
-				|_, _, _, _, _| panic!("lost target must skip probe")
-			)
+			.step(&world, &lifecycle, step(2), |_, _, _, _, _| panic!(
+				"lost target must skip probe"
+			))
 			.unwrap()
 	);
 	assert!(controller.orbit_state().unwrap().target_lost);
@@ -427,10 +426,7 @@ fn lifecycle_removal_clears_input_freezes_pose_and_never_rebinds() {
 			.step(
 				&replacement,
 				&new_lifecycle,
-				1.0 / 60.0,
-				yaw,
-				3,
-				false,
+				step(3),
 				|_, _, _, _, _| panic!("lost target must skip probe")
 			)
 			.unwrap()

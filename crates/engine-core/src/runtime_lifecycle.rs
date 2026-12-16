@@ -238,8 +238,7 @@ impl RuntimeLifecycle {
 	}
 	pub fn enqueue(
 		&mut self,
-		owner: &EntityKey,
-		component_id: &ComponentId,
+		(owner, component_id): (&EntityKey, &ComponentId),
 		prefab_path: &str,
 		bindings: &BTreeMap<String, EntityKey>,
 		position: [f32; 3],

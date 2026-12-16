@@ -1,28 +1,27 @@
 {
-  "last_checked_commit": "e24ab8454120b690ba76e3263b92023c9e258c59",
+  "last_checked_commit": "01ee38f325b24944da20dad54ae457fa83fbd7c4",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "e24ab8454120b690ba76e3263b92023c9e258c59",
+  "last_documentation_update_commit": "01ee38f325b24944da20dad54ae457fa83fbd7c4",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Inspected 85c236754c6959512f9aae6522bfad6ea3df23ab through e24ab8454120b690ba76e3263b92023c9e258c59 and compared the index, working tree and untracked files. This checkpoint identifies the parent of the local v1 guide updates. Those edits are uncommitted.",
-  "documentation_scope": "Engine Developer guides for v1 project manifests, scenes, prefabs and variants, authored clips, Input Actions and feedback audio. Covers validation, content pins, the Editor protocol, save identity, export and runtime loading. Retain historical design decisions.",
+  "baseline_note": "Compared e24ab8454120b690ba76e3263b92023c9e258c59 through 01ee38f325b24944da20dad54ae457fa83fbd7c4 and inspected staged, unstaged and untracked changes. The ten previous pending guides are in 01ee38f. The follow-up edits below remain in the working tree.",
+  "documentation_scope": "Engine Developer review of the v1 formats. Clarify disk serialization and Editor projections, scene light handling, single-path manifest rejection, Prop schemas and focused regression checks.",
   "pending_documentation_changes": [
-    "update docs/apps/editor-host/README.md",
-    "update docs/apps/editor/README.md",
-    "update docs/apps/game/README.md",
-    "update docs/compiler/README.md",
+    "update docs/authoring-objects.md",
     "update docs/crates/bridge/README.md",
     "update docs/crates/runtime/README.md",
-    "update docs/project-lifecycle.md",
-    "update docs/scene-editing.md",
+    "update docs/graphics-and-assets.md",
+    "update docs/main.md",
     "update docs/scene-persistence.md",
-    "update docs/viewport-implementation.md"
+    "update docs/testing.md"
   ],
   "verification": [
     "npm.cmd test --prefix docs-site rebuilt and link-checked 30 pages. All eight checks passed, including diagrams, anchors, search and the empty Game App Developer space.",
-    "Compared all ten bundled Editor help files with the Markdown sources by SHA-256."
+    "Verified four new terms in the generated search index and checked that four obsolete claims were removed.",
+    "The two authored format fixture checks passed. Verified the documented Rust test target paths and checked the input and feedback desktop module syntax.",
+    "Checked all ten bundled help sources against the 64 KiB limit. Authoring objects, graphics and assets, and scene persistence changed."
   ],
   "verification_limits": [
-    "No documentation site or release feed was published. Desktop and Player verification is recorded in project-status/tasks/authored-formats-v1.md."
+    "No publication, browser rendering, desktop execution or installed help update was performed by the documentation review. See project-status/tasks/authored-formats-v1.md for integration results."
   ],
   "world_design_engine": {
     "baseline": "4c87fa9ef8030f01c4520c92b900ef839b4b8e5b",

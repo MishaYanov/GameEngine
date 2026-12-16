@@ -106,10 +106,10 @@ impl GameBuilderDraft {
 			self.smoothing = camera.smoothing_seconds.min(1.);
 			self.fov_degrees = scene.camera.vertical_fov.to_degrees();
 		}
-		if let Some(key) = scene.bindings.get("game_builder_supply") {
-			if let Some(e) = scene.entities.iter().find(|e| e.key == *key) {
-				self.supply_position = e.transform.position;
-			}
+		if let Some(key) = scene.bindings.get("game_builder_supply")
+			&& let Some(supply) = scene.entities.iter().find(|e| e.key == *key)
+		{
+			self.supply_position = supply.transform.position;
 		}
 	}
 

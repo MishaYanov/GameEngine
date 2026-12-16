@@ -287,20 +287,20 @@ impl EditorSession {
 				},
 			);
 		}
-		if let Some(pack) = &supply {
-			if let Some(center) = entity_position(self, pack) {
-				let reached = available == Some(true) && collides(self, Some(pack)) == Some(false);
-				if reached || (center - initial).with_y(0.).length() <= moved + 0.5 {
-					report.record(
-						"Supply pickup",
-						reached,
-						if reached {
-							"Forward route collected the supply pack"
-						} else {
-							"Pack was off this route or could not be collected. Review with Replay."
-						},
-					);
-				}
+		if let Some(pack) = &supply
+			&& let Some(center) = entity_position(self, pack)
+		{
+			let reached = available == Some(true) && collides(self, Some(pack)) == Some(false);
+			if reached || (center - initial).with_y(0.).length() <= moved + 0.5 {
+				report.record(
+					"Supply pickup",
+					reached,
+					if reached {
+						"Forward route collected the supply pack"
+					} else {
+						"Pack was off this route or could not be collected. Review with Replay."
+					},
+				);
 			}
 		}
 		self.stop_play();

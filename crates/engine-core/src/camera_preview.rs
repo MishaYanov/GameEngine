@@ -6,7 +6,7 @@ use crate::{
 	camera_input::CameraIntent,
 	collision::{CameraExclusions, CollisionWorld},
 	game_camera::{
-		GameCameraController, OrbitCameraSettings, OrbitRuntimeState, obstruction_query,
+		CameraStep, GameCameraController, OrbitCameraSettings, OrbitRuntimeState, obstruction_query,
 	},
 	runtime_lifecycle::RuntimeLifecycle,
 	simulation_session::SimulationSession,
@@ -181,10 +181,12 @@ impl FrozenOrbitPreview {
 		next.camera.step(
 			world,
 			lifecycle,
-			self.fixed_seconds,
-			intent,
-			tick,
-			false,
+			CameraStep {
+				elapsed: self.fixed_seconds,
+				intent,
+				tick,
+				grounded: false,
+			},
 			obstruction_query(
 				world,
 				lifecycle,

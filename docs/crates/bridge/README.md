@@ -14,17 +14,16 @@ decoded for the animated material subset; uploading them remains a runtime/rende
 `bridge::editor` adds typed command requests, snapshots, capabilities, transforms, snapping, prefab/collision and
 viewport status/input DTOs. The host advertises protocol version 2 and scene schema 1. The Angular
 adapter accepts scene schema 1. Typed component metadata and per-entity views extend that protocol.
-Project manifests
-use schema 1 with shared and inline behavior definitions. Core
-command/snapshot DTOs are re-exported from engine-core, while viewport DTOs remain bridge-owned. The
-Angular
-mirrors live under apps/editor/src/app/core/editor/editor.models.ts; update both sides together.
+Project manifests use schema 1 with shared and inline behavior definitions. The bridge re-exports
+command and snapshot DTOs from engine-core and owns the viewport DTOs. Update the Angular types in
+`apps/editor/src/app/core/editor/editor.models.ts` alongside the Rust contracts.
 
 EditorCommandRequest carries expected_revision plus a tagged snake_case EditorCommandDto. A snapshot includes
 revision/scene_revision, document, persistent-key selection, mode/paused/dirty, undo/redo availability, transaction
 label and snapping settings. Expanded snapshots also carry active_scene_id, project, project_dirty and per-scene
 loaded/dirty states. Typed commands add catalog creation/removal/path changes, scene switching and startup selection.
-See [project lifecycle](../../project-lifecycle.md) for incompatible project-v1 rejection and the save/reload contract.
+See [project lifecycle](../../project-lifecycle.md) for the required scene catalog, rejection of single-path
+manifests, and the save/reload contract.
 Command descriptors report categories, undoability and Play availability so UI owners need
 not hardcode backend assumptions.
 

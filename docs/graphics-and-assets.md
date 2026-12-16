@@ -251,8 +251,8 @@ completion before updates, reusing the GPU allocation across frames.
 
 ## Lights, instancing, and GPU metrics
 
-The Scene and Player use up to 16 directional, Point, or Spot lights. The native adapter projects each light's
-world transform and keeps support for older light records. A Spot uses the object's local negative Z as its
+The Scene and Player use up to 16 directional, Point, or Spot lights. The native adapter combines the scene's
+top-level `lights` entries with enabled light components on active objects. A Spot uses the object's local negative Z as its
 forward direction. Its inner half-angle gives full cone intensity. The outer half-angle is the end of the falloff.
 Choose one enabled Point or Spot under **Scene Information → Scene Lighting → Local shadow caster**. A Spot uses
 one 512 × 512 depth map. A Point uses six faces. The selected local light can cast shadows beside the directional light.

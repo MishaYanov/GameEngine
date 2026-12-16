@@ -2,14 +2,22 @@ import {writeFile} from 'node:fs/promises';
 import {basename, join} from 'node:path';
 import {run} from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {checkForeground} from './foreground-preflight.mjs';
 import {requiredCases} from './required-cases.mjs';
 
 const [suite, output] = process.argv.slice(2);
-if (!['Core', 'Release'].includes(suite) || !output) throw new Error('Supply Core or Release and a result directory');
+if (!['Core', 'Release', 'Foreground'].includes(suite) || !output) {
+    throw new Error('Supply Core, Release, or Foreground and a result directory');
+}
 const selected = requiredCases(suite, process.env.GAME_ENGINE_EDITOR_E2E_DEMO === '1');
 const files = Object.keys(selected).map(file => fileURLToPath(new URL(file, import.meta.url)));
-const cases = new Map(Object.entries(selected).flatMap(([file, titles]) =>
-    titles.map(title => [JSON.stringify([file, title]), {file, title, outcome: 'missing', durationMs: 0}])));
+const entries = Object.entries(selected).flatMap(([file, titles]) =>
+    titles.map(title => [JSON.stringify([file, title]), {file, title, outcome: 'missing', durationMs: 0}]));
+const cases = new Map(entries);
+if (suite === 'Foreground' && (entries.length !== 19 || cases.size !== 19)) {
+    throw new Error('Foreground requires exactly 19 distinct desktop cases');
+}
+if (suite === 'Foreground') await checkForeground();
 const patterns = [...cases.values()].map(({title}) => new RegExp('^' + RegExp.escape(title) + '$'));
 const errors = [];
 

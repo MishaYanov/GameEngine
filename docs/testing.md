@@ -30,6 +30,21 @@ Core and Runtime tests exercise scene validation, history, picking and shared ga
 verifies that the web assets compile within the editor's bundle budgets. Launcher tests cover command mappings,
 dependency and port checks, and Windows process ownership. They use mocks and short-lived child processes.
 
+## Authored format checks
+
+After changing a [project manifest](project-lifecycle.md#project-format-and-scene-identity),
+[scene or authored asset](scene-persistence.md), check the readers and the examples that use them.
+
+```powershell
+cargo test --locked --offline -p engine-core --test project_api --test components_api --test authored_clip_api
+cargo test --locked --offline -p runtime --test scene_format_api
+python -B -m unittest discover -s tests -p test_authored_formats.py
+```
+
+The Rust cases distinguish the Editor projection from the component records stored on disk. The Python
+checks cover the shipped examples, stable clip key IDs, catalog byte counts, SHA-256 digests and pinned
+references. Replay files have their own versioning.
+
 ## Headless replay
 
 Use `engine-headless` to validate project loading and exercise shared gameplay on the CPU. Run the installed
@@ -105,10 +120,15 @@ $cases = @(
     'apps/editor-e2e/project-plan.test.mjs'
     'apps/editor-e2e/game-builder.test.mjs'
     'apps/editor-e2e/world-builder.test.mjs'
+    'apps/editor-e2e/input-feedback.test.mjs'
     'apps/editor-e2e/release-profile.test.mjs'
 )
 node.exe --test --test-concurrency=1 @cases
 ```
+
+The input and feedback case changes a conditional gamepad binding and project and scene mix levels.
+It checks the reopened files, WAV preview bytes, exported assets and rejection of unsupported formats
+without overwriting the files.
 
 The Crossroads case checks both design documents, gameplay evidence, Play and Stop, day length,
 Undo and an independent export. Player smoke restores a checkpoint in memory. For a disk check, talk

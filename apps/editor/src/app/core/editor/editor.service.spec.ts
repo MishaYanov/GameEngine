@@ -5,6 +5,7 @@ import {vi} from 'vitest';
 import {EditorService} from './editor.service';
 import type {ClipAssetDocument, ClipTimelineDraft} from './authored-clip.models';
 import {applyEditorUpdate} from './editor-updates';
+import {snapshot} from './fixtures/editor-snapshot';
 import type {ComponentRecord, ComponentTypeDescriptor, TerrainTileAttachment} from './editor-components';
 import type {
     Camera,
@@ -40,48 +41,6 @@ it('preserves the native camera owner and rejects numbers that cannot cross IPC 
     expect(() => CommandBuilder.playCameraInput({...sample, workspace_generation: -1})).toThrow(RangeError);
     expect(() => CommandBuilder.playCameraInput({...sample, yaw_delta: NaN})).toThrow(RangeError);
 });
-
-function snapshot(revision: number): EditorSnapshot {
-    return {
-        revision,
-        scene_revision: revision,
-        selection: [],
-        mode: 'edit',
-        paused: false,
-        dirty: false,
-        project_dirty: false,
-        active_scene_id: 'main',
-        scenes: [{id: 'main', asset_path: 'scenes/main.json', loaded: true, dirty: false}],
-        project: {
-            schema_version: 1,
-            name: 'Service fixture',
-            scenes: [{id: 'main', asset_path: 'scenes/main.json'}],
-            startup_scene_id: 'main',
-            fixed_hz: 60,
-            max_catchup_steps: 8,
-            behaviors: [],
-            behavior_definitions: [],
-        },
-        can_undo: false,
-        can_redo: false,
-        transaction: null,
-        snap: {enabled: false, translation: 0.25, rotation_radians: Math.PI / 12, scale: 0.1},
-        document: {
-            schema_version: 1,
-            entities: [],
-            bindings: {},
-            lights: [],
-            camera: {
-                position: [0, 0, 3],
-                yaw: 0,
-                pitch: 0,
-                vertical_fov: 1,
-                near: 0.1,
-                far: 100,
-            },
-        },
-    };
-}
 
 function receipt(next: EditorSnapshot): CommandReceipt {
     return {
@@ -368,6 +327,24 @@ describe('EditorService native command and viewport queues', () => {
         expect(service.workspaceGeneration()).toBe(generation);
         await expect(service.reload()).rejects.toThrow('Invalid scene');
         expect(service.workspaceGeneration()).toBe(generation);
+        expect(service.snapshot()).toBe(current);
+    });
+
+    it('keeps the last good workspace when a v1 open or recovery lacks required data', async () => {
+        const service = TestBed.inject(EditorService);
+        const current = snapshot(3);
+        const next = snapshot(4);
+        vi.mocked(invoke)
+            .mockResolvedValueOnce(current)
+            .mockResolvedValueOnce({...next, project: {...next.project, scenes: undefined}})
+            .mockRejectedValueOnce(new Error('Failed reload'))
+            .mockResolvedValueOnce({...next, document: {...next.document, bindings: undefined}});
+        await service.open('assets', 'current.json');
+        const generation = service.workspaceGeneration();
+        await expect(service.openProject('other/project.json')).rejects.toThrow('incompatible');
+        expect(service.workspaceGeneration()).toBe(generation);
+        expect(service.snapshot()).toBe(current);
+        await expect(service.reload()).rejects.toThrow('Failed reload');
         expect(service.snapshot()).toBe(current);
     });
 

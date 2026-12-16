@@ -180,7 +180,7 @@ frame-time claim. See the [workspace architecture](../../architecture.md).
 | Module                          | Current role                                                                            |
 |---------------------------------|-----------------------------------------------------------------------------------------|
 | scene_data / scene_io           | Schema-1 parsing and validation, hierarchy/world matrices, bounded CPU/GPU load/save |
-| editor/prefab / linked_prefab   | Flat Props (3), nested Props (4), variants (5), copied and linked placements |
+| editor/prefab / linked_prefab   | Schema-1 flat and nested Props, variants, copied and linked placements                   |
 | assets/scene_import             | Selected static glTF scene traversal and node/mesh metadata                             |
 | assets/asset_manager, model     | CPU metadata plus cached selected-mesh GPU resources                                    |
 | camera / editor camera commands | View state and validated frame/orbit/pan/dolly intent                                   |

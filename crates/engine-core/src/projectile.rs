@@ -150,8 +150,7 @@ pub(crate) fn plan_launches(
 		let position =
 			matrix.w_axis.truncate() + rotation * Vec3::from_array(settings.spawn_offset);
 		lifecycle.enqueue(
-			&entity.key,
-			&component.id,
+			(&entity.key, &component.id),
 			&settings.prefab_path,
 			&BTreeMap::new(),
 			position.to_array(),

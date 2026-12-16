@@ -206,7 +206,7 @@ impl RuntimeWorld {
 			return Err("Physically based material settings are fixed during Play".into());
 		}
 		if let Some(pbr) = authored_pbr {
-			material.get_or_insert_with(|| MaterialOverrideData {
+			material.get_or_insert(MaterialOverrideData {
 				base_color_factor: [1.0; 4],
 				source_graph: None,
 				pbr: None,

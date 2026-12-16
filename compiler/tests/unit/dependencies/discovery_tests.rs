@@ -122,6 +122,37 @@ fn recognized_invalid_legacy_assemblies_are_reported_instead_of_silently_omitted
 }
 
 #[test]
+fn loose_discovery_probes_only_top_level_names_and_reports_invalid_candidates() {
+	let fixture = Fixture::new();
+	fs::write(
+		fixture.root.join("metadata.json"),
+		r#"{"first":123,"second":{"base_asset_id":null},"third":[{"entities":[]}],"schema_version":1}"#,
+	)
+	.unwrap();
+	fs::write(fixture.root.join("array.json"), "[1,[],2,3,4]").unwrap();
+	let path = fixture.root.join("candidate.json");
+	for source in [
+		r#"{"base_asset_id":null}"#,
+		r#"{"schema_version":1,"entities":null}"#,
+		r#"{"schema_version":1,"entities":[],"base_asset_id":"invalid"}"#,
+		r#"{"schema_version":1,"entities":[],"entities":[]}"#,
+		r#"{"schema_version":1,"entiti\u0065s":[]}"#,
+	] {
+		fs::write(&path, source).unwrap();
+		assert_eq!(
+			prefab_paths_with_budget(&fixture.root, &fixture.project, 1024).unwrap(),
+			[PathBuf::from("candidate.json")],
+			"{source}"
+		);
+		let error = prepare_project(&fixture.project, &fixture.root)
+			.err()
+			.unwrap();
+		assert!(error.contains("candidate.json"), "{error}");
+		assert_eq!(fs::read_to_string(&path).unwrap(), source);
+	}
+}
+
+#[test]
 fn camera_free_scenes_for_another_manifest_are_excluded_from_loose_prefab_discovery() {
 	let fixture = Fixture::new();
 	let scene = serde_json::json!({

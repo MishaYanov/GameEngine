@@ -5,7 +5,9 @@ mod object;
 mod obstruction;
 mod orbit;
 
-use crate::{Camera, EntityKey, scene_data::CameraData, world::RuntimeWorld};
+use crate::{
+	Camera, EntityKey, camera_input::CameraIntent, scene_data::CameraData, world::RuntimeWorld,
+};
 
 pub use first_person::{FirstPersonCameraSettings, FirstPersonRuntimeState};
 pub use follow::FollowCameraSettings;
@@ -15,6 +17,13 @@ pub use orbit::{
 	CameraTargetSnapshot, MAX_GAME_ASPECT, OrbitArmLimit, OrbitCameraSettings, OrbitRuntimeState,
 	OrbitStepInput, OrbitStepResult, orbit_pose, required_probe_radius, resolve_orbit,
 };
+
+pub(crate) struct CameraStep {
+	pub elapsed: f32,
+	pub intent: CameraIntent,
+	pub tick: u64,
+	pub grounded: bool,
+}
 
 #[derive(Clone)]
 pub struct GameCameraController {

@@ -59,7 +59,7 @@ impl<'a> RayBudget<'a> {
 		self.remaining = self.remaining.checked_sub(1).ok_or(
 			"Probe bake exceeded its ray-traversal budget. Use a smaller grid or simpler geometry.",
 		)?;
-		if self.remaining % CANCELLATION_INTERVAL == 0 {
+		if self.remaining.is_multiple_of(CANCELLATION_INTERVAL) {
 			self.check_cancelled()?;
 		}
 		Ok(())

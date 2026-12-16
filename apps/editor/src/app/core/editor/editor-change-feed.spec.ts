@@ -3,11 +3,7 @@ import {TestBed} from '@angular/core/testing';
 import {EDITOR_TRANSPORT, type EditorTransport} from './editor-transport';
 import {EditorService} from './editor.service';
 import {readEditorChangePage} from './editor-change-feed';
-import type {EditorSnapshot} from './editor.models';
-
-const snapshot = (revision: number) => ({
-    revision, scene_revision: revision, project: {schema_version: 1}, document: {schema_version: 1},
-} as EditorSnapshot);
+import {snapshot} from './fixtures/editor-snapshot';
 
 describe('Editor transport and change feed', () => {
     function setup(pages: readonly unknown[], onChangeReady?: EditorTransport['onChangeReady']) {

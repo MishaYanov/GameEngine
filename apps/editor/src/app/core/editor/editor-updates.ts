@@ -256,6 +256,10 @@ function invalid(): never {
     throw new Error('The editor returned an inconsistent incremental update; refresh is required.');
 }
 
+export function validEditorSnapshot(value: unknown): value is EditorSnapshot {
+    return record(value) && state(value) && project(value['project']) && validDocument(value['document']);
+}
+
 /** Validate the whole update before publishing any new state. Failed replies never replay edits. */
 export function applyEditorUpdate(previous: EditorSnapshot, value: unknown): EditorSnapshot {
     if (!record(value) || !record(value['receipt'])) return invalid();
@@ -281,7 +285,6 @@ export function applyEditorUpdate(previous: EditorSnapshot, value: unknown): Edi
         return invalid();
     const next = value['kind'] === 'snapshot' ? value['snapshot'] : value['state'];
     if (
-        !state(next) ||
         !record(next) ||
         next['revision'] !== receipt['revision'] ||
         next['scene_revision'] !== receipt['scene_revision'] ||
@@ -289,11 +292,11 @@ export function applyEditorUpdate(previous: EditorSnapshot, value: unknown): Edi
     )
         return invalid();
     if (value['kind'] === 'snapshot') {
-        if (!validDocument(next['document']) || !project(next['project'])) return invalid();
-        return (value as unknown as Extract<EditorCommandUpdate, { kind: 'snapshot' }>).snapshot;
+        return validEditorSnapshot(next) ? next : invalid();
     }
     if (
         value['kind'] !== 'delta' ||
+        !state(next) ||
         receipt['active_scene_id'] !== previous.active_scene_id ||
         receipt['scene_revision'] < previous.scene_revision ||
         changes['full_resync'] ||

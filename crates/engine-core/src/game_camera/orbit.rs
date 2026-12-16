@@ -1,4 +1,4 @@
-use super::{GameCameraController, follow, obstruction_query};
+use super::{CameraStep, GameCameraController, follow, obstruction_query};
 use crate::collision::{CameraExclusions, CameraProbeHit, CollisionWorld};
 use crate::runtime_lifecycle::{RuntimeEntityHandle, RuntimeLifecycle};
 use crate::{
@@ -287,10 +287,12 @@ impl GameCameraController {
 		self.step(
 			world,
 			&candidate.lifecycle,
-			elapsed,
-			CameraIntent::default(),
-			tick,
-			false,
+			CameraStep {
+				elapsed,
+				intent: CameraIntent::default(),
+				tick,
+				grounded: false,
+			},
 			obstruction_query(
 				world,
 				&candidate.lifecycle,
@@ -309,10 +311,7 @@ impl GameCameraController {
 		&mut self,
 		world: &RuntimeWorld,
 		lifecycle: &RuntimeLifecycle,
-		elapsed: f32,
-		intent: CameraIntent,
-		tick: u64,
-		grounded: bool,
+		step: CameraStep,
 		mut query: impl FnMut(
 			&RuntimeEntityHandle,
 			&OrbitCameraSettings,
@@ -321,6 +320,12 @@ impl GameCameraController {
 			f32,
 		) -> Result<OrbitArmLimit, String>,
 	) -> Result<bool, String> {
+		let CameraStep {
+			elapsed,
+			intent,
+			tick,
+			grounded,
+		} = step;
 		if !elapsed.is_finite() || elapsed < 0.0 {
 			return Err("Camera elapsed time must be finite and nonnegative".into());
 		}

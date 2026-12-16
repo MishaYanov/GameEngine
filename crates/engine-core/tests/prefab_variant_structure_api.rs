@@ -62,6 +62,14 @@ fn document_kind_uses_exclusive_fields_and_rejects_old_or_ambiguous_shapes() {
 		PrefabDocument::Variant(data) if data == variant
 	));
 
+	for (document, field) in [(&source, "entities"), (&derived, "base_asset_id")] {
+		let values: serde_json::Value = serde_json::from_str(document).unwrap();
+		let extra = &values[field];
+		let duplicate = document.replacen('{', &format!(r#"{{"{field}":{extra},"#), 1);
+		assert!(PrefabDocument::is_candidate_json(&duplicate));
+		assert!(PrefabDocument::from_json(&duplicate).is_err());
+	}
+
 	for document in [source, derived] {
 		let mut fields: serde_json::Value = serde_json::from_str(&document).unwrap();
 		assert_eq!(fields["schema_version"], 1);

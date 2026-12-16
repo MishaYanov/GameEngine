@@ -72,7 +72,7 @@ impl GameBuilderDraft {
 			.matrix()
 			.transform_point3(spawn.unwrap_or_else(|| Vec3::from_array(self.spawn)));
 		let old = scene.bindings.get(MAP_BINDING).cloned();
-		let root = old.clone().unwrap_or_else(|| EntityKey::generate());
+		let root = old.clone().unwrap_or_else(EntityKey::generate);
 		if uuid::Uuid::parse_str(root.as_str()).is_err() {
 			return Err("The game_builder_map binding already belongs to another object".into());
 		}

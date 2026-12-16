@@ -368,7 +368,7 @@ fn check_heights(heights: &[f32], cancelled: &mut impl FnMut() -> bool) -> Resul
 }
 
 fn checkpoint(index: usize, cancelled: &mut impl FnMut() -> bool) -> Result<(), String> {
-	if index % CANCEL_INTERVAL == 0 && cancelled() {
+	if index.is_multiple_of(CANCEL_INTERVAL) && cancelled() {
 		Err("Watershed calculation was cancelled".into())
 	} else {
 		Ok(())

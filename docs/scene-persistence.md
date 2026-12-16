@@ -18,14 +18,17 @@ orbit or first-person behavior. [Orbit camera obstruction](timing-input-camera.m
 existing scene revision and undo history, and Save All persists the accepted
 defaults. [Camera setup](timing-input-camera.md#orbit-camera-obstruction).
 
-Objects store typed component arrays for mesh rendering, material overrides, colliders and native behaviors. Existing
-flat internal adapters and computed transport views preserve the runtime/editor boundary.
-Nonrenderable entities can preserve imported transform-only nodes. Names are labels; keys provide document identity.
-Runtime EntityIds and GPU handles are not serialized.
+Each stored object requires a `key`, `name`, `transform`, and `components` array. A transform-only node can
+use an empty array. Mesh rendering, material overrides, colliders and native behaviors use typed component
+records. Names are labels. Keys provide document identity. Runtime EntityIds and GPU handles stay in memory.
 
-Box/Sphere colliders may contain `interaction` with sensor state and unsigned membership/detection masks. Legacy
-absence defaults to a blocking collider on layer bit 0 accepting all masks. Partial objects default fields; fully
-default settings serialize omitted. Both filters must match for detection, and sensor pairs do not block movement.
+Use `SceneData::to_json` and `SceneData::from_json` for disk round trips. Direct Serde serialization of
+`SceneData` produces the Editor's flat IPC projection. Writing that projection to a scene file can cause
+the loader to reject it even when the schema number matches.
+
+Box/Sphere colliders may contain `interaction` with sensor state and unsigned membership/detection masks.
+Omitting it gives a blocking collider on layer bit 0 accepting all masks. Missing fields use their defaults.
+The writer omits fully default settings. Both filters must match for detection, and sensor pairs do not block movement.
 These remain authored component fields, participate in ordinary undo/save/reopen and are separate from editor-only
 outline visibility. Sensor edges drive the implemented trigger lifecycle. [Collider reference](scene-editing.md#colliders-and-interaction-settings).
 
@@ -57,8 +60,8 @@ Save/reload reject an active transaction; commit/cancel is explicit. Authored co
 Play copy and saving never implicitly adopts simulated changes.
 
 Flat and nested Props use schema 1 with an `entities` array. Nested sources store placements and pinned
-child versions. Both preserve bounded entity trees, typed components and explicit external reference slots.
-Only flat sources accept legacy gameplay data. Copy export detaches external roots. Instantiating
+child versions in `composition`. Both preserve bounded entity trees, typed components and explicit external
+reference slots. Only flat sources accept a project `gameplay` payload. Copy export detaches external roots. Instantiating
 a copy creates new keys and remaps parents as one edit. Linked instances separately retain a
 source identity/version and typed overrides with explicit update/revert/unpack. See the
 [linked Prop workflow](authoring-objects.md#reuse-a-group-as-a-prop).

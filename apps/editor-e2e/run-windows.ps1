@@ -1,13 +1,14 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Core', 'Release')][string]$Suite = 'Core',
+    [ValidateSet('Core', 'Release', 'Foreground')][string]$Suite = 'Core',
     [string]$ScratchParent = 'D:\EditorDesktopQA',
     [ValidatePattern('^[a-zA-Z0-9_-]{1,64}$')][string]$RunId = [Guid]::NewGuid().ToString('N'),
     [string]$PackageDirectory,
     [string]$ReportDirectory,
     [switch]$Demo,
     [switch]$RequireClean,
-    [switch]$CleanupOnly
+    [switch]$CleanupOnly,
+    [string]$HeadlessExecutable = $env:GAME_ENGINE_EDITOR_E2E_HEADLESS
 )
 
 $ErrorActionPreference = 'Stop'
@@ -115,6 +116,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the source checkout.' }
     $report.dirtySource = $status.Count -ne 0
     if ($RequireClean -and $report.dirtySource) { throw 'The CI checkout must be clean before building.' }
+    if ($Suite -eq 'Foreground' -and (!$HeadlessExecutable -or
+        ![IO.Path]::IsPathFullyQualified($HeadlessExecutable) -or
+        !(Test-Path -LiteralPath $HeadlessExecutable -PathType Leaf))) {
+        throw 'Foreground requires an absolute path to the headless executable via -HeadlessExecutable or GAME_ENGINE_EDITOR_E2E_HEADLESS.'
+    }
 
     $vulkan = $env:VULKAN_SDK
     if (!$vulkan -or !(Test-Path -LiteralPath (Join-Path $vulkan 'Bin\VkLayer_screenshot.json') -PathType Leaf)) {
@@ -148,6 +154,11 @@ try {
         GAME_ENGINE_EDITOR_E2E_DEMO = $(if ($Demo) { '1' } else { '0' })
         GAME_ENGINE_EDITOR_E2E_STOCK_FIXTURE = $(if (!$Demo) { Join-Path $repo 'projects\cinder-oath' })
         GAME_ENGINE_EDITOR_E2E_SOAK_SECONDS = $(if ($Suite -eq 'Release') { '600' })
+    }
+    if ($Suite -eq 'Foreground') {
+        $envSettings.GAME_ENGINE_EDITOR_E2E_HEADLESS = $HeadlessExecutable
+        $envSettings.GAME_ENGINE_WORLD_CREATION_QUALIFICATION = '1'
+        $envSettings.GAME_ENGINE_EDITOR_E2E_ALLOW_FOCUS_WAIT = '1'
     }
     foreach ($entry in $envSettings.GetEnumerator()) {
         $original[$entry.Key] = [Environment]::GetEnvironmentVariable($entry.Key, 'Process')

@@ -6,6 +6,7 @@ use engine_core::{
 	asset_catalog::{AssetKind, CATALOG_FILE},
 	components::ScriptReference,
 	editor::PrefabData,
+	linked_prefab::PrefabDocument,
 };
 
 use super::{Closure, Digest, HashSet, Path, PathBuf, ProjectData, Read, Sha256, checked_asset_path, fs};
@@ -257,16 +258,9 @@ pub(super) fn prefab_paths_excluding(
 		if bytes.len() as u64 != metadata.len() {
 			return Err("JSON changed during prefab discovery".into());
 		}
-		let recognizable = serde_json::from_slice::<serde_json::Value>(&bytes)
-			.ok()
-			.is_some_and(|value| {
-				value.get("base_asset_id").is_some()
-					|| (value.get("schema_version").is_some()
-						&& value.get("entities").is_some()
-						&& value.get("camera").is_none()
-						&& value.get("bindings").is_none())
-			});
-		if strict_prefab_folder || recognizable {
+		if strict_prefab_folder
+			|| std::str::from_utf8(&bytes).is_ok_and(PrefabDocument::is_candidate_json)
+		{
 			result.push(relative.to_owned());
 		}
 	}

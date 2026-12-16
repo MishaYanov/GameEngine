@@ -117,8 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		}
 	}
 	let scene = fixture();
-	let encoded = serde_json::to_vec_pretty(&scene)?;
-	let text = std::str::from_utf8(&encoded)?;
+	let encoded = scene.to_json()?;
 	let mut project = ProjectData::for_scene_with_id(
 		"Performance baseline",
 		engine_core::scene_catalog::SceneId::new("benchmark")?,
@@ -135,7 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let mut load_samples = Vec::with_capacity(20);
 	for _ in 0..20 {
 		let started = Instant::now();
-		let parsed = SceneData::from_json(text)?;
+		let parsed = SceneData::from_json(&encoded)?;
 		let session = SimulationSession::new(project.clone(), Arc::new(parsed))?;
 		std::hint::black_box(&session);
 		load_samples.push(started.elapsed().as_secs_f64() * 1000.0);

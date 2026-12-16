@@ -6,7 +6,7 @@ use crate::{
 	EntityKey,
 	collision::{CameraExclusions, CollisionStats, CollisionWorld, InteractionMatrix},
 	environment_profile::{EnvironmentCueDelivery, RuntimeEnvironment},
-	game_camera::{GameCameraController, OrbitRuntimeState, obstruction_query},
+	game_camera::{CameraStep, GameCameraController, OrbitRuntimeState, obstruction_query},
 	particles::{ParticleBank, ParticleSample},
 	project::{BehaviorSettings, ProjectData},
 	rigid_body_scene::{self, BoundPhysics},
@@ -765,10 +765,12 @@ impl SimulationSession {
 			camera.step(
 				&world,
 				&lifecycle,
-				0.0,
-				CameraIntent::default(),
-				self.tick,
-				false,
+				CameraStep {
+					elapsed: 0.0,
+					intent: CameraIntent::default(),
+					tick: self.tick,
+					grounded: false,
+				},
 				obstruction_query(
 					&world,
 					&lifecycle,
@@ -1738,14 +1740,16 @@ impl SimulationSession {
 					camera.step(
 						&self.world,
 						&lifecycle,
-						report.step_seconds,
-						player_control::step_camera_intent(
-							camera_delta,
-							look_rate,
-							report.step_seconds,
-						),
-						camera_tick,
-						grounded,
+						CameraStep {
+							elapsed: report.step_seconds,
+							intent: player_control::step_camera_intent(
+								camera_delta,
+								look_rate,
+								report.step_seconds,
+							),
+							tick: camera_tick,
+							grounded,
+						},
 						obstruction_query(
 							&self.world,
 							&lifecycle,

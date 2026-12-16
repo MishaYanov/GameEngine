@@ -601,6 +601,14 @@ impl SceneData {
 	/// Validate the document and retain the world-transform work for callers
 	/// that immediately synchronize a render scene.
 	pub fn validated_world_matrices(&self) -> Result<Vec<Mat4>, String> {
+		let world = self.validate_scene_contents()?;
+		crate::scene_format::validate_authored_size(self)?;
+		Ok(world)
+	}
+
+	/// The caller must also enforce the encoded size limit, either with a
+	/// counting pass or while writing the canonical document.
+	pub(crate) fn validate_scene_contents(&self) -> Result<Vec<Mat4>, String> {
 		if self.schema_version != CURRENT_SCHEMA_VERSION {
 			return Err(format!(
 				"Unsupported schema version: {}",
@@ -853,7 +861,6 @@ impl SceneData {
 		}
 		crate::components::validate_scene_components(self)?;
 		crate::linked_prefab::validate_scene_links(self)?;
-		crate::scene_format::validate_authored_size(self)?;
 		Ok(world)
 	}
 

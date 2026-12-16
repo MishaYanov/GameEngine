@@ -119,8 +119,7 @@ pub(crate) fn plan(
 							+ glam::Vec3::from_array(*spawn_offset))
 						.to_array();
 						state.enqueue(
-							&entity.key,
-							&component.id,
+							(&entity.key, &component.id),
 							prefab_path,
 							bindings,
 							position,

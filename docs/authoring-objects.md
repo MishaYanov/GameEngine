@@ -177,11 +177,13 @@ object's `components` list.
 }
 ```
 
-An older scene opens with lights mapped to objects under their original keys. When you save an edited scene,
-the light component and object transform are written together. The renderer accepts up to 16 lights per scene.
-The object state is defined in `crates/engine-core/src/components/light.rs`. Legacy light conversion lives in
-`crates/engine-core/src/scene_data/lights.rs`. Runtime assembles the light pose in
-`crates/runtime/src/scene/render.rs`.
+A [schema-1 scene](scene-persistence.md#scene-schema-and-persistent-identity) can also have a top-level
+`lights` list. When the scene has room for those objects, the Editor maps each entry to a Light component
+with its original object key. Opening the scene leaves the file unchanged. Saving writes the component and
+object transform together. The renderer accepts up to 16 lights per scene.
+
+See `crates/engine-core/src/components/light.rs` for the component, `crates/engine-core/src/scene_data/lights.rs`
+for the mapping and `crates/runtime/src/scene/render.rs` for the world-space pose.
 
 ## Drive a Character Controller with root motion
 

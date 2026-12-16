@@ -508,28 +508,26 @@ impl Ground {
 			};
 			let shape = debug_shape_with_bounds(&entity.key, collider, prepared_bounds, matrix)?;
 			let (min, max) = shape_bounds(&shape);
-			if (min[0]..=max[0]).contains(&draft.center_xz[0])
-				|| axis_distance(draft.center_xz[0], min[0], max[0]) <= draft.radius_metres
+			if axis_distance(draft.center_xz[0], min[0], max[0]) <= draft.radius_metres
+				&& axis_distance(draft.center_xz[1], min[2], max[2]) <= draft.radius_metres
 			{
-				if axis_distance(draft.center_xz[1], min[2], max[2]) <= draft.radius_metres {
-					if let ColliderData::Heightfield(grid) = collider {
-						self.terrain.insert(
-							self.shapes.len(),
-							GroundTerrain {
-								surface: crate::collision::TerrainSurface::new(grid, matrix)?,
-								revision: entity.terrain_tile.as_ref().map(|tile| tile.settings.asset_id.clone()),
-							},
-						);
-					}
-					self.shapes.push(GroundCollider {
-						shape,
-						layers: collider.interaction().layers,
-						oriented_box: match collider {
-							ColliderData::OrientedBox { .. } => Some(OrientedBoxSurface::new(collider, matrix)?),
-							_ => None,
+				if let ColliderData::Heightfield(grid) = collider {
+					self.terrain.insert(
+						self.shapes.len(),
+						GroundTerrain {
+							surface: crate::collision::TerrainSurface::new(grid, matrix)?,
+							revision: entity.terrain_tile.as_ref().map(|tile| tile.settings.asset_id.clone()),
 						},
-					});
+					);
 				}
+				self.shapes.push(GroundCollider {
+					shape,
+					layers: collider.interaction().layers,
+					oriented_box: match collider {
+						ColliderData::OrientedBox { .. } => Some(OrientedBoxSurface::new(collider, matrix)?),
+						_ => None,
+					},
+				});
 			}
 		}
 		Ok(())

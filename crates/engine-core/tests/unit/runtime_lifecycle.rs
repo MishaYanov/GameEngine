@@ -42,12 +42,11 @@ fn prepared(
 	owner: Option<(&EntityKey, &ComponentId)>,
 	count: usize,
 ) -> PreparedRuntimeSpawn {
-	let request = owner.map(|(owner, component)| {
+	let request = owner.map(|owner| {
 		let id = state.next_request;
 		state
 			.enqueue(
 				owner,
-				component,
 				"prefabs/item.json",
 				&BTreeMap::new(),
 				[0.; 3],
@@ -127,8 +126,7 @@ fn removal_visits_child_owners_and_cleans_counts_timers_requests_and_states() {
 	let unowned = admit(&mut state, None, 1);
 	state
 		.enqueue(
-			&parent[1],
-			&alternate,
+			(&parent[1], &alternate),
 			"prefabs/item.json",
 			&BTreeMap::new(),
 			[0.; 3],

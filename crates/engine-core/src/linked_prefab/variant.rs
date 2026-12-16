@@ -17,28 +17,55 @@ pub use structure::{PrefabVariantComponentOverride, PrefabVariantStructure};
 
 const MAX_OVERRIDES: usize = 4096;
 
+// Keep at most six names, regardless of the number of fields or nested records.
+// Present nulls and duplicate keys must still reach the typed document reader.
+#[derive(Deserialize, Eq, Hash, PartialEq)]
+#[serde(field_identifier, rename_all = "snake_case")]
+enum DocumentField {
+	Entities,
+	BaseAssetId,
+	SchemaVersion,
+	Camera,
+	Bindings,
+	#[serde(other)]
+	Other,
+}
+
+type DocumentFields = HashMap<DocumentField, serde::de::IgnoredAny>;
+
 pub enum PrefabDocument {
 	Prefab(PrefabData),
 	Variant(PrefabVariant),
 }
 
 impl PrefabDocument {
-	pub fn from_json(source: &str) -> Result<Self, String> {
-		#[derive(Deserialize)]
-		struct Shape {
-			entities: Option<serde::de::IgnoredAny>,
-			base_asset_id: Option<serde::de::IgnoredAny>,
-		}
+	/// Recognize loose assets during discovery. Validate every candidate with `from_json`.
+	pub fn is_candidate_json(source: &str) -> bool {
+		use DocumentField::*;
+		source.len() <= PrefabData::MAX_JSON_BYTES
+			&& serde_json::from_str::<DocumentFields>(source).is_ok_and(|fields| {
+				fields.contains_key(&BaseAssetId)
+					|| (fields.contains_key(&SchemaVersion)
+						&& fields.contains_key(&Entities)
+						&& !fields.contains_key(&Camera)
+						&& !fields.contains_key(&Bindings))
+			})
+	}
 
+	pub fn from_json(source: &str) -> Result<Self, String> {
 		check_size(source)?;
-		let shape: Shape = serde_json::from_str(source)
+		let fields: DocumentFields = serde_json::from_str(source)
 			.map_err(|error| format!("Invalid prefab JSON: {error}"))?;
-		match (shape.entities, shape.base_asset_id) {
-			(Some(_), None) => PrefabData::from_json(source).map(Self::Prefab),
-			(None, Some(_)) => PrefabVariant::from_json(source).map(Self::Variant),
+		match (
+			fields.contains_key(&DocumentField::Entities),
+			fields.contains_key(&DocumentField::BaseAssetId),
+		) {
+			(true, false) => PrefabData::from_json(source).map(Self::Prefab),
+			(false, true) => PrefabVariant::from_json(source).map(Self::Variant),
 			_ => Err("A prefab must contain exactly one of entities or base_asset_id".into()),
 		}
 	}
+
 	pub fn to_json(&self) -> Result<String, String> {
 		match self {
 			Self::Prefab(prefab) => prefab.to_json(),

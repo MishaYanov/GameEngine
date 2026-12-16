@@ -8,6 +8,9 @@ import sys
 import time
 from ctypes import wintypes as W
 
+from native_focus import acquire_foreground
+
+
 def canonical_image(path):
     # The Editor export API supplies a Win32 verbatim path. The process image
     # lookup returns the equivalent non-verbatim spelling.
@@ -172,14 +175,30 @@ user.GetMenuState.argtypes = (W.HMENU, W.UINT, W.UINT)
 user.GetMenuState.restype = W.UINT
 
 
+def foreground_busy():
+    info = GuiThreadInfo(size=C.sizeof(GuiThreadInfo))
+    if not user.GetGUIThreadInfo(0, C.byref(info)):
+        return bool(user.GetForegroundWindow())
+    return bool(info.capture or info.menu_owner or info.moving)
+
+
+def request_foreground(window):
+    # Only the no-input preflight can wait out a long Windows foreground lock.
+    # Keep real case handoffs inside even the shortest native helper deadline.
+    timeout = 240 if ACTION == 'foreground-probe' else 2
+    return acquire_foreground(
+        window, valid=lambda hwnd: belongs_to_test(hwnd) and user.IsWindowVisible(hwnd),
+        current=user.GetForegroundWindow, request=user.SetForegroundWindow,
+        busy=foreground_busy, timeout=timeout,
+    )
+
+
 def foreground_editor():
     parent = user.GetAncestor(target, 2)
     if not belongs_to_test(parent) or title(parent) != 'Game Engine':
         raise RuntimeError('Expected the disposable Editor main window')
-    if user.GetForegroundWindow() != parent:
-        user.SetForegroundWindow(parent)
-        time.sleep(.15)
-    if user.GetForegroundWindow() != parent:
+    if (not request_foreground(parent) or not belongs_to_test(parent)
+            or user.GetForegroundWindow() != parent):
         raise RuntimeError('Native popup testing requires the disposable Editor in the foreground')
 
 
@@ -399,15 +418,13 @@ def inspect_region(points):
 
 menu_windows = []
 clip = None
-if ACTION == 'menu-focus':
+if ACTION in ('menu-focus', 'foreground-probe'):
     foreground_editor()
 elif ACTION == 'player-route-focus':
     if not belongs_to_test(target):
         raise RuntimeError('The Player route window changed')
-    if user.GetForegroundWindow() != target:
-        user.SetForegroundWindow(target)
-        time.sleep(.15)
-    if user.GetForegroundWindow() != target:
+    if (not request_foreground(target) or not belongs_to_test(target)
+            or user.GetForegroundWindow() != target):
         raise RuntimeError('The disposable Player must be in the foreground')
 elif ACTION in ('route-down', 'route-up', 'player-route-down', 'player-route-up'):
     if ARGUMENTS not in ([], [1]):

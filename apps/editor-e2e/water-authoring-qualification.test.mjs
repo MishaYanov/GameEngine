@@ -114,9 +114,14 @@ test('Native water tools preserve authored recipes and show flow only on the mov
         await view.waitFor(viewportState + '.then(s => s.settings.view === "game")', 'native Game viewport');
         await view.waitFor(`!document.querySelector(${JSON.stringify(panel + ' [role="status"]')})?.textContent.includes("Preview shows")`,
             'the pending water outline is absent from Game mode');
-        const surface = await view.waitFor(viewportCall + '.then(s => s.visible && !s.error && s.draw_calls >= 3 && s.water_draw_calls === 2 && s)',
+        const playSurface = () => view.waitFor(viewportCall +
+            '.then(s => s.visible && !s.error && s.draw_calls >= 3 && s.water_draw_calls === 2 && s)',
             'the native water pass in Editor Play');
-        editor = {...await sequence(editorFrames, evidence, 'editor-play', preview.index, surface),
+        await playSurface();
+        const previous = Math.max(preview.index, ...await frameNumbers(editorFrames));
+        const captured = await sequence(editorFrames, evidence, 'editor-play', previous, playSurface);
+        const surface = await playSurface();
+        editor = {...captured,
             waterDrawCalls: surface.water_draw_calls, gpuTimeMs: surface.gpu_time_ms};
         await view.click('workspace-toolbar button', {label: 'Stop'});
         const stopped = await view.waitFor(snapshotCall + '.then(s => s.mode === "edit" && s)', 'Stop Play');
@@ -293,8 +298,7 @@ async function frameNumbers(directory) {
     return (await readdir(directory)).filter(file => /^\d+\.ppm$/.test(file)).map(file => parseInt(file, 10));
 }
 
-async function latestFrame(directory, after, expected) {
-    const deadline = Date.now() + 8000;
+async function latestFrame(directory, after, deadline = Date.now() + 8000) {
     while (Date.now() < deadline) {
         const candidates = (await frameNumbers(directory)).filter(frame => frame > after).sort((a, b) => b - a);
         for (const index of candidates) {
@@ -302,7 +306,6 @@ async function latestFrame(directory, after, expected) {
             const header = /^P6\s+(\d+)\s+(\d+)\s+255\r?\n/.exec(bytes.toString('ascii', 0, 120));
             if (!header) continue;
             const [width, height] = [Number(header[1]), Number(header[2])];
-            if (expected && (expected.width !== width || expected.height !== height)) continue;
             if (bytes.length !== header[0].length + width * height * 3) continue;
             return {index, width, height, bytes, data: bytes.subarray(header[0].length)};
         }
@@ -311,12 +314,21 @@ async function latestFrame(directory, after, expected) {
     throw new Error('No new complete native water frame in ' + directory);
 }
 
-async function sequence(frames, evidence, label, previous = -1, surface) {
-    const first = await latestFrame(frames, previous, surface);
-    const start = performance.now();
-    await delay(nativeCaptureInterval);
-    const second = await latestFrame(frames, first.index, first);
-    const measuredInterval = performance.now() - start;
+async function sequence(frames, evidence, label, previous, readSurface) {
+    // Play can present at the old Scene size while the native viewport resizes.
+    // Restart the interval on a resize, never on a failed pixel comparison.
+    const deadline = Date.now() + 8000;
+    let first = await latestFrame(frames, previous, deadline);
+    let second, measuredInterval;
+    while (true) {
+        const start = performance.now();
+        await delay(nativeCaptureInterval);
+        second = await latestFrame(frames, first.index, deadline);
+        measuredInterval = performance.now() - start;
+        const surface = await readSurface();
+        if ([first, second].every(frame => frame.width === surface.width && frame.height === surface.height)) break;
+        first = second;
+    }
     await Promise.all([writeFile(join(evidence, `${label}-first.ppm`), first.bytes),
         writeFile(join(evidence, `${label}-later.ppm`), second.bytes)]);
     const samples = {};
@@ -378,7 +390,7 @@ async function captureInstalledPlayer(installation, evidence) {
     try {
         const initial = await latestFrame(frames, -1);
         await deliver('player-route-focus');
-        const result = await sequence(frames, evidence, 'player', initial.index, initial);
+        const result = await sequence(frames, evidence, 'player', initial.index, () => initial);
         await deliver('player-route-close');
         assert.deepEqual(await Promise.race([exited, delay(8000, {timeout: true})]), {code: 0});
         return result;

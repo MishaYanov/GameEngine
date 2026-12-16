@@ -328,9 +328,8 @@ impl BiomePlanningSnapshot {
 				ground = Some(Ground::new(scene, &ground_draft, &terrain)?);
 			}
 			let candidates = collect_existing(
-				scene,
+				(&scene_id, scene),
 				&self.project,
-				&scene_id,
 				targets.get(&scene_id).copied(),
 				selected_bounds,
 				rule,
@@ -675,9 +674,8 @@ struct ExistingBiome {
 }
 
 fn collect_existing(
-	scene: &SceneData,
+	(scene_id, scene): (&SceneId, &SceneData),
 	project: &ProjectData,
-	scene_id: &SceneId,
 	target: Option<RegionBounds>,
 	selected_bounds: RegionBounds,
 	rule: &BiomeRule,

@@ -338,20 +338,25 @@ impl SceneData {
 	}
 
 	pub fn to_json(&self) -> Result<String, String> {
-		self.validate()?;
-		let mut writer = SceneJsonWriter::new(Vec::new());
-		serde_json::to_writer_pretty(&mut writer, &crate::scene_format::StoredSceneRef(self))
-			.map_err(|error| format!("Failed to serialize scene: {error}"))?;
+		let writer = self.write_json(Vec::new())?;
 		String::from_utf8(writer.output).map_err(|error| format!("Failed to encode scene: {error}"))
 	}
 
 	/// Exact pretty-JSON length, with the same validation and size limit as `to_json`.
 	pub fn serialized_size(&self) -> Result<usize, String> {
-		self.validate()?;
-		let mut writer = SceneJsonWriter::new(std::io::sink());
-		serde_json::to_writer_pretty(&mut writer, &crate::scene_format::StoredSceneRef(self))
-			.map_err(|error| format!("Failed to serialize scene: {error}"))?;
-		Ok(writer.bytes)
+		Ok(self.write_json(std::io::sink())?.bytes)
+	}
+
+	fn write_json<W: std::io::Write>(&self, output: W) -> Result<SceneJsonWriter<W>, String> {
+		self.validate_scene_contents()?;
+		let mut writer = SceneJsonWriter::new(output);
+		// Pretty JSON bounds the compact encoding too. Only run the compact
+		// check on failure to preserve the original validation diagnostic.
+		if let Err(error) = serde_json::to_writer_pretty(&mut writer, &StoredSceneRef(self)) {
+			validate_authored_size(self)?;
+			return Err(format!("Failed to serialize scene: {error}"));
+		}
+		Ok(writer)
 	}
 }
 

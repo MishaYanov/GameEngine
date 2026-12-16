@@ -51,7 +51,7 @@ import {
     readInputActionsCatalog,
     readInputActionsDocument,
 } from '../game-input/input-actions.models';
-import {applyEditorUpdate} from './editor-updates';
+import {applyEditorUpdate, validEditorSnapshot} from './editor-updates';
 import {editorReceiptCursor, readEditorChangePage} from './editor-change-feed';
 import {ViewportAttachment} from './viewport/viewport-attachment';
 import {validGameplayModules} from './gameplay-modules';
@@ -152,7 +152,7 @@ import type {
     ViewportInput,
     ViewportStatus,
 } from './editor.models';
-import {isSceneSchemaVersion, PROJECT_SCHEMA_VERSION} from './editor.models';
+import {isSceneSchemaVersion} from './editor.models';
 import type {
     LinkedPrefabOverrideResolution,
     LinkedPrefabOverrideReview,
@@ -1046,7 +1046,8 @@ export class EditorService {
                     this.changesGeneration = this.workspaceGeneration();
                     this.changesCursor = cursor;
                 }
-                return this.accept(snapshot);
+                // applyEditorUpdate already validated the full reply or just the changed fields.
+                return this.publishSnapshot(snapshot);
             },
             true,
             workspaceGeneration,
@@ -2049,15 +2050,18 @@ export class EditorService {
         this.assetCatalogVersionState.update(version => version + 1);
     }
 
-    private accept(snapshot: EditorSnapshot, replacesWorkspace = false): EditorSnapshot {
-        if (snapshot?.project?.schema_version !== PROJECT_SCHEMA_VERSION ||
-            !isSceneSchemaVersion(snapshot.document?.schema_version)) {
-            throw new Error('The native editor returned an incompatible project or scene schema.');
+    private accept(snapshot: unknown, replacesWorkspace = false): EditorSnapshot {
+        if (!validEditorSnapshot(snapshot)) {
+            throw new Error('The native editor returned an incompatible project or scene snapshot.');
         }
         if (replacesWorkspace) {
             this.assetsState.set(null);
             this.workspaceGenerationState.update(generation => generation + 1);
         }
+        return this.publishSnapshot(snapshot);
+    }
+
+    private publishSnapshot(snapshot: EditorSnapshot): EditorSnapshot {
         this.snapshotState.set(snapshot);
         this.watchChanges();
         this.collisionsState.set(null);

@@ -27,7 +27,7 @@ checkout, follow [setup and usage](usage.md).
 - [Workspace architecture](architecture.md) maps the applications, crates, and boundaries.
 - [Editor commands](scene-editing.md) describes validation, transactions, selection, and undo.
 - [Project lifecycle](project-lifecycle.md) explains the manifest, multiple scenes, save scopes, and packaging.
-- [Scene format](scene-persistence.md) describes serialized scene data and migrations.
+- [Scene format](scene-persistence.md) describes schema 1, authored assets, validation, and save/reload behavior.
 - [Graphics and assets](graphics-and-assets.md) explains imports, model resources, shaders, and GPU lifetimes.
 - [Timing, input, and camera](timing-input-camera.md) explains the fixed step, game input, and camera behavior.
 - [Testing and validation](testing.md) explains which tests to run for each subsystem.

@@ -86,7 +86,19 @@ function waitForTimelineClean(view) {
         !${element(timeline + ' header')}.textContent.includes("Unsaved changes")`, 'the clean Timeline');
 }
 
-test('Animation edits, previews, saves, and reopens an authored clip', options, async () => {
+test('Animation edits, previews, saves, and reopens an authored clip', options, () =>
+    verifyClipRoundTrip(async (view, pid) => {
+        const pointer = action => execute(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python', [
+            '-B', nativePointer, String(pid), join(packageDirectory, 'game-engine-editor.exe'), action,
+        ], {windowsHide: true, timeout: 12_000});
+        await focusNativeEditor(view, () => pointer('menu-focus'));
+        await pointer('save-clip');
+    }));
+
+test('Save Timeline preserves key IDs, markers and the catalog fingerprint across reopen', options, () =>
+    verifyClipRoundTrip(view => view.click(timeline + ' button', {label: 'Save Timeline'})));
+
+async function verifyClipRoundTrip(save) {
     let source;
     let persisted;
     await withEditor('animation-authoring', async ({view, project, pid}) => {
@@ -119,11 +131,7 @@ test('Animation edits, previews, saves, and reopens an authored clip', options, 
 
         await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(s => s.visible && !s.error && s.draw_calls > 0)',
             'the native Animation viewport');
-        const pointer = action => execute(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python', [
-            '-B', nativePointer, String(pid), join(packageDirectory, 'game-engine-editor.exe'), action,
-        ], {windowsHide: true, timeout: 12_000});
-        await focusNativeEditor(view, () => pointer('menu-focus'));
-        await pointer('save-clip');
+        await save(view, pid);
         await waitForTimelineClean(view);
         persisted = await readFile(file(source, clipPath), 'utf8');
         const clip = JSON.parse(persisted);
@@ -131,7 +139,7 @@ test('Animation edits, previews, saves, and reopens an authored clip', options, 
         assert.deepEqual(clip.markers, before.markers);
         const key = clip.tracks[0].track.keys.find(item => item.id === 'bell-key-1');
         assert.equal(key?.at, 320);
-        assert.ok(Math.abs(key.value[2] - flipped) < 1e-6, 'the normalized quaternion survives native save');
+        assert.ok(Math.abs(key.value[2] - flipped) < 1e-6, 'the normalized quaternion survives saving');
         const afterAsset = (await view.invoke('editor_animation_clips')).find(asset => asset.path === clipPath);
         assert.ok(beforeAsset?.asset_id);
         assert.equal(afterAsset?.asset_id, beforeAsset.asset_id);
@@ -148,8 +156,10 @@ test('Animation edits, previews, saves, and reopens an authored clip', options, 
         await view.waitFor(`Math.abs(${z}?.valueAsNumber - ${expected}) < 1e-6`,
             'the restored keyframe value in the Timeline');
         assert.equal(await readFile(file(source, clipPath), 'utf8'), persisted);
+        const reopened = (await view.invoke('editor_animation_clips')).find(asset => asset.path === clipPath);
+        assert.equal(reopened?.fingerprint, createHash('sha256').update(persisted).digest('hex'));
     }, {openSample: false});
-});
+}
 
 test('Animator rebinds a changed clip and follows a live transition', options, () =>
     withEditor('animator-authoring', async ({view, project}) => {
