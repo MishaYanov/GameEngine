@@ -843,6 +843,9 @@ mod surfaces;
 mod reflections;
 
 #[cfg(test)]
+mod effects;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::vulkan::CameraUniform;

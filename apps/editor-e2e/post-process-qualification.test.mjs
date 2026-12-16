@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {packageDirectory, withEditor} from './desktop.mjs';
 import {capture, captureEnvironment, hash, readProbe} from './material-fixture.mjs';
+import {effects} from './effect-fixture.mjs';
 import {reflections} from './reflection-fixture.mjs';
 import {addLocalEffects, masked} from './local-effects-fixture.mjs';
 import {writeRuntimeMaterialFixture} from './runtime-material-fixture.mjs';
@@ -83,7 +84,7 @@ const grades = [false, true].map(local => ({
     sample: patches, author: authorGrade,
 }));
 
-for (const {name, setup, matches, sample, author} of [...grades, reflections]) {
+for (const {name, setup, matches, sample, author} of [...grades, reflections, effects]) {
     test(name, {
         skip: native ? false : 'Set a Windows package, output root and Vulkan screenshot layer', timeout: 120_000,
     }, async () => {

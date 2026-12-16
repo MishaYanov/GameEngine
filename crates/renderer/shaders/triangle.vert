@@ -16,6 +16,7 @@ layout(location = 8) in vec4 inTangent;
 layout(location = 9) in vec2 inNormalUv;
 layout(location = 11) in vec4 instanceShading;
 layout(location = 12) in vec2 instanceReflection;
+layout(location = 13) in uint instanceEffect;
 #include "normal-map.glsl"
 #endif
 layout(location = 3) in vec4 instanceColumn0;
@@ -35,6 +36,7 @@ layout(location = 4) out vec4 outTangent;
 layout(location = 5) out vec2 outNormalUv;
 layout(location = 7) flat out vec3 outShading;
 layout(location = 8) flat out vec2 outReflection;
+layout(location = 9) flat out uint outEffect;
 #endif
 
 layout(set = 0, binding = 0)
@@ -69,6 +71,7 @@ void main() {
 	outSurface = vec4(1.0, 0.0, 0.0, 0.0);
 	outShading = vec3(1.0);
 	outReflection = vec2(0.0);
+	outEffect = 0u;
 	vec4 world = modelData.model * vec4(inPosition, 1.0);
 	displaceSurface(world, modelData.markerParameters.x);
 	gl_Position = editorVertexMarker(camera.viewProjection * world, modelData.flags.w, outUv);
@@ -86,6 +89,7 @@ void main() {
 	outSurface.w = instanceShading.w;
 	outShading = instanceShading.xyz;
 	outReflection = instanceReflection;
+	outEffect = instanceEffect;
 	if ((modelData.flags.x & 2u) != 0u) {
 		gl_Position = model * vec4(inPosition, 1.0);
 		outNormal = inNormal; // Overlay vertex color.

@@ -116,6 +116,23 @@ reference colors in Editor Play and a separately launched exported Player with i
 moved offline. Pixel samples establish the visible result, while replay establishes the tick at
 which a particular parameter value is reached.
 
+## Material effect checks
+
+Check [expression types and binding limits](graphics-and-assets.md#material-effects) before
+testing the preview. The renderer test requires Vulkan 1.3 and validation layers. It checks two
+programs sharing a draw and verifies that invalid updates preserve the previous programs.
+
+```powershell
+cargo test --locked --offline -p engine-core --lib material::effect
+cargo test --locked --offline -p bridge --test material_effects_api
+cargo test --locked --offline -p renderer --lib material_effects_share_a_draw -- --ignored
+```
+
+With the [Windows desktop settings](#runtime-material-checks) configured, run
+`node --test --test-concurrency=1 apps/editor-e2e/material-effect-qualification.test.mjs`.
+Check preview recovery after invalid wiring and rejection of a ninth bound variant before a
+shared definition changes on disk.
+
 ## Scene post-processing checks
 
 Run the [scene post-processing](graphics-and-assets.md#scene-post-processing) schema and editor
@@ -131,7 +148,7 @@ cargo test --locked --offline -p renderer --lib reflections_resolve_sky -- --ign
 
 With the [Windows desktop settings](#runtime-material-checks) configured, run
 `node --test --test-concurrency=1 apps/editor-e2e/post-process-qualification.test.mjs`.
-Check that all three cases ran. The first two save a grayscale profile through the Inspector and compare three
+Check that all four cases ran. The first two save a grayscale profile through the Inspector and compare three
 samples in Play with the exported Player after moving the disposable source offline. The second
 case also checks [local saturation masks](graphics-and-assets.md#local-saturation-masks) in both
 views. One mesh retains color throughout. The other retains color at the center with gray edges.
@@ -139,6 +156,7 @@ views. One mesh retains color throughout. The other retains color at the center 
 The third case changes a light and resizes a solid in Play. It samples the raised area, the original
 surface and the [planar reflection](graphics-and-assets.md#reflections) in both applications.
 Allow the harness to focus the exported Player so its simulation advances before capture.
+The fourth case compares a base-color inversion and a UV blend in Play and the exported Player.
 
 ## Orbit camera obstruction checks
 

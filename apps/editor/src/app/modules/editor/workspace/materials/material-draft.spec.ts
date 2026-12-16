@@ -4,6 +4,7 @@ import {
 import {
     bindingDraft, bindingFromDraft, matchingParameter, parameterDrafts, parametersFromDraft, STANDARD_SURFACE,
 } from './material-draft';
+import {formatEffect, INVERT_BASE, parseEffectSource, UV_BLEND} from './material-effect-draft';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const asset = {id, path: 'materials/stone.material.json', fingerprint: 'a'.repeat(64)};
@@ -15,6 +16,26 @@ const definition: MaterialDefinition = {schema_version: 1, parameters: {
 }};
 
 describe('shared material drafts', () => {
+    it('retains loaded effects and rejects malformed shapes before native compilation', () => {
+        for (const effect of [INVERT_BASE, UV_BLEND, {version: 1, emission: 0, expressions: [
+            {op: 'parameter', name: 'base_color'},
+        ]} as const]) {
+            const entry = {...asset, definition: {...definition, effect}};
+            expect(readMaterialRecord(entry)).toEqual(entry);
+            expect(parseEffectSource(formatEffect(effect)!)).toEqual(effect);
+        }
+        expect(() => parseEffectSource(' ')).toThrow('Invalid effect JSON');
+        expect(() => parseEffectSource(' '.repeat(65537))).toThrow('64 KiB');
+        for (const effect of [
+            {...UV_BLEND, expressions: [{op: 'unsupported'}]}, {...UV_BLEND, version: 2},
+            {...UV_BLEND, expressions: [{op: 'color', value: [0, 1]}]},
+            {...UV_BLEND, expressions: Array(17).fill({op: 'base'})},
+            {...UV_BLEND, expressions: [{op: 'base', extra: true}]}, {...UV_BLEND, base_color: -1},
+        ]) {
+            expect(() => readMaterialRecord({...asset, definition: {...definition, effect}})).toThrow();
+        }
+    });
+
     it('preserves all declared types, including signed values, false and catalog-bound textures', () => {
         expect(readMaterialCatalog([asset])).toEqual([asset]);
         expect(readMaterialRecord({...asset, definition})).toEqual({...asset, definition});

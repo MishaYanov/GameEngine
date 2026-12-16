@@ -1585,7 +1585,7 @@ impl ApplicationHandler<Wake> for Worker {
 						&& (workspace.playtest_replaying() || workspace.backend.session().needs_tick()
 							|| (workspace.backend.session().is_playing()
 								&& !workspace.backend.session().is_paused()
-								&& self.gpu.as_ref().is_some_and(|gpu| gpu.scene.has_flowing_water()))
+								&& self.gpu.as_ref().is_some_and(|gpu| gpu.scene.needs_surface_clock()))
 							|| workspace
 								.backend
 								.pending_scene_transition()

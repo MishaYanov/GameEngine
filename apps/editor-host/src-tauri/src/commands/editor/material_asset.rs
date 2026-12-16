@@ -36,6 +36,20 @@ fn check(current: &EditorWorkspace, generation: u64, revision: u64) -> Result<()
 	current.check_revision(revision)
 }
 
+/// Pure, bounded preview. Failed edits never touch the asset catalog or current scene.
+#[tauri::command]
+pub fn editor_preview_material_effect(
+	window: WebviewWindow,
+	source: String,
+	seconds: f32,
+) -> Result<runtime::material::effect::Preview, String> {
+	trusted_window(&window)?;
+	let definition = MaterialDefinition::from_json(source)?;
+	definition.compile_effect(&definition.parameters)?
+		.ok_or("Add an effect to preview")?
+		.preview(seconds)
+}
+
 #[tauri::command]
 pub async fn editor_list_materials(
 	window: WebviewWindow,
@@ -113,6 +127,12 @@ pub async fn editor_save_material(
 			};
 		current.validate_asset_destination(&destination)?;
 		if let Some((id, _)) = previous {
+			let catalog = project_assets::load_catalog(&current.asset_root)?;
+			current.backend.session().try_for_each_retained_document(|document| {
+				bridge::material_asset::validate_replacement(
+					&current.asset_root, &catalog, &document.entities, id, &definition,
+				)
+			})?;
 			current.backend.session().try_for_each_retained_entity(|entity| {
 				if let Some(binding) = entity.material.as_ref().and_then(|m| m.binding.as_ref())
 					.filter(|binding| &binding.asset_id == id)

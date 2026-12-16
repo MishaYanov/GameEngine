@@ -314,9 +314,11 @@ impl Scene {
 					// Retain the prepared material when moving the model to the live scene.
 					let index = candidate.id_indices[&id];
 					candidate.entries[index].shared_surface = entry.shared_surface;
+					candidate.entries[index].effect = entry.effect;
 				}
 			}
 			candidate.synchronize_retained(prepared.document(), &HashMap::new(), None)?;
+			candidate.effect_table()?;
 			if let Some(bank) = prepared.animations() {
 				candidate.synchronize_animation(bank)?;
 			}
@@ -482,6 +484,7 @@ impl Scene {
 					parent: entity.parent.clone(),
 					material: entity.material.clone(),
 					shared_surface: template.and_then(|entry| entry.shared_surface),
+					effect: template.and_then(|entry| entry.effect.clone()),
 					collider: entity.collider.clone(),
 					mesh_index: entity.mesh_index,
 					mesh_id: entity.mesh_id.clone(),

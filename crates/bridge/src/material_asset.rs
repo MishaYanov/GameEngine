@@ -52,13 +52,40 @@ pub fn prepare_entities(
 	catalog: &AssetCatalog,
 	entities: &[EntityData],
 ) -> Result<MaterialLibrary, String> {
+	prepare_with_library(root, catalog, entities, MaterialLibrary::new())
+}
+
+/// Evaluate the pending definition alongside every other material in the same
+/// document before publishing the candidate file or mutating the catalog.
+pub fn validate_replacement(
+	root: &Path,
+	catalog: &AssetCatalog,
+	entities: &[EntityData],
+	id: &AssetId,
+	candidate: &MaterialDefinition,
+) -> Result<(), String> {
+	if !entities.iter().any(|entity| entity.material.as_ref()
+		.and_then(|m| m.binding.as_ref()).is_some_and(|b| &b.asset_id == id))
+	{
+		return Ok(());
+	}
+	let library = [(id.clone(), candidate.clone())].into();
+	prepare_with_library(root, catalog, entities, library).map(|_| ())
+}
+
+fn prepare_with_library(
+	root: &Path,
+	catalog: &AssetCatalog,
+	entities: &[EntityData],
+	mut library: MaterialLibrary,
+) -> Result<MaterialLibrary, String> {
 	let bindings = entities.iter().filter_map(|entity| {
 		let binding = entity.material.as_ref()?.binding.as_ref()?;
 		Some((&entity.name, binding))
 	});
-	let mut library = MaterialLibrary::new();
 	let mut textures = BTreeSet::new();
 	let mut sphere_count = 0;
+	let mut programs = BTreeSet::new();
 	let mut probe = false;
 	let mut mirror = false;
 	for (owner, binding) in bindings {
@@ -72,7 +99,7 @@ pub fn prepare_entities(
 				Ok(())
 			},
 		)?;
-		let parameters = definition.resolve(binding).map_err(|error| {
+		let (parameters, program) = definition.resolve_surface(binding).map_err(|error| {
 			format!(
 				"Material {} on {owner:?}: {error}",
 				binding.asset_id.as_str()
@@ -82,6 +109,12 @@ pub fn prepare_entities(
 			sphere_count += 1;
 			if sphere_count > engine_core::material::definition::MAX_SATURATION_SPHERES {
 				return Err("A resident scene supports at most eight saturation spheres".into());
+			}
+		}
+		if let Some(program) = program {
+			programs.insert(program.words());
+			if programs.len() > engine_core::material::effect::MAX_PROGRAMS {
+				return Err("A resident scene supports eight distinct bound material effects".into());
 			}
 		}
 		use engine_core::material::definition::{REFLECTION_PROBE, PLANAR_REFLECTION, MaterialValue};

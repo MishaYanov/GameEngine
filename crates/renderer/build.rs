@@ -11,6 +11,7 @@ fn main() {
 	println!("cargo:rerun-if-changed=shaders/surface-coverage.glsl");
 	println!("cargo:rerun-if-changed=shaders/surface-displacement.glsl");
 	println!("cargo:rerun-if-changed=shaders/reflection.glsl");
+	println!("cargo:rerun-if-changed=shaders/material-effect.glsl");
 	println!("cargo:rerun-if-changed=shaders/wet-surface.glsl");
 	println!("cargo:rerun-if-changed=shaders/local-shadow.glsl");
 	println!("cargo:rerun-if-changed=shaders/local-shadow-uniform.glsl");

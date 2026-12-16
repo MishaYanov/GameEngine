@@ -4,9 +4,11 @@ import axe from 'axe-core';
 import {vi} from 'vitest';
 import {EditorService} from '../../../../core/editor/editor.service';
 import type {MaterialBinding, MaterialRecord} from '../../../../core/editor/material-assets.models';
+import type {MaterialEffectPreview} from '../../../../core/editor/material-effect.models';
 import {LAYOUT_PREFERENCES_STORAGE} from '../../../../shared/services/layout-preferences-storage';
 import {ComponentEditor, type ComponentEditIntent} from '../components/component-editor';
 import {STANDARD_SURFACE} from './material-draft';
+import {INVERT_BASE, UV_BLEND} from './material-effect-draft';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const copyId = '22222222-2222-4222-8222-222222222222';
@@ -14,6 +16,9 @@ const textureId = '33333333-3333-4333-8333-333333333333';
 const stone: MaterialRecord = {id, path: 'materials/stone.material.json', fingerprint: 'a'.repeat(64), definition: STANDARD_SURFACE};
 const copy: MaterialRecord = {...stone, id: copyId, path: 'materials/stone-copy.material.json'};
 const scope = {workspaceGeneration: 3, nativeGeneration: 4, revision: 9};
+const image: MaterialEffectPreview = {
+    size: 48, rgb: Array(48 * 48 * 3).fill(70), reflection: {registers: ['color', 'color'], parameters: {}},
+};
 
 describe('Mesh Renderer material assets', () => {
     const prototype = HTMLDialogElement.prototype;
@@ -36,17 +41,18 @@ describe('Mesh Renderer material assets', () => {
         else Reflect.deleteProperty(prototype, 'close');
     });
 
-    async function setup(binding?: MaterialBinding) {
+    async function setup(binding?: MaterialBinding, initial = stone) {
         const generation = signal(3);
         const save = vi.fn<() => Promise<MaterialRecord>>();
-        const load = vi.fn(async () => stone);
-        const list = vi.fn(async () => [stone]);
+        const load = vi.fn(async () => initial);
+        const list = vi.fn(async () => [initial]);
+        const preview = vi.fn<EditorService['previewMaterialEffect']>();
         TestBed.configureTestingModule({providers: [
             {provide: LAYOUT_PREFERENCES_STORAGE, useValue: {load: async () => ({}), save: vi.fn()}},
             {provide: EditorService, useValue: {
                 capabilities: () => ({material_assets: true}), workspaceGeneration: generation, authoringScope: async () => scope,
                 catalogueFiles: () => [{kind: 'texture', asset_id: textureId, name: 'Noise', path: 'textures/noise.png'}],
-                assets: async () => [], listMaterials: list, openMaterial: load, saveMaterial: save,
+                assets: async () => [], listMaterials: list, openMaterial: load, saveMaterial: save, previewMaterialEffect: preview,
             }},
         ]});
         const fixture = TestBed.createComponent(ComponentEditor);
@@ -85,8 +91,72 @@ describe('Mesh Renderer material assets', () => {
             await fixture.whenStable();
         };
         await vi.waitFor(() => expect(button('New material').matches(':disabled')).toBe(false));
-        return {root, intents, save, load, click, button, set, pick, generation, fixture};
+        return {root, intents, save, load, click, button, set, pick, generation, fixture, preview};
     }
+
+    it('keeps the last good preview on errors and saves only the newly compiled draft', async () => {
+        const {root, click, set, button, preview, save} = await setup({asset_id: id});
+        await click('Edit shared material');
+        root.querySelector<HTMLElement>('editor-material-effect-editor summary')!.click();
+        preview.mockResolvedValueOnce(image).mockRejectedValueOnce(new Error('Effect output expects a color'))
+            .mockResolvedValueOnce({...image, reflection: {registers: ['color'], parameters: {base_color: 'color'}}});
+        await click('UV blend');
+        await click('Invert base');
+        expect(button('Save material').disabled).toBe(true);
+        await vi.waitFor(() => expect(button('Save material').disabled).toBe(false));
+        expect(preview).toHaveBeenCalledExactlyOnceWith({...STANDARD_SURFACE, effect: INVERT_BASE}, 0, 3);
+        const canvas = root.querySelector('editor-material-effect-editor canvas');
+        expect(canvas).toBeTruthy();
+        await set('dialog textarea', '{');
+        expect(button('Save material').disabled).toBe(true);
+        expect(root.textContent).toContain('Invalid effect JSON');
+        await set('dialog textarea', JSON.stringify({...UV_BLEND, base_color: 2}));
+        await vi.waitFor(() => expect(root.textContent).toContain('Effect output expects a color'));
+        expect(root.textContent).toContain('last successful preview');
+        expect(root.querySelector('editor-material-effect-editor canvas')).toBe(canvas);
+        expect(button('Save material').disabled).toBe(true);
+        expect(save).not.toHaveBeenCalled();
+        const effect = {version: 1, expressions: [{op: 'parameter', name: 'base_color'}], emission: 0} as const;
+        await set('dialog input[name="previewTime"]', '1.5');
+        await set('dialog textarea', JSON.stringify(effect));
+        await vi.waitFor(() => expect(button('Save material').disabled).toBe(false));
+        expect(root.textContent).toContain('base_color (color)');
+        const definition = {...STANDARD_SURFACE, effect};
+        expect(preview).toHaveBeenLastCalledWith(definition, 1.5, 3);
+        save.mockResolvedValueOnce({...stone, definition});
+        await click('Save material');
+        expect(save).toHaveBeenCalledExactlyOnceWith(null, definition, stone, scope);
+    });
+
+    it('preserves a duplicated effect and ignores a late compiler response after an edit', async () => {
+        const definition = {...STANDARD_SURFACE, effect: UV_BLEND};
+        const {root, click, button, preview, save, fixture} = await setup({asset_id: id}, {...stone, definition});
+        let finish!: (preview: MaterialEffectPreview) => void;
+        preview.mockReturnValueOnce(new Promise(resolve => finish = resolve)).mockResolvedValueOnce(image);
+        await click('Duplicate material');
+        await vi.waitFor(() => expect(preview).toHaveBeenCalledWith(definition, 0, 3));
+        await click('Invert base');
+        await vi.waitFor(() => expect(button('Save material').disabled).toBe(false));
+        finish({...image, reflection: {registers: ['color', 'color', 'float', 'color'], parameters: {}}});
+        await fixture.whenStable();
+        expect(root.querySelector('editor-material-effect-editor')!.textContent).not.toContain('color, color, float');
+        const edited = {...STANDARD_SURFACE, effect: INVERT_BASE};
+        save.mockResolvedValueOnce({...copy, definition: edited});
+        await click('Save material');
+        expect(save).toHaveBeenCalledExactlyOnceWith(copy.path, edited, null, scope);
+    });
+
+    it('requires explicit removal to clear an existing effect', async () => {
+        const asset = {...stone, definition: {...STANDARD_SURFACE, effect: INVERT_BASE}};
+        const {set, click, button, save} = await setup({asset_id: id}, asset);
+        await click('Edit shared material');
+        await set('dialog textarea', '');
+        expect(button('Save material').disabled).toBe(true);
+        await click('Remove effect');
+        save.mockResolvedValueOnce(stone);
+        await click('Save material');
+        expect(save).toHaveBeenCalledExactlyOnceWith(null, STANDARD_SURFACE, asset, scope);
+    });
 
     it('creates a definition with a catalog texture and assigns only the new identity on Apply', async () => {
         const {click, set, pick, button, root, intents, save} = await setup();

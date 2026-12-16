@@ -144,6 +144,26 @@ Resolved material metadata now follows streamed models into the resident scene.
   Player matched the raised and original plate samples and the reflected green light.
 - 30 guide pages, eight site checks and five help corpus checks passed.
 
-## M09 · In progress
+## M09 · Gate D
 
-Qualify the restricted surface program, recovery and independent export. M10 remains open.
+A versioned expression program on a material asset compiles to a fixed set of typed,
+backward-only instructions. The GPU executes at most 16 instructions per surface
+from eight distinct bound programs per scene. No project code can create shader
+stages, descriptors or control flow. The 48 by 48 checkerboard preview is unlit.
+Failed compiles retain the latest good preview and block saving.
+
+- The defensive review found a missing aggregate check before material replacement.
+  The Editor now validates working and saved documents before publishing. The native
+  ninth-variant test confirmed the file, catalog and preview remained unchanged.
+- 118 renderer cases including two GPU effects and warm reuse, 23 SPIR-V modules,
+  22 core checks, 11 bridge cases, 236 runtime checks, strict compilation, 135 editor
+  tests and the production package passed. The bounded table uses one retained allocation.
+- Independent export matched both custom effects with unchanged Player binaries and
+  unavailable source. The native invalid-edit preview recovery test passed.
+- A follow-up review connected otherwise idle time programs to the environmental
+  presentation clock. Both cache tests passed. Native idle coverage follows at gate E.
+- 30 guide pages, eight site checks and five corpus checks passed.
+
+## M10 · In progress
+
+Verify graph authoring, compilation, reusable subgraphs, migration and standard export.

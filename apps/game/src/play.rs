@@ -73,7 +73,7 @@ impl GameApp {
 	}
 
 	pub(super) fn tick_play(&mut self, delta_seconds: f32) -> Result<(), String> {
-		self.editor.require_presentation_clock(self.scene.has_flowing_water());
+		self.editor.require_presentation_clock(self.scene.needs_surface_clock());
 		let result = self.advance_play(delta_seconds);
 		#[cfg(feature = "native-examples")]
 		let defeated = self.cinder_phase() == Some(gameplay_catalog::cinder_oath::Phase::Defeat);

@@ -45,18 +45,30 @@ impl EditorSession {
 		&self,
 		mut visit: impl FnMut(&crate::scene_data::EntityData) -> Result<(), String>,
 	) -> Result<(), String> {
+		self.try_for_each_retained_document(|document| {
+			document.entities.iter().try_for_each(&mut visit)
+		})?;
+		self.history.retained_entities().try_for_each(visit)
+	}
+
+	/// Check limits per resident document. Working and saved versions are
+	/// separate scenes, while history patches may contain only isolated entities.
+	pub fn try_for_each_retained_document(
+		&self,
+		mut visit: impl FnMut(&SceneData) -> Result<(), String>,
+	) -> Result<(), String> {
 		let scenes = std::iter::once((&self.data, &self.saved)).chain(
 			self.drafts
 				.values()
 				.map(|draft| (&draft.data, &draft.saved)),
 		);
 		for (working, saved) in scenes {
-			working.entities.iter().try_for_each(&mut visit)?;
+			visit(working)?;
 			if !Arc::ptr_eq(working, saved) {
-				saved.entities.iter().try_for_each(&mut visit)?;
+				visit(saved)?;
 			}
 		}
-		self.history.retained_entities().try_for_each(visit)
+		Ok(())
 	}
 
 	pub fn scene_states(&self) -> Vec<SceneStateDto> {

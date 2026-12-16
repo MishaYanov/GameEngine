@@ -314,6 +314,7 @@ impl Scene {
 		detail: Option<(&mut WorldViewDetailState, WorldViewDetailSettings<'_>)>,
 	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
 		let mut part_count = 0usize;
+		let effects = self.effect_table()?;
 		let mut mirror = false;
 		for entry in self.entries.iter().filter(|entry| entry.is_renderable()) {
 			// A reflected object may be entirely outside the main camera frustum.
@@ -532,6 +533,7 @@ impl Scene {
 				}
 				let mut object = RenderObject::new(part.mesh(), part.material(), constants)
 					.with_saturation(saturation)
+					.with_material_effect(effects.slot(entry.id))
 					.with_surface_controls(controls)
 					.with_restoration_weight(entry.shared_surface.map_or(0.0, |surface| surface.mask))
 					.with_pass_visibility(visible, camera_is_base && shadow_caster)
@@ -664,7 +666,7 @@ impl Scene {
 		&self.environment
 	}
 
-	fn active_surface_owner(&self, entry: &super::SceneEntry) -> bool {
+	pub(super) fn active_surface_owner(&self, entry: &super::SceneEntry) -> bool {
 		let mut owner = Some(entry);
 		while let Some(current) = owner {
 			if !current.active {
@@ -743,6 +745,7 @@ impl Scene {
 				count += 1;
 			}
 		}
+		renderer.set_material_effects(&self.effect_table()?.programs)?;
 		renderer.set_reflection_probe(probe, None)?;
 		renderer.set_planar_reflection(plane)?;
 		renderer.set_restoration_spheres(&spheres[..count])

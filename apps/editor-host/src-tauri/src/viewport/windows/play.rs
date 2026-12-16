@@ -183,8 +183,8 @@ impl Worker {
 				.session()
 				.play_progress::<VisorProgress>()
 				.copied();
-			let flowing = self.gpu.as_ref().is_some_and(|gpu| gpu.scene.has_flowing_water());
-			workspace.backend.require_presentation_clock(flowing);
+			let surface_clock = self.gpu.as_ref().is_some_and(|gpu| gpu.scene.needs_surface_clock());
+			workspace.backend.require_presentation_clock(surface_clock);
 			let replaying = workspace.playtest_replaying();
 			let (elapsed, replay_transition) = if replaying {
 				match workspace.advance_replay_frame()? {
@@ -205,7 +205,7 @@ impl Worker {
 				(elapsed, false)
 			};
 			// Water also moves on fractional environment steps, but stays idle at scale zero.
-			let surface_before = flowing.then(|| workspace.backend.session().surface_weather().elapsed_seconds);
+			let surface_before = surface_clock.then(|| workspace.backend.session().surface_weather().elapsed_seconds);
 			let outcome = workspace.backend.tick(elapsed);
 			#[cfg(feature = "native-examples")]
 			{

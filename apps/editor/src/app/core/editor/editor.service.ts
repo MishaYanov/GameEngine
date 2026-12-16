@@ -11,6 +11,7 @@ import {
 import {
     type MaterialAsset, type MaterialDefinition, type MaterialRecord, readMaterialCatalog, readMaterialRecord,
 } from './material-assets.models';
+import {type MaterialEffectPreview, readMaterialEffectPreview} from './material-effect.models';
 import {type AudioClipDetails, readAudioClipDetails} from './audio-clip.models';
 import {
     type GlbPackImportResult, type GlbPackPreset, type GlbPackReview, type GlbReimportResult, type GlbReimportReview,
@@ -1198,6 +1199,12 @@ export class EditorService {
 
     openMaterial(assetId: string, scope: WorkspaceAssetScope): Promise<MaterialRecord> {
         return this.workspaceAssetOperation('editor_load_material', {assetId}, scope, readMaterialRecord);
+    }
+
+    previewMaterialEffect(definition: MaterialDefinition, seconds: number, generation: number): Promise<MaterialEffectPreview> {
+        return this.readSurfaceRequest('editor_preview_material_effect', {
+            source: JSON.stringify(definition), seconds,
+        }, generation, readMaterialEffectPreview);
     }
 
     saveMaterial(

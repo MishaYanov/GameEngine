@@ -23,7 +23,7 @@ mod draw_plan;
 mod recording;
 pub(super) mod timing;
 
-// Bounds both CPU scratch storage and the reusable GPU allocation (120 MiB).
+// Bounds both CPU scratch storage and the reusable GPU allocation (124 MiB).
 const MAX_FRAME_INSTANCES: usize = 1_048_576;
 
 /// Extent-independent allocation and scratch retained between ordinary resizes.

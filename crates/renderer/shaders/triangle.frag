@@ -12,6 +12,7 @@ layout(location = 4) in vec4 inTangent;
 layout(location = 6) flat in vec4 inSurface; // saturation, restoration, dissolve, transparency
 layout(location = 7) flat in vec3 inShading; // base texture, normal map, emission
 layout(location = 8) flat in vec2 inReflection; // environment, planar
+layout(location = 9) flat in uint inEffect;
 #endif
 layout(location = 5) in vec2 inNormalUv;
 
@@ -51,6 +52,7 @@ uniform LightingUniform {
 	vec4 reflectionExtents;
 	vec4 reflectionPlane; // Y, camera side, active, capture
 	vec4 reflectionViewport;
+	uvec4 materialEffects[136]; // eight programs of one header and sixteen instructions
 } lighting;
 
 layout(set = 0, binding = 2, std140) uniform ShadowUniform {
@@ -167,6 +169,7 @@ void main() {
 #include "wet-surface.glsl"
 #include "surface-coverage.glsl"
 #include "reflection.glsl"
+#include "material-effect.glsl"
 #ifdef PHYSICALLY_BASED
 #include "metallic-roughness.glsl"
 #endif
@@ -304,10 +307,13 @@ void main() {
 	PbrSurface surface = resolvePbrSurface(outColor.rgb, inUv, surfaceDx, surfaceDy);
 	surface.baseColor = saturateAlbedo(surface.baseColor);
 	surface.emission *= inShading.z;
+	if (inEffect != 0u) applyMaterialEffect(surface.baseColor, surface.emission);
 	outColor.rgb = surface.baseColor;
 #else
+	vec3 emission = modelData.emissiveFactor.rgb * inShading.z;
 	if ((modelData.flags.x & (2u | 4u | 8u | (1u << 30))) == 0u) {
 		outColor.rgb = saturateAlbedo(outColor.rgb);
+		if (inEffect != 0u) applyMaterialEffect(outColor.rgb, emission);
 	}
 #endif
 	if ((modelData.flags.x & 2u) != 0u) {
@@ -391,7 +397,7 @@ void main() {
 #ifdef PHYSICALLY_BASED
 		outColor.rgb = applyFog(outColor.rgb);
 #else
-		outColor.rgb = applyFog(outColor.rgb + modelData.emissiveFactor.rgb * inShading.z);
+		outColor.rgb = applyFog(outColor.rgb + emission);
 #endif
 	}
 	if (inSurface.w > 0.0 || (modelData.flags.x & (1u << 18u)) != 0u) {

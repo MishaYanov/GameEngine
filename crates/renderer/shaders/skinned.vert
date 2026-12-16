@@ -14,6 +14,7 @@ layout(location=8) in vec4 inTangent;
 layout(location=9) in vec2 inNormalUv;
 layout(location=11) in vec4 instanceShading;
 layout(location=12) in vec2 instanceReflection;
+layout(location=13) in uint instanceEffect;
 #include "normal-map.glsl"
 #endif
 #endif
@@ -29,6 +30,7 @@ layout(location=4) out vec4 outTangent;
 layout(location=5) out vec2 outNormalUv;
 layout(location=7) flat out vec3 outShading;
 layout(location=8) flat out vec2 outReflection;
+layout(location=9) flat out uint outEffect;
 #endif
 layout(set=0,binding=0) uniform CameraUniform { mat4 viewProjection; } camera;
 layout(set=2,binding=0,std430) readonly buffer SkinPalette { mat4 joints[]; } skin;
@@ -55,6 +57,7 @@ void main() {
     outNormalUv = vec2(0.0);
     outShading = vec3(1.0);
     outReflection = vec2(0.0);
+    outEffect = 0u;
 #endif
 #ifdef EDITOR_VERTEX_MARKERS
     outSurface = vec4(1.0, 0.0, 0.0, 0.0);
@@ -65,6 +68,7 @@ void main() {
     outSurface.w = instanceShading.w;
     outShading = instanceShading.xyz;
     outReflection = instanceReflection;
+    outEffect = instanceEffect;
     vec3 normal = vec3(0.0);
     vec3 dominantNormal = inNormal;
     vec3 tangent = vec3(0.0);

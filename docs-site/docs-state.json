@@ -1,22 +1,21 @@
 {
-  "last_checked_commit": "7c7ad1d17e9293859df218c8fb921bb66c65af29",
+  "last_checked_commit": "fb1838245c6f5c6fbb5f97223348d6121b0ec68d",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "7c7ad1d17e9293859df218c8fb921bb66c65af29",
+  "last_documentation_update_commit": "fb1838245c6f5c6fbb5f97223348d6121b0ec68d",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared e9073870 through 7c7ad1d1 and inspected the index, unstaged edits and untracked files. The six previous pending guide edits landed in 7c7ad1d1. The paths below cover only the isolated M08 reflection and light sources.",
-  "documentation_scope": "Engine Developer guidance for live light changes, environment and probe reflections, horizontal mirrors, authoring limits and native qualification.",
+  "baseline_note": "Compared 7c7ad1d1 through fb183824 and inspected the index, unstaged edits and untracked files. The six previous pending guide edits landed in fb183824. The paths below cover only the isolated M09 material effect sources.",
+  "documentation_scope": "Engine Developer guidance for restricted fragment programs, offline preview, binding limits, replacement validation and native qualification.",
   "pending_documentation_changes": [
     "update docs/authoring-objects.md",
+    "update docs/crates/bridge/README.md",
     "update docs/crates/runtime/README.md",
-    "update docs/editor-workspace.md",
     "update docs/graphics-and-assets.md",
-    "update docs/scene-persistence.md",
     "update docs/testing.md"
   ],
   "verification": [
-    "Compared examples with the isolated M08 material schema, Inspector, State Machine, renderer, light actions and native fixture.",
-    "The verification agent reported 115 renderer tests including moving planar reflections under Vulkan validation, 23 SPIR-V modules, 19 core material tests, 37 gameplay tests, 10 bridge tests, 246 runtime tests, 47 Angular tests, strict checks and a release bundle.",
-    "Packaged Editor Play and the exported Player with source offline matched exactly at all three RGB samples after a live light and height change. The harness focused the Player before sampling the raised area, original surface and mirror.",
+    "Compared examples with the isolated M09 expression compiler, offline preview, binding resolution, renderer and native fixtures. Defensive review confirmed bounded operations. Asset replacement checks aggregate program limits before publication.",
+    "The verification agent reported 118 renderer tests including GPU checks, 23 SPIR-V modules, 22 material tests, 10 bridge tests, one bound program limit test, 236 runtime tests, 135 Angular tests, strict checks and a production bundle.",
+    "Packaged Editor preview rejection and recovery passed. Editor Play and the exported Player rendered both custom programs.",
     "Built and link-checked 30 pages across both spaces. All eight site tests and five help corpus checks passed."
   ],
   "verification_limits": [

@@ -268,6 +268,7 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 				let amount = ((step + i) % 1_000) as f32 / 999.0;
 				RenderObject::new(&mesh, &pbr, ModelPushConstants::identity())
 					.with_saturation(amount)
+					.with_material_effect(((step + i) % 9) as u32)
 					.with_restoration_weight(((step + i * 3) % 1_000) as f32 / 999.0)
 					.with_surface_controls(SurfaceControls {
 						texture_contribution: amount,

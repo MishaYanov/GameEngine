@@ -1,0 +1,43 @@
+<details [open]="!!context().effect">
+    <summary>Material effect</summary>
+    <div class="rows">
+        <p>Choose a preset to replace the effect. The preview uses a checkerboard base and the material defaults.</p>
+        <div class="actions">
+            <button type="button" [disabled]="disabled()" (click)="source.set(uv)">UV blend</button>
+            <button type="button" [disabled]="disabled()" (click)="source.set(invert)">Invert base</button>
+            @if (source() !== null) {
+                <button type="button" [disabled]="disabled()" (click)="source.set(null)">Remove effect</button>
+            }
+        </div>
+        @if (source() !== null) {
+            <label>Effect source (JSON)
+                <textarea #code [value]="source()" rows="9" spellcheck="false" [disabled]="disabled()"
+                          (input)="source.set(code.value)"></textarea>
+            </label>
+            <p>Use up to 16 expressions. Register indices start at 0. Connect earlier registers to later expressions
+                and use a color register for base_color or emission. Parameter expressions take a float or color name.</p>
+            <label>Preview time (seconds)
+                <input #time type="number" step="any" name="previewTime" [value]="seconds()" [disabled]="disabled()"
+                       (input)="seconds.set(time.value)"/>
+            </label>
+        }
+    </div>
+</details>
+@if (source() !== null) {
+    <p role="status" [class.error]="!!diagnostic()">
+        {{ diagnostic() || (approvedDefinition() ? 'Effect compiled.' : 'Compiling effect…') }}
+    </p>
+    @if (lastGood(); as preview) {
+        <div class="actions">
+            <canvas #image width="48" height="48" role="img" aria-label="Material effect preview"></canvas>
+            <div class="rows">
+                @if (!approvedDefinition()) { <p>Showing the last successful preview.</p> }
+                <p>Registers (from 0) — {{ preview.reflection.registers.join(', ') }}</p>
+                <p>Parameters
+                    @for (entry of parameters(); track entry[0]) { <span>{{ entry[0] }} ({{ entry[1] }}) </span> }
+                    @empty { <span>— none</span> }
+                </p>
+            </div>
+        </div>
+    }
+}

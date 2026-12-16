@@ -405,6 +405,27 @@ describe('EditorService native command and viewport queues', () => {
         expect(service.authoredClipCatalogVersion()).toBe(2);
     });
 
+    it('previews the entire material draft and checks the reflected types and RGB bytes without publishing', async () => {
+        const service = TestBed.inject(EditorService);
+        const generation = service.workspaceGeneration();
+        const definition = {schema_version: 1, parameters: {saturation: {type: 'float', value: 1}},
+            effect: {version: 1, expressions: [{op: 'base'}], base_color: 0}} as const;
+        const preview = {size: 48, rgb: Array(48 * 48 * 3).fill(42),
+            reflection: {registers: ['color'], parameters: {}}};
+        vi.mocked(invoke).mockResolvedValueOnce(preview)
+            .mockResolvedValueOnce({...preview, rgb: [0, 1, 2]})
+            .mockResolvedValueOnce({...preview, rgb: [256, ...preview.rgb.slice(1)]})
+            .mockResolvedValueOnce({...preview, reflection: {registers: ['texture'], parameters: {}}});
+        await expect(service.previewMaterialEffect(definition, 0.5, generation)).resolves.toEqual(preview);
+        expect(invoke).toHaveBeenCalledExactlyOnceWith('editor_preview_material_effect', {
+            source: JSON.stringify(definition), seconds: 0.5,
+        });
+        await expect(service.previewMaterialEffect(definition, 0, generation)).rejects.toThrow('invalid effect image');
+        await expect(service.previewMaterialEffect(definition, 0, generation)).rejects.toThrow('invalid effect image');
+        await expect(service.previewMaterialEffect(definition, 0, generation)).rejects.toThrow('register types');
+        expect(service.snapshot()).toBeNull();
+    });
+
     it('publishes materials by fingerprint and adopts the catalog revision before assignment', async () => {
         const service = TestBed.inject(EditorService);
         const scope = {workspaceGeneration: service.workspaceGeneration(), nativeGeneration: 17, revision: 4};

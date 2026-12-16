@@ -246,6 +246,7 @@ pub fn run() {
 			editor_probe_controls_graph,
 			editor_list_materials,
 			editor_load_material,
+			editor_preview_material_effect,
 			editor_save_material,
 			editor_list_ui_documents,
 			editor_load_ui_document,

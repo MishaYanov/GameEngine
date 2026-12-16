@@ -106,6 +106,18 @@ or region removal retires its entries. Restart and scene replacement start fresh
 the overlay. [Replay checks](../../testing.md#runtime-material-checks) cover the CPU state separately
 from GPU output.
 
+## Material effect variants
+
+`MaterialDefinition::resolve_surface` applies binding overrides and compiles any
+[fragment program](../../graphics-and-assets.md#material-effects) against the resolved values.
+Each fresh scene has eight slots for distinct bound programs. Identical compiled words share a
+slot across meshes. An override of a referenced parameter can produce a new variant. A binding
+edit that exceeds the limit fails during scene preparation. Reset the differing override or
+reuse an existing value before retrying.
+
+The renderer reserves slot zero for an unbound surface. Each bound slot holds a header and up
+to 16 instructions. Transform changes and animated surface controls reuse the compiled program.
+
 ## Light output
 
 Use `ActionWriter::set_light(entity, enabled, intensity, color)` with the `EntityKey` of an active

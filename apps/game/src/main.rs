@@ -347,7 +347,7 @@ impl GameApp {
 					.is_some_and(|state| stream.needs_poll(state))
 			})
 			|| self.editor.needs_tick()
-			|| (self.editor.is_playing() && !self.editor.simulation_paused() && self.scene.has_flowing_water())
+			|| (self.editor.is_playing() && !self.editor.simulation_paused() && self.scene.needs_surface_clock())
 			|| self.editor.play_movement_held(&self.input)
 			|| (!self.standalone_runtime
 				&& self.authored.is_none()

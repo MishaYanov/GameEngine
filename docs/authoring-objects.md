@@ -168,6 +168,22 @@ and **Add texture contribution**. Save the material with its default of `1`. On 
 choose **Override texture contribution**, enter `0` and apply the component. Its tint remains while
 the base texture's RGB contribution disappears. **Reset texture contribution** restores the shared value.
 
+## Preview a material effect
+
+1. In **Inspector → Mesh Renderer → Edit**, choose **New material** or **Edit shared material**.
+   Expand **Material effect**. Choosing **UV blend** or **Invert base** replaces the current effect.
+2. Edit **Effect source (JSON)** using the [material effect format](graphics-and-assets.md#material-effects).
+   Enter **Preview time (seconds)** to sample a time-dependent effect. Wait for **Effect compiled.**
+   The register list shows each result type and the parameters used by the program.
+3. If a connection is invalid, the last successful preview stays visible. Fix the reported expression
+   or choose **Remove effect**. Choose **Save material**, **Apply Component** and **Save All**.
+4. Check the actual mesh in Play. The offline preview uses a 48 × 48 checkerboard and the material
+   defaults. It omits project textures, mesh overrides, scene lighting, exposure and post-processing.
+
+If an edit introduces a ninth distinct bound effect in a scene, reuse an existing set of parameter
+values or remove an override. A rejected shared material replacement leaves the saved file and
+catalog unchanged. See [how the runtime counts variants](crates/runtime/README.md#material-effect-variants).
+
 ## Keep selected surfaces in color
 
 1. Set [scene post-processing](graphics-and-assets.md#scene-post-processing) to **Saturation** `0`

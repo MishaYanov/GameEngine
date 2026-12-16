@@ -135,6 +135,46 @@ four-component vectors and texture references. Two additional names control
 [local saturation masks](#local-saturation-masks). A texture parameter references a catalogued PNG by UUID. It is validated and
 [packaged](compiler/README.md) as a dependency and leaves the imported mesh texture in place.
 
+### Material effects
+
+The optional `effect` field of a shared material describes a restricted fragment program.
+The fixed shader evaluates a list of typed expressions after surface saturation and before
+lighting. It accepts no raw shader code, loops, custom resource bindings or texture sampling
+instructions. Paste this object into [Effect source (JSON)](authoring-objects.md#preview-a-material-effect)
+to blend from the mesh's current base color to its inverse along the U axis.
+
+```json
+{
+  "version": 1,
+  "expressions": [
+    {"op": "base"},
+    {"op": "invert", "input": 0},
+    {"op": "u"},
+    {"op": "mix", "a": 0, "b": 1, "weight": 2}
+  ],
+  "base_color": 3
+}
+```
+
+Use 1 to 16 expressions. Each result occupies a register numbered from zero. Inputs must refer
+to earlier registers. Connect a color register to `base_color`, `emission` or both. The shader
+clamps base RGB to 0–1 and emission to 0–16. An omitted output keeps the incoming value.
+
+| Operations | Inputs and result |
+| --- | --- |
+| `float`, `color` | A literal `value` containing a number or three linear RGB components. |
+| `parameter` | A declared float or color `name`. Colors supply RGB only. |
+| `base` | Current surface RGB, including the base texture and tint. |
+| `u`, `v`, `world_y`, `normal_y`, `time` | Float inputs from mesh UVs, world height, the interpolated normal or environment seconds wrapped at 4,096. |
+| `add`, `multiply` | Registers `a` and `b`. A scalar applies to every component of a color. |
+| `mix` | Matching `a` and `b` types and a float `weight` clamped to 0–1. |
+| `sine`, `clamp`, `invert`, `fract` | One `input`. Apply sine, clamp to 0–1, subtract from one or take the fractional part per component. |
+
+The engine resolves literals and named parameter registers when binding the material. Their
+values must be finite and within ±65,504. Frame inputs such as `time`, UVs, world height,
+normal and `base` are evaluated at render time. Animating a standard surface parameter can
+change `base` while a `parameter` register with that name keeps its bound value.
+
 ### Surface parameters
 
 Use these `float` IDs for defaults and overrides in a [shared material](authoring-objects.md#share-a-material-across-meshes).

@@ -262,6 +262,7 @@ impl Worker {
 			.ok_or("Viewport renderer is not initialized")?;
 		gpu.renderer.set_surface_weather(0.0, 0.0);
 		gpu.renderer.set_restoration_spheres(&[])?;
+		gpu.renderer.set_material_effects(&[])?;
 		gpu.renderer.set_reflection_probe(None, None)?;
 		gpu.renderer.set_planar_reflection(None)?;
 		gpu.renderer.set_post_process(Default::default())?;

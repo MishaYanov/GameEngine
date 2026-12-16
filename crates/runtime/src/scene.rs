@@ -17,6 +17,7 @@ use crate::scene_data::{
 };
 use crate::{Camera, SceneData};
 
+mod effects;
 mod limits;
 mod mesh_visibility;
 mod render;
@@ -41,6 +42,7 @@ struct SceneEntry {
 	parent: Option<EntityKey>,
 	material: Option<MaterialOverrideData>,
 	shared_surface: Option<SharedSurface>,
+	effect: Option<Arc<engine_core::material::effect::EffectWords>>,
 	collider: Option<ColliderData>,
 	mesh_index: Option<usize>,
 	mesh_id: Option<engine_core::asset_catalog::MeshSubassetId>,
@@ -175,6 +177,7 @@ pub(crate) struct RetainedEntity(SceneEntry);
 
 #[derive(Clone, Default)]
 pub struct Scene {
+	effects: std::cell::OnceCell<Result<effects::EffectTable, String>>,
 	entries: Vec<SceneEntry>,
 	bindings: BTreeMap<String, EntityKey>,
 	organization: SceneOrganization,
@@ -589,6 +592,7 @@ impl Scene {
 			.checked_add(1)
 			.ok_or("Scene entity IDs exhausted")?;
 		let index = snapshot.index.min(self.entries.len());
+		self.effects.take();
 		self.entries.insert(index, entry.clone());
 		self.prepared_mesh_visibility = None;
 		self.track_light(entry.id, entry.light.is_some());
@@ -723,6 +727,7 @@ impl Scene {
 		if instance.model().flowing_water() {
 			self.flowing_water_objects.insert(id);
 		}
+		self.effects.take();
 		self.entries.push(SceneEntry {
 			id,
 			key,
@@ -735,6 +740,7 @@ impl Scene {
 			parent: None,
 			material: None,
 			shared_surface: None,
+			effect: None,
 			collider: None,
 			mesh_index: None,
 			mesh_id: None,
@@ -782,6 +788,7 @@ impl Scene {
 		{
 			return None;
 		}
+		self.effects.take();
 		let entry = self.entries.remove(index);
 		self.light_objects.remove(&id);
 		self.flowing_water_objects.remove(&id);
@@ -1034,6 +1041,7 @@ impl Scene {
 		entry.parent = source_metadata.parent;
 		entry.material = source_metadata.material;
 		entry.shared_surface = source_metadata.shared_surface;
+		entry.effect = source_metadata.effect;
 		entry.collider = source_metadata.collider;
 		entry.mesh_index = source_metadata.mesh_index;
 		entry.mesh_id = source_metadata.mesh_id;
@@ -1077,7 +1085,7 @@ impl Scene {
 		if let Some(binding) = entry.material.as_ref().and_then(|material| material.binding.as_ref()) {
 			let definition = library.get(&binding.asset_id).ok_or("Missing material asset")?;
 			use engine_core::material::definition::{MaterialValue, SATURATION_MASK, SATURATION_SPHERE, apply_surface};
-			let parameters = definition.resolve(binding)?;
+			let (parameters, program) = definition.resolve_surface(binding)?;
 			let (color, saturation) = apply_surface(&parameters, [1.0; 4], None);
 			let mask = match parameters.get(SATURATION_MASK) {
 				Some(MaterialValue::Float(weight)) => *weight,
@@ -1096,6 +1104,8 @@ impl Scene {
 				Some(MaterialValue::Float(value)) => *value,
 				_ => 0.,
 			};
+			entry.effect = program.map(|compiled| Arc::new(compiled.words()));
+			self.effects.take();
 			entry.shared_surface = Some(SharedSurface {
 				controls: engine_core::material::MaterialOverrides::from_parameters(&parameters),
 				color, saturation, mask, sphere, probe, planar,

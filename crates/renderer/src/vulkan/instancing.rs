@@ -4,7 +4,7 @@ use ash::vk;
 
 use super::RenderObject;
 
-/// Per-instance vertex input. Static meshes use locations 3–7 and 10–12.
+/// Per-instance vertex input. Static meshes use locations 3–7 and 10–13.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InstanceData {
@@ -14,6 +14,7 @@ pub(crate) struct InstanceData {
 	surface: [f32; 4],
 	shading: [f32; 4],
 	reflection: [f32; 2],
+	material_effect: u32,
 }
 
 impl InstanceData {
@@ -39,6 +40,7 @@ impl InstanceData {
 				controls.transparency,
 			],
 			reflection: [controls.reflection, controls.planar_reflection],
+			material_effect: object.material_effect(),
 		}
 	}
 
@@ -87,6 +89,15 @@ impl InstanceData {
 			binding: 1,
 			format: vk::Format::R32G32_SFLOAT,
 			offset: offset_of!(Self, reflection) as u32,
+		}
+	}
+
+	pub fn effect_attribute() -> vk::VertexInputAttributeDescription {
+		vk::VertexInputAttributeDescription {
+			location: 13,
+			binding: 1,
+			format: vk::Format::R32_UINT,
+			offset: offset_of!(Self, material_effect) as u32,
 		}
 	}
 }

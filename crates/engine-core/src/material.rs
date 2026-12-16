@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod definition;
+pub mod effect;
 pub mod pbr;
 
 /// Each omitted entity or channel inherits its authored surface. Committed

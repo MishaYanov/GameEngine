@@ -72,7 +72,9 @@ pub struct WindowRenderer {
 	resources: ManuallyDrop<Box<RendererResources>>,
 	size: [u32; 2],
 	dirty: bool,
-	lighting: LightingUniform,
+	// Includes the program table. Keep the renderer handle small and reuse this
+	// allocation when replacing lights or publishing per-view material programs.
+	lighting: Box<LightingUniform>,
 	local_shadow: Option<Box<LocalShadowViews>>,
 	local_shadow_source: Option<(usize, Light)>,
 	probe_grid_digest: Option<[u8; 32]>,
@@ -149,7 +151,7 @@ impl WindowRenderer {
 			})),
 			size: [width, height],
 			dirty: true,
-			lighting: LightingUniform::default(),
+			lighting: Box::default(),
 			local_shadow: None,
 			local_shadow_source: None,
 			probe_grid_digest: None,
@@ -274,7 +276,13 @@ impl WindowRenderer {
 			.map(|shadow| shadow.view_projection())
 	}
 
-	/// Advance wet surfaces with the host’s simulation time and current rain intensity.
+	/// Replace this view's program table. A slot is one-based, zero disables the effect.
+	/// Invalid input preserves the complete previous table. Empty input clears it.
+	pub fn set_material_effects(&mut self, programs: &[[[u32; 4]; 17]]) -> Result<(), String> {
+		self.lighting.set_material_effects(programs)
+	}
+
+	/// Advance wet surfaces and material effects with the host's environmental time.
 	pub fn set_surface_weather(&mut self, elapsed_seconds: f64, rain_intensity: f32) {
 		self.lighting.set_surface_time_seconds(elapsed_seconds);
 		self.lighting.set_surface_rain_intensity(rain_intensity);
@@ -303,7 +311,7 @@ impl WindowRenderer {
 			.transpose()?;
 		lighting.retain_environment(&self.lighting);
 		if selected == self.local_shadow_source {
-			self.lighting = lighting;
+			*self.lighting = lighting;
 			return Ok(());
 		}
 		let local = LightingUniform::prepare_local_shadow(lights, selected_index)?.map(Box::new);
@@ -323,7 +331,7 @@ impl WindowRenderer {
 			self.wait_for_scene_draw()?;
 			self.resources.camera.replace_local_shadow(candidate);
 		}
-		self.lighting = lighting;
+		*self.lighting = lighting;
 		self.local_shadow = local;
 		self.local_shadow_source = selected;
 		self.invalidate_exposure_measurement();
@@ -598,7 +606,7 @@ impl WindowRenderer {
 				visuals: &self.editor_visuals,
 			})
 		};
-		let mut lighting = self.lighting;
+		let mut lighting = *self.lighting;
 		lighting.set_restoration_active(hdr && self.exposure.restoration_active());
 		lighting.set_fog_camera(camera);
 		lighting.set_surface_sky(self.sky);

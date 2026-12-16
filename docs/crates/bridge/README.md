@@ -34,6 +34,13 @@ check the workspace generation and revision. Creating a definition uses a new pa
 requires its asset ID and expected fingerprint. Saving during Play or an open scene transaction
 is rejected. Reload a stale definition before retrying.
 
+`editor_preview_material_effect` takes the whole material definition as JSON text in `source`
+and a finite `seconds` value. It returns a reference RGB image, register types and referenced
+parameter types without writing to the scene or catalog. Preview uses the definition defaults.
+Before replacing an asset, `material_asset::validate_replacement` resolves bindings in each
+retained working and saved document independently. This catches a replacement that would
+exceed the [eight-program limit](../runtime/README.md#material-effect-variants) before publication.
+
 EditorCommandRequest carries expected_revision plus a tagged snake_case EditorCommandDto. A snapshot includes
 revision/scene_revision, document, persistent-key selection, mode/paused/dirty, undo/redo availability, transaction
 label and snapping settings. Expanded snapshots also carry active_scene_id, project, project_dirty and per-scene

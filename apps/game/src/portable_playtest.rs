@@ -182,7 +182,7 @@ impl GameApp {
 				}
 				ReplayAction::Tick { elapsed } => {
 					self.editor
-						.require_presentation_clock(self.scene.has_flowing_water());
+						.require_presentation_clock(self.scene.needs_surface_clock());
 					self.update_world_streaming(false)
 						.map_err(|error| replay.driver.failure(&error))?;
 					self.tick_replayed_play(elapsed, &mut replay.driver)?;

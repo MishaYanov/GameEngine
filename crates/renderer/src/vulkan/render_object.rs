@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use glam::{Mat3, Mat4};
 
-use super::{ModelPushConstants, VulkanMaterial, VulkanMesh};
+use super::{LightingUniform, ModelPushConstants, VulkanMaterial, VulkanMesh};
 
 /// Per-instance modifiers for an ordinary or physically based surface.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,6 +65,7 @@ pub struct RenderObject<'a> {
 	saturation: f32,
 	restoration_weight: f32,
 	controls: SurfaceControls,
+	material_effect: u32,
 	palette: Option<&'a [[f32; 16]]>,
 	vertex_markers: bool,
 	index_range: Option<Range<u32>>,
@@ -121,14 +122,29 @@ impl<'a> RenderObject<'a> {
 		self.controls = controls.validated();
 		self
 	}
-	pub(super) fn surface_controls(&self) -> SurfaceControls {
-		if self.transform.flags[0] & (2 | 4 | 8 | ModelPushConstants::PARTICLE_OPACITY) != 0
-			|| self.material.surface().wet_surface
-			|| self.material.water_sort_center().is_some()
-		{
-			SurfaceControls::default()
+	/// Select one of the view's eight material programs. Missing or invalid slots
+	/// retain the ordinary surface. Program selection never mutates the material.
+	pub fn with_material_effect(mut self, slot: u32) -> Self {
+		self.material_effect = if slot <= LightingUniform::MAX_MATERIAL_EFFECTS as u32 { slot } else { 0 };
+		self
+	}
+	fn supports_surface_controls(&self) -> bool {
+		self.transform.flags[0] & (2 | 4 | 8 | ModelPushConstants::PARTICLE_OPACITY) == 0
+			&& !self.material.surface().wet_surface
+			&& self.material.water_sort_center().is_none()
+	}
+	pub(super) fn material_effect(&self) -> u32 {
+		if self.material_effect != 0 && self.supports_surface_controls() {
+			self.material_effect
 		} else {
+			0
+		}
+	}
+	pub(super) fn surface_controls(&self) -> SurfaceControls {
+		if self.supports_surface_controls() {
 			self.controls
+		} else {
+			SurfaceControls::default()
 		}
 	}
 	pub(crate) fn transparent_surface(&self) -> bool {
@@ -202,6 +218,7 @@ impl<'a> RenderObject<'a> {
 			saturation: 1.0,
 			restoration_weight: 0.0,
 			controls: SurfaceControls::default(),
+			material_effect: 0,
 			palette: None,
 			vertex_markers: false,
 			index_range: None,

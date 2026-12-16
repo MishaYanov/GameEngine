@@ -1,7 +1,7 @@
 //! Reusable project materials and their per-mesh overrides. The catalog owns
 //! asset identity and the caller resolves references before preparing a surface.
 
-use super::MaterialFloat;
+use super::{MaterialFloat, effect::CompiledEffect};
 use crate::{asset_catalog::AssetId, input::valid_game_action_id};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::{collections::BTreeMap, mem::discriminant};
@@ -29,6 +29,8 @@ pub struct MaterialDefinition {
 	pub schema_version: u32,
 	#[serde(deserialize_with = "unique_parameters")]
 	pub parameters: MaterialParameters,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub effect: Option<super::effect::MaterialEffect>,
 }
 
 impl MaterialDefinition {
@@ -59,12 +61,29 @@ impl MaterialDefinition {
 		if self.schema_version != 1 {
 			return Err("Unsupported material definition schema version".into());
 		}
-		validate_parameters(&self.parameters)
+		validate_parameters(&self.parameters)?;
+		self.compile_effect(&self.parameters)?;
+		Ok(())
+	}
+
+	pub fn compile_effect(
+		&self,
+		parameters: &MaterialParameters,
+	) -> Result<Option<CompiledEffect>, String> {
+		self.effect.as_ref().map(|effect| effect.compile(parameters)).transpose()
 	}
 
 	/// Apply only declared and type-compatible overrides. Neither the definition
 	/// nor the binding is mutated. Unexposed built-ins retain their neutral values.
 	pub fn resolve(&self, binding: &MaterialBinding) -> Result<MaterialParameters, String> {
+		self.resolve_surface(binding).map(|(parameters, _)| parameters)
+	}
+
+	/// Resolve and compile once during scene preparation. Render frames reuse the result.
+	pub fn resolve_surface(
+		&self,
+		binding: &MaterialBinding,
+	) -> Result<(MaterialParameters, Option<CompiledEffect>), String> {
 		self.validate_binding(binding)?;
 		let mut result = self.parameters.clone();
 		for (id, value) in &binding.overrides {
@@ -77,7 +96,9 @@ impl MaterialDefinition {
 				result.insert(id.into(), value);
 			}
 		}
-		Ok(result)
+		// Validate bound constants as well as defaults, including separate overrides.
+		let program = self.compile_effect(&result)?;
+		Ok((result, program))
 	}
 
 	/// Gameplay writes need just the starting scalar. Validate custom resolvers
@@ -126,6 +147,7 @@ impl Default for MaterialDefinition {
 	fn default() -> Self {
 		Self {
 			schema_version: 1,
+			effect: None,
 			parameters: neutral_surface()
 				.into_iter()
 				.map(|(id, value)| (id.into(), value))
@@ -573,6 +595,7 @@ mod tests {
 		}
 		let mut definition = MaterialDefinition {
 			schema_version: 1,
+			effect: None,
 			parameters: (0..MAX_PARAMETERS)
 				.map(|i| (format!("p{i}"), MaterialValue::Integer(0)))
 				.collect(),

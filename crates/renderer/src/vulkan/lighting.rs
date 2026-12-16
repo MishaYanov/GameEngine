@@ -5,6 +5,8 @@ use super::atmosphere_reference::{AtmosphereSun, VolumetricFog};
 use super::local_shadow_geometry::{LocalShadowViews, ShadowLight, SpotCone};
 use super::reflection::{ReflectionProbe, ReflectionUniform};
 
+mod material_effects;
+
 /// A renderer light, independent of scene serialization or editor controls.
 /// Directional directions point in the direction the light rays travel.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -95,11 +97,13 @@ pub struct LightingUniform {
 	volume_broad_radiance: [f32; 4],
 	restoration_spheres: [GpuRestorationSphere; Self::MAX_RESTORATION_SPHERES],
 	pub(super) reflections: ReflectionUniform,
+	material_effects: [[[u32; 4]; 17]; Self::MAX_MATERIAL_EFFECTS],
 }
 
 impl LightingUniform {
 	pub const MAX_LIGHTS: usize = 16;
 	pub const MAX_RESTORATION_SPHERES: usize = 8;
+	pub const MAX_MATERIAL_EFFECTS: usize = 8;
 
 	pub fn set_ambient(&mut self, ambient: [f32; 3]) -> Result<(), String> {
 		if !ambient.iter().all(|value| (0.0..=1.0).contains(value)) {
@@ -115,6 +119,8 @@ impl LightingUniform {
 		self.wet_zenith_rain = existing.wet_zenith_rain;
 		self.features[1] = existing.features[1];
 		self.restoration_spheres = existing.restoration_spheres;
+		self.features[3] = existing.features[3];
+		self.material_effects = existing.material_effects;
 	}
 
 	pub(crate) fn set_restoration_spheres(
@@ -264,6 +270,7 @@ impl LightingUniform {
 			&& self.wet_horizon_time[..3] == other.wet_horizon_time[..3]
 			&& self.wet_zenith_rain == other.wet_zenith_rain
 			&& self.reflections == other.reflections
+			&& self.same_meter_effects(other)
 	}
 	pub(crate) fn set_surface_time_seconds(&mut self, seconds: f64) {
 		if seconds.is_finite() {
@@ -330,6 +337,7 @@ impl LightingUniform {
 			volume_broad_radiance: [0.0; 4],
 			restoration_spheres: [GpuRestorationSphere::default(); Self::MAX_RESTORATION_SPHERES],
 			reflections: ReflectionUniform::default(),
+			material_effects: [[[0; 4]; 17]; Self::MAX_MATERIAL_EFFECTS],
 		};
 		for (index, light) in lights.iter().enumerate() {
 			let (color, intensity) = match *light {

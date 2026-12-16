@@ -10,6 +10,8 @@ import {
     REFLECTION_HINT, REFLECTION_PRESETS,
 } from './material-draft';
 import {MaterialValueFields} from './material-value-fields';
+import {formatEffect, parseEffectSource} from './material-effect-draft';
+import {MaterialEffectEditor} from './material-effect-editor';
 
 export interface MaterialEdit {
     readonly existing: MaterialAsset | null;
@@ -19,7 +21,7 @@ export interface MaterialEdit {
 
 @Component({
     selector: 'editor-material-definition-dialog',
-    imports: [EditorDialog, MaterialValueFields],
+    imports: [EditorDialog, MaterialValueFields, MaterialEffectEditor],
     templateUrl: './material-definition-dialog.html',
     styleUrl: './material-fields.scss',
 })
@@ -33,6 +35,7 @@ export class MaterialDefinitionDialog {
     private readonly injector = inject(Injector);
     private readonly keepButton = viewChild<ElementRef<HTMLButtonElement>>('keep');
     private readonly content = viewChild<ElementRef<HTMLElement>>('content');
+    private readonly effectEditor = viewChild(MaterialEffectEditor);
     protected readonly dialogConfig = {width: '38rem'};
     protected readonly maxParameters = MAX_MATERIAL_PARAMETERS;
     protected readonly types = Object.entries(MATERIAL_TYPES);
@@ -47,17 +50,27 @@ export class MaterialDefinitionDialog {
     private readonly initial = computed(() => parameterDrafts(this.edit()?.definition.parameters ?? {}));
     protected readonly rows = linkedSignal(() => this.initial());
     protected readonly names = computed(() => new Set(this.rows().map(row => row.name)));
-    protected readonly dirty = computed(() => this.rows() !== this.initial() || this.path() !== this.edit()?.path);
-    protected readonly candidate = computed(() => {
+    private readonly initialSource = computed(() => formatEffect(this.edit()?.definition.effect));
+    protected readonly effectSource = linkedSignal({source: this.edit, computation: edit => formatEffect(edit?.definition.effect)});
+    protected readonly dirty = computed(() => this.rows() !== this.initial() || this.path() !== this.edit()?.path ||
+        this.effectSource() !== this.initialSource());
+    protected readonly candidate = computed<{definition: MaterialDefinition | null; problem: string | null}>(() => {
         const path = this.path().trim();
         if (!this.existing() && !validMaterialPath(path))
             return {problem: 'Choose an asset-relative path in an existing folder, such as stone.material.json.', definition: null};
         try {
             const parameters = parametersFromDraft(this.rows());
-            return {problem: null, definition: {schema_version: 1 as const, parameters}};
+            const source = this.effectSource();
+            return {problem: null, definition: {
+                schema_version: 1, parameters, ...(source === null ? {} : {effect: parseEffectSource(source)}),
+            }};
         } catch (cause) {
             return {problem: cause instanceof Error ? cause.message : String(cause), definition: null};
         }
+    });
+    protected readonly ready = computed(() => {
+        const definition = this.candidate().definition;
+        return !!definition && (!definition.effect || this.effectEditor()?.approvedDefinition() === definition);
     });
 
     protected replace(index: number, row: ParameterDraft): void {
@@ -98,7 +111,7 @@ export class MaterialDefinitionDialog {
 
     protected submit(): void {
         const definition = this.candidate().definition;
-        if (!definition || this.pending() || this.confirming() || !this.edit()) return;
+        if (!definition || !this.ready() || this.pending() || this.confirming() || !this.edit()) return;
         this.save.emit({path: this.path().trim(), definition, existing: this.existing()});
     }
 
