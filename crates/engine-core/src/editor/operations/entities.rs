@@ -1,4 +1,61 @@
 use super::*;
+use crate::components::NativeBehaviorSpec;
+
+pub(super) fn delete(data: &mut SceneData, selection: &[EntityKey]) -> Result<(), String> {
+	let hierarchy = hierarchy(data)?;
+	let roots = selection_roots(&hierarchy, selection)?;
+	let removed: HashSet<_> = selected_subtree(&hierarchy, &roots)
+		.into_iter()
+		.map(|index| data.entities[index].key.clone())
+		.collect();
+	if let Some(navigation) = &mut data.navigation {
+		navigation.remove_object_references(&removed)?;
+	}
+	data.entities
+		.retain(|entity| !removed.contains(&entity.key));
+	data.organization
+		.root_membership
+		.retain(|key, _| !removed.contains(key));
+	data.bindings.retain(|_, key| !removed.contains(key));
+	data.remove_camera_targets(&removed);
+	for entity in &mut data.entities {
+		entity.native_behaviors.retain_mut(|component| {
+			// A pickup can still run without its visual. Losing a required endpoint
+			// removes just that interaction, leaving the other objects in place.
+			let visual = match &mut component.behavior {
+				NativeBehaviorSpec::KeyDoor {
+					actor,
+					key_trigger,
+					door,
+					key_visual,
+				} => {
+					if removed.contains(actor)
+						|| removed.contains(key_trigger)
+						|| removed.contains(door)
+					{
+						return false;
+					}
+					key_visual
+				}
+				NativeBehaviorSpec::Collectible {
+					actor,
+					trigger,
+					visual,
+					..
+				} => {
+					if removed.contains(actor) || removed.contains(trigger) {
+						return false;
+					}
+					visual
+				}
+				_ => return true,
+			};
+			visual.take_if(|key| removed.contains(key));
+			true
+		});
+	}
+	Ok(())
+}
 
 pub(super) fn fresh_key(data: &SceneData) -> EntityKey {
 	loop {
@@ -19,10 +76,16 @@ pub(super) fn duplicate(
 	let hierarchy = hierarchy(data)?;
 	let roots = selection_roots(&hierarchy, selection)?;
 	let indices = selected_subtree(&hierarchy, &roots);
-	if indices.iter().any(|&index| data.entities[index].terrain_tile.is_some()) {
+	if indices
+		.iter()
+		.any(|&index| data.entities[index].terrain_tile.is_some())
+	{
 		return Err(TERRAIN_EDITOR_REQUIRED.into());
 	}
-	if indices.iter().any(|&index| data.entities[index].water_surface.is_some()) {
+	if indices
+		.iter()
+		.any(|&index| data.entities[index].water_surface.is_some())
+	{
 		return Err(WATER_EDITOR_REQUIRED.into());
 	}
 	for &index in &indices {

@@ -649,6 +649,130 @@ fn optional_npc_bakes_navigation_walks_and_survives_undo() {
 	assert_eq!(editor.game_builder_current().npc_start[0], -2.);
 }
 
+#[test]
+fn deleting_a_builder_object_keeps_the_scene_valid_and_undoable() {
+	let mut failures = Vec::new();
+	for profile in GAME_BUILDER_PROFILES {
+		let mut editor = session();
+		let draft = GameBuilderDraft::for_profile(profile).unwrap();
+		apply(&mut editor, &draft, &AssetId::generate());
+		let saved = editor.authored_document();
+		for entity in &saved.entities {
+			command(
+				&mut editor,
+				Command::Select {
+					keys: vec![entity.key.as_str().into()],
+				},
+			);
+			if let Err(error) = editor.execute_command(EditorCommandRequest {
+				expected_revision: editor.revision(),
+				command: Command::DeleteSelection,
+			}) {
+				failures.push(format!("{profile} / {}: {error}", entity.name));
+				continue;
+			}
+			assert!(!editor.data.entities.iter().any(|e| e.key == entity.key));
+			command(&mut editor, Command::Undo);
+			assert_eq!(editor.data.as_ref(), saved.as_ref());
+		}
+	}
+	assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn guide_deletion_round_trips_plays_and_can_be_rebuilt_without_duplicate_objects() {
+	for role in ["game_builder_npc", "game_builder_destination"] {
+		let mut editor = session();
+		let cube = AssetId::generate();
+		let draft = GameBuilderDraft::for_profile("top_down").unwrap();
+		apply(&mut editor, &draft, &cube);
+		let before = editor.authored_document();
+		let key = &before.bindings[role];
+		command(
+			&mut editor,
+			Command::BeginTransaction {
+				label: "Delete object".into(),
+			},
+		);
+		command(
+			&mut editor,
+			Command::Select {
+				keys: vec![key.as_str().into()],
+			},
+		);
+		command(&mut editor, Command::DeleteSelection);
+		command(&mut editor, Command::CommitTransaction);
+		let after = editor.authored_document();
+		assert!(!after.bindings.contains_key(role));
+		let source = after.navigation.as_ref().unwrap().source();
+		assert!(source.followers.is_empty());
+		assert_eq!(
+			source.cells,
+			before.navigation.as_ref().unwrap().source().cells
+		);
+		command(&mut editor, Command::Undo);
+		assert_eq!(editor.authored_document(), before);
+		command(&mut editor, Command::Redo);
+		assert_eq!(editor.authored_document(), after);
+
+		let saved = SceneData::from_json(&after.to_json().unwrap()).unwrap();
+		let mut reopened = EditorSession::for_project(saved, editor.project().clone()).unwrap();
+		assert!(!reopened.game_builder_status().npc);
+		command(&mut reopened, Command::StartPlay);
+		reopened.tick(1. / 60.).unwrap();
+		command(&mut reopened, Command::StopPlay);
+		assert_eq!(reopened.authored_document(), after);
+		apply(&mut reopened, &draft, &cube);
+		assert!(reopened.game_builder_status().npc);
+		assert_eq!(reopened.data.entities.len(), before.entities.len());
+		assert_eq!(reopened.data.bindings, before.bindings);
+		assert_eq!(reopened.data.navigation, before.navigation);
+	}
+}
+
+#[test]
+fn rebuilding_a_removed_objective_or_player_restores_the_interaction() {
+	for (profile, name) in [
+		("adventure", "Key pickup"),
+		("adventure", "Golden key"),
+		("adventure", "Locked gate"),
+		("adventure", "Player"),
+		("survival", "Player"),
+		("platformer", "Player"),
+		("top_down", "Player"),
+	] {
+		let mut editor = session();
+		let cube = AssetId::generate();
+		let draft = GameBuilderDraft::for_profile(profile).unwrap();
+		apply(&mut editor, &draft, &cube);
+		let key = editor
+			.data
+			.entities
+			.iter()
+			.find(|e| e.name == name)
+			.unwrap()
+			.key
+			.clone();
+		command(
+			&mut editor,
+			Command::Select {
+				keys: vec![key.as_str().into()],
+			},
+		);
+		command(&mut editor, Command::DeleteSelection);
+		let review = editor
+			.preview_game_builder(editor.revision(), &draft)
+			.unwrap_or_else(|error| panic!("{profile} / {name}: {error}"));
+		assert_eq!(review.status.objective, draft.includes("objective"));
+		assert_eq!(review.status.npc, draft.includes("npc"));
+		assert_eq!(review.status.supplies, draft.includes("supplies"));
+		apply(&mut editor, &draft, &cube);
+		command(&mut editor, Command::StartPlay);
+		editor.tick(1. / 60.).unwrap();
+		command(&mut editor, Command::StopPlay);
+	}
+}
+
 fn patrol_x(editor: &EditorSession) -> f32 {
 	let scene = editor.play_simulation().unwrap().world().data();
 	let key = &scene.bindings["game_builder_npc"];
@@ -751,6 +875,64 @@ fn optional_npc_uses_sketch_markers_and_rejects_unreachable_goals() {
 			.len(),
 		1
 	);
+}
+
+#[test]
+fn reapplying_a_renamed_objective_keeps_one_rule_after_reopening() {
+	let mut editor = session();
+	let cube = AssetId::generate();
+	let mut draft = GameBuilderDraft::for_profile("adventure").unwrap();
+	apply(&mut editor, &draft, &cube);
+	let mut scene = (*editor.authored_document()).clone();
+	let pickup = &scene.bindings["game_builder_key"];
+	let sensor = scene
+		.entities
+		.iter_mut()
+		.find(|e| e.key == *pickup)
+		.unwrap();
+	sensor.native_behaviors[0].id = crate::components::ComponentId::new("custom-door").unwrap();
+	let expected = sensor.native_behaviors.clone();
+	let saved = SceneData::from_json(&scene.to_json().unwrap()).unwrap();
+	let mut reopened = EditorSession::for_project(saved, editor.project().clone()).unwrap();
+	draft.steps = vec!["objective".into()];
+	draft.key_position[0] = 1.;
+	apply(&mut reopened, &draft, &cube);
+	apply(&mut reopened, &draft, &cube);
+	let after = reopened.authored_document();
+	assert_eq!(after.bindings, scene.bindings);
+	let sensor = after.entities.iter().find(|e| e.key == *pickup).unwrap();
+	assert_eq!(sensor.transform.position[0], 1.);
+	assert_eq!(sensor.native_behaviors, expected);
+}
+
+#[test]
+fn ambiguous_objective_rules_require_review_without_changing_the_scene() {
+	let mut editor = session();
+	let cube = AssetId::generate();
+	let draft = GameBuilderDraft::for_profile("adventure").unwrap();
+	apply(&mut editor, &draft, &cube);
+	let mut scene = (*editor.authored_document()).clone();
+	let pickup = &scene.bindings["game_builder_key"];
+	let sensor = scene
+		.entities
+		.iter_mut()
+		.find(|e| e.key == *pickup)
+		.unwrap();
+	let mut duplicate = sensor.native_behaviors[0].clone();
+	duplicate.id = crate::components::ComponentId::new("custom-door").unwrap();
+	sensor.native_behaviors.push(duplicate);
+	let mut reopened = EditorSession::for_project(scene, editor.project().clone()).unwrap();
+	let before = reopened.authored_document();
+	let revision = reopened.revision();
+	let error = reopened.preview_game_builder(revision, &draft).unwrap_err();
+	assert!(error.contains("Key & Door"), "{error}");
+	assert!(
+		reopened
+			.apply_game_builder(revision, &draft, Some(cube))
+			.is_err()
+	);
+	assert_eq!(reopened.revision(), revision);
+	assert_eq!(reopened.authored_document(), before);
 }
 
 #[test]

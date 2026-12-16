@@ -161,12 +161,21 @@ editor-icon {
   --layout-icon-size: 14px;
 }
 
-.entity-details, .placeholder, .hierarchy-status, .hierarchy-error {
+.entity-details, .placeholder, .hierarchy-status {
   flex: none;
   margin: 0;
   padding: var(--space-2);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+}
+
+.selection-feedback {
+  // Preserve the virtual tree height across Create, success and failure.
+  flex: none;
+  block-size: calc(2lh + 2 * var(--space-2));
+  overflow: auto;
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
 }
 
 .entity-details {
@@ -175,12 +184,8 @@ editor-icon {
   white-space: nowrap;
 }
 
-.hierarchy-status, .hierarchy-error {
+.hierarchy-status {
   overflow-wrap: anywhere;
-}
-
-.hierarchy-error {
-  color: var(--color-danger);
 }
 
 .drag-status {

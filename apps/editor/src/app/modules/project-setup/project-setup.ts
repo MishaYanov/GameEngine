@@ -1,3 +1,4 @@
+import {ActionError} from '../editor/components/action-error/action-error';
 import {Component, computed, DestroyRef, inject, signal} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {DatePipe} from '@angular/common';
@@ -17,7 +18,7 @@ import {ProjectStart, profiles, type GameProfile} from '../editor/workspace/game
 
 @Component({
     selector: 'app-project-setup',
-    imports: [DatePipe, ReactiveFormsModule, RouterLink, ProjectSetupPreview, EditorIcon, EditorMark, EditorThemePicker],
+    imports: [ActionError, DatePipe, ReactiveFormsModule, RouterLink, ProjectSetupPreview, EditorIcon, EditorMark, EditorThemePicker],
     templateUrl: './project-setup.html',
     styleUrl: './project-setup.scss',
 })

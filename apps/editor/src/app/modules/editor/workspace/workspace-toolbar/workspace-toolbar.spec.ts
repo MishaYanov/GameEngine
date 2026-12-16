@@ -378,6 +378,9 @@ describe('Workspace Toolbar saving', () => {
         save.click();
         await fixture.whenStable();
         expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe('The scene file changed on disk.');
+        expect(root.querySelector('[role="alert"]')?.closest('[data-viewport-tool]')).not.toBeNull();
+        expect(root.querySelector('.workspace-actions [role="alert"]')).toBeNull();
+        expect(root.querySelector('button[aria-label="Dismiss error"]')).not.toBeNull();
 
         save.click();
         await fixture.whenStable();

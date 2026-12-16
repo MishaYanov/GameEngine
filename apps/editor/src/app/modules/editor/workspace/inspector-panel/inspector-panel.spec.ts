@@ -297,8 +297,10 @@ describe('InspectorPanel', () => {
         expect(name.getAttribute('aria-invalid')).toBe('true');
         fixture.componentRef.setInput('entity', null);
         fixture.componentRef.setInput('editError', 'Cancellation failed.');
+        fixture.componentRef.setInput('needsRecovery', true);
         await fixture.whenStable();
         expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Cancellation failed');
+        expect(fixture.nativeElement.querySelector('[aria-label="Dismiss error"]')).toBeNull();
         fixture.nativeElement.querySelector('.discard-edit').click();
         expect(cancelled).toBe(1);
     });

@@ -1,3 +1,4 @@
+import {ActionError} from '../../components/action-error/action-error';
 import {afterNextRender, Component, computed, inject, Injector, input, output, signal} from '@angular/core';
 import type {WorkspaceAction} from '../../../../core/editor/editor-actions';
 import {editorShortcutLabel} from '../../../../core/editor/editor-keymap';
@@ -49,7 +50,7 @@ const SELECTION_EDITS: readonly ToolbarEdit[] = [
 
 @Component({
     selector: 'workspace-toolbar',
-    imports: [EditorIcon],
+    imports: [ActionError, EditorIcon],
     templateUrl: './workspace-toolbar.html',
     styleUrl: './workspace-toolbar.scss',
 })
@@ -75,7 +76,8 @@ export class WorkspaceToolbar {
     private readonly props = inject(PropWorkspaceService, {optional: true});
     private readonly drafts = inject(WorkspaceDraftReview);
     private readonly injector = inject(Injector);
-    protected readonly actionError = signal<string | null>(null);
+    readonly actionError = signal<string | null>(null);
+
     protected readonly saveNotice = signal<string | null>(null);
     protected readonly playAction = computed(() => this.editorService.playing() ? 'stop' : 'play');
     protected readonly unsaved = computed(() =>
@@ -121,6 +123,11 @@ export class WorkspaceToolbar {
         !this.drafts.pending() &&
         (!this.editorService.busy() || this.sceneEditing?.ready() === true),
     );
+
+    protected dismissActionError(): void {
+        this.sceneEditing?.dismissError(this.actionError());
+        this.actionError.set(null);
+    }
 
     protected async togglePause(): Promise<void> {
         const snapshot = this.editorService.snapshot();

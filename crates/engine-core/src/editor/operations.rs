@@ -2,8 +2,8 @@
 //! commands; neither participates in their scene mutation semantics.
 mod audio_source;
 mod camera;
-use camera::{align_camera, camera_forward, camera_right, dolly, frame_selection, orbit};
 pub(super) use camera::create_camera;
+use camera::{align_camera, camera_forward, camera_right, dolly, frame_selection, orbit};
 mod entities;
 use entities::{duplicate, fresh_key};
 mod mesh_setup;
@@ -58,10 +58,18 @@ fn require_manual_foliage(entity: &EntityData) -> Result<(), String> {
 }
 
 fn require_regular_component(entity: &EntityData, id: &ComponentId) -> Result<(), String> {
-	if entity.terrain_tile.as_ref().is_some_and(|tile| &tile.id == id) {
+	if entity
+		.terrain_tile
+		.as_ref()
+		.is_some_and(|tile| &tile.id == id)
+	{
 		return Err(TERRAIN_EDITOR_REQUIRED.into());
 	}
-	if entity.water_surface.as_ref().is_some_and(|surface| &surface.id == id) {
+	if entity
+		.water_surface
+		.as_ref()
+		.is_some_and(|surface| &surface.id == id)
+	{
 		return Err(WATER_EDITOR_REQUIRED.into());
 	}
 	Ok(())
@@ -160,19 +168,33 @@ pub(super) fn apply(
 				let indices = entity_indices(data);
 				for gate in &navigation.source().gates {
 					let index = indices.get(gate.entity.as_str()).ok_or_else(|| {
-						format!("Navigation gate {:?} needs an object in this scene", gate.entity.as_str())
+						format!(
+							"Navigation gate {:?} needs an object in this scene",
+							gate.entity.as_str()
+						)
 					})?;
-				if data.entities[*index].collider.as_ref().is_none_or(|collider| collider.interaction().sensor) {
-					return Err(format!("Navigation gate {:?} needs a solid collider", gate.entity.as_str()));
+					if data.entities[*index]
+						.collider
+						.as_ref()
+						.is_none_or(|collider| collider.interaction().sensor)
+					{
+						return Err(format!(
+							"Navigation gate {:?} needs a solid collider",
+							gate.entity.as_str()
+						));
 					}
 				}
 			}
 			data.navigation = navigation;
 		}
 		EditorCommandDto::SetSceneVolumetricFog { fog } => {
-			if fog.is_some() && data.environment.lighting.as_ref().is_none_or(|settings| {
-				matches!(settings.exposure, crate::components::ExposureSettings::Legacy)
-			}) {
+			if fog.is_some()
+				&& data.environment.lighting.as_ref().is_none_or(|settings| {
+					matches!(
+						settings.exposure,
+						crate::components::ExposureSettings::Legacy
+					)
+				}) {
 				return Err("Set Scene Lighting to Manual or Adaptive exposure before applying volumetric fog".into());
 			}
 			data.environment.volumetric_fog = fog;
@@ -364,20 +386,7 @@ pub(super) fn apply(
 			duplicate(data, selection, Vec3::ZERO)?;
 		}
 		EditorCommandDto::DeleteSelection => {
-			let hierarchy = hierarchy(data)?;
-			let roots = selection_roots(&hierarchy, selection)?;
-			let selected = selected_subtree(&hierarchy, &roots);
-			let removed: HashSet<_> = selected
-				.into_iter()
-				.map(|index| data.entities[index].key.clone())
-				.collect();
-			data.entities
-				.retain(|entity| !removed.contains(&entity.key));
-			data.organization
-				.root_membership
-				.retain(|key, _| !removed.contains(key));
-			data.bindings.retain(|_, key| !removed.contains(key));
-			data.remove_camera_targets(&removed);
+			entities::delete(data, selection)?;
 			selection.clear();
 		}
 		EditorCommandDto::Reparent {
@@ -449,8 +458,19 @@ pub(super) fn apply(
 				data.entities[index].collider = Some(update.collider);
 			}
 		}
-		EditorCommandDto::SetupSelectedMeshes { keys, base_color, add_missing_colliders } => {
-			mesh_setup::apply(data, selection, bounds, keys, base_color, add_missing_colliders)?;
+		EditorCommandDto::SetupSelectedMeshes {
+			keys,
+			base_color,
+			add_missing_colliders,
+		} => {
+			mesh_setup::apply(
+				data,
+				selection,
+				bounds,
+				keys,
+				base_color,
+				add_missing_colliders,
+			)?;
 		}
 		EditorCommandDto::AddComponent { key, component } => {
 			require_regular_component_record(&component)?;

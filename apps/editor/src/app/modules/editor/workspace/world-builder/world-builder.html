@@ -17,7 +17,9 @@
         }
     }
 </header>
-@if (state.error()) { <p role="alert">{{state.error()}}</p> }
+@if (state.error(); as message) {
+    <editor-action-error [message]="message" (dismissed)="state.error.set('')"/>
+}
 @if (state.notice()) { <p role="status">{{state.notice()}}</p> }
 @if (actions.generating()) {
     <div role="status" class="row progress"><progress aria-label="Generating preview"></progress> Preparing preview…

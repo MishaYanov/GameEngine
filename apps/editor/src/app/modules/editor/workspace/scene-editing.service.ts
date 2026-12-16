@@ -78,9 +78,11 @@ export class SceneEditingService {
     private readonly owner = signal<FieldEdit | null>(null);
     private readonly ownRequests = signal(0);
     private readonly rollbackFailed = signal(false);
+    readonly needsRecovery = this.rollbackFailed.asReadonly();
     private readonly transitioning = signal(false);
     private readonly errorState = signal<string | null>(null);
     readonly error = this.errorState.asReadonly();
+
     readonly selectedEntity = computed(() => {
         const snapshot = this.editor.snapshot();
         const key = snapshot?.selection[0];
@@ -125,6 +127,10 @@ export class SceneEditingService {
             this.destroyed = true;
             void this.cancel();
         });
+    }
+
+    dismissError(message: string | null): void {
+        if (!this.rollbackFailed() && this.errorState() === message) this.errorState.set(null);
     }
 
     begin(field: InspectorField): void {
@@ -300,7 +306,11 @@ export class SceneEditingService {
 
     cancel(): Promise<boolean> {
         const edit = this.active ?? this.draft()?.edit ?? this.owner();
-        if (!edit) return this.enqueue(async () => true);
+        const message = this.errorState();
+        if (!edit) return this.enqueue(async () => {
+            this.dismissError(message);
+            return true;
+        });
         if (this.active === edit) this.active = null;
         edit.cancelled = true;
         edit.pending = null;
@@ -308,6 +318,7 @@ export class SceneEditingService {
         return this.enqueue(async () => {
             try {
                 await this.rollback(edit);
+                this.dismissError(message);
             } catch (error) {
                 edit.failed = true;
                 this.rollbackFailed.set(true);
@@ -506,7 +517,8 @@ export class SceneEditingService {
             this.report(`${error instanceof Error ? error.message : String(error)} Cancellation failed: ${String(rollbackError)}`);
             return;
         }
-        if (this.isCurrent(edit)) this.report(error);
+        // A queued field rejected behind a failed rollback must leave the original retry reason visible.
+        if (this.isCurrent(edit) && !this.rollbackFailed()) this.report(error);
     }
 
     private clearDraft(edit: FieldEdit): void {

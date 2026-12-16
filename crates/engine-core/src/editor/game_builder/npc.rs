@@ -114,24 +114,27 @@ impl GameBuilderDraft {
 			Some((_, point, _)) => *point,
 			None => self.npc_point(scene, self.npc_destination, "Objective marker")?,
 		};
-		let (actor_key, goal_key) =
-			match (bound(scene, NPC), bound(scene, GOAL)) {
-				(Some(actor), Some(destination))
-					if actor.key.as_str().starts_with("gbnpc-")
-						&& destination.key.as_str() == format!("{}-goal", actor.key.as_str())
-						&& (destination.parent.is_none()
-							|| destination.parent.as_ref() == owner.map(|p| &p.key))
-						&& actor.player_controller.is_none()
-						&& actor.active && destination.active =>
-				{
-					(actor.key.clone(), destination.key.clone())
-				}
-				(None, None) => create_follower(scene, cube)?,
-				_ => return Err(
-					"Repair the Game Builder NPC and destination bindings or enable both objects"
-						.into(),
-				),
-			};
+		let (actor_key, goal_key) = generated_pair(scene, NPC, GOAL, "gbnpc-", "-goal")?;
+		if bound(scene, NPC).is_some_and(|actor| !actor.active || actor.player_controller.is_some())
+			|| bound(scene, GOAL).is_some_and(|goal| {
+				!goal.active
+					|| (goal.parent.is_some() && goal.parent.as_ref() != owner.map(|p| &p.key))
+			}) {
+			return Err(
+				"Repair the Game Builder NPC and destination bindings or enable both objects"
+					.into(),
+			);
+		}
+		if !scene.bindings.contains_key(NPC) {
+			create_actor(scene, cube, actor_key.clone())?;
+		}
+		if !scene.bindings.contains_key(GOAL) {
+			scene.entities.push(
+				EntityData::new(goal_key.clone(), "Guide Destination", NO_MESH_PATH)
+					.with_renderable(false),
+			);
+			scene.bindings.insert(GOAL.into(), goal_key.clone());
+		}
 		let actor = scene
 			.entities
 			.iter_mut()
@@ -313,12 +316,11 @@ fn navigation_source(
 	})
 }
 
-fn create_follower(
+fn create_actor(
 	scene: &mut SceneData,
 	cube: Option<AssetId>,
-) -> Result<(EntityKey, EntityKey), String> {
-	let actor_key = EntityKey::new(format!("gbnpc-{}", uuid::Uuid::new_v4()))?;
-	let destination = EntityKey::new(format!("{}-goal", actor_key.as_str()))?;
+	actor_key: EntityKey,
+) -> Result<(), String> {
 	let mut actor = EntityData::new(actor_key.clone(), "Guide", NO_MESH_PATH)
 		.with_renderable(false)
 		.with_collider(Some(ColliderData::Box {
@@ -332,10 +334,6 @@ fn create_follower(
 		settings: CharacterControllerSettings::default(),
 	});
 	scene.entities.push(actor);
-	scene.entities.push(
-		EntityData::new(destination.clone(), "Guide Destination", NO_MESH_PATH)
-			.with_renderable(false),
-	);
 	let teal = [0.05, 0.62, 0.58, 1.];
 	let navy = [0.05, 0.12, 0.17, 1.];
 	let amber = [1., 0.59, 0.08, 1.];
@@ -365,7 +363,6 @@ fn create_follower(
 				})),
 		);
 	}
-	scene.bindings.insert(NPC.into(), actor_key.clone());
-	scene.bindings.insert(GOAL.into(), destination.clone());
-	Ok((actor_key, destination))
+	scene.bindings.insert(NPC.into(), actor_key);
+	Ok(())
 }

@@ -1,3 +1,4 @@
+import {ActionError} from '../components/action-error/action-error';
 import {EditHistory} from './workbench-tools/edit-history';
 import type {WorldStarter} from './world-builder/world-builder.models';
 import {PerformancePanel} from './workbench-tools/performance-panel';
@@ -174,6 +175,7 @@ function scenePoint(value: unknown): value is Vec3 {
         AnimatorAssets, AnimatorWorkspaceService, ControlGraphWorkspaceService, ParticleDesignerSession, UiEditorService,
     ],
     imports: [
+        ActionError,
         EditHistory, PerformancePanel, LockedInspectors, OrthographicViews, GameBuilder,
         EditorFooter, Drawer, EditorPane, EditorIcon, SceneViewport, WorkspaceTabs, SceneEntitiesPanel, InspectorPanel, AgentDrawer,
         WorkspaceToolbar, AssetsPanel, SceneActions, SceneFlow, ProjectBuild, ViewportToolbar, TerrainTools, WaterTools, BiomeTools,
@@ -309,6 +311,13 @@ export class EditorWorkspace {
     private readonly contextMenu = inject(ContextMenuService);
     protected readonly workspaceActionBlocked = computed(() => this.opening() || this.sceneSwitch.pending());
     protected readonly hierarchyError = signal<string | null>(null);
+    protected readonly hierarchyVisible = computed(() => this.layout.hierarchy() && !this.sceneMaximized() &&
+        !this.workspaceView.animationView() && !this.workspaceView.animatorView() && !this.workspaceView.uiView());
+    protected readonly inspectorError = computed(() => {
+        const message = this.sceneEditing.error();
+        return message === this.hierarchyError() || message === this.workspaceToolbar()?.actionError() ? null : message;
+    });
+
     private readonly creatingObject = signal<string | null>(null);
     private readonly createdObject = signal<{ key: EntityKey; context: string; name: string } | null>(null);
     protected readonly hierarchyCreationStatus = computed(() => {
@@ -1223,6 +1232,11 @@ export class EditorWorkspace {
     protected async reviewFoliageWithAgent(review: FoliageReview): Promise<void> {
         if (!this.canAskAgent() || !await this.requestRightDrawer('agent')) return;
         this.withAgentDrawer(drawer => drawer.reviewFoliage(review));
+    }
+
+    protected dismissHierarchyError(): void {
+        this.sceneEditing.dismissError(this.hierarchyError());
+        this.hierarchyError.set(null);
     }
 
     protected async selectHierarchyObject(key: EntityKey): Promise<void> {

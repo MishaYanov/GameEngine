@@ -246,6 +246,27 @@ impl SceneNavigation {
 		&self.0.mesh
 	}
 
+	/// Explicit authoring deletion removes incident links. Unrelated edits
+	/// keep sharing the bake, including its validated mesh, with history.
+	pub(crate) fn remove_object_references(
+		&mut self,
+		removed: &HashSet<EntityKey>,
+	) -> Result<(), String> {
+		let keep_follower = |f: &NavigationFollower| {
+			!removed.contains(&f.actor) && !removed.contains(&f.destination)
+		};
+		let keep_gate = |g: &NavigationGate| !removed.contains(&g.entity);
+		let source = self.source();
+		if source.followers.iter().all(keep_follower) && source.gates.iter().all(keep_gate) {
+			return Ok(());
+		}
+		let mut source = source.clone();
+		source.followers.retain(keep_follower);
+		source.gates.retain(keep_gate);
+		*self = Self::new(source)?;
+		Ok(())
+	}
+
 	pub(crate) fn authored_bytes(&self) -> usize {
 		self.0.authored_bytes
 	}

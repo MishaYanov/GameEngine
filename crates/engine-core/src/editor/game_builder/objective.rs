@@ -9,6 +9,7 @@ use crate::{
 
 const PICKUP: &str = "game_builder_key";
 const GATE: &str = "game_builder_door";
+const RULE_ID: &str = "key-door";
 const HALF_HEIGHT: f32 = 1.18;
 
 pub(super) fn ready(scene: &SceneData, player: &EntityData) -> bool {
@@ -47,32 +48,12 @@ impl EditorSession {
 			.ok_or("A Key & Door objective needs an enabled local player")?;
 		let actor_key = actor.key.clone();
 		let interaction = self.player_interaction(actor)?;
-		let (trigger, door, create) = match (
-			document.bindings.get(PICKUP),
-			document.bindings.get(GATE),
-		) {
-			(None, None) => {
-				if ready(document, actor) {
-					return Err("This player already has a Key & Door objective. Edit it in the Inspector or skip Objective".into());
-				}
-				let key = EntityKey::new(format!("gbkey-{}", uuid::Uuid::new_v4()))?;
-				let door = EntityKey::new(format!("{}-door", key.as_str()))?;
-				(key, door, true)
-			}
-			(Some(key), Some(gate))
-				if key.as_str().starts_with("gbkey-")
-					&& gate.as_str() == format!("{}-door", key.as_str()) =>
-			{
-				(key.clone(), gate.clone(), false)
-			}
-			_ => {
-				return Err(
-					"Repair both Game Builder objective bindings before reconfiguring".into(),
-				);
-			}
-		};
+		let (trigger, door) = generated_pair(document, PICKUP, GATE, "gbkey-", "-door")?;
+		let create_pickup = !document.bindings.contains_key(PICKUP);
+		let create_gate = !document.bindings.contains_key(GATE);
+		let has_objective = ready(document, actor);
 		let visual = EntityKey::new(format!("{}-visual", trigger.as_str()))?;
-		if !create {
+		if !create_gate {
 			// Probe the floor at the previous gate without colliding with its own body.
 			let gate = Arc::make_mut(document)
 				.entities
@@ -110,14 +91,8 @@ impl EditorSession {
 			return Err("Keep at least 1.2 m between the key and door".into());
 		}
 		let scene = Arc::make_mut(document);
-		let rule = NativeBehaviorSpec::KeyDoor {
-			actor: actor_key,
-			key_trigger: trigger.clone(),
-			door: door.clone(),
-			key_visual: Some(visual.clone()),
-		};
-		if create {
-			let mut sensor = EntityData::new(trigger.clone(), "Key pickup", NO_MESH_PATH)
+		if create_pickup {
+			let sensor = EntityData::new(trigger.clone(), "Key pickup", NO_MESH_PATH)
 				.with_renderable(false)
 				.with_collider(Some(ColliderData::Box {
 					half_extents: [0.56, 0.75, 0.56],
@@ -127,12 +102,10 @@ impl EditorSession {
 						..interaction
 					},
 				}));
-			sensor.native_behaviors.push(NativeBehaviorComponent {
-				id: ComponentId::new("key-door")?,
-				enabled: true,
-				behavior: rule.clone(),
-			});
 			scene.entities.push(sensor);
+			scene.bindings.insert(PICKUP.into(), trigger.clone());
+		}
+		if !scene.entities.iter().any(|entity| entity.key == visual) {
 			scene.entities.push(
 				EntityData::new(visual.clone(), "Golden key", BUILDER_CUBE_PATH)
 					.with_asset_id(cube.clone())
@@ -145,6 +118,8 @@ impl EditorSession {
 					})
 					.with_material(Some(tint([1., 0.64, 0.08, 1.]))),
 			);
+		}
+		if create_gate {
 			scene.entities.push(
 				EntityData::new(door.clone(), "Locked gate", BUILDER_CUBE_PATH)
 					.with_asset_id(cube)
@@ -160,7 +135,6 @@ impl EditorSession {
 						interaction,
 					})),
 			);
-			scene.bindings.insert(PICKUP.into(), trigger.clone());
 			scene.bindings.insert(GATE.into(), door.clone());
 		}
 		let sensor = scene
@@ -171,18 +145,7 @@ impl EditorSession {
 		if !sensor.active || sensor.parent.is_some() || !sensor.collision_enabled {
 			return Err("Keep the pickup active, collidable and at the scene root".into());
 		}
-		let behavior = sensor
-			.native_behaviors
-			.iter_mut()
-			.find(|b| b.id.as_str() == "key-door" && b.enabled)
-			.ok_or("Restore the Key & Door behavior on the pickup")?;
-		if !matches!(&behavior.behavior,NativeBehaviorSpec::KeyDoor{key_trigger,door:gate,key_visual:Some(key),..} if *key_trigger==trigger && *gate==door && *key==visual)
-		{
-			return Err(
-				"The existing objective has custom references. Review it in the Inspector".into(),
-			);
-		}
-		behavior.behavior = rule;
+		bind_rule(sensor, actor_key, &door, visual, has_objective)?;
 		sensor.transform.position = key_point.to_array();
 		let gate = scene
 			.entities
@@ -201,6 +164,59 @@ impl EditorSession {
 		));
 		Ok(())
 	}
+}
+
+fn bind_rule(
+	sensor: &mut EntityData,
+	player: EntityKey,
+	gate: &EntityKey,
+	visual: EntityKey,
+	has_objective: bool,
+) -> Result<(), String> {
+	// Component IDs are editable. A renamed rule still owns its pickup and gate.
+	let mut candidates = sensor.native_behaviors.iter_mut().filter(|component| {
+		component.id.as_str() == RULE_ID
+			|| matches!(&component.behavior, NativeBehaviorSpec::KeyDoor { key_trigger, door, .. }
+				if *key_trigger == sensor.key || door == gate)
+	});
+	if let Some(component) = candidates.next() {
+		let conflict = "Review the existing Key & Door rules in the Inspector";
+		let NativeBehaviorSpec::KeyDoor {
+			actor,
+			key_trigger,
+			door,
+			key_visual,
+		} = &mut component.behavior
+		else {
+			return Err(conflict.into());
+		};
+		if candidates.next().is_some()
+			|| !component.enabled
+			|| *key_trigger != sensor.key
+			|| door != gate
+			|| key_visual.as_ref().is_some_and(|key| *key != visual)
+			|| (component.id.as_str() != RULE_ID && *actor != player)
+		{
+			return Err(conflict.into());
+		}
+		*actor = player;
+		*key_visual = Some(visual);
+	} else {
+		if has_objective {
+			return Err("This player already has a Key & Door objective. Edit it in the Inspector or skip Objective".into());
+		}
+		sensor.native_behaviors.push(NativeBehaviorComponent {
+			id: ComponentId::new(RULE_ID)?,
+			enabled: true,
+			behavior: NativeBehaviorSpec::KeyDoor {
+				actor: player,
+				key_trigger: sensor.key.clone(),
+				door: gate.clone(),
+				key_visual: Some(visual),
+			},
+		});
+	}
+	Ok(())
 }
 
 fn tint(base_color_factor: [f32; 4]) -> MaterialOverrideData {

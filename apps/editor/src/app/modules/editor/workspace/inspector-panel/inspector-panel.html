@@ -1,9 +1,8 @@
 <ng-template #content>
     @if (editError(); as error) {
-        <div class="edit-error" role="alert">
-            <p class="error">{{ error }}</p>
+        <editor-action-error [message]="error" [dismissible]="!needsRecovery()" (dismissed)="errorDismissed.emit()">
             <button class="discard-edit" type="button" (click)="editCancelled.emit()">Discard edit</button>
-        </div>
+        </editor-action-error>
     }
     @if (batchSelection().length > 1) {
         <editor-batch-transform-inspector [objects]="batchSelection()" [editable]="editable()"

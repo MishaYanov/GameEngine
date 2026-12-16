@@ -5,7 +5,9 @@ use engine_core::{
 	asset_catalog::AssetId,
 	character_controller::{CharacterControllerComponent, CharacterControllerSettings},
 	collider::{HeightfieldData, StaticTriMeshData},
+	command::{EditorCommandDto as Command, EditorCommandRequest},
 	components::{ComponentId, NO_MESH_PATH, TerrainTileComponent, TerrainTileSettings},
+	editor::EditorSession,
 	input::{GameInputBinding, InputProfile},
 	npc_navigation::{
 		NAVIGATION_SCHEMA_VERSION, NavigationBake, NavigationFollower,
@@ -117,6 +119,55 @@ fn position(session: &SimulationSession) -> [f32; 3] {
 
 fn tick(session: &mut SimulationSession) {
 	assert_eq!(session.tick(1.0 / 60.0).unwrap().steps, 1);
+}
+
+#[test]
+fn deleting_a_subtree_prunes_only_its_navigation_links() {
+	let (project, mut scene) = fixture(false, false);
+	let mut other = scene.entities[0].clone();
+	other.key = key("other");
+	scene.entities.push(other);
+	scene.entities.push(entity("other-goal", [2.0, 0.18, 1.0]));
+	scene.entities.push(entity("group", [0.; 3]));
+	for object in &mut scene.entities {
+		if object.key == key("goal") || object.key == key("gate") {
+			object.parent = Some(key("group"));
+		}
+	}
+	let mut bake = scene.navigation.as_ref().unwrap().source().clone();
+	let other = NavigationFollower {
+		actor: key("other"),
+		destination: key("other-goal"),
+		..bake.followers[0].clone()
+	};
+	bake.followers.push(other.clone());
+	scene.navigation = Some(SceneNavigation::new(bake.clone()).unwrap());
+	let mut editor = EditorSession::for_project(scene.clone(), project).unwrap();
+	let execute = |editor: &mut EditorSession, command| {
+		editor
+			.execute_command(EditorCommandRequest {
+				expected_revision: editor.revision(),
+				command,
+			})
+			.unwrap();
+	};
+	execute(
+		&mut editor,
+		Command::Select {
+			keys: vec!["group".into(), "gate".into()],
+		},
+	);
+	execute(&mut editor, Command::DeleteSelection);
+	let deleted = editor.authored_document();
+	let navigation = deleted.navigation.as_ref().unwrap();
+	assert_eq!(navigation.source().cells, bake.cells);
+	assert_eq!(navigation.source().followers, [other]);
+	assert!(navigation.source().gates.is_empty());
+	assert!(deleted.entities.iter().any(|e| e.key == key("npc")));
+	let saved = SceneData::from_json(&deleted.to_json().unwrap()).unwrap();
+	assert_eq!(saved.navigation, deleted.navigation);
+	execute(&mut editor, Command::Undo);
+	assert_eq!(*editor.authored_document(), scene);
 }
 
 #[test]

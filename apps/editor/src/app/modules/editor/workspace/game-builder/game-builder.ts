@@ -1,3 +1,4 @@
+import {ActionError} from '../../components/action-error/action-error';
 import {
     afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, linkedSignal,
     output, signal, untracked, viewChild,
@@ -24,7 +25,7 @@ interface Preview {
 
 @Component({
     selector: 'editor-game-builder',
-    imports: [StepFields, BlueprintLibrary, DesignWorkspace, ExpeditionSettings],
+    imports: [ActionError, StepFields, BlueprintLibrary, DesignWorkspace, ExpeditionSettings],
     templateUrl: './game-builder.html',
     styleUrls: ['./builder-fields.scss', './game-builder.scss'],
 })

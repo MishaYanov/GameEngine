@@ -36,14 +36,13 @@
             @if (openMessage()) { <p class="notice">{{ openMessage() }}</p> }
         </div>
         @if (error()) {
-            <div class="error" role="alert">
-                {{ error() }}
+            <editor-action-error [message]="error()" (dismissed)="error.set('')">
                 @if (failedManifest()) {
                     <p>If the project moved, open its new project.json file. Removing a recent entry leaves its files intact.</p>
                     <button type="button" (click)="openExistingProject()">Locate project…</button>
                     <button type="button" (click)="forget(failedManifest())">Remove from recent</button>
                 }
-            </div>
+            </editor-action-error>
         }
         @switch (page()) {
             @case ('recent') {

@@ -1,3 +1,4 @@
+import {ActionError} from '../../components/action-error/action-error';
 import {Component, computed, effect, inject, input, output, signal, untracked} from '@angular/core';
 import {type BuilderDraft} from '../game-builder/game-builder.models';
 import {WorldActions} from './world-actions';
@@ -12,7 +13,7 @@ import {type WorldStarter, type Bounds, type Drawing, type Layer, tools, title, 
 @Component({
     selector: 'editor-world-builder',
     providers: [WorldSession, WorldActions],
-    imports: [DrawingCanvas, WorldInspector, WorldBuckets, WorldLibrary, WorldReviewPanel],
+    imports: [ActionError, DrawingCanvas, WorldInspector, WorldBuckets, WorldLibrary, WorldReviewPanel],
     templateUrl: './world-builder.html',
     styleUrls: ['./world-controls.scss', './world-builder.scss'],
     host: {'data-editor-shortcut-scope': 'workspace', '(keydown)': 'key($event)'},

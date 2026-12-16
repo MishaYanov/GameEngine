@@ -61,5 +61,5 @@
     }
 </div>
 @if (actionError(); as message) {
-    <div class="action-error" role="alert">{{ message }}</div>
+    <editor-action-error [message]="message" (dismissed)="dismissActionError()"/>
 }

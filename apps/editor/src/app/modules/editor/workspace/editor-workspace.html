@@ -157,7 +157,7 @@
             </aside>
         }
         <scene-entities-panel [drawerSide]="reverseRow() ? 'right' : 'left'"
-                [hidden]="!layout.hierarchy() || workspaceView.animationView() || workspaceView.animatorView() || workspaceView.uiView()"
+                [hidden]="!hierarchyVisible()"
                 data-editor-shortcut-scope="hierarchy"
                 drawerMaxWidth="var(--workspace-hierarchy-max)"
                 [scene]="sceneEntities()"
@@ -168,7 +168,8 @@
                 [creationActions]="availableObjectActions()"
                 [sceneLabel]="sceneLabel()"
                 [contextKey]="sceneContext()"
-                [actionError]="hierarchyError()"
+                [actionError]="hierarchyVisible() ? hierarchyError() : null"
+                (actionErrorDismissed)="dismissHierarchyError()"
                 [creationStatus]="hierarchyCreationStatus()"
                 (deleteRequested)="deleteHierarchyEntity($event)"
                 (frameRequested)="frameHierarchyObject($event)"
@@ -405,7 +406,9 @@
                         (activationRequested)="sceneEditing.setActive($event)"
                         [contextKey]="sceneContext()"
                         [editable]="sceneEditing.editable()"
-                        [editError]="sceneEditing.error()"
+                        [editError]="inspectorError()"
+                        [needsRecovery]="sceneEditing.needsRecovery()"
+                        (errorDismissed)="sceneEditing.dismissError(inspectorError())"
                         (editStarted)="sceneEditing.begin($event)"
                         (nameChanged)="sceneEditing.rename($event)"
                         (transformChanged)="sceneEditing.transform($event)"
@@ -518,11 +521,14 @@
                 }
             </section>
             @if (workspaceView.gameError(); as error) {
-                <p class="game-error" role="alert">{{ error }}</p>
+                <editor-action-error class="game-error" [message]="error"/>
             }
         }
     </div>
 </section>
+@if (!hierarchyVisible() && hierarchyError(); as message) {
+    <editor-action-error [message]="message" (dismissed)="dismissHierarchyError()"/>
+}
 <editor-particle-designer/>
 <editor-dialog title="Unsaved UI changes" [open]="uiWorkspace.confirming()" [renderFields]="false"
                (openChange)="!$event && uiWorkspace.settleNavigation('cancel')"

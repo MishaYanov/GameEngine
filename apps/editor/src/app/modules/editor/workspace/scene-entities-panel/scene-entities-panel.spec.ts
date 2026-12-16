@@ -485,18 +485,22 @@ describe('SceneEntitiesPanel hierarchy', () => {
         expect(requested).not.toHaveBeenCalled();
     });
 
-    it('fully reveals the last object when creation feedback reduces the tree height', async () => {
+    it('keeps the same feedback area and reveals the last object across creation messages', async () => {
         const entities = [...Array.from({length: 29}, (_, index) => entity(`item-${index}`)), entity('cube')];
         await open(entities, ['item-0']);
         const viewport = tree();
         const message = 'Created Cube. Edit it in the Inspector.';
+        const feedback = root.querySelector('.selection-feedback')!;
+        expect(feedback).not.toBeNull();
+        // Even if the drawer is resized while Create is pending, reveal the full last row.
         Object.defineProperty(viewport, 'clientHeight', {
-            get: () => root.querySelector('.hierarchy-status')?.textContent?.trim() === message ? 258 : 280,
+            get: () => feedback.querySelector('[role="status"]') ? 258 : 280,
         });
 
         fixture.componentRef.setInput('creationStatus', message);
         component.revealEntity('cube', {focus: false});
         await fixture.whenStable();
+        expect(feedback.querySelector('[role="status"]')?.textContent?.trim()).toBe(message);
         expect(viewport.scrollTop + viewport.clientHeight).toBe(entities.length * 24);
         expect(document.activeElement).not.toBe(viewport);
 
@@ -504,6 +508,7 @@ describe('SceneEntitiesPanel hierarchy', () => {
         viewport.dispatchEvent(new Event('scroll'));
         fixture.componentRef.setInput('creationStatus', null);
         await fixture.whenStable();
+        expect(root.querySelector('.selection-feedback')).toBe(feedback);
         expect(viewport.scrollTop).toBe(56);
     });
 

@@ -2905,6 +2905,25 @@ describe('Workspace live editing flow', () => {
         expect(editor.document()?.entities.some(entity => entity.key === 'crate')).toBe(true);
     });
 
+    it('shows a single dismissible command failure outside the hierarchy layout without changing the selection', async () => {
+        await selectRobot();
+        const before = editor.selection();
+        const execute = vi.spyOn(editor, 'execute').mockRejectedValue(new Error('Delete refused for this object.'));
+        const panel = fixture.debugElement.query(By.directive(SceneEntitiesPanel)).componentInstance as SceneEntitiesPanel;
+        panel.deleteRequested.emit('crate');
+        const root = fixture.nativeElement as HTMLElement;
+        await vi.waitFor(() => expect(root.querySelector('scene-entities-panel [data-viewport-tool] [role="alert"]')
+            ?.textContent).toContain('Delete refused for this object.'));
+        expect(root.querySelectorAll('editor-action-error [role="alert"]')).toHaveLength(1);
+        const dismiss = root.querySelector<HTMLButtonElement>('button[aria-label="Dismiss error"]')!;
+        dismiss.click();
+        await fixture.whenStable();
+        expect(root.querySelector('editor-action-error [role="alert"]')).toBeNull();
+        expect(editor.selection()).toEqual(before);
+        expect(editor.document()?.entities.some(entity => entity.key === 'crate')).toBe(true);
+        execute.mockRestore();
+    });
+
     it('reports a rejected parent change and clears its error when another project opens', async () => {
         await selectRobot();
         const execute = vi.spyOn(editor, 'execute').mockRejectedValue(new Error('Parent pose is not representable.'));

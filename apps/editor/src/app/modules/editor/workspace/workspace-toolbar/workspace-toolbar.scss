@@ -143,14 +143,6 @@
   font: inherit;
 }
 
-.action-error {
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--color-danger-border);
-  background: var(--color-danger-bg);
-  color: var(--color-danger);
-  font-size: var(--font-size-sm);
-}
-
 @container (min-width: 1050px) {
   .action-group:first-child {
     position: absolute;

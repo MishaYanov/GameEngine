@@ -162,7 +162,9 @@
                     </div>
                 }
             </div>
-            @if (error(); as message) { <p class="terrain-error" role="alert">{{ message }}</p> }
+            @if (error(); as message) {
+                <editor-action-error [message]="message" (dismissed)="error.set(null)"/>
+            }
             }
         </section>
     }

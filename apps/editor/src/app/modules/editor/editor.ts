@@ -1,3 +1,4 @@
+import {ActionError} from './components/action-error/action-error';
 import {Component, computed, DestroyRef, ElementRef, inject, signal, viewChild} from '@angular/core';
 import {Router, RouterOutlet} from "@angular/router";
 import type {ProjectTemplate} from "../../core/project/project.service";
@@ -23,6 +24,7 @@ enum OpenMessages {
 @Component({
     selector: 'editor',
     imports: [
+        ActionError,
         RouterOutlet,
         EditorHeader,
         EditorWorkspace,

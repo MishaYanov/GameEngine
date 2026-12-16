@@ -32,13 +32,7 @@
     <div [class.has-message]="opening()" class="open-status" role="status">{{ openMessage() }}</div>
 
     @if (openError(); as message) {
-        <div class="open-error" role="alert">
-            <span>{{ message }}</span>
-
-            <button (click)="openError.set(null)" type="button">
-                Dismiss
-            </button>
-        </div>
+        <editor-action-error class="open-error" [message]="message" (dismissed)="openError.set(null)"/>
     }
 
     <editor-document-recovery/>

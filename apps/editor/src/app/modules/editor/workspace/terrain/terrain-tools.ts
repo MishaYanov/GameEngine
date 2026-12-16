@@ -1,3 +1,4 @@
+import {ActionError} from '../../components/action-error/action-error';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import {Component, computed, DestroyRef, effect, inject, input, linkedSignal, output, signal, untracked} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
@@ -36,7 +37,7 @@ function numberInRange(draft: string, min: number, max: number): number | null {
 
 @Component({
     selector: 'editor-terrain-tools',
-    imports: [FormField, EditorIcon],
+    imports: [ActionError, FormField, EditorIcon],
     host: {'[class.expanded-tool]': 'supported() && open()'},
     templateUrl: './terrain-tools.html',
     styleUrl: './terrain-tools.scss',

@@ -1,3 +1,4 @@
+import {ActionError} from '../../components/action-error/action-error';
 import {
     afterNextRender,
     afterRenderEffect,
@@ -111,7 +112,7 @@ let nextHierarchyId = 0;
 
 @Component({
     selector: 'scene-entities-panel',
-    imports: [EditorPane, Drawer, EditorIcon, EditorDialog, EditorSearchPicker, EditorContextMenuTrigger, HierarchyFolderEditor, HierarchySavedFilters],
+    imports: [ActionError, EditorPane, Drawer, EditorIcon, EditorDialog, EditorSearchPicker, EditorContextMenuTrigger, HierarchyFolderEditor, HierarchySavedFilters],
     templateUrl: './scene-entities-panel.html',
     providers: [HierarchyMeshVisibility, EditorComponentService, HierarchyPreferences],
     styleUrls: ['./scene-entities-panel.scss', './hierarchy-actions.scss', './hierarchy-rows.scss'],
@@ -128,6 +129,7 @@ export class SceneEntitiesPanel {
     readonly sceneLabel = input('Scene');
     readonly contextKey = input('');
     readonly actionError = input<string | null>(null);
+    readonly actionErrorDismissed = output<void>();
     readonly creationStatus = input<string | null>(null);
     readonly selectionRequested = output<EntityKey>();
     readonly frameRequested = output<EntityKey>();
@@ -187,6 +189,7 @@ export class SceneEntitiesPanel {
     protected readonly folderEdit = signal<FolderEdit | null>(null);
     private readonly localError = signal<string | null>(null);
     protected readonly error = computed(() => this.localError() ?? this.actionError());
+
     protected readonly status = signal<string | null>(null);
     private readonly scrollTop = signal(0);
     private readonly viewportHeight = signal(280);
@@ -1175,6 +1178,13 @@ export class SceneEntitiesPanel {
         const selected = this.rows().slice(Math.min(anchor, destination), Math.max(anchor, destination) + 1);
         if (anchor > destination) selected.reverse();
         this.selectionSetRequested.emit(selected.flatMap(row => row.item.kind === 'entity' ? [row.item.entity.key] : []));
+    }
+
+    protected dismissError(): void {
+        if (this.localError()) {
+            this.editing?.dismissError(this.localError());
+            this.localError.set(null);
+        } else this.actionErrorDismissed.emit();
     }
 
     focusSearch(): void {

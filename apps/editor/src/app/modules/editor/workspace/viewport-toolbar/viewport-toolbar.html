@@ -227,7 +227,9 @@
 @if (measurementStatus(); as message) {
     <p class="scene-measurement" role="status" aria-label="Scene measurement">{{ message }}</p>
 }
-@if (viewport.error(); as message) { <p class="viewport-error" role="alert">{{ message }}</p> }
+@if (viewport.error(); as message) {
+    <editor-action-error [message]="message" (dismissed)="viewport.clearError()"/>
+}
 @if (viewport.state()?.collider_error; as message) {
     <p class="viewport-error" role="status">Collider preview: {{ message }}</p>
 }

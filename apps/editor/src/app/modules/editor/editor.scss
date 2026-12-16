@@ -32,60 +32,20 @@ editor-portal {
   }
 }
 
-.open-status.has-message,
-.open-error {
-  flex: none;
-  margin-bottom: var(--space-2);
+.open-status.has-message {
+  position: fixed;
+  z-index: 900;
+  inset: var(--space-3) var(--space-3) auto auto;
+  max-width: calc(100vw - 2 * var(--space-3));
+  background: var(--color-pane);
   padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-sm);
-}
-
-.open-status {
   color: var(--color-info);
-}
-
-.open-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  border: var(--border-width) solid var(--color-danger-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-danger-bg);
-  color: var(--color-danger);
-}
-
-.open-error span {
   overflow-wrap: anywhere;
-}
-
-.open-error button {
-  flex: none;
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--color-pane-edge);
-  border-radius: var(--radius-sm);
-  background: var(--color-control);
-  color: var(--color-text);
-  font: inherit;
-  cursor: var(--cursor-action);
-}
-
-.open-error button:hover {
-  background: var(--color-control-hover);
-}
-
-.open-error button:active {
-  background: var(--color-control-pressed);
+  pointer-events: none;
 }
 
 :host-context(html[data-theme='workbench']) {
   padding: 0;
 
-  .open-status.has-message,
-  .open-error {
-    margin: 0;
-    padding: 5px var(--space-2);
-    border-inline: 0;
-    border-radius: 0;
-  }
 }

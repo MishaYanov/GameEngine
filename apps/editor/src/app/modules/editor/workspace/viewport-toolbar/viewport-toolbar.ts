@@ -1,3 +1,4 @@
+import {ActionError} from '../../components/action-error/action-error';
 import {EditorComponentService} from '../../../../shared/services/editor-component.service';
 import {SceneIsolationStatus} from '../scene-entities-panel/scene-isolation-status';
 import {ViewBookmarkControls} from './view-bookmarks';
@@ -32,7 +33,7 @@ const TOOL_ICONS = {
 
 @Component({
     selector: 'editor-viewport-toolbar',
-    imports: [ViewBookmarkControls, EditorIcon, EditorTooltip, ViewAxes, ToolPalette, SceneIsolationStatus],
+    imports: [ActionError, ViewBookmarkControls, EditorIcon, EditorTooltip, ViewAxes, ToolPalette, SceneIsolationStatus],
     providers: [EditorComponentService, ViewportPalettes],
     templateUrl: './viewport-toolbar.html',
     styleUrl: './viewport-toolbar.scss',

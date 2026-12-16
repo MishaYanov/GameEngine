@@ -8,7 +8,9 @@
     }
 </div>
 @if (!editor.nativeAvailable) { <p role="status">Open a project in the desktop editor to build a game.</p> }
-@if (error()) { <p role="alert">{{error()}}</p> }
+@if (error(); as message) {
+    <editor-action-error [message]="message" (dismissed)="error.set('')"/>
+}
 @if (notice()) { <p role="status">{{notice()}}</p> }
 <fieldset class="body" [disabled]="busy() || unavailable()">
     @if (page() === 'Setup') {

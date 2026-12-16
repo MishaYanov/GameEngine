@@ -40,6 +40,36 @@ pub const GAME_BUILDER_STEPS: [&str; 10] = [
 ];
 pub const BUILDER_CUBE_PATH: &str = "models/primitives/v1/cube.glb";
 
+// The Guide and key pickup each own a pair of independently deletable objects.
+// Reapplying a step can reconstruct one missing half from its surviving binding.
+fn generated_pair(
+	scene: &SceneData,
+	first: &str,
+	second: &str,
+	prefix: &str,
+	suffix: &str,
+) -> Result<(EntityKey, EntityKey), String> {
+	let primary = scene.bindings.get(first);
+	let companion = scene.bindings.get(second);
+	let invalid = || format!("Review the Game Builder bindings for {first} and {second}");
+	let key = match (primary, companion) {
+		(Some(key), _) => key.clone(),
+		(None, Some(key)) => {
+			EntityKey::new(key.as_str().strip_suffix(suffix).ok_or_else(invalid)?)?
+		}
+		(None, None) => EntityKey::new(format!("{prefix}{}", uuid::Uuid::new_v4()))?,
+	};
+	let other = EntityKey::new(format!("{}{suffix}", key.as_str()))?;
+	if !key.as_str().starts_with(prefix)
+		|| companion.is_some_and(|existing| *existing != other)
+		|| scene.entities.iter().any(|object| {
+			(primary.is_none() && object.key == key) || (companion.is_none() && object.key == other)
+		}) {
+		return Err(invalid());
+	}
+	Ok((key, other))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GameBuilderDraft {

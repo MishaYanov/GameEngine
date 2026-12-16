@@ -611,7 +611,12 @@ describe('SceneEditingService', () => {
         await editing.commit();
         expect(bridge.types().filter(type => type === 'set_transforms')).toHaveLength(1);
         expect(editing.editable()).toBe(false);
+        expect(editing.needsRecovery()).toBe(true);
+        editing.dismissError(editing.error());
+        expect(editing.error()).toContain('Temporary cancellation failure');
         expect(await editing.cancel()).toBe(true);
+        expect(editing.needsRecovery()).toBe(false);
+        expect(editing.error()).toBeNull();
         expect(bridge.snapshot().transaction).toBeNull();
         expect(editing.editable()).toBe(true);
         expect(bridge.snapshot().document.entities[0].transform.scale).toEqual([1, 1, 1]);

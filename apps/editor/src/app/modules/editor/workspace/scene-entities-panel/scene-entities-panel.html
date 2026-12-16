@@ -188,19 +188,17 @@
                         <button type="button" (click)="revealEntity(selected.key)">Reveal Selection</button>
                     </p>
                 }
-                @if (primary(); as selected) {
-                    @if (selected.renderable) {
-                        <p class="entity-details" [title]="selected.model_path">{{ selected.model_path }}</p>
+                <div class="selection-feedback">
+                    @if (creationStatus(); as message) {
+                        <p class="hierarchy-status" role="status">{{ message }}</p>
+                    } @else if (primary(); as selected) {
+                        @if (selected.renderable) {
+                            <p class="entity-details" [title]="selected.model_path">{{ selected.model_path }}</p>
+                        }
                     }
-                }
-                @if (creationStatus(); as message) {
-                    <p class="hierarchy-status" role="status">{{ message }}</p>
-                }
+                </div>
                 @if (status(); as message) {
                     <p [class.drag-status]="dragActive()" class="hierarchy-status" role="status">{{ message }}</p>
-                }
-                @if (error(); as message) {
-                    <p class="hierarchy-error" role="alert">{{ message }}</p>
                 }
             </div>
         } @else {
@@ -208,6 +206,9 @@
         }
     </editor-pane>
 </app-drawer>
+@if (error(); as message) {
+    <editor-action-error [message]="message" (dismissed)="dismissError()"/>
+}
 
 <editor-dialog title="Make Child Of" icon="link" [open]="parentPickerOpen()"
                [config]="parentPickerConfig" [renderFields]="false" closeLabel="Cancel"

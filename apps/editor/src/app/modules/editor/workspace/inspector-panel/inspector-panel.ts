@@ -1,3 +1,4 @@
+import {ActionError} from '../../components/action-error/action-error';
 import {
     afterNextRender,
     Component,
@@ -49,6 +50,7 @@ let nextInspectorId = 0;
 @Component({
     selector: 'inspector-panel',
     imports: [
+        ActionError,
         Drawer,
         NgTemplateOutlet,
         EditorPane,
@@ -120,6 +122,8 @@ export class InspectorPanel {
     readonly contextKey = input('');
     readonly editable = input(false);
     readonly editError = input<string | null>(null);
+    readonly needsRecovery = input(false);
+    readonly errorDismissed = output<void>();
     readonly editStarted = output<InspectorField>();
     readonly nameChanged = output<string>();
     readonly transformChanged = output<InspectorTransformChange>();
