@@ -15,13 +15,13 @@ pub(super) struct DrawBatch {
 enum DrawLayer {
 	Opaque,
 	WetFilm,
-	Water,
+	Transparent,
 	ParticleAlpha,
 	Overlay,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct WaterOrder {
+pub(super) struct TransparentOrder {
 	object: usize,
 	depth: f32,
 }
@@ -30,12 +30,12 @@ pub(super) fn build(
 	objects: &[RenderObject<'_>],
 	camera: &CameraUniform,
 	order: &mut Vec<usize>,
-	water_order: &mut Vec<WaterOrder>,
+	transparent_order: &mut Vec<TransparentOrder>,
 	data: &mut Vec<InstanceData>,
 	batches: &mut Vec<DrawBatch>,
 ) {
 	order.clear();
-	water_order.clear();
+	transparent_order.clear();
 	let mut wet_film = false;
 	let mut particle_alpha = false;
 	let mut clip_depth_plane = None;
@@ -43,24 +43,24 @@ pub(super) fn build(
 		let material = object.material();
 		wet_film |= material.surface().wet_surface;
 		particle_alpha |= object.transform().flags[0] & ModelPushConstants::PARTICLE_OPACITY != 0;
-		if let Some(center) = material
-			.water_sort_center()
+		if let Some(center) = material.water_sort_center()
 			.filter(|_| object.transform().flags[0] & (2 | 8) == 0)
+			.or_else(|| object.transparent_surface().then(|| object.mesh().sort_center()))
 		{
 			let plane = *clip_depth_plane
 				.get_or_insert_with(|| Mat4::from_cols_array(&camera.view_projection).row(2));
-			water_order.push(WaterOrder {
+			transparent_order.push(TransparentOrder {
 				object: index,
-				depth: water_depth(plane, object.transform().model, center),
+				depth: sort_depth(plane, object.transform().model, center),
 			});
 		}
 	}
-	if wet_film || particle_alpha || !water_order.is_empty() {
+	if wet_film || particle_alpha || !transparent_order.is_empty() {
 		for layer in [DrawLayer::Opaque, DrawLayer::WetFilm] {
 			append_layer(objects, order, layer);
 		}
-		order_water(water_order);
-		order.extend(water_order.iter().map(|entry| entry.object));
+		order_transparent(transparent_order);
+		order.extend(transparent_order.iter().map(|entry| entry.object));
 		append_layer(objects, order, DrawLayer::ParticleAlpha);
 		append_layer(objects, order, DrawLayer::Overlay);
 	} else {
@@ -107,8 +107,8 @@ pub(super) fn build(
 fn layer(object: &RenderObject<'_>) -> DrawLayer {
 	if object.transform().flags[0] & (2 | 8) != 0 {
 		DrawLayer::Overlay
-	} else if object.material().water_sort_center().is_some() {
-		DrawLayer::Water
+	} else if object.material().water_sort_center().is_some() || object.transparent_surface() {
+		DrawLayer::Transparent
 	} else if object.material().surface().wet_surface {
 		DrawLayer::WetFilm
 	} else if object.transform().flags[0] & ModelPushConstants::PARTICLE_OPACITY != 0 {
@@ -127,7 +127,7 @@ fn append_layer(objects: &[RenderObject<'_>], order: &mut Vec<usize>, target: Dr
 	);
 }
 
-fn water_depth(clip_depth_plane: Vec4, model: [f32; 16], center: [f32; 3]) -> f32 {
+fn sort_depth(clip_depth_plane: Vec4, model: [f32; 16], center: [f32; 3]) -> f32 {
 	// Clip Z before perspective division is monotonic in camera-space depth
 	// for both supported projections, independent of the surface's lateral offset.
 	let world = Mat4::from_cols_array(&model) * Vec3::from_array(center).extend(1.0);
@@ -141,7 +141,7 @@ fn water_depth(clip_depth_plane: Vec4, model: [f32; 16], center: [f32; 3]) -> f3
 	}
 }
 
-fn order_water(order: &mut [WaterOrder]) {
+fn order_transparent(order: &mut [TransparentOrder]) {
 	order.sort_unstable_by(|a, b| {
 		b.depth
 			.total_cmp(&a.depth)
@@ -151,6 +151,7 @@ fn order_water(order: &mut [WaterOrder]) {
 
 fn batchable(object: &RenderObject<'_>) -> bool {
 	object.uses_full_mesh()
+		&& !object.transparent_surface()
 		&& !object.material().surface().wet_surface
 		&& object.material().water_sort_center().is_none()
 		&& object.skin_palette().is_none()
@@ -209,13 +210,13 @@ mod tests {
 				.map(|position| {
 					let model = ModelPushConstants::from_3d(position, [0.0; 3], [1.0; 3]);
 					let center = [0.0, 0.0, -0.5];
-					water_depth(clip_plane, model.model, center)
+					sort_depth(clip_plane, model.model, center)
 				})
 				.into_iter()
 				.enumerate()
-				.map(|(object, depth)| WaterOrder { object, depth })
+				.map(|(object, depth)| TransparentOrder { object, depth })
 				.collect::<Vec<_>>();
-			order_water(&mut entries);
+			order_transparent(&mut entries);
 			assert_eq!(
 				entries.iter().map(|entry| entry.object).collect::<Vec<_>>(),
 				[1, 0, 2]

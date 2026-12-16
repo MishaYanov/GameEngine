@@ -184,7 +184,7 @@
                                         <select [formField]="cueFields.kind">
                                             <option value="camera_cut">Camera cut</option>
                                             <option value="play_clip">Imported actor clip</option>
-                                            <option value="set_material_float">Material saturation</option>
+                                            <option value="set_material_float">Set material parameter</option>
                                             <option value="set_environment_scale">Set environment speed</option>
                                             <option value="audio">Audio source</option>
                                             <option value="subtitle">Subtitle</option>
@@ -203,9 +203,21 @@
                                         @if (cue.kind === 'play_clip') {
                                             <label>Clip index <input [formField]="cueFields.clip" type="number"></label>
                                         } @else if (cue.kind === 'set_material_float') {
-                                            <label>Saturation (0–1)
-                                                <input [formField]="cueFields.saturation" inputmode="decimal">
+                                            <label>Material parameter
+                                                <select #parameter [value]="cue.materialParameter"
+                                                        (change)="setMaterialParameter(index, parameter.value)">
+                                                    @for (item of materialFloats; track item.name) {
+                                                        <option [value]="item.name" [selected]="cue.materialParameter === item.name">
+                                                            {{ item.label }}
+                                                        </option>
+                                                    }
+                                                </select>
                                             </label>
+                                            @if (materialFloat(cue.materialParameter); as channel) {
+                                                <label>{{ channel.label }} (0–{{ channel.max }})
+                                                    <input [formField]="cueFields.materialValue" inputmode="decimal">
+                                                </label>
+                                            }
                                             <label>Fade duration (ms)
                                                 <input [formField]="cueFields.materialDuration" type="number">
                                             </label>

@@ -1,19 +1,22 @@
 {
-  "last_checked_commit": "b3cc0e751a39c7a98018c5110cc43b45b3ceae3c",
+  "last_checked_commit": "d9ba64bbcfc3e2ab1eb50ef5548874647670744e",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "b3cc0e751a39c7a98018c5110cc43b45b3ceae3c",
+  "last_documentation_update_commit": "d9ba64bbcfc3e2ab1eb50ef5548874647670744e",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared c3c5628e through b3cc0e75 and inspected the index, unstaged edits and untracked files. The three previous pending guide edits landed in b3cc0e75. The paths below cover only the isolated M05 local effects sources.",
-  "documentation_scope": "Engine Developer guidance for mesh and sphere saturation masks, scene grading, material bindings and native qualification.",
+  "baseline_note": "Compared b3cc0e75 through d9ba64bb and inspected the index, unstaged edits and untracked files. The four previous pending guide edits landed in d9ba64bb. The paths below cover only the isolated M06 surface control sources.",
+  "documentation_scope": "Engine Developer guidance for six standard material parameters, independent transitions, saved actions, rendering and replay.",
   "pending_documentation_changes": [
     "update docs/authoring-objects.md",
+    "update docs/crates/runtime/README.md",
+    "update docs/editor-workspace.md",
     "update docs/graphics-and-assets.md",
     "update docs/scene-persistence.md",
     "update docs/testing.md"
   ],
   "verification": [
-    "Compared the examples with the isolated M05 material schema, Inspector, asset resolver, renderer and native fixtures.",
-    "The M05 verification logs show 108 passing renderer tests including Vulkan. Both native HDR grading and local mask cases passed in Editor Play and the exported Player with the source offline.",
+    "Compared examples with the isolated M06 material schema, Inspector, State Machine, Timeline, renderer and replay sources.",
+    "The verification agent reported 111 renderer tests including GPU checks, 23 SPIR-V modules, 18 core tests, 36 action and sequence tests, one Wasm test, 41 Angular tests, 242 runtime tests and a production bundle. Texture contribution passed source and staged replay and the packaged Play and exported Player comparison.",
+    "The release benchmark measured 11.5 microseconds at p95 over 1,000 commits of 1,000 animated floats with the previous snapshot retained.",
     "Built and link-checked 30 pages across both spaces. All eight site tests and five help corpus checks passed."
   ],
   "verification_limits": [

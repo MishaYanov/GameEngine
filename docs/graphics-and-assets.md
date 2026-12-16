@@ -135,6 +135,26 @@ four-component vectors and texture references. Two additional names control
 [local saturation masks](#local-saturation-masks). A texture parameter references a catalogued PNG by UUID. It is validated and
 [packaged](compiler/README.md) as a dependency and leaves the imported mesh texture in place.
 
+### Surface parameters
+
+Use these `float` IDs for defaults and overrides in a [shared material](authoring-objects.md#share-a-material-across-meshes).
+A [State Machine](authoring-objects.md#animate-saturation-on-one-object) or [Timeline](editor-workspace.md#reuse-a-timeline)
+can animate each independently on a static mesh. An omitted channel starts at its neutral value.
+
+| ID | Range | Neutral | Effect |
+| --- | --- | --- | --- |
+| `saturation` | 0–1 | 1 | Mixes grayscale and full base color before lighting. |
+| `texture_contribution` | 0–1 | 1 | Blends the base texture RGB from white to the sampled color, retaining tint and texture alpha. |
+| `normal_strength` | 0–2 | 1 | Scales the normal map on a PBR mesh with valid tangents. Zero disables its contribution. |
+| `emission_intensity` | 0–16 | 1 | Multiplies existing emission. Bright highlights can feed HDR bloom. |
+| `dissolve` | 0–1 | 0 | Removes coverage using a repeating 128 × 128 pattern in mesh UVs. The shadow pass uses the same pattern. |
+| `transparency` | 0–1 | 0 | Scales opacity by one minus the value. At 1 the surface is invisible. |
+
+Positive transparency moves the surface into the back-to-front blend pass and excludes it from
+shadow casting. The renderer sorts by mesh center, so intersecting transparent meshes can show
+ordering artifacts. For a gradual cutout with matching shadow holes, leave transparency at zero
+and increase dissolve. Meshes with constant UVs sample a single dissolve cell.
+
 ### Surface saturation
 
 The static mesh shader mixes the linear base color with its luminance. At `0`, each RGB channel receives

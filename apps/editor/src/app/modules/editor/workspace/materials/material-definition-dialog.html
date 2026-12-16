@@ -18,7 +18,14 @@
                     <input #destination name="materialPath" [value]="path()" (input)="path.set(destination.value)" [disabled]="pending()"/>
                 </label>
             }
-            <p>The standard surface uses base_color and saturation. Add a mask to reduce the scene saturation effect.</p>
+            <p>Add a surface parameter to set a shared default and allow overrides on individual meshes.</p>
+            <div class="actions">
+                @for (preset of floats; track preset.name) {
+                    <button type="button" [disabled]="pending() || rows().length >= maxParameters || names().has(preset.name)"
+                            (click)="add(preset)">Add {{ preset.label }}</button>
+                }
+            </div>
+            <p>Add a mask to reduce the scene saturation effect.</p>
             <div class="actions">
                 @for (preset of masks; track preset.name) {
                     <button type="button" [disabled]="pending() || rows().length >= maxParameters || names().has(preset.name)"

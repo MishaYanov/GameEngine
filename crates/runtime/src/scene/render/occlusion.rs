@@ -94,7 +94,7 @@ impl CameraOcclusion {
 			}
 			if !self.index.should_test(index)
 				|| !ordinary_static_mesh(scene, entry)
-				|| !opaque_model(entry)
+				|| !opaque_model(scene, entry)
 				|| entry
 					.key
 					.as_ref()
@@ -157,7 +157,7 @@ impl CameraOcclusion {
 		self.index.should_test(index)
 			&& self.contributors.binary_search(&index).is_err()
 			&& ordinary_static_mesh(scene, entry)
-			&& opaque_model(entry)
+			&& opaque_model(scene, entry)
 			&& bounds.is_some_and(|bounds| self.grid.occludes_bounds(matrix, bounds))
 	}
 
@@ -193,7 +193,12 @@ fn ordinary_static_mesh(scene: &Scene, entry: &SceneEntry) -> bool {
 			.is_none_or(|key| !scene.presentation_matrices.contains_key(key))
 }
 
-fn opaque_model(entry: &SceneEntry) -> bool {
+fn opaque_model(scene: &Scene, entry: &SceneEntry) -> bool {
+	// Coverage changes every tick without changing the spatial index.
+	let (_, controls) = scene.surface_controls(entry);
+	if controls.dissolve > 0.0 || controls.transparency > 0.0 {
+		return false;
+	}
 	entry
 		.material
 		.as_ref()

@@ -519,7 +519,7 @@ impl Scene {
 				}
 			}
 			let camera_is_base = variant.is_none();
-			let saturation = self.surface_saturation(entry);
+			let (saturation, controls) = self.surface_controls(entry);
 			for part in camera_parts {
 				if visible {
 					stats.draw_calls += 1;
@@ -527,6 +527,7 @@ impl Scene {
 				}
 				let mut object = RenderObject::new(part.mesh(), part.material(), constants)
 					.with_saturation(saturation)
+					.with_surface_controls(controls)
 					.with_restoration_weight(entry.shared_surface.map_or(0.0, |surface| surface.mask))
 					.with_pass_visibility(visible, camera_is_base && shadow_caster)
 					.with_local_shadow_visibility(if camera_is_base { local_mask } else { 0 });
@@ -541,6 +542,7 @@ impl Scene {
 			for part in shadow_parts {
 				objects.push(
 					RenderObject::new(part.mesh(), part.material(), constants)
+						.with_surface_controls(controls)
 						.with_pass_visibility(false, shadow_caster)
 						.with_local_shadow_visibility(local_mask),
 				);

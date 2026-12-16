@@ -4,13 +4,14 @@ use ash::vk;
 
 use super::RenderObject;
 
-/// Per-instance vertex input. Static meshes use locations 3–7 and 10.
+/// Per-instance vertex input. Static meshes use locations 3–7 and 10–11.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InstanceData {
 	model: [f32; 16],
 	tint: [f32; 4],
-	surface: [f32; 2],
+	surface: [f32; 4],
+	shading: [f32; 3],
 }
 
 impl InstanceData {
@@ -19,10 +20,21 @@ impl InstanceData {
 		for (component, material) in tint.iter_mut().zip(object.material().base_color_factor()) {
 			*component *= material;
 		}
+		let controls = object.surface_controls();
 		Self {
 			model: object.transform().model,
 			tint,
-			surface: [object.saturation(), object.restoration_weight()],
+			surface: [
+				object.saturation(),
+				object.restoration_weight(),
+				controls.dissolve,
+				controls.transparency,
+			],
+			shading: [
+				controls.texture_contribution,
+				controls.normal_strength,
+				controls.emission_intensity,
+			],
 		}
 	}
 
@@ -51,8 +63,17 @@ impl InstanceData {
 		vk::VertexInputAttributeDescription {
 			location: 10,
 			binding: 1,
-			format: vk::Format::R32G32_SFLOAT,
+			format: vk::Format::R32G32B32A32_SFLOAT,
 			offset: offset_of!(Self, surface) as u32,
+		}
+	}
+
+	pub fn shading_attribute() -> vk::VertexInputAttributeDescription {
+		vk::VertexInputAttributeDescription {
+			location: 11,
+			binding: 1,
+			format: vk::Format::R32G32B32_SFLOAT,
+			offset: offset_of!(Self, shading) as u32,
 		}
 	}
 }

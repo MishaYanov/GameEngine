@@ -1,4 +1,4 @@
-use super::{ModelPushConstants, Vertex, instancing::InstanceData};
+use super::{ModelPushConstants, RenderObject, Vertex, instancing::InstanceData};
 use ash::{Device, util::read_spv, vk};
 use std::io::Cursor;
 
@@ -13,6 +13,8 @@ struct PipelineOptions {
 pub(crate) enum MeshPass {
 	Surface,
 	PbrSurface,
+	Transparent,
+	TransparentPbr,
 	WetSurface,
 	Water,
 	ParticleAlpha,
@@ -24,11 +26,16 @@ pub(crate) enum MeshPass {
 }
 
 impl MeshPass {
+	pub(super) fn is_pbr(self) -> bool {
+		matches!(self, Self::PbrSurface | Self::TransparentPbr)
+	}
+
+	pub(super) fn is_surface(self) -> bool {
+		matches!(self, Self::Surface | Self::Transparent) || self.is_pbr()
+	}
+
 	fn depth_read_only(self) -> bool {
-		matches!(
-			self,
-			Self::Overdraw | Self::Water | Self::ParticleAlpha | Self::WetSurface | Self::WireEdges | Self::VertexMarkers
-		)
+		self.blends_color() || matches!(self, Self::WireEdges | Self::VertexMarkers)
 	}
 
 	fn depth_compare(self) -> vk::CompareOp {
@@ -41,8 +48,17 @@ impl MeshPass {
 	}
 
 	fn blends_color(self) -> bool {
-		matches!(self, Self::WetSurface | Self::Water | Self::ParticleAlpha | Self::Overdraw)
+		matches!(
+			self,
+			Self::WetSurface | Self::Water | Self::ParticleAlpha | Self::Overdraw
+				| Self::Transparent | Self::TransparentPbr
+		)
 	}
+}
+
+// At most eight lazy pipeline variants per swapchain or HDR world target.
+fn transparent_slot(pbr: bool, skinned: bool, double_sided: bool) -> usize {
+	usize::from(pbr) * 4 + usize::from(skinned) * 2 + usize::from(double_sided)
 }
 
 struct EditorMeshPipelines {
@@ -72,6 +88,7 @@ pub struct VulkanMaterialPipelines {
 	wet: (VulkanGraphicsPipeline, VulkanGraphicsPipeline),
 	water: VulkanGraphicsPipeline,
 	particle_alpha: Option<VulkanGraphicsPipeline>,
+	transparent: [Option<Box<VulkanGraphicsPipeline>>; 8],
 	skinned_single: VulkanGraphicsPipeline,
 	skinned_double: VulkanGraphicsPipeline,
 	overdraw: Option<EditorMeshPipelines>,
@@ -101,6 +118,7 @@ impl VulkanMaterialPipelines {
 			wet: (pipeline(), pipeline()),
 			water: pipeline(),
 			particle_alpha: None,
+			transparent: std::array::from_fn(|_| None),
 			skinned_single: pipeline(),
 			skinned_double: pipeline(),
 			overdraw: None,
@@ -281,6 +299,7 @@ impl VulkanMaterialPipelines {
 			wet,
 			water,
 			particle_alpha: None,
+			transparent: std::array::from_fn(|_| None),
 			shadows,
 		})
 	}
@@ -333,6 +352,56 @@ impl VulkanMaterialPipelines {
 
 	pub(super) fn has_particle_alpha(&self) -> bool {
 		self.particle_alpha.is_some()
+	}
+
+	pub(crate) fn prepare_translucency(
+		&mut self,
+		device: &Device,
+		camera: vk::DescriptorSetLayout,
+		texture: vk::DescriptorSetLayout,
+		pbr_layout: Option<vk::DescriptorSetLayout>,
+		objects: &[RenderObject<'_>],
+	) -> Result<(), String> {
+		for object in objects {
+			if object.transform().flags[0] & ModelPushConstants::PARTICLE_OPACITY != 0 {
+				self.prepare_particle_alpha(device, camera, texture)?;
+				continue;
+			}
+			if !object.transparent_surface() {
+				continue;
+			}
+			let pbr = object.material().pbr_binding().is_some();
+			let skinned = object.skin_palette().is_some();
+			let double_sided = object.material().double_sided();
+			let slot = transparent_slot(pbr, skinned, double_sided);
+			if self.transparent[slot].is_some() {
+				continue;
+			}
+			let (pass, layout) = if pbr {
+				(MeshPass::TransparentPbr, pbr_layout.ok_or("Missing PBR material layout")?)
+			} else {
+				(MeshPass::Transparent, texture)
+			};
+			let pipeline = VulkanGraphicsPipeline::new_kind_with_surface_layout(
+				device,
+				self.color_format,
+				self.depth_format,
+				camera,
+				texture,
+				layout,
+				PipelineOptions { double_sided, overlay: false, skinned, pass },
+			)?;
+			self.transparent[slot] = Some(Box::new(pipeline));
+		}
+		Ok(())
+	}
+
+	pub(super) fn has_transparency_for(&self, object: &RenderObject<'_>) -> bool {
+		!object.transparent_surface() || self.transparent[transparent_slot(
+			object.material().pbr_binding().is_some(),
+			object.skin_palette().is_some(),
+			object.material().double_sided(),
+		)].is_some()
 	}
 
 	pub(crate) fn prepare_overdraw(
@@ -428,6 +497,10 @@ impl VulkanMaterialPipelines {
 	) -> &VulkanGraphicsPipeline {
 		match pass {
 			MeshPass::Water => &self.water,
+			MeshPass::Transparent | MeshPass::TransparentPbr => self.transparent
+				[transparent_slot(pass.is_pbr(), skinned, double_sided)]
+				.as_deref()
+				.expect("prepared transparent surface pipeline"),
 			MeshPass::ParticleAlpha => self.particle_alpha.as_ref().expect("prepared alpha particle pipeline"),
 			MeshPass::Overdraw => self
 				.overdraw
@@ -615,7 +688,7 @@ impl VulkanGraphicsPipeline {
 				include_bytes!(concat!(env!("OUT_DIR"), "/water.frag.spv"))
 			} else if shadow {
 				include_bytes!(concat!(env!("OUT_DIR"), "/shadow.frag.spv"))
-			} else if pass == MeshPass::PbrSurface {
+			} else if pass.is_pbr() {
 				include_bytes!(concat!(env!("OUT_DIR"), "/pbr.frag.spv"))
 			} else {
 				include_bytes!(concat!(env!("OUT_DIR"), "/triangle.frag.spv"))
@@ -725,13 +798,14 @@ impl VulkanGraphicsPipeline {
 				},
 			]);
 		}
-		if !marker && !water && !(skinned && shadow) {
+		if !marker && !water {
 			vertex_binding_descriptions.push(InstanceData::binding_description());
 			if !skinned {
 				vertex_attribute_descriptions.extend(InstanceData::attribute_descriptions());
 			}
+			vertex_attribute_descriptions.push(InstanceData::surface_attribute());
 			if !shadow {
-				vertex_attribute_descriptions.push(InstanceData::surface_attribute());
+				vertex_attribute_descriptions.push(InstanceData::shading_attribute());
 			}
 		}
 
@@ -905,6 +979,23 @@ fn create_shader_module(device: &Device, bytes: &[u8]) -> Result<vk::ShaderModul
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn transparent_surface_variants_are_bounded_and_preserve_opaque_depth() {
+		let mut used = [false; 8];
+		for pass in [MeshPass::Transparent, MeshPass::TransparentPbr] {
+			assert!(pass.blends_color() && pass.depth_read_only());
+			assert_eq!(pass.depth_compare(), vk::CompareOp::LESS);
+			for skinned in [false, true] {
+				for double_sided in [false, true] {
+					let slot = transparent_slot(pass.is_pbr(), skinned, double_sided);
+					assert!(!used[slot]);
+					used[slot] = true;
+				}
+			}
+		}
+		assert_eq!(used, [true; 8]);
+	}
 
 	#[test]
 	fn overdraw_blends_without_writing_scene_depth() {

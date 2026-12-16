@@ -321,7 +321,7 @@ discarding and restarting preparation at the threshold. The activation still con
 ### Reuse a Timeline
 
 1. Open **Timelines → Add Timeline**. Set its duration and add timed cues for camera cuts, imported actor clips,
-   Audio Sources, material saturation, environment speed and subtitles. Environment speed and subtitles
+   Audio Sources, material parameters, environment speed and subtitles. Environment speed and subtitles
    need no role. Bind each other cue to a named role.
 2. Use **Add Scene Instance** to choose a scene and Timeline. For each role, bind the corresponding object in
    that scene. Reuse the same Timeline by creating another instance with that scene's own object keys.
@@ -332,7 +332,9 @@ discarding and restarting preparation at the threshold. The activation still con
 4. Choose **Apply Scene Flow** and **Save All**. In Play, trigger the instance and check that its cameras, clips,
    audio, material changes and subtitles resolve as expected.
 
-For a color transition, choose **Material saturation** under **Cue type**. Set **Role ID** to
+Choose **Set material parameter** under **Cue type**. Select one of the six
+[surface parameters](graphics-and-assets.md#surface-parameters) under **Material parameter**.
+For a color transition, select **Saturation**. Set **Role ID** to
 `surface` and bind it to an active static mesh in each scene instance. A cue at `500` ms with
 **Saturation (0–1)** set to `1` and **Fade duration (ms)** set to `2000` restores full color
 by 2,500 ms. The Timeline must run at least that long. A zero-duration cue changes the value

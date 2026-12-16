@@ -343,13 +343,8 @@ impl WindowRenderer {
 }
 
 impl ExposureResources {
-	pub(super) fn prepare_particle_alpha(
-		&mut self,
-		device: &Device,
-		camera: vk::DescriptorSetLayout,
-		texture: vk::DescriptorSetLayout,
-	) -> Result<(), String> {
-		self.world_pipelines.prepare_particle_alpha(device, camera, texture)
+	pub(super) fn world_pipelines(&mut self) -> &mut VulkanMaterialPipelines {
+		&mut self.world_pipelines
 	}
 	pub(super) fn sky_pass(&self, panorama: bool) -> &SkyPass {
 		if panorama {

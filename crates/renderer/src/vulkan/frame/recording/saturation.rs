@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::*;
 use crate::vulkan::{
 	CameraUniform, ExposureSettings, LightingUniform, MaterialSurface, PbrMaterialInput,
-	PostProcessSettings, RestorationSphere, Vertex, VulkanMaterial, VulkanMaterialLayout,
+	PostProcessSettings, RestorationSphere, SurfaceControls, Vertex, VulkanMaterial, VulkanMaterialLayout,
 	VulkanMesh, VulkanPbrBinding, VulkanTexture,
 	exposure::{
 		ExposureTarget, HDR_COLOR,
@@ -265,9 +265,17 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 		for step in 0..8 {
 			wave.clear();
 			wave.extend((0..1_000).map(|i| {
+				let amount = ((step + i) % 1_000) as f32 / 999.0;
 				RenderObject::new(&mesh, &pbr, ModelPushConstants::identity())
-					.with_saturation(((step + i) % 1_000) as f32 / 999.0)
+					.with_saturation(amount)
 					.with_restoration_weight(((step + i * 3) % 1_000) as f32 / 999.0)
+					.with_surface_controls(SurfaceControls {
+						texture_contribution: amount,
+						normal_strength: 2.0 * amount,
+						emission_intensity: 16.0 * amount,
+						dissolve: 1.0 - amount,
+						transparency: 0.0,
+					})
 			}));
 			frame.prepare_instances(device, &wave, &uniform).unwrap();
 			let storage = frame.instances.as_ref().unwrap();

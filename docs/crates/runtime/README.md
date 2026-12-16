@@ -76,17 +76,20 @@ For [shared definitions](../../graphics-and-assets.md#shared-material-definition
 `EngineBuilder::material_resolver` with a closure that calls `bridge::material_asset::prepare_scene`
 for the project's asset root. The resolver returns a `MaterialLibrary` keyed by catalog UUID.
 An entity with a binding needs a prepared definition before its transition can start. The first
-sample uses the resolved saturation, including any overrides on that mesh.
+sample uses the resolved value for the requested parameter, including any overrides on that mesh.
 
 The [State Machine workflow](../../authoring-objects.md#animate-saturation-on-one-object) targets a
 static Mesh Renderer by entity key. Native gameplay can submit the same operation through
 `ActionWriter::set_material_float(target, MaterialFloat::Saturation, value, duration_ticks)`.
-Use a live `RuntimeEntityHandle` from the current simulation. Values must be finite and in `0..=1`,
-and durations must be in `0..=1_000_000` ticks. Hidden static meshes are valid targets. Entities with
+Use a live `RuntimeEntityHandle` from the current simulation. Values must be finite and within
+the [range for that parameter](../../graphics-and-assets.md#surface-parameters). Durations must
+be in `0..=1_000_000` ticks. Hidden static meshes are valid targets. Entities with
 Animation, Animator, Terrain Tile or Water Surface components are ineligible.
 
 `SimulationAction::SetMaterial` preserves the authored saturation during tint edits. A
-`SetMaterialFloat` action stages a separate override. The simulation checks the handle's world and
+`SetMaterialFloat` action stages a separate override for each channel. For example,
+`MaterialFloat::Dissolve` can run alongside `MaterialFloat::EmissionIntensity` on the same mesh.
+The simulation checks the handle's world and
 generation before accepting the write. Zero duration snaps to the requested value. A positive duration
 interpolates from the value sampled at the action tick. Repeating a timed request for the same target
 value keeps the original deadline. Retargeting starts from the current sample. Pause stops progression,
@@ -96,8 +99,9 @@ and rejection of a tick batch leaves the previous transition intact.
 key. While the same keys animate, the simulation can reuse two snapshots. Keeping old frames alive
 can force a copy on write. `TickOutcome::materials_changed` signals a redraw even when no entity
 document changed. The native viewport and Player use `Scene::synchronize_materials` to replace the
-snapshot. Each visible mesh part and level of detail uses the first available saturation value in
-this order — live transition, local mesh setting, binding override, definition default, then `1`. A despawn
+snapshot. Each visible mesh part and level of detail uses the first available value for each channel
+in this order — live transition, local mesh setting (saturation only), binding override, definition
+default, then the channel's neutral value. A despawn
 or region removal retires its entries. Restart and scene replacement start fresh, and Stop clears
 the overlay. [Replay checks](../../testing.md#runtime-material-checks) cover the CPU state separately
 from GPU output.

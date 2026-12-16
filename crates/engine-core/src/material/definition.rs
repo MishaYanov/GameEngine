@@ -12,15 +12,15 @@ pub const MAX_PARAMETERS: usize = 64;
 pub const MAX_SATURATION_SPHERES: usize = 8;
 pub const SATURATION_MASK: &str = "saturation_mask";
 pub const SATURATION_SPHERE: &str = "saturation_sphere";
-const SATURATION: &str = "saturation";
+const SATURATION: &str = MaterialFloat::Saturation.name();
 const BASE_COLOR: &str = "base_color";
 
 pub type MaterialParameters = BTreeMap<String, MaterialValue>;
 /// Immutable definitions prepared once per catalog identity for a scene.
 pub type MaterialLibrary = BTreeMap<AssetId, MaterialDefinition>;
 
-/// Values declare both the exposed type and its default. Only the two standard
-/// surface parameters are consumed by the built-in mesh shader.
+/// Values declare both the exposed type and its default. Standard surface
+/// parameters have reserved names, types and ranges.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MaterialDefinition {
@@ -80,19 +80,24 @@ impl MaterialDefinition {
 
 	/// Gameplay writes need just the starting scalar. Validate custom resolvers
 	/// as strictly as full resolution without copying the parameter or texture IDs.
-	pub(crate) fn resolve_saturation(
+	pub(crate) fn resolve_float(
 		&self,
 		binding: &MaterialBinding,
-		local: Option<f32>,
+		parameter: MaterialFloat,
+		local_saturation: Option<f32>,
 	) -> Result<f32, String> {
 		self.validate_binding(binding)?;
-		Ok(local.unwrap_or_else(|| {
-			let value = binding
-				.overrides
-				.get(SATURATION)
-				.or_else(|| self.parameters.get(SATURATION));
-			surface_saturation(value)
-		}))
+		if parameter == MaterialFloat::Saturation
+			&& let Some(local) = local_saturation
+		{
+			return Ok(local);
+		}
+		let id = parameter.name();
+		let value = binding.overrides.get(id).or_else(|| self.parameters.get(id));
+		Ok(match value {
+			Some(MaterialValue::Float(value)) => *value,
+			_ => parameter.default_value(),
+		})
 	}
 
 	fn validate_binding(&self, binding: &MaterialBinding) -> Result<(), String> {
@@ -188,6 +193,15 @@ impl MaterialValue {
 		if !valid_game_action_id(id) {
 			return Err(format!("Invalid material parameter ID {id:?}"));
 		}
+		if let Some(parameter) = MaterialFloat::ALL
+			.into_iter()
+			.find(|float| float.name() == id)
+		{
+			return match self {
+				Self::Float(value) => parameter.validate(*value),
+				_ => Err(format!("Material {id} must be a float")),
+			};
+		}
 		match (id, self) {
 			(SATURATION_MASK, Self::Float(value)) if (0.0..=1.0).contains(value) => return Ok(()),
 			(SATURATION_MASK, _) => return Err("saturation_mask requires a float within 0..=1".into()),
@@ -197,8 +211,6 @@ impl MaterialValue {
 			(SATURATION_SPHERE, _) => return Err(
 				"saturation_sphere requires [radius in (0, 100000], inward feather within radius, weight in 0..=1]".into(),
 			),
-			(SATURATION, Self::Float(value)) => return MaterialFloat::Saturation.validate(*value),
-			(SATURATION, _) => return Err("Material saturation must be a float".into()),
 			(BASE_COLOR, Self::Color(_)) => {}
 			(BASE_COLOR, _) => return Err("Material base_color must be a color".into()),
 			_ => {}
@@ -327,13 +339,62 @@ mod tests {
 	}
 
 	#[test]
+	fn standard_scalar_names_bounds_and_inheritance_match_their_actions() {
+		use crate::material::MaterialOverrides;
+		for (parameter, neutral, maximum) in [
+			(MaterialFloat::Saturation, 1., 1.),
+			(MaterialFloat::TextureContribution, 1., 1.),
+			(MaterialFloat::NormalStrength, 1., 2.),
+			(MaterialFloat::EmissionIntensity, 1., 16.),
+			(MaterialFloat::Dissolve, 0., 1.),
+			(MaterialFloat::Transparency, 0., 1.),
+		] {
+			let id = parameter.name();
+			assert_eq!(serde_json::to_value(parameter).unwrap(), id);
+			let mut definition = MaterialDefinition::default();
+			let mut instance = binding();
+			assert_eq!(
+				definition.resolve_float(&instance, parameter, None),
+				Ok(neutral)
+			);
+			definition
+				.parameters
+				.insert(id.into(), MaterialValue::Float(maximum));
+			assert_eq!(
+				definition.resolve_float(&instance, parameter, None),
+				Ok(maximum)
+			);
+			instance
+				.overrides
+				.insert(id.into(), MaterialValue::Float(0.0));
+			let resolved = definition.resolve(&instance).unwrap();
+			assert_eq!(
+				MaterialOverrides::from_parameters(&resolved).get(parameter),
+				Some(0.)
+			);
+			assert_eq!(definition.resolve_float(&instance, parameter, None), Ok(0.));
+			for invalid in [
+				MaterialValue::Boolean(false),
+				MaterialValue::Float(f32::NAN),
+				MaterialValue::Float(-0.1),
+				MaterialValue::Float(maximum + 0.1),
+			] {
+				definition.parameters.insert(id.into(), invalid.clone());
+				assert!(definition.validate().is_err());
+				instance.overrides.insert(id.into(), invalid);
+				assert!(instance.validate().is_err());
+			}
+		}
+	}
+
+	#[test]
 	fn scalar_lookup_matches_full_resolution_even_when_other_overrides_are_invalid() {
 		let mut definition = MaterialDefinition::default();
 		let mut binding = binding();
 		let check = |definition: &MaterialDefinition, binding: &MaterialBinding| {
 			for local in [None, Some(0.7)] {
 				assert_eq!(
-					definition.resolve_saturation(binding, local),
+					definition.resolve_float(binding, MaterialFloat::Saturation, local),
 					definition
 						.resolve(binding)
 						.map(|values| apply_surface(&values, [1.0; 4], local).1),

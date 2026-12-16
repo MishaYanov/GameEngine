@@ -488,7 +488,7 @@ impl VulkanFrame {
 				};
 				if (shadow
 					&& !casts_shadow(
-						included_in_shadow,
+						included_in_shadow && !object.transparent_surface(),
 						object_flags,
 						material.surface().wet_surface,
 						water_material,
@@ -526,6 +526,13 @@ impl VulkanFrame {
 					MeshPass::Surface if material.surface().wet_surface && !overlay => {
 						MeshPass::WetSurface
 					}
+					MeshPass::Surface if object.transparent_surface() => {
+						if material.pbr_binding().is_some() {
+							MeshPass::TransparentPbr
+						} else {
+							MeshPass::Transparent
+						}
+					}
 					MeshPass::Surface if material.pbr_binding().is_some() && !overlay => {
 						MeshPass::PbrSurface
 					}
@@ -560,10 +567,8 @@ impl VulkanFrame {
 				let pipeline_layout = pipeline.layout();
 				let winding = front_winding(object.reflected(), overlay || markers);
 				let normal_map = (view.normal_maps
-					&& matches!(
-						mesh_pass,
-						MeshPass::Surface | MeshPass::PbrSurface | MeshPass::WetSurface
-					) && !overlay && !wireframe
+					&& (mesh_pass.is_surface() || mesh_pass == MeshPass::WetSurface)
+					&& !overlay && !wireframe
 					&& view.shading != Some(EditorShadingMode::Unlit)
 					&& object_flags & (1 | 4) == 0)
 					.then(|| material.normal_map())
@@ -655,7 +660,7 @@ impl VulkanFrame {
 					}
 					// A valid descriptor stays bound even when the normal branch is disabled.
 					// In that case set 3 reuses the base-color set and is never sampled.
-					let normal_set = if mesh_pass == MeshPass::PbrSurface {
+					let normal_set = if mesh_pass.is_pbr() {
 						material.pbr_binding().expect("resolved PBR material").set()
 					} else {
 						normal_map.map_or(material_sets[0], |(set, _)| set)
@@ -710,19 +715,19 @@ impl VulkanFrame {
 							push_constants.flags[0] |= VERTEX_MARKER_COLOR;
 							push_constants.flags[3] = viewport_width | (viewport_height << 16);
 						}
-						MeshPass::Surface | MeshPass::PbrSurface
-							if !overlay && view.shading == Some(EditorShadingMode::Unlit) =>
-						{
-							push_constants.flags[0] |= 1;
-						}
 						MeshPass::Surface
 						| MeshPass::PbrSurface
+						| MeshPass::Transparent
+						| MeshPass::TransparentPbr
 						| MeshPass::Shadow
 						| MeshPass::ParticleAlpha
 						| MeshPass::Water => {}
 					}
 
-					if !overlay && matches!(mesh_pass, MeshPass::Surface | MeshPass::PbrSurface) {
+					if !overlay && mesh_pass.is_surface() {
+						if view.shading == Some(EditorShadingMode::Unlit) {
+							push_constants.flags[0] |= 1;
+						}
 						// Bits 19..21 select an editor diagnostic. Bits 22..29 hold its
 						// parameter, leaving skinning and alpha cutoff inputs untouched.
 						let (mode, parameter) = match view.shading {
@@ -767,7 +772,7 @@ impl VulkanFrame {
 				}
 				metrics.draw_calls += 1;
 				metrics.water_draw_calls += u64::from(mesh_pass == MeshPass::Water);
-				metrics.pbr_draw_calls += u64::from(mesh_pass == MeshPass::PbrSurface);
+				metrics.pbr_draw_calls += u64::from(mesh_pass.is_pbr());
 				metrics.instanced_draw_calls += u64::from(batch.count > 1);
 				metrics.skinned_draw_calls += u64::from(palette.is_some());
 			}
@@ -787,7 +792,8 @@ fn atmosphere_effect(object: &RenderObject<'_>) -> bool {
 	let flags = object.transform().flags[0];
 	flags & (2 | 8) == 0
 		&& (flags & ModelPushConstants::ATMOSPHERE_TRANSLUCENT != 0
-			|| object.material().water_sort_center().is_some())
+			|| object.material().water_sort_center().is_some()
+			|| object.transparent_surface())
 }
 
 fn front_winding(reflected: bool, screen_space: bool) -> vk::FrontFace {
@@ -802,6 +808,9 @@ fn front_winding(reflected: bool, screen_space: bool) -> vk::FrontFace {
 
 #[cfg(test)]
 mod saturation;
+
+#[cfg(test)]
+mod surfaces;
 
 #[cfg(test)]
 mod tests {
@@ -936,6 +945,10 @@ mod tests {
 				let mask = 1 << (expected_layers - 1);
 				let objects = [
 					RenderObject::new(&mesh, &material, ModelPushConstants::identity())
+						.with_surface_controls(crate::vulkan::SurfaceControls {
+							dissolve: 0.5,
+							..Default::default()
+						})
 						.with_pass_visibility(false, false)
 						.with_local_shadow_visibility(mask),
 				];

@@ -1,5 +1,6 @@
 import {validGameActionId} from '../game-input/game-input.models';
 import {validCatalogAssetId} from './asset-identity.models';
+import {materialFloat, validMaterialFloat} from './material-float.models';
 import type {Vec2, Vec3, Vec4} from './editor.models';
 
 export const MAX_MATERIAL_PARAMETERS = 64;
@@ -51,7 +52,8 @@ function unit(value: unknown): boolean {
 export function validMaterialValue(name: string, entry: unknown): entry is MaterialValue {
     if (!validGameActionId(name) || !record(entry) || Object.keys(entry).length !== 2) return false;
     const type = entry['type'], value = entry['value'];
-    if (name === 'saturation' || name === 'saturation_mask') return type === 'float' && unit(value);
+    if (materialFloat(name)) return type === 'float' && validMaterialFloat(name, value);
+    if (name === 'saturation_mask') return type === 'float' && unit(value);
     if (name === 'saturation_sphere') {
         if (type !== 'vector3' || !Array.isArray(value) || value.length !== 3) return false;
         const [radius, feather, weight] = value;

@@ -39,8 +39,9 @@ override inherits that default. Unknown keys and type mismatches fail resolution
 The separate `components[].data.material.saturation` is an optional finite number from `0` to `1`.
 An absent field stays absent on round trip and inherits the resolved binding or `1`. An explicit zero
 survives save and reopen and takes precedence over the binding. A State Machine stores its optional
-sensor `action` and its `set_material_float` entry
-action in the Native Behavior definition. The entry references the target's persistent entity key and
+sensor `action` and its `set_material_float` entry action in the Native Behavior definition.
+The `parameter` field uses one of the six [surface parameter IDs](graphics-and-assets.md#surface-parameters).
+The entry references the target's persistent entity key and
 stores the duration in simulation ticks. Live [material transitions](crates/runtime/README.md#runtime-material-transitions)
 belong to the current simulation and never enter the scene file.
 

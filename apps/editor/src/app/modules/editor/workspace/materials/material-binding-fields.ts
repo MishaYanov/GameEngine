@@ -1,6 +1,7 @@
 import {Component, computed, DestroyRef, effect, inject, input, output, signal, untracked} from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {validCatalogAssetId} from '../../../../core/editor/asset-identity.models';
+import {materialFloat} from '../../../../core/editor/material-float.models';
 import {type MaterialAsset, type MaterialRecord, MATERIAL_SUFFIX} from '../../../../core/editor/material-assets.models';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {MaterialDefinitionDialog, type MaterialEdit} from './material-definition-dialog';
@@ -41,7 +42,8 @@ export class MaterialBindingFields {
         return defaults.map(row => {
             const preset = maskPreset(row);
             const summary = preset ? preset.fields.map((field, i) => field + ' ' + row.values[i]).join(', ') : row.values.join(', ');
-            return {...row, label: preset?.label ?? row.name, summary, override: local.get(row.name)};
+            const label = preset?.label ?? materialFloat(row.name)?.label.toLowerCase() ?? row.name;
+            return {...row, label, summary, override: local.get(row.name)};
         });
     });
     protected readonly maskHint = computed(() => this.rows().some(row => maskPreset(row)) ? MASK_HINT : null);

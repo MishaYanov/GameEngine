@@ -2,6 +2,7 @@ import {Component, computed, effect, inject, input, signal} from '@angular/core'
 import {form, FormField} from '@angular/forms/signals';
 import type {EditorCommand, SceneDescriptor, SceneEntity, SceneId} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
+import {MATERIAL_FLOATS, materialFloat} from '../../../../core/editor/material-float.models';
 import type {PlayStatus} from '../../../../core/editor/viewport-editor.models';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
@@ -68,6 +69,8 @@ export class SceneFlow {
     protected readonly sourceTimelineOptions = computed(() => this.sequenceInstances(this.route()?.from));
     protected readonly destinationTimelineOptions = computed(() => this.sequenceInstances(this.route()?.to));
     protected readonly timeline = computed(() => this.draft().timelines[this.timelineIndex()]);
+    protected readonly materialFloats = MATERIAL_FLOATS;
+    protected readonly materialFloat = materialFloat;
     protected readonly instance = computed(() => this.draft().instances[this.instanceIndex()]);
     protected readonly region = computed(() => this.draft().regions[this.regionIndex()]);
     protected readonly instanceRoles = computed(() => {
@@ -236,6 +239,14 @@ export class SceneFlow {
 
     protected removeCue(index: number): void {
         this.updateCues(cues => cues.filter((_, position) => position !== index));
+    }
+
+    protected setMaterialParameter(index: number, name: string): void {
+        const channel = materialFloat(name);
+        if (!channel || this.pending() || this.playing()) return;
+        this.updateCues(cues => cues.map((cue, position) =>
+            position === index && cue.kind === 'set_material_float' && cue.materialParameter !== name
+                ? {...cue, materialParameter: channel.name, materialValue: String(channel.neutral)} : cue));
     }
 
     protected addInstance(): void {

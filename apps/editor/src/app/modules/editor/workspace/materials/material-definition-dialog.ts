@@ -5,7 +5,9 @@ import {
 } from '../../../../core/editor/material-assets.models';
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import type {SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
-import {MASK_HINT, MASK_PRESETS, MATERIAL_TYPES, newParameter, parameterDrafts, type ParameterDraft, parametersFromDraft} from './material-draft';
+import {
+    FLOAT_PRESETS, MASK_HINT, MASK_PRESETS, MATERIAL_TYPES, newParameter, parameterDrafts, type ParameterDraft, parametersFromDraft,
+} from './material-draft';
 import {MaterialValueFields} from './material-value-fields';
 
 export interface MaterialEdit {
@@ -34,6 +36,7 @@ export class MaterialDefinitionDialog {
     protected readonly maxParameters = MAX_MATERIAL_PARAMETERS;
     protected readonly types = Object.entries(MATERIAL_TYPES);
     protected readonly masks = MASK_PRESETS;
+    protected readonly floats = FLOAT_PRESETS;
     protected readonly maskHint = MASK_HINT;
     protected readonly confirming = linkedSignal({source: this.edit, computation: () => false});
     protected readonly existing = linkedSignal(() => this.edit()?.existing ?? null);

@@ -52,7 +52,7 @@ pub use pbr_material::{PbrMaterialInput, PbrWeathering, VulkanPbrBinding};
 pub use pipeline::{VulkanGraphicsPipeline, VulkanMaterialPipelines};
 pub use probe_grid::ProbeGridInput;
 pub use push_constants::ModelPushConstants;
-pub use render_object::RenderObject;
+pub use render_object::{RenderObject, SurfaceControls};
 pub use sky::SkyGradient;
 pub use surface::{VulkanSurface, VulkanSurfaceError};
 pub use swapchain::{VulkanSwapchain, VulkanSwapchainError};

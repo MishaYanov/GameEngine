@@ -18,17 +18,19 @@ const pointer = fileURLToPath(new URL('./native-pointer.py', import.meta.url));
 const snapshot = 'window.__TAURI_INTERNALS__.invoke("editor_snapshot")';
 const toolbar = 'workspace-toolbar button';
 
-for (const variant of ['imported', 'asset', 'time']) {
-    const shared = variant === 'asset';
+for (const variant of ['imported', 'asset', 'time', 'advanced']) {
+    const advanced = variant === 'advanced';
+    const parameter = advanced ? 'texture_contribution' : 'saturation';
+    const shared = variant === 'asset' || advanced;
     const timed = variant === 'time';
-    test((timed ? 'Environmental time' : shared ? 'Shared definition' : 'Independent material') + ' values replay identically from source and the staged inventory', {
+    test((advanced ? 'Texture contribution' : timed ? 'Environmental time' : shared ? 'Shared definition' : 'Independent material') + ' values replay identically from source and the staged inventory', {
         skip: root && bin ? false : 'Set GAME_ENGINE_MATERIAL_TEST_BIN and GAME_ENGINE_EDITOR_E2E_ROOT',
     }, async () => {
         await mkdir(root, {recursive: true});
         const work = await mkdtemp(join(await realpath(root), 'materials-replay-'));
         const source = await writeRuntimeMaterialFixture(join(work, 'source'));
         const initial = shared ? .25 : 0;
-        if (shared) await addSharedMaterial(join(work, 'source'), initial);
+        if (shared) await addSharedMaterial(join(work, 'source'), initial, parameter);
         if (timed) await addEnvironmentHold(join(work, 'source'));
         const destination = join(work, 'staged');
         await mkdir(destination);
@@ -47,7 +49,7 @@ for (const variant of ['imported', 'asset', 'time']) {
             assert.deepEqual(await observe(staged), original);
             if (timed) assert.deepEqual(original.environment_clock, {scale_milli: 0, whole_ticks: 1, remainder: 0});
             assert.deepEqual(original.materials.map(item => item.key), ['target']);
-            assert.ok(Math.abs(original.materials[0].saturation - (initial + (1 - initial) * Math.min(offset / 120, 1))) < .000001);
+            assert.ok(Math.abs(original.materials[0][parameter] - (initial + (1 - initial) * Math.min(offset / 120, 1))) < .000001);
         }
         await writeFile(replay, JSON.stringify({schema_version: 6, actions: [...actions, {type: 'restart_run'}]}));
         assert.equal((await observe(staged)).materials, undefined);
@@ -137,17 +139,19 @@ async function exercise(frames, timed, press, pause, resume) {
     return {initial, held, half, end};
 }
 
-for (const variant of ['imported', 'asset', 'time']) {
-    const shared = variant === 'asset';
+for (const variant of ['imported', 'asset', 'time', 'advanced']) {
+    const advanced = variant === 'advanced';
+    const parameter = advanced ? 'texture_contribution' : 'saturation';
+    const shared = variant === 'asset' || advanced;
     const timed = variant === 'time';
-    test(timed ? 'Environmental time in packaged Play and exported Player' : 'Packaged Play and standalone export animate one instance of ' + (shared ? 'a material file' : 'an imported material'), {
+    test(advanced ? 'Texture contribution in packaged Play and exported Player' : timed ? 'Environmental time in packaged Play and exported Player' : 'Packaged Play and standalone export animate one instance of ' + (shared ? 'a material file' : 'an imported material'), {
         skip: native ? false : 'Set the standard Windows package, output root and Vulkan capture layer', timeout: 180_000,
     }, async () => {
         await mkdir(root, {recursive: true});
         const work = await mkdtemp(join(await realpath(root), 'materials-native-'));
         const source = join(work, 'source');
         const manifest = await writeRuntimeMaterialFixture(source);
-        if (shared) await addSharedMaterial(source, 0);
+        if (shared) await addSharedMaterial(source, 0, parameter);
         if (timed) await addEnvironmentHold(source);
         const paths = ['project.json', 'assets/scenes/materials.json', 'assets/models/shared.glb'];
         if (shared) paths.push('assets/materials/shared.material.json', 'assets/scenes/secondary.json');

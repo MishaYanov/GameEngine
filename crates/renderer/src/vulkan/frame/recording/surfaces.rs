@@ -1,0 +1,220 @@
+//! Compare actual world and shadow coverage, then exercise source-over and HDR emission.
+
+use std::sync::Arc;
+
+use super::*;
+use crate::vulkan::{
+	CameraUniform, ExposureSettings, Light, LightingUniform, MaterialSurface, PbrMaterialInput,
+	PostProcessSettings, SurfaceControls, TextureColorSpace, Vertex, VulkanMaterial,
+	VulkanMaterialLayout, VulkanMesh, VulkanPbrBinding, VulkanTexture,
+	exposure::{
+		ExposureTarget, HDR_COLOR,
+		tests::{CONTENT, DISPLAY, EXTENT, Readback, begin_color, with_validation},
+	},
+	pbr_material::PbrMaterialLayout,
+	upload,
+};
+
+fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 3] {
+	let start = (y * EXTENT.width as usize + x) * 4;
+	pixels[start..start + 3].try_into().unwrap()
+}
+
+#[test]
+#[ignore = "requires a Vulkan 1.3 GPU and validation-layer SDK"]
+fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() {
+	with_validation(|instance, device| {
+		let camera = VulkanCamera::new(instance, device).unwrap();
+		let uniform = CameraUniform::from_view_projection(glam::Mat4::IDENTITY);
+		camera.update(&uniform).unwrap();
+		let layout = Arc::new(VulkanMaterialLayout::new(device.raw()).unwrap());
+		let pbr_layout = Arc::new(PbrMaterialLayout::new(device.raw()).unwrap());
+		let mut pipelines = VulkanMaterialPipelines::new(
+			device.raw(), HDR_COLOR, vk::Format::UNDEFINED, camera.descriptor_set_layout(), layout.raw(),
+		).unwrap();
+		pipelines.prepare_pbr(
+			device.raw(), camera.descriptor_set_layout(), layout.raw(), pbr_layout.raw(),
+		).unwrap();
+		let base = Arc::new(VulkanTexture::from_rgba8(
+			instance, device, layout.clone(), 1, 1, &[255, 0, 0, 255],
+		).unwrap());
+		let normal = Arc::new(VulkanTexture::from_rgba8_with_color_space(
+			instance, device, layout.clone(), 1, 1, &[255, 128, 128, 255], TextureColorSpace::Linear,
+		).unwrap());
+		let material = VulkanMaterial::new(base.clone(), true, [1.0; 4]);
+		let mapped = material.clone().with_normal_map(normal, 1.0);
+		let masked = material.clone().with_surface(MaterialSurface {
+			alpha_cutoff: Some(0.5),
+			..Default::default()
+		});
+		let emissive = material.clone().with_surface(MaterialSurface {
+			emissive_factor: [0.5; 3],
+			..Default::default()
+		});
+		let pbr = material.clone().with_pbr_binding(VulkanPbrBinding::new(
+			instance, device, pbr_layout.clone(), &base, None,
+			PbrMaterialInput {
+				metallic_factor: 0.0,
+				emissive_factor: [0.5; 3],
+				..Default::default()
+			},
+		).unwrap());
+		// Put each camera sample at the center of a dissolve cell. The directional
+		// shadow filter's footprint then lies wholly inside that same cell.
+		let vertex = |x: f32, y: f32| {
+			let uv = [(0.5 + (x + 1.0) * 14.0) / 128.0, (0.5 + (y + 1.0) * 12.0) / 128.0];
+			Vertex::new([x, y, 0.0], uv)
+				.with_normal([0.0, 0.0, 1.0])
+				.with_normal_map([1.0, 0.0, 0.0, 1.0], uv)
+		};
+		let vertices = [vertex(-1., -1.), vertex(1., -1.), vertex(-1., 1.), vertex(1., 1.)];
+		let mesh = VulkanMesh::new(instance, device, &vertices, &[0, 2, 1, 1, 2, 3]).unwrap();
+		let target = ExposureTarget::new(
+			instance, device, EXTENT, DISPLAY, vk::Format::UNDEFINED, false,
+		).unwrap();
+		let output = Readback::new(device);
+		let view = FrameView {
+			uniform: &uniform,
+			region: CONTENT,
+			editor: None,
+			sky: None,
+			shading: None,
+			vertex_markers: false,
+			normal_maps: true,
+			local_shadow: None,
+			exposure: None,
+			atmosphere: None,
+			atmosphere_transparent: false,
+		};
+		let mut frame = VulkanFrame::with_image_count(device, 1).unwrap();
+		let created = || crate::metrics::snapshot(device.raw()).map(|m| m.totals.created_resources);
+		let mut warm_sort = None;
+		let mut draw = |objects: &[RenderObject<'_>], lighting: &LightingUniform, profile| {
+			let before = created();
+			pipelines.prepare_translucency(
+				device.raw(), camera.descriptor_set_layout(), layout.raw(), Some(pbr_layout.raw()), objects,
+			).unwrap();
+			frame.prepare_instances(device, objects, &uniform).unwrap();
+			let instances = frame.instances.as_ref().unwrap();
+			if !instances.transparent_order.is_empty() {
+				let sort_storage = instances.transparent_order.as_ptr();
+				if let Some(previous) = warm_sort {
+					assert_eq!(sort_storage, previous);
+					assert_eq!(before, created());
+				}
+				warm_sort = Some(sort_storage);
+			}
+			camera.update_lighting(lighting).unwrap();
+			let shadow = camera.shadow_map().unwrap();
+			let projection = shadow.uniform(&uniform, lighting, None);
+			camera.update_shadow(&projection.unwrap_or_default()).unwrap();
+			let mut shadow_draws = 0;
+			upload::submit(device, (), |_, raw, command| {
+				let previous = std::mem::replace(&mut frame.command_buffer, command);
+				shadow.record(command, projection.is_some().then_some(|| {
+					shadow_draws = frame.record_mesh_draws(
+						&pipelines, camera.descriptor_set(), objects, &view, DrawTarget::DirectionalShadow,
+					).draw_calls;
+				}));
+				camera.local_shadow_map().unwrap().record(command, None::<fn(u32)>);
+				target.prepare_attachment(command);
+				begin_color(raw, command, target.view(), [0.0, 0.0, 0.0, 1.0]);
+				unsafe {
+					raw.cmd_set_scissor(command, 0, &[CONTENT]);
+					raw.cmd_set_viewport(command, 0, &[vk::Viewport {
+						x: CONTENT.offset.x as f32, y: CONTENT.offset.y as f32,
+						width: CONTENT.extent.width as f32, height: CONTENT.extent.height as f32,
+						min_depth: 0.0, max_depth: 1.0,
+					}]);
+				}
+				frame.record_mesh_draws(
+					&pipelines, camera.descriptor_set(), objects, &view, DrawTarget::HdrWorld,
+				);
+				frame.command_buffer = previous;
+				unsafe { raw.cmd_end_rendering(command) };
+				let (meter, present) = target.inputs(
+					ExposureSettings::Manual { compensation_ev: 0.0 }, CONTENT, 0.0, false,
+				).unwrap();
+				target.prepare_sample(command, meter);
+				output.record(command, &target, present.with_post_process(profile));
+			}).unwrap();
+			(output.pixels(), shadow_draws)
+		};
+		let neutral = PostProcessSettings::default();
+		let full = |z| ModelPushConstants::from_3d([0.0, 0.0, z], [0.0; 3], [1.0; 3]);
+		let mut ambient = LightingUniform::from_lights(&[]).unwrap();
+		ambient.set_ambient([1.0; 3]).unwrap();
+		let mut directional = LightingUniform::from_lights(&[Light::Directional {
+			direction: [0.0, 0.0, -1.0], color: [1.0; 3], intensity: 1.0,
+		}]).unwrap();
+		directional.set_ambient([0.0; 3]).unwrap();
+		for (dissolve, alpha) in [(0.0, 1.0), (0.5, 1.0), (1.0, 1.0), (0.0, 0.25)] {
+			let caster = || RenderObject::new(&mesh, &masked, full(0.75))
+				.with_tint([1.0, 1.0, 1.0, alpha])
+				.with_surface_controls(SurfaceControls { dissolve, ..Default::default() });
+			let (direct, _) = draw(&[caster()], &ambient, neutral);
+			let (receiver, count) = draw(&[
+				caster().with_pass_visibility(false, true),
+				RenderObject::new(&mesh, &material, full(0.25)).with_pass_visibility(true, false),
+			], &directional, neutral);
+			assert_eq!(count, 1);
+			let mut visible = 0;
+			for y in 2..7 {
+				for x in 3..10 {
+					let solid = pixel(&direct, x, y)[0] > 100;
+					let shaded = pixel(&receiver, x, y)[0] < 100;
+					assert_eq!(solid, shaded, "coverage ({x}, {y}), dissolve {dissolve}");
+					visible += usize::from(solid);
+				}
+			}
+			if alpha < 0.5 || dissolve == 1.0 {
+				assert_eq!(visible, 0);
+			} else if dissolve == 0.0 {
+				assert_eq!(visible, 35);
+			} else {
+				assert!((1..35).contains(&visible));
+			}
+		}
+		for strength in [0.0, 1.0] {
+			let object = RenderObject::new(&mesh, &mapped, full(0.5))
+				.with_pass_visibility(true, false)
+				.with_surface_controls(SurfaceControls { normal_strength: strength, ..Default::default() });
+			let (pixels, _) = draw(&[object], &directional, neutral);
+			assert_eq!(pixel(&pixels, 6, 4)[0] > 100, strength == 0.0);
+		}
+		let dark = LightingUniform::from_lights(&[]).unwrap();
+		for source in [&emissive, &pbr] {
+			let point = ModelPushConstants::from_3d(
+				[0.0, 1.0 / 6.0, 0.5], [0.0; 3], [1.0 / 7.0, 1.0 / 6.0, 1.0],
+			);
+			let bloom = PostProcessSettings { bloom_intensity: 1.0, ..neutral };
+			for intensity in [0.0, 16.0] {
+				let object = RenderObject::new(&mesh, source, point)
+					.with_surface_controls(SurfaceControls { emission_intensity: intensity, ..Default::default() });
+				let (pixels, _) = draw(&[object], &dark, bloom);
+				assert_eq!(pixel(&pixels, 5, 4)[1] > 0, intensity > 0.0);
+			}
+		}
+		// Near green and far red must give the same image in either submission order.
+		// The sampled base texture is red. A green contribution requires the RGB override.
+		let blended = SurfaceControls {
+			texture_contribution: 0.0, transparency: 0.5, emission_intensity: 0.0,
+			..Default::default()
+		};
+		let mut warm = None;
+		for reverse in [false, true, false] {
+			let mut layers = [
+				RenderObject::new(&mesh, &material, full(0.25)).with_tint([0., 1., 0., 1.])
+					.with_surface_controls(blended),
+				RenderObject::new(&mesh, &pbr, full(0.75)).with_tint([1., 0., 0., 1.]).unlit()
+					.with_surface_controls(blended),
+			];
+			if reverse { layers.reverse(); }
+			let (pixels, count) = draw(&layers, &directional, neutral);
+			assert_eq!(count, 0);
+			let rgb = pixel(&pixels, 6, 4);
+			assert!(rgb[1] > rgb[0] && rgb[0] > rgb[2], "{rgb:?}");
+			assert_eq!(rgb, *warm.get_or_insert(rgb));
+		}
+	});
+}

@@ -2,6 +2,7 @@ import {Component, computed, input, output} from '@angular/core';
 import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
 import {linearColorFromHex, linearColorToHex} from '../scene-actions/linear-color-field';
 import {maskPreset, type ParameterDraft} from './material-draft';
+import {materialFloat} from '../../../../core/editor/material-float.models';
 
 @Component({
     selector: 'editor-material-value-fields',
@@ -9,6 +10,9 @@ import {maskPreset, type ParameterDraft} from './material-draft';
     styleUrl: './material-fields.scss',
     template: `
         @let row = parameter();
+        @if (channel(); as scalar) {
+            <p>{{ scalar.label }} · 0–{{ scalar.max }} · Default {{ scalar.neutral }}</p>
+        }
         @if (mask(); as preset) { <p>{{ preset.hint }}</p> }
         @switch (row.type) {
             @case ('boolean') {
@@ -47,6 +51,7 @@ export class MaterialValueFields {
     readonly textures = input.required<readonly SearchPickerOption[]>();
     readonly changed = output<ParameterDraft>();
     protected readonly mask = computed(() => maskPreset(this.parameter()));
+    protected readonly channel = computed(() => materialFloat(this.parameter().name));
     protected readonly labels = computed(() => {
         const mask = this.mask();
         if (mask) return mask.fields;

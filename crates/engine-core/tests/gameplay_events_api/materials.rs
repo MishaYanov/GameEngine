@@ -9,9 +9,13 @@ use engine_core::{
 };
 
 fn set(name: &str, value: f32, duration_ticks: u32) -> MachineAction {
+	scalar(name, MaterialFloat::Saturation, value, duration_ticks)
+}
+
+fn scalar(name: &str, parameter: MaterialFloat, value: f32, duration_ticks: u32) -> MachineAction {
 	MachineAction::SetMaterialFloat {
 		entity: key(name),
-		parameter: MaterialFloat::Saturation,
+		parameter,
 		value,
 		duration_ticks,
 	}
@@ -61,20 +65,20 @@ fn saturation_is_transactional_fixed_step_state_without_world_edits() {
 	assert!(run.materials().is_empty());
 	step(&mut run);
 	let start = Arc::clone(run.materials());
-	assert_eq!(start[&left], 0.);
+	assert_eq!(start[&left].saturation, Some(0.));
 	assert!(run.needs_tick());
 	for index in 1..=20 {
 		let outcome = run.tick(0.1).unwrap();
 		assert!(outcome.changes.is_empty());
 		assert!(outcome.materials_changed);
-		assert_eq!(run.materials()[&left], index as f32 / 20.);
+		assert_eq!(run.materials()[&left].saturation, Some(index as f32 / 20.));
 		assert!(!run.materials().contains_key(&right));
 		if index == 10 {
 			run.set_paused(true);
 			let paused = run.tick(2.).unwrap();
 			assert_eq!(paused.steps, 0);
 			assert!(!paused.materials_changed);
-			assert_eq!(run.materials()[&left], 0.5);
+			assert_eq!(run.materials()[&left].saturation, Some(0.5));
 			run.set_paused(false);
 		}
 	}
@@ -82,7 +86,7 @@ fn saturation_is_transactional_fixed_step_state_without_world_edits() {
 	assert!(!run.tick(0.1).unwrap().materials_changed);
 	assert_eq!(run.world().matrix_updates(), initial_updates);
 	assert_eq!(run.world().data(), &data);
-	assert_eq!(start[&left], 0.);
+	assert_eq!(start[&left].saturation, Some(0.));
 	assert!(session(data).materials().is_empty());
 }
 
@@ -175,8 +179,8 @@ fn machine_action_requires_a_pressed_local_action_during_overlap_and_delivers_on
 		assert_eq!(snapshot(&run)["event_sequence"], u32::from(inside));
 		if inside {
 			assert_eq!(
-				run.materials()[&key("left")],
-				1. / (2 * run.project().fixed_hz) as f32
+				run.materials()[&key("left")].saturation,
+				Some(1. / (2 * run.project().fixed_hz) as f32)
 			);
 		}
 	}
@@ -310,7 +314,7 @@ fn sensors_follow_virtual_attack_and_jump_outputs_instead_of_raw_button_names() 
 			.unwrap();
 		step(&mut run);
 		step(&mut run);
-		assert_eq!(run.materials()[&key("left")], 0.);
+		assert_eq!(run.materials()[&key("left")].saturation, Some(0.));
 	}
 }
 
@@ -334,17 +338,159 @@ fn retargets_sample_current_tick_identically_across_catch_up_and_replays() {
 			.to_string()
 			.contains(&a.runtime_handle(&key("left")).unwrap().world_id)
 	);
-	close(a.materials()[&key("left")], 0.15);
-	close(a.materials()[&key("right")], 0.8);
+	close(a.materials()[&key("left")].saturation.unwrap(), 0.15);
+	close(a.materials()[&key("right")].saturation.unwrap(), 0.8);
 	let mut repeat = session(transition(10, vec![set("left", 1., 10)]));
 	repeat.tick(0.2).unwrap();
 	repeat.tick(0.2).unwrap();
-	close(repeat.materials()[&key("left")], 0.3);
+	close(repeat.materials()[&key("left")].saturation.unwrap(), 0.3);
+}
+
+#[test]
+fn concurrent_surface_actions_start_from_authored_channels_and_replay_in_stable_order() {
+	use engine_core::{
+		asset_catalog::AssetId,
+		material::{
+			MaterialOverrides,
+			definition::{MaterialBinding, MaterialDefinition, MaterialValue},
+		},
+		simulation_session::MaterialResolver,
+	};
+	let asset_id = AssetId::generate();
+	let mut data = pair();
+	let material = data.entities[0].material.as_mut().unwrap();
+	material.binding = Some(MaterialBinding {
+		asset_id: asset_id.clone(),
+		overrides: [("normal_strength".into(), MaterialValue::Float(0.5))].into(),
+	});
+	let mut definition = MaterialDefinition::default();
+	for (name, value) in [
+		("saturation", 0.25),
+		("normal_strength", 1.75),
+		("emission_intensity", 2.),
+	] {
+		definition
+			.parameters
+			.insert(name.into(), MaterialValue::Float(value));
+	}
+	let resolver: MaterialResolver =
+		Arc::new(move |_| Ok([(asset_id.clone(), definition.clone())].into()));
+	let prepare = |mut scene: SceneData, reverse: bool| {
+		let mut actions = vec![
+			set("left", 1., 4),
+			scalar("left", MaterialFloat::TextureContribution, 0., 2),
+			scalar("left", MaterialFloat::NormalStrength, 1.5, 4),
+			scalar("left", MaterialFloat::EmissionIntensity, 10., 4),
+			scalar("left", MaterialFloat::Dissolve, 0.5, 2),
+			scalar("left", MaterialFloat::Transparency, 0.75, 0),
+		];
+		if reverse {
+			actions.reverse();
+		}
+		scene.entities[0]
+			.native_behaviors
+			.push(machine("logic", actions));
+		let mut run = session(scene);
+		run.set_material_resolver(&resolver).unwrap();
+		run
+	};
+	let mut run = prepare(data.clone(), false);
+	let mut batched = prepare(data, true);
+	let left = key("left");
+	step(&mut run);
+	let first = Arc::clone(run.materials());
+	assert_eq!(first.len(), 1);
+	assert_eq!(
+		first[&left],
+		MaterialOverrides {
+			saturation: Some(0.),
+			texture_contribution: Some(1.),
+			normal_strength: Some(0.5),
+			emission_intensity: Some(2.),
+			dissolve: Some(0.),
+			transparency: Some(0.75),
+		}
+	);
+	step(&mut run);
+	assert_eq!(
+		run.materials()[&left],
+		MaterialOverrides {
+			saturation: Some(0.25),
+			texture_contribution: Some(0.5),
+			normal_strength: Some(0.75),
+			emission_intensity: Some(4.),
+			dissolve: Some(0.25),
+			transparency: Some(0.75),
+		}
+	);
+	assert_eq!(batched.tick(0.2).unwrap().steps, 2);
+	let replay = run.native_replay_state();
+	assert_eq!(
+		batched.native_replay_state()["materials"],
+		replay["materials"]
+	);
+	let entries = replay["materials"].as_array().unwrap();
+	assert_eq!(entries.len(), MaterialFloat::ALL.len());
+	for (entry, parameter) in entries.iter().zip(MaterialFloat::ALL) {
+		assert_eq!(entry["key"], "left");
+		assert_eq!(
+			entry[parameter.name()],
+			serde_json::json!(run.materials()[&left].get(parameter))
+		);
+	}
+	for _ in 0..3 {
+		step(&mut run);
+	}
+	assert_eq!(run.materials()[&left].emission_intensity, Some(10.));
+	assert_eq!(run.materials()[&left].normal_strength, Some(1.5));
+	assert_eq!(first[&left].emission_intensity, Some(2.));
+	assert!(!run.needs_tick());
+}
+
+#[test]
+fn repeated_retargeted_and_cleared_channels_keep_independent_deadlines() {
+	let mut data = transition(
+		8,
+		vec![
+			scalar("left", MaterialFloat::EmissionIntensity, 9., 8),
+			scalar("left", MaterialFloat::Dissolve, 0., 2),
+			scalar("left", MaterialFloat::Transparency, 0., 0),
+		],
+	);
+	let NativeBehaviorSpec::StateMachine { definition } =
+		&mut data.entities[0].native_behaviors[0].behavior
+	else {
+		unreachable!()
+	};
+	definition.states[0].on_enter.extend([
+		scalar("left", MaterialFloat::EmissionIntensity, 9., 8),
+		scalar("left", MaterialFloat::Dissolve, 1., 8),
+		scalar("left", MaterialFloat::Transparency, 1., 0),
+	]);
+	let mut run = session(data);
+	let left = key("left");
+	step(&mut run);
+	assert_eq!(run.materials()[&left].transparency, Some(1.));
+	for _ in 0..3 {
+		step(&mut run);
+	}
+	let values = run.materials()[&left];
+	assert_eq!(values.saturation, Some(0.375));
+	assert_eq!(values.emission_intensity, Some(4.));
+	assert_eq!(values.dissolve, Some(0.125));
+	assert_eq!(values.transparency, None);
 }
 
 #[test]
 fn rejected_catch_up_leaves_committed_material_and_deadline_untouched() {
-	let data = transition(10, vec![set("right", 0.8, 0)]);
+	let data = transition(
+		10,
+		vec![
+			set("right", 0.8, 0),
+			scalar("left", MaterialFloat::NormalStrength, 2., 7),
+			scalar("left", MaterialFloat::Transparency, 1., 0),
+		],
+	);
 	let mut project = ProjectData::for_scene("Test", "main.json", &data).unwrap();
 	project.fixed_hz = 20;
 	let mut run = SimulationSession::with_factory(
@@ -373,6 +519,8 @@ fn invalid_material_values_refuse_machine_and_scene_before_publication() {
 		set("left", 1.1, 0),
 		set("left", 0., MaterialFloat::MAX_DURATION_TICKS + 1),
 		set("absent", 0.5, 0),
+		scalar("left", MaterialFloat::EmissionIntensity, 16.01, 0),
+		scalar("left", MaterialFloat::TextureContribution, -0.1, 0),
 	] {
 		assert!(transition(0, vec![invalid]).validate().is_err());
 	}
@@ -414,9 +562,16 @@ fn editor_stop_discards_overrides_and_keeps_authored_undo_history() {
 	execute(&mut editor, Command::StartPlay).unwrap();
 	let step = 1. / f64::from(editor.project().fixed_hz);
 	editor.tick(step).unwrap();
-	assert_eq!(editor.play_materials().unwrap()[&key("left")], 0.25);
+	assert_eq!(
+		editor.play_materials().unwrap()[&key("left")].saturation,
+		Some(0.25)
+	);
 	editor.tick(step).unwrap();
-	assert!(editor.play_materials().unwrap()[&key("left")] > 0.25);
+	assert!(
+		editor.play_materials().unwrap()[&key("left")]
+			.saturation
+			.unwrap() > 0.25
+	);
 	assert!(execute(&mut editor, Command::Undo).is_err());
 	execute(&mut editor, Command::StopPlay).unwrap();
 	assert!(editor.play_materials().is_none());
@@ -489,13 +644,21 @@ fn spawn_prepares_new_material_defaults_before_admitting_the_receiver() {
 	for expected in [0.25, 0.625, 1.0] {
 		step(&mut run);
 		assert_eq!(run.materials().len(), 1);
-		assert_eq!(run.materials()[&receiver], expected);
+		assert_eq!(run.materials()[&receiver].saturation, Some(expected));
 	}
 }
 
 #[test]
 fn despawning_a_spawned_receiver_cancels_its_transition() {
 	let mut data = transition(20, vec![MachineAction::DespawnOwner]);
+	let NativeBehaviorSpec::StateMachine { definition } =
+		&mut data.entities[0].native_behaviors[0].behavior
+	else {
+		unreachable!()
+	};
+	definition.states[0]
+		.on_enter
+		.push(scalar("left", MaterialFloat::Dissolve, 1., 12));
 	data.entities.truncate(1);
 	let prefab = PrefabData {
 		schema_version: PrefabData::SCHEMA_VERSION,
@@ -511,7 +674,7 @@ fn despawning_a_spawned_receiver_cancels_its_transition() {
 	let receiver = prepared.entities()[0].key.clone();
 	run.commit_runtime_spawn(prepared).unwrap();
 	step(&mut run);
-	assert!(run.materials().contains_key(&receiver));
+	assert_eq!(run.materials()[&receiver].dissolve, Some(0.));
 	step(&mut run);
 	step(&mut run);
 	assert!(run.runtime_handle(&receiver).is_none());

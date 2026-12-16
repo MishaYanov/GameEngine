@@ -2,7 +2,7 @@
 //! Renderers observe a sampled snapshot after the entire tick batch commits.
 use crate::{
 	EntityKey,
-	material::{MaterialFloat, MaterialSnapshot, definition::MaterialLibrary},
+	material::{MaterialFloat, MaterialOverrides, MaterialSnapshot, definition::MaterialLibrary},
 	runtime_lifecycle::RuntimeEntityHandle,
 	scene_data::{EntityData, SceneData},
 };
@@ -79,7 +79,11 @@ impl MaterialState {
 			.zip(instances.values())
 		{
 			*slot = instance.sample(tick);
-			changed |= *slot != *previous;
+			changed |= if !commands && instance.additional.is_none() {
+				slot.saturation != previous.saturation
+			} else {
+				*slot != *previous
+			};
 		}
 		let outgoing = std::mem::replace(&mut self.snapshot, next);
 		self.spare = self.animating.then_some(outgoing);
@@ -93,29 +97,32 @@ impl MaterialState {
 	}
 
 	pub(super) fn replay_state(&self) -> Option<serde_json::Value> {
-		// Stable key order, with generation but without the random per-world ID.
-		(!self.instances.0.is_empty()).then(|| {
-			serde_json::Value::Array(
-				self.instances
-					.0
-					.iter()
-					.map(|(key, instance)| {
-						serde_json::json!({
-							"key": key, "generation": instance.generation,
-							"saturation": self.snapshot[key], "from": instance.from,
-							"to": instance.to, "start_tick": instance.start_tick,
-							"duration_ticks": instance.duration_ticks,
-						})
-					})
-					.collect(),
-			)
-		})
+		if self.instances.0.is_empty() {
+			return None;
+		}
+		// Preserve the original saturation records, then emit the other channels in
+		// declaration order. Random per-world IDs never enter the replay.
+		let mut entries = Vec::with_capacity(self.instances.0.len());
+		for (key, instance) in self.instances.0.iter() {
+			let values = &self.snapshot[key];
+			for parameter in MaterialFloat::ALL {
+				if let Some(transition) = instance.get(parameter) {
+					entries.push(serde_json::json!({
+						"key": key, "generation": instance.generation,
+						(parameter.name()): values.get(parameter), "from": transition.from,
+						"to": transition.to, "start_tick": transition.start_tick,
+						"duration_ticks": transition.duration_ticks,
+					}));
+				}
+			}
+		}
+		Some(serde_json::Value::Array(entries))
 	}
 }
 
 /// Scoped to one simulation. Handle ownership is checked before staging a write.
 #[derive(Clone, Default)]
-pub(super) struct MaterialInstances(Arc<BTreeMap<EntityKey, Transition>>);
+pub(super) struct MaterialInstances(Arc<BTreeMap<EntityKey, MaterialInstance>>);
 
 impl MaterialInstances {
 	#[allow(clippy::too_many_arguments)]
@@ -136,35 +143,54 @@ impl MaterialInstances {
 				let definition = library
 					.get(&binding.asset_id)
 					.ok_or("Material definition is not prepared")?;
-				definition.resolve_saturation(binding, material.saturation)?
+				definition.resolve_float(binding, parameter, material.saturation)?
 			}
-			Some(material) => material.effective_saturation(),
-			None => parameter.default_value(),
+			Some(material) if parameter == MaterialFloat::Saturation => {
+				material.effective_saturation()
+			}
+			_ => parameter.default_value(),
 		};
-		let previous = self
-			.0
-			.get(&target.key)
-			.filter(|t| t.generation == target.generation);
-		if previous.is_some_and(|t| t.to == value && (duration_ticks > 0 || !t.active(tick))) {
+		let existing = self.0.get(&target.key);
+		let previous = existing
+			.filter(|instance| instance.generation == target.generation)
+			.and_then(|instance| instance.get(parameter));
+		if previous.is_some_and(|t| {
+			t.to == value && (duration_ticks > 0 || (value != authored && !t.active(tick)))
+		}) {
 			// Repeated activation must not keep extending the same transition.
 			return Ok(());
 		}
 		let from = previous.map_or(authored, |t| t.sample(tick));
-		let instances = Arc::make_mut(&mut self.0);
 		if value == authored && (duration_ticks == 0 || from == value) {
-			instances.remove(&target.key);
-		} else {
-			instances.insert(
-				target.key,
-				Transition {
-					generation: target.generation,
-					from,
-					to: value,
-					start_tick: tick,
-					duration_ticks: if from == value { 0 } else { duration_ticks },
-				},
-			);
+			if previous.is_none()
+				&& existing.is_none_or(|instance| instance.generation == target.generation)
+			{
+				return Ok(());
+			}
+			let instances = Arc::make_mut(&mut self.0);
+			if let Some(instance) = instances.get_mut(&target.key)
+				&& (instance.generation != target.generation || instance.clear(parameter))
+			{
+				instances.remove(&target.key);
+			}
+			return Ok(());
 		}
+		let instance = Arc::make_mut(&mut self.0).entry(target.key).or_default();
+		if instance.generation != target.generation {
+			*instance = MaterialInstance {
+				generation: target.generation,
+				..Default::default()
+			};
+		}
+		instance.set(
+			parameter,
+			Transition {
+				from,
+				to: value,
+				start_tick: tick,
+				duration_ticks: if from == value { 0 } else { duration_ticks },
+			},
+		);
 		Ok(())
 	}
 
@@ -175,9 +201,68 @@ impl MaterialInstances {
 	}
 }
 
+/// Keep saturation inline for the common single-channel case. Only entities with
+/// other live scalars allocate the secondary map, shared across staged batches.
+#[derive(Clone, Default)]
+struct MaterialInstance {
+	generation: u64,
+	saturation: Option<Transition>,
+	additional: Option<Arc<BTreeMap<MaterialFloat, Transition>>>,
+}
+
+impl MaterialInstance {
+	fn get(&self, parameter: MaterialFloat) -> Option<&Transition> {
+		match parameter {
+			MaterialFloat::Saturation => self.saturation.as_ref(),
+			_ => self.additional.as_ref()?.get(&parameter),
+		}
+	}
+
+	fn set(&mut self, parameter: MaterialFloat, transition: Transition) {
+		if parameter == MaterialFloat::Saturation {
+			self.saturation = Some(transition);
+		} else {
+			Arc::make_mut(self.additional.get_or_insert_default()).insert(parameter, transition);
+		}
+	}
+
+	/// Return whether clearing this channel removed the last override.
+	fn clear(&mut self, parameter: MaterialFloat) -> bool {
+		if parameter == MaterialFloat::Saturation {
+			self.saturation = None;
+		} else if let Some(additional) = &mut self.additional {
+			Arc::make_mut(additional).remove(&parameter);
+			if additional.is_empty() {
+				self.additional = None;
+			}
+		}
+		self.saturation.is_none() && self.additional.is_none()
+	}
+
+	fn active(&self, tick: u64) -> bool {
+		self.saturation.as_ref().is_some_and(|t| t.active(tick))
+			|| self
+				.additional
+				.as_ref()
+				.is_some_and(|map| map.values().any(|t| t.active(tick)))
+	}
+
+	fn sample(&self, tick: u64) -> MaterialOverrides {
+		let mut values = MaterialOverrides {
+			saturation: self.saturation.as_ref().map(|t| t.sample(tick)),
+			..Default::default()
+		};
+		if let Some(additional) = &self.additional {
+			for (&parameter, transition) in additional.iter() {
+				values.set(parameter, transition.sample(tick));
+			}
+		}
+		values
+	}
+}
+
 #[derive(Clone)]
 struct Transition {
-	generation: u64,
 	from: f32,
 	to: f32,
 	start_tick: u64,

@@ -1,5 +1,6 @@
 import type {ProjectData, SceneId} from '../../../../core/editor/editor.models';
 import {parseF32} from '../../../../core/editor/authoring-number';
+import {type MaterialFloat, materialFloat, validMaterialFloat} from '../../../../core/editor/material-float.models';
 import {ENVIRONMENT_SPEED_ERROR, validEnvironmentScale} from '../../../../core/editor/environment-time.models';
 import type {
     SceneRoute, SceneRouteActivation, SceneRoutePreload, SequenceAction, SequenceAsset, SequenceInstance, WorldRegion,
@@ -32,7 +33,8 @@ export interface CueDraft {
     clip: number;
     subtitle: string;
     subtitleDuration: number;
-    saturation: string;
+    materialParameter: MaterialFloat;
+    materialValue: string;
     materialDuration: number;
     scaleMilli: number;
 }
@@ -86,7 +88,7 @@ export function newRoute(from: SceneId, to: SceneId): RouteDraft {
 export function newCue(at = 0): CueDraft {
     return {
         at, kind: 'camera_cut', role: '', clip: 0, subtitle: '', subtitleDuration: 1_000,
-        saturation: '1', materialDuration: 0, scaleMilli: 1000,
+        materialParameter: 'saturation', materialValue: '1', materialDuration: 0, scaleMilli: 1000,
     };
 }
 
@@ -127,7 +129,8 @@ export function readFlow(fields: FlowFields): FlowDraft {
                 clip: 'clip_index' in cue.action ? cue.action.clip_index : 0,
                 subtitle: 'text' in cue.action ? cue.action.text : '',
                 subtitleDuration: cue.action.kind === 'subtitle' ? cue.action.duration_ms : 1_000,
-                saturation: cue.action.kind === 'set_material_float' ? String(cue.action.value) : '1',
+                materialParameter: cue.action.kind === 'set_material_float' ? cue.action.parameter : 'saturation',
+                materialValue: cue.action.kind === 'set_material_float' ? String(cue.action.value) : '1',
                 materialDuration: cue.action.kind === 'set_material_float' ? cue.action.duration_ms : 0,
                 scaleMilli: cue.action.kind === 'set_environment_scale' ? cue.action.scale_milli : 1000,
             })),
@@ -220,8 +223,10 @@ export function sceneFlowError(
             if (cueNeedsRole(cue) && !validKey(cue.role)) return 'Enter a role ID for every camera, actor, audio, and material cue.';
             if (cue.kind === 'set_environment_scale' && !validEnvironmentScale(cue.scaleMilli)) return ENVIRONMENT_SPEED_ERROR;
             if (cue.kind === 'set_material_float') {
-                const value = parseF32(cue.saturation);
-                if (value === null || value < 0 || value > 1) return 'Enter a saturation between 0 and 1.';
+                const channel = materialFloat(cue.materialParameter);
+                if (!channel) return 'Choose a supported material parameter.';
+                if (!validMaterialFloat(channel.name, parseF32(cue.materialValue)))
+                    return `Enter ${channel.label.toLowerCase()} between 0 and ${channel.max}.`;
                 if (!Number.isInteger(cue.materialDuration) || cue.materialDuration < 0 ||
                     cue.materialDuration > timeline.duration - cue.at) {
                     return 'Enter a whole fade duration from zero to the remaining Timeline duration in milliseconds.';
@@ -252,7 +257,7 @@ export function sceneFlowError(
         }
         if (instance.scene === activeScene.id && asset.cues.some(cue => cue.kind === 'set_material_float' &&
             !activeScene.materialKeys.has(instance.bindings[cue.role.trim()].trim()))) {
-            return `Bind saturation cues in ${instance.id.trim()} to an active static mesh.`;
+            return `Bind material cues in ${instance.id.trim()} to an active static mesh.`;
         }
         if (!!instance.sensor.trim() !== !!instance.actor.trim()) {
             return 'Specify both the sensor and the actor to start a Timeline on entry.';
@@ -328,7 +333,7 @@ function cueAction(cue: CueDraft): SequenceAction {
             return {kind: cue.kind, role, clip_index: cue.clip};
         case 'set_material_float':
             return {
-                kind: cue.kind, role, parameter: 'saturation', value: Number(cue.saturation),
+                kind: cue.kind, role, parameter: cue.materialParameter, value: Number(cue.materialValue),
                 duration_ms: cue.materialDuration,
             };
         default:

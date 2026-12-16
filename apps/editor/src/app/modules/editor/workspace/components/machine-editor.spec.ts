@@ -68,13 +68,26 @@ describe('state-machine authoring', () => {
 		});
 		expect(machineError(machine())).toBeNull();
 		expect(machineError(machine({value: 1, duration_ticks: 1_000_000}))).toBeNull();
-		for (const change of [{entity: ''}, {parameter: 'other'}, {value: true}, {value: NaN}, {value: -1}, {value: 1.1},
+		expect(machineError(machine({parameter: 'other'}))).toContain('supported material parameter');
+		for (const change of [{entity: ''}, {value: true}, {value: NaN}, {value: -1}, {value: 1.1},
 			{duration_ticks: Infinity}, {duration_ticks: -1}, {duration_ticks: 0.5}, {duration_ticks: 1_000_001}]) {
 			expect(machineError(machine(change))).toContain('saturation');
 		}
 		for (const action of ['', 'bad name', null, 42]) {
 			expect(machineError({...machine(), inputs: [{...input, action}]})).toContain('Game action ID');
 		}
+	});
+	it('uses the same scalar bounds for every material entry action', () => {
+		const machine = (parameter: string, value: unknown) => ({...defaultMachine(), states: [{
+			id: 'ready', transitions: [], on_enter: [{kind: 'set_material_float', parameter, entity: 'wall', value, duration_ticks: 12}],
+		}]});
+		for (const [name, max] of Object.entries({saturation: 1, texture_contribution: 1, normal_strength: 2,
+			emission_intensity: 16, dissolve: 1, transparency: 1})) {
+			expect(machineError(machine(name, 0))).toBeNull();
+			expect(machineError(machine(name, max))).toBeNull();
+			for (const invalid of [-0.1, max + 0.1, Infinity, '1']) expect(machineError(machine(name, invalid))).not.toBeNull();
+		}
+		expect(machineError(machine('saturation_mask', 1))).toContain('supported material parameter');
 	});
 	it('requires an integer environment scale in thousandths with no target', () => {
 		const machine = (scale_milli: unknown, extra = {}) => ({...defaultMachine(), states: [{
@@ -167,6 +180,19 @@ describe('state-machine authoring', () => {
 		await fixture.whenStable();
 		expect(apply.disabled).toBe(true);
 		change(root, 'Duration (seconds)', '2');
+		await fixture.whenStable();
+		change(root, 'Material parameter', 'emission_intensity');
+		await fixture.whenStable();
+		change(root, 'Target emission intensity', '16.1');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		change(root, 'Target emission intensity', '16');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(false);
+		change(root, 'Material parameter', 'dissolve');
+		await fixture.whenStable();
+		expect(Number(field(root, 'Target dissolve').value)).toBe(0);
+		change(root, 'Material parameter', 'saturation');
 		await fixture.whenStable();
 		change(root, 'Target saturation', '0.75');
 		await fixture.whenStable();

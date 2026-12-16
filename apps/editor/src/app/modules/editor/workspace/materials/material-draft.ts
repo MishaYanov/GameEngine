@@ -1,6 +1,7 @@
 import {parseF32} from '../../../../core/editor/authoring-number';
 import {validCatalogAssetId} from '../../../../core/editor/asset-identity.models';
 import {validGameActionId} from '../../../../core/game-input/game-input.models';
+import {MATERIAL_FLOATS, materialFloat} from '../../../../core/editor/material-float.models';
 import {
     type MaterialBinding, type MaterialDefinition, type MaterialParameters, type MaterialValue,
     MAX_MATERIAL_PARAMETERS, MAX_SATURATION_RADIUS, validMaterialValue,
@@ -16,6 +17,10 @@ export interface BindingDraft {
     readonly assetId: string;
     readonly overrides: readonly ParameterDraft[];
 }
+
+export const FLOAT_PRESETS = MATERIAL_FLOATS.map(channel => ({
+    name: channel.name, type: 'float' as const, label: channel.label.toLowerCase(), values: [String(channel.neutral)],
+}));
 
 interface MaskPreset extends ParameterDraft {
     readonly label: string;
@@ -79,7 +84,8 @@ function typedValue({name, type, values}: ParameterDraft): MaterialValue {
     const result = {type, value};
     if (validMaterialValue(name, result)) return result;
     if (name === 'base_color') throw new Error('base_color must be a color with four channels from 0 to 1.');
-    if (name === 'saturation') throw new Error('saturation must be a float from 0 to 1.');
+    const channel = materialFloat(name);
+    if (channel) throw new Error(`${name} must be a float from 0 to ${channel.max}.`);
     if (name === 'saturation_mask') throw new Error('Mesh mask strength must be a float from 0 to 1.');
     if (name === 'saturation_sphere') {
         if (type !== 'vector3') throw new Error('The sphere mask requires Vector 3.');

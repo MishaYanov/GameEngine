@@ -6,11 +6,12 @@
 layout(location=0) in vec3 inPosition;
 #ifndef EDITOR_VERTEX_MARKERS
 layout(location=1) in vec2 inUv;
+layout(location=10) in vec4 instanceSurface;
 #ifndef DIRECTIONAL_SHADOW
 layout(location=2) in vec3 inNormal;
 layout(location=8) in vec4 inTangent;
 layout(location=9) in vec2 inNormalUv;
-layout(location=10) in vec2 instanceSurface;
+layout(location=11) in vec3 instanceShading;
 #include "normal-map.glsl"
 #endif
 #endif
@@ -20,10 +21,11 @@ layout(location=0) out vec2 outUv;
 layout(location=1) out vec3 outNormal;
 layout(location=2) out vec3 outWorldPosition;
 layout(location=3) out vec4 outTint;
+layout(location=6) flat out vec4 outSurface;
 #ifndef DIRECTIONAL_SHADOW
 layout(location=4) out vec4 outTangent;
 layout(location=5) out vec2 outNormalUv;
-layout(location=6) flat out vec2 outSurface;
+layout(location=7) flat out vec3 outShading;
 #endif
 layout(set=0,binding=0) uniform CameraUniform { mat4 viewProjection; } camera;
 layout(set=2,binding=0,std430) readonly buffer SkinPalette { mat4 joints[]; } skin;
@@ -45,10 +47,15 @@ void main() {
 #ifndef DIRECTIONAL_SHADOW
     outTangent = vec4(0.0);
     outNormalUv = vec2(0.0);
-    outSurface = vec2(1.0, 0.0);
+    outShading = vec3(1.0);
+#endif
+#ifdef EDITOR_VERTEX_MARKERS
+    outSurface = vec4(1.0, 0.0, 0.0, 0.0);
+#else
+    outSurface = vec4(1.0, instanceSurface.yzw);
 #endif
 #if !defined(EDITOR_VERTEX_MARKERS) && !defined(DIRECTIONAL_SHADOW)
-    outSurface.y = instanceSurface.y;
+    outShading = instanceShading;
     vec3 normal = vec3(0.0);
     vec3 dominantNormal = inNormal;
     vec3 tangent = vec3(0.0);

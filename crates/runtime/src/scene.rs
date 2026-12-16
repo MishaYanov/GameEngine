@@ -68,6 +68,7 @@ struct SceneEntry {
 
 #[derive(Debug, Clone, Copy)]
 struct SharedSurface {
+	controls: engine_core::material::MaterialOverrides,
 	color: [f32; 4],
 	saturation: f32,
 	mask: f32,
@@ -204,19 +205,39 @@ impl Scene {
 		self.material_overrides = snapshot.filter(|values| !values.is_empty());
 	}
 
-	fn surface_saturation(&self, entry: &SceneEntry) -> f32 {
-		self.material_overrides
+	/// Resolve once per object, outside the visible and shadow part loops.
+	fn surface_controls(&self, entry: &SceneEntry) -> (f32, renderer::vulkan::SurfaceControls) {
+		let live = self.material_overrides
 			.as_ref()
 			.and_then(|values| values.get(entry.key.as_ref()?))
 			.copied()
+			.unwrap_or_default();
+		let saturation = live.saturation
 			.or_else(|| entry.material.as_ref()?.saturation)
 			.or_else(|| entry.shared_surface.map(|surface| surface.saturation))
-			.unwrap_or(engine_core::material::MaterialFloat::Saturation.default_value())
+			.unwrap_or(engine_core::material::MaterialFloat::Saturation.default_value());
+		let shared = entry.shared_surface.map(|s| s.controls).unwrap_or_default();
+		let base = renderer::vulkan::SurfaceControls::default();
+		let controls = renderer::vulkan::SurfaceControls {
+			texture_contribution: live.texture_contribution
+				.or(shared.texture_contribution)
+				.unwrap_or(base.texture_contribution),
+			normal_strength: live.normal_strength
+				.or(shared.normal_strength)
+				.unwrap_or(base.normal_strength),
+			emission_intensity: live.emission_intensity
+				.or(shared.emission_intensity)
+				.unwrap_or(base.emission_intensity),
+			dissolve: live.dissolve.or(shared.dissolve).unwrap_or(base.dissolve),
+			transparency: live.transparency.or(shared.transparency).unwrap_or(base.transparency),
+		};
+		(saturation, controls)
 	}
 
 	/// Effective value used for all visible parts of this mesh, including LODs.
 	pub fn material_saturation(&self, id: EntityId) -> Option<f32> {
-		Some(self.surface_saturation(&self.entries[*self.id_indices.get(&id)?]))
+		let entry = &self.entries[*self.id_indices.get(&id)?];
+		Some(self.surface_controls(entry).0)
 	}
 
 	pub fn has_shared_materials(&self) -> bool {
@@ -1061,7 +1082,10 @@ impl Scene {
 				Some(MaterialValue::Vector3(values)) => Some(*values),
 				_ => None,
 			};
-			entry.shared_surface = Some(SharedSurface { color, saturation, mask, sphere });
+			entry.shared_surface = Some(SharedSurface {
+				controls: engine_core::material::MaterialOverrides::from_parameters(&parameters),
+				color, saturation, mask, sphere,
+			});
 		}
 		Ok(())
 	}

@@ -16,14 +16,14 @@ use super::{
 };
 
 use super::local_shadow_geometry::LocalShadowViews;
-use draw_plan::{DrawBatch, WaterOrder};
+use draw_plan::{DrawBatch, TransparentOrder};
 use timing::GpuTimer;
 
 mod draw_plan;
 mod recording;
 pub(super) mod timing;
 
-// Bounds both CPU scratch storage and the reusable GPU allocation (88 MiB).
+// Bounds both CPU scratch storage and the reusable GPU allocation (108 MiB).
 const MAX_FRAME_INSTANCES: usize = 1_048_576;
 
 /// Extent-independent allocation and scratch retained between ordinary resizes.
@@ -32,7 +32,7 @@ struct InstanceStorage {
 	capacity: usize,
 	data: Vec<InstanceData>,
 	order: Vec<usize>,
-	water_order: Vec<WaterOrder>,
+	transparent_order: Vec<TransparentOrder>,
 	batches: Vec<DrawBatch>,
 }
 
@@ -47,7 +47,7 @@ impl InstanceStorage {
 			capacity,
 			data: Vec::with_capacity(capacity),
 			order: Vec::with_capacity(capacity),
-			water_order: Vec::new(),
+			transparent_order: Vec::new(),
 			batches: Vec::with_capacity(capacity),
 		})
 	}
@@ -488,13 +488,19 @@ impl VulkanFrame {
 				"Color pipelines for PBR materials were not prepared".into(),
 			));
 		}
-		if !color_pipelines.has_particle_alpha()
-			&& objects.iter().any(|object| {
-				object.transform().flags[0] & super::ModelPushConstants::PARTICLE_OPACITY != 0
-			}) {
-			return Err(VulkanFrameError::Material(
-				"Particle opacity pipeline was not prepared".into(),
-			));
+		for object in objects {
+			if !color_pipelines.has_particle_alpha()
+				&& object.transform().flags[0] & super::ModelPushConstants::PARTICLE_OPACITY != 0
+			{
+				return Err(VulkanFrameError::Material(
+					"Particle opacity pipeline was not prepared".into(),
+				));
+			}
+			if !color_pipelines.has_transparency_for(object) {
+				return Err(VulkanFrameError::Material(
+					"Transparent surface pipeline was not prepared".into(),
+				));
+			}
 		}
 		self.acquisition_pending = false;
 		self.submission_pending = false;
@@ -729,7 +735,7 @@ impl VulkanFrame {
 			objects,
 			camera,
 			&mut instances.order,
-			&mut instances.water_order,
+			&mut instances.transparent_order,
 			&mut instances.data,
 			&mut instances.batches,
 		);

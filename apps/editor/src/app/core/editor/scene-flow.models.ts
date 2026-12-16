@@ -1,5 +1,6 @@
 import type {EntityKey, SceneId, Vec3} from './editor.models';
 import type {EnvironmentScaleAction} from './environment-time.models';
+import type {MaterialFloat} from './material-float.models';
 
 export type SceneRouteActivation =
     | { readonly kind: 'enter_sensor'; readonly sensor: EntityKey; readonly actor?: EntityKey }
@@ -36,7 +37,7 @@ export type SequenceAction =
     | {
         readonly kind: 'set_material_float';
         readonly role: string;
-        readonly parameter: 'saturation';
+        readonly parameter: MaterialFloat;
         readonly value: number;
         readonly duration_ms: number;
     }

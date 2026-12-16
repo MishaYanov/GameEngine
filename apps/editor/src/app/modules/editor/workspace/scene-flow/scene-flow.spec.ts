@@ -339,6 +339,34 @@ describe('Scene Flow', () => {
         expect(flowFields(readFlow(command.project)).sequences).toEqual(command.project.sequences);
     });
 
+    it('keeps material channels distinct when opening, editing and saving a Timeline', async () => {
+        const initial = snapshot();
+        const sequences: ProjectData['sequences'] = {
+            assets: [{id: 'effects', schema_version: 1, duration_ms: 3000, cues: [
+                {at_ms: 0, action: {kind: 'set_material_float', role: 'wall', parameter: 'texture_contribution', value: 0.3, duration_ms: 150}},
+                {at_ms: 150, action: {kind: 'set_material_float', role: 'wall', parameter: 'normal_strength', value: 2, duration_ms: 300}},
+                {at_ms: 450, action: {kind: 'set_material_float', role: 'wall', parameter: 'transparency', value: 0.5, duration_ms: 0}},
+            ]}],
+            instances: [],
+        };
+        expect(flowFields(readFlow({sequences})).sequences).toEqual(sequences);
+        const p = await createFlow({...initial, project: {...initial.project, sequences}});
+        await p.click('Timelines');
+        await p.write('Material parameter', 'dissolve');
+        await p.write('Dissolve (0–1)', '1.1');
+        expect(p.button('Apply Scene Flow').disabled).toBe(true);
+        await p.write('Material parameter', 'emission_intensity');
+        await p.write('Emission intensity (0–16)', '16');
+        await p.click('Apply Scene Flow');
+        const command = p.execute.mock.calls[0]?.[0];
+        expect(command?.type).toBe('set_project');
+        if (command?.type !== 'set_project') return;
+        expect(command.project.sequences?.assets?.[0].cues).toEqual([
+            {at_ms: 0, action: {kind: 'set_material_float', role: 'wall', parameter: 'emission_intensity', value: 16, duration_ms: 150}},
+            ...sequences.assets![0].cues.slice(1),
+        ]);
+    });
+
     it('round-trips immediate saturation independently of cue subtitles', () => {
         const sequences: ProjectData['sequences'] = {
             assets: [{id: 'welcome', schema_version: 1, duration_ms: 3000, cues: [

@@ -103,7 +103,11 @@ fn cloning_scene_isolates_transforms_but_reuses_model_resources_and_bindings() {
 	let mut clone = source.clone();
 	assert_eq!(saved(&source), saved(&clone));
 	let key = clone.key(id).unwrap().clone();
-	clone.synchronize_materials(Some(Arc::new([(key, 0.25)].into())));
+	let values = engine_core::material::MaterialOverrides {
+		saturation: Some(0.25),
+		..Default::default()
+	};
+	clone.synchronize_materials(Some(Arc::new([(key, values)].into())));
 	assert_eq!(source.material_saturation(id), Some(1.0));
 	assert_eq!(clone.material_saturation(id), Some(0.25));
 	assert_eq!(saved(&source), saved(&clone));

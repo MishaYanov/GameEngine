@@ -4,12 +4,55 @@ use glam::{Mat3, Mat4};
 
 use super::{ModelPushConstants, VulkanMaterial, VulkanMesh};
 
+/// Per-instance modifiers for an ordinary or physically based surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceControls {
+	/// Linear base texture RGB contribution from white (0) to the original sample (1).
+	pub texture_contribution: f32,
+	/// Multiplier for the material normal map scale in 0..=2.
+	pub normal_strength: f32,
+	/// Multiplier for the material's linear emissive RGB in 0..=16.
+	pub emission_intensity: f32,
+	/// UV-space coverage removed in both color and shadow passes in 0..=1.
+	pub dissolve: f32,
+	/// Fraction of opacity removed in 0..=1. Blended surfaces cast no shadows.
+	pub transparency: f32,
+}
+
+impl Default for SurfaceControls {
+	fn default() -> Self {
+		Self {
+			texture_contribution: 1.0,
+			normal_strength: 1.0,
+			emission_intensity: 1.0,
+			dissolve: 0.0,
+			transparency: 0.0,
+		}
+	}
+}
+
+impl SurfaceControls {
+	fn validated(self) -> Self {
+		let bounded = |value, max, neutral| {
+			if (0.0..=max).contains(&value) { value } else { neutral }
+		};
+		Self {
+			texture_contribution: bounded(self.texture_contribution, 1.0, 1.0),
+			normal_strength: bounded(self.normal_strength, 2.0, 1.0),
+			emission_intensity: bounded(self.emission_intensity, 16.0, 1.0),
+			dissolve: bounded(self.dissolve, 1.0, 0.0),
+			transparency: bounded(self.transparency, 1.0, 0.0),
+		}
+	}
+}
+
 pub struct RenderObject<'a> {
 	mesh: &'a VulkanMesh,
 	material: &'a VulkanMaterial,
 	transform: ModelPushConstants,
 	saturation: f32,
 	restoration_weight: f32,
+	controls: SurfaceControls,
 	palette: Option<&'a [[f32; 16]]>,
 	vertex_markers: bool,
 	index_range: Option<Range<u32>>,
@@ -59,6 +102,24 @@ impl<'a> RenderObject<'a> {
 	}
 	pub(super) fn restoration_weight(&self) -> f32 {
 		self.restoration_weight
+	}
+	/// Invalid components individually fall back to their neutral values.
+	pub fn with_surface_controls(mut self, controls: SurfaceControls) -> Self {
+		self.controls = controls.validated();
+		self
+	}
+	pub(super) fn surface_controls(&self) -> SurfaceControls {
+		if self.transform.flags[0] & (2 | 4 | 8 | ModelPushConstants::PARTICLE_OPACITY) != 0
+			|| self.material.surface().wet_surface
+			|| self.material.water_sort_center().is_some()
+		{
+			SurfaceControls::default()
+		} else {
+			self.controls
+		}
+	}
+	pub(crate) fn transparent_surface(&self) -> bool {
+		self.controls.transparency > 0.0 && self.surface_controls().transparency > 0.0
 	}
 	pub fn unlit(mut self) -> Self {
 		self.transform.flags[0] |= 1;
@@ -127,6 +188,7 @@ impl<'a> RenderObject<'a> {
 			transform,
 			saturation: 1.0,
 			restoration_weight: 0.0,
+			controls: SurfaceControls::default(),
 			palette: None,
 			vertex_markers: false,
 			index_range: None,
@@ -178,5 +240,34 @@ impl<'a> RenderObject<'a> {
 
 	pub fn transform(&self) -> &ModelPushConstants {
 		&self.transform
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn surface_controls_preserve_limits_and_reject_invalid_values_individually() {
+		let limits = SurfaceControls {
+			texture_contribution: 0.0,
+			normal_strength: 2.0,
+			emission_intensity: 16.0,
+			dissolve: 1.0,
+			transparency: 1.0,
+		};
+		assert_eq!(limits.validated(), limits);
+		for invalid in [f32::NAN, f32::INFINITY, -0.01, 16.01] {
+			let values = SurfaceControls {
+				texture_contribution: invalid,
+				normal_strength: invalid,
+				emission_intensity: invalid,
+				dissolve: invalid,
+				transparency: invalid,
+			};
+			assert_eq!(values.validated(), SurfaceControls::default());
+		}
+		let mixed = SurfaceControls { normal_strength: 2.01, ..limits }.validated();
+		assert_eq!(mixed, SurfaceControls { normal_strength: 1.0, ..limits });
 	}
 }

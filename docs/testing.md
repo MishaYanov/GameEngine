@@ -79,17 +79,20 @@ one value and edit the shared default. Verify inheritance, reset and save/reopen
 Compare the exported materials and PNGs to the reviewed source hashes, then launch the Player from
 an unrelated working directory with the disposable source unavailable.
 
-Use these focused tests for [per-object saturation](authoring-objects.md#animate-saturation-on-one-object).
-The last command requires a Vulkan 1.3 device and the validation layers.
+Use these focused tests for [surface parameters](graphics-and-assets.md#surface-parameters).
+The last two commands require a Vulkan 1.3 device and the validation layers. They check independent
+instance values, dissolve and shadow coverage, transparency ordering and emission before bloom.
 
 ```powershell
 cargo test --locked --offline -p engine-core --test gameplay_events_api materials::
 cargo test --locked --offline -p renderer --lib instance_vertex_stream_layout
 cargo test --locked --offline -p renderer --lib saturation_is_per_instance -- --ignored
+cargo test --locked --offline -p renderer --lib surface_controls_match_shadow -- --ignored
 ```
 
 The headless report includes `native_components.materials` when runtime overrides exist. Entries are
-ordered by entity key and include generation, sampled saturation, endpoints, start tick and duration.
+ordered by entity key and then by the declaration order of `MaterialFloat`. Each override has
+its own record with the sampled value under the parameter ID, generation, endpoints, start tick and duration.
 The random world identifier is excluded. Count elapsed ticks from the material action, one step after
 the accepted sensor press. A transition from zero to one over 120 ticks reaches `0.5` at offset 60.
 
@@ -103,8 +106,9 @@ absolute output directory and `GAME_ENGINE_MATERIAL_TEST_BIN` to the folder cont
 node --test --test-concurrency=1 apps/editor-e2e/runtime-material-qualification.test.mjs
 ```
 
-Check each case's skip status. The replay cases cover imported and shared materials, compare exact
-simulation observations and check restart. The desktop cases exercise the Inspector and sample
+Check each case's skip status. The replay cases compare exact simulation observations and check
+restart for imported and shared materials, including texture contribution. The desktop cases
+exercise the Inspector and sample
 reference colors in Editor Play and a separately launched exported Player with its disposable source
 moved offline. Pixel samples establish the visible result, while replay establishes the tick at
 which a particular parameter value is reached.

@@ -9,7 +9,8 @@ layout(location = 2) in vec3 inWorldPosition;
 layout(location = 3) in vec4 inTint;
 #ifndef FLOWING_WATER
 layout(location = 4) in vec4 inTangent;
-layout(location = 6) flat in vec2 inSurface; // linear albedo saturation, HDR restoration weight
+layout(location = 6) flat in vec4 inSurface; // saturation, restoration, dissolve, transparency
+layout(location = 7) flat in vec3 inShading; // base texture, normal map, emission
 #endif
 layout(location = 5) in vec2 inNormalUv;
 
@@ -158,6 +159,7 @@ void main() {
 #include "local-shadow.glsl"
 #include "probe-grid.glsl"
 #include "wet-surface.glsl"
+#include "surface-coverage.glsl"
 #ifdef PHYSICALLY_BASED
 #include "metallic-roughness.glsl"
 #endif
@@ -231,6 +233,7 @@ void main() {
 		colorUv = (floor(inUv * size) + 0.5) / size;
 	}
 	vec4 texel = texture(textureSampler, colorUv);
+	if (inShading.x != 1.0) texel.rgb = mix(vec3(1.0), texel.rgb, inShading.x);
 	outColor = texel * inTint;
 	if (alphaTest) {
 		bool maskedMaterial = (modelData.flags.x & 512u) != 0u;
@@ -239,6 +242,7 @@ void main() {
 		if (particleOpacity) outColor.a = inTint.a;
 		else if (maskedMaterial) outColor.a = 1.0;
 	}
+	if (surfaceDissolved(inUv, inSurface.z)) discard;
 	// Diagnostics run after alpha testing, before material tint, fog and emissive.
 	uint diagnostic = (modelData.flags.x >> 19u) & 7u;
 	float parameter = float((modelData.flags.x >> 22u) & 255u);
@@ -286,6 +290,7 @@ void main() {
 #ifdef PHYSICALLY_BASED
 	PbrSurface surface = resolvePbrSurface(outColor.rgb, inUv, surfaceDx, surfaceDy);
 	surface.baseColor = saturateAlbedo(surface.baseColor);
+	surface.emission *= inShading.z;
 	outColor.rgb = surface.baseColor;
 #else
 	if ((modelData.flags.x & (2u | 4u | 8u | (1u << 30))) == 0u) {
@@ -300,9 +305,9 @@ void main() {
 		outColor.rgb *= inNormal;
 	} else if ((modelData.flags.x & 1u) == 0u) {
 		vec3 normal = length(inNormal) > 1e-8 ? normalize(inNormal) : vec3(0,0,1);
-		if ((modelData.flags.x & NORMAL_MAP_FLAG) != 0u && abs(inTangent.w) > 0.5) {
+		if (inShading.y > 0.0 && (modelData.flags.x & NORMAL_MAP_FLAG) != 0u && abs(inTangent.w) > 0.5) {
 			vec3 sampleNormal = textureGrad(normalSampler, inNormalUv, normalDx, normalDy).rgb;
-			normal = mappedNormal(normal, inTangent, sampleNormal, modelData.emissiveFactor.w);
+			normal = mappedNormal(normal, inTangent, sampleNormal, modelData.emissiveFactor.w * inShading.y);
 		}
 		if (!gl_FrontFacing) normal = -normal;
 		vec3 indirect = lighting.ambientCount.rgb;
@@ -369,16 +374,18 @@ void main() {
 #ifdef PHYSICALLY_BASED
 		outColor.rgb = applyFog(outColor.rgb);
 #else
-		outColor.rgb = applyFog(outColor.rgb + modelData.emissiveFactor.rgb);
+		outColor.rgb = applyFog(outColor.rgb + modelData.emissiveFactor.rgb * inShading.z);
 #endif
 	}
-	if ((modelData.flags.x & (1u << 18u)) != 0u) {
+	if (inSurface.w > 0.0 || (modelData.flags.x & (1u << 18u)) != 0u) {
 		outColor.rgb = applyForwardAtmosphere(outColor.rgb);
 	}
 	// After cutout rejection the opaque HDR attachment can carry the remaining
 	// global saturation influence. Sky and clear use one. Source-over water,
 	// wet film and particles keep their alpha and attenuate restoration below.
-	if (lighting.features.z != 0u && !bitmap && !particleOpacity) {
+	if (inSurface.w > 0.0) {
+		outColor.a = clamp(outColor.a, 0.0, 1.0) * (1.0 - inSurface.w);
+	} else if (lighting.features.z != 0u && !bitmap && !particleOpacity) {
 		outColor.a = 1.0 - restorationWeight();
 	}
 }

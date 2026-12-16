@@ -7,6 +7,7 @@ import {
 } from '../../../../core/editor/state-machine.models';
 import {isMaterialTarget, type ComponentTarget} from './component-draft';
 import {parseF32} from '../../../../core/editor/authoring-number';
+import {MATERIAL_FLOATS, materialFloat} from '../../../../core/editor/material-float.models';
 import { MachineReferencePicker } from './machine-reference-picker';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {sceneReferenceOptions} from '../scene-reference-options';
@@ -21,7 +22,7 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 				<option value="emit">Send signal</option>
 				<option value="set_visible">Set visibility</option>
 				<option value="set_collision_enabled">Set collision</option>
-				<option value="set_material_float">Set material saturation</option>
+				<option value="set_material_float">Set material parameter</option>
 				<option value="set_environment_scale">Set environment speed</option>
 				<option value="despawn_owner">Despawn owner</option>
 			</select></label
@@ -63,10 +64,20 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 					/>Visible</label
 				>
 			} @else if (action.kind === 'set_material_float') {
-				<label>Target saturation
-					<input #amount type="number" min="0" max="1" step="any" inputmode="decimal"
-						[value]="action.value" (input)="setSaturation(amount.valueAsNumber)"/>
+				<label>Material parameter
+					<select #channel [value]="action.parameter" (change)="setParameter(channel.value)">
+						@for (item of materialFloats; track item.name) {
+							<option [value]="item.name" [selected]="item.name === action.parameter">{{ item.label }}</option>
+						}
+					</select>
 				</label>
+				@if (parameter(); as selected) {
+					<label>Target {{ selected.label.toLowerCase() }}
+						<input #amount type="number" min="0" [attr.max]="selected.max" step="any" inputmode="decimal"
+							[value]="action.value" (input)="setMaterialValue(amount.valueAsNumber)"/>
+					</label>
+					<p>Range 0–{{ selected.max }}. Default {{ selected.neutral }}.</p>
+				}
 				@if (fixedHz(); as hz) {
 					<label>Duration (seconds)
 						<input #seconds inputmode="decimal" [value]="secondsDraft() ?? action.duration_ticks / hz"
@@ -109,6 +120,11 @@ export class MachineActionEditor {
     readonly disabled = input(false);
     readonly referencePrefix = input<string>();
 	readonly changed = output<MachineAction>();
+	protected readonly materialFloats = MATERIAL_FLOATS;
+	protected readonly parameter = computed(() => {
+		const action = this.value();
+		return action.kind === 'set_material_float' ? materialFloat(action.parameter) : undefined;
+	});
 	protected readonly entityOptions = computed(() => sceneReferenceOptions(
 		this.value().kind === 'set_material_float' ? this.entities().filter(isMaterialTarget) : this.entities()));
 	protected readonly secondsDraft = signal<string | null>(null);
@@ -144,7 +160,13 @@ export class MachineActionEditor {
 		const action = this.value();
 		if ('entity' in action) this.changed.emit({ ...action, entity });
 	}
-	protected setSaturation(value: number): void {
+	protected setParameter(name: string): void {
+		const action = this.value();
+		const channel = materialFloat(name);
+		if (action.kind === 'set_material_float' && channel && channel.name !== action.parameter)
+			this.changed.emit({...action, parameter: channel.name, value: channel.neutral});
+	}
+	protected setMaterialValue(value: number): void {
 		const action = this.value();
 		if (action.kind === 'set_material_float') this.changed.emit({...action, value});
 	}

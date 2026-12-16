@@ -1,4 +1,5 @@
 import {validGameActionId} from '../game-input/game-input.models';
+import {type MaterialFloat, materialFloat, validMaterialFloat} from './material-float.models';
 import {ENVIRONMENT_SPEED_ERROR, type EnvironmentScaleAction, validEnvironmentScale} from './environment-time.models';
 
 /** Authored tables only. Live queues and current states remain native runtime data. */
@@ -62,7 +63,7 @@ export type MachineAction =
 	| {
 			readonly kind: 'set_material_float';
 			readonly entity: string;
-			readonly parameter: 'saturation';
+			readonly parameter: MaterialFloat;
 			readonly value: number;
 			readonly duration_ticks: number;
 	  }
@@ -125,8 +126,7 @@ function action(value: unknown): value is MachineAction {
 			return Object.keys(value).length === 2 && validEnvironmentScale(value['scale_milli']);
 		case 'set_material_float': {
 			const amount = value['value'], ticks = value['duration_ticks'];
-			return entity(value['entity']) && value['parameter'] === 'saturation' &&
-				typeof amount === 'number' && amount >= 0 && amount <= 1 &&
+			return entity(value['entity']) && validMaterialFloat(value['parameter'], amount) &&
 				typeof ticks === 'number' && Number.isSafeInteger(ticks) &&
 				ticks >= 0 && ticks <= MACHINE_DESCRIPTOR.max_timer_ticks;
 		}
@@ -178,8 +178,11 @@ export function machineError(value: unknown): string | null {
 		for (const entry of state['on_enter'] as unknown[]) {
 			if (action(entry)) continue;
 			if (object(entry) && entry['kind'] === 'set_environment_scale') return ENVIRONMENT_SPEED_ERROR;
-			if (object(entry) && entry['kind'] === 'set_material_float')
-				return `Choose a target mesh, a saturation from 0 to 1 and a duration from 0 to ${MACHINE_DESCRIPTOR.max_timer_ticks} ticks.`;
+			if (object(entry) && entry['kind'] === 'set_material_float') {
+				const channel = materialFloat(entry['parameter']);
+				if (!channel) return 'Choose a supported material parameter.';
+				return `Choose a target mesh, ${channel.label.toLowerCase()} from 0 to ${channel.max} and a duration from 0 to ${MACHINE_DESCRIPTOR.max_timer_ticks} ticks.`;
+			}
 			return `Finish the entry actions in ${state['id']}.`;
 		}
 		ids.add(state['id']);

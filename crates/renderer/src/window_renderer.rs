@@ -517,15 +517,18 @@ impl WindowRenderer {
 			markers: !hdr && markers,
 		};
 		prepare_pipelines.apply(pipelines)?;
-		if objects.iter().any(|object| object.transform().flags[0] & crate::vulkan::ModelPushConstants::PARTICLE_OPACITY != 0) {
-			let layout = resources.camera.descriptor_set_layout();
-			let texture = resources.material_layout.raw();
-			if let Some(world) = resources.hdr.as_deref_mut().filter(|_| hdr) {
-				world.prepare_particle_alpha(resources.device.raw(), layout, texture)?;
-			} else {
-				pipelines.prepare_particle_alpha(resources.device.raw(), layout, texture)?;
-			}
-		}
+		let world = resources
+			.hdr
+			.as_deref_mut()
+			.filter(|_| hdr)
+			.map_or(&mut *pipelines, exposure::ExposureResources::world_pipelines);
+		world.prepare_translucency(
+			resources.device.raw(),
+			resources.camera.descriptor_set_layout(),
+			resources.material_layout.raw(),
+			resources.pbr_material_layout.get().map(|layout| layout.raw()),
+			objects,
+		)?;
 		let overdraw = shading == Some(EditorShadingMode::Overdraw);
 		if overdraw {
 			pipelines.prepare_overdraw(

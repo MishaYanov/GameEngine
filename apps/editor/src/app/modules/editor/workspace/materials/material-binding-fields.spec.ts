@@ -109,6 +109,34 @@ describe('Mesh Renderer material assets', () => {
         expect(intents).toMatchObject([{kind: 'replace', component: {data: {material: {binding: {asset_id: id}}}}}]);
     });
 
+    it('adds surface controls at neutral defaults and validates their local overrides independently', async () => {
+        const {click, set, button, intents, save} = await setup({asset_id: id});
+        await click('Edit shared material');
+        for (const name of ['texture contribution', 'normal strength', 'emission intensity', 'dissolve', 'transparency']) {
+            await click('Add ' + name);
+            expect(button('Add ' + name).disabled).toBe(true);
+        }
+        await set('dialog input[aria-label="normal_strength Value"]', '2.1');
+        expect(button('Save material').disabled).toBe(true);
+        await set('dialog input[aria-label="normal_strength Value"]', '1');
+        const definition = {...STANDARD_SURFACE, parameters: {...STANDARD_SURFACE.parameters,
+            texture_contribution: {type: 'float', value: 1}, normal_strength: {type: 'float', value: 1},
+            emission_intensity: {type: 'float', value: 1}, dissolve: {type: 'float', value: 0}, transparency: {type: 'float', value: 0},
+        }} as const;
+        save.mockResolvedValueOnce({...stone, definition});
+        await click('Save material');
+        expect(save).toHaveBeenCalledExactlyOnceWith(null, definition, stone, scope);
+        await click('Override emission intensity');
+        await set('input[aria-label="emission_intensity Value"]', '17');
+        expect(button('Apply Component').disabled).toBe(true);
+        await set('input[aria-label="emission_intensity Value"]', '16');
+        await click('Apply Component');
+        expect(intents).toMatchObject([{component: {data: {material: {binding: {asset_id: id, overrides: {
+            emission_intensity: {type: 'float', value: 16},
+        }}}}}}]);
+        expect(save).toHaveBeenCalledTimes(1);
+    });
+
     it('adds named masks, validates their geometry and applies independent mesh overrides', async () => {
         const {click, set, button, root, intents, save} = await setup({asset_id: id});
         await click('Edit shared material');

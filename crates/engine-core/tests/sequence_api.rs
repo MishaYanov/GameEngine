@@ -267,12 +267,12 @@ fn material_cues_quantize_the_end_time_and_affect_only_the_bound_mesh() {
 	assert!(game.materials().is_empty());
 	// A 25 ms cue at 20 Hz starts at 50 ms and still ends exactly at 200 ms.
 	game.tick(0.05).unwrap();
-	assert_eq!(game.materials()[&key("actor")], 1.);
+	assert_eq!(game.materials()[&key("actor")].saturation, Some(1.));
 	game.tick(0.05).unwrap();
-	assert!((game.materials()[&key("actor")] - 2. / 3.).abs() < 1e-6);
+	assert!((game.materials()[&key("actor")].saturation.unwrap() - 2. / 3.).abs() < 1e-6);
 	game.tick(0.10).unwrap();
 	assert!(game.active_sequence().is_none());
-	assert_eq!(game.materials()[&key("actor")], 0.);
+	assert_eq!(game.materials()[&key("actor")].saturation, Some(0.));
 	assert_eq!(game.materials().len(), 1);
 	assert_eq!(game.world().data().entities, document.entities);
 }
@@ -290,7 +290,9 @@ fn immediate_material_cues_wait_for_playback_and_skipping_suppresses_them() {
 		}
 		game.tick(0.05).unwrap();
 		assert_eq!(
-			game.materials().get(&key("actor")).copied(),
+			game.materials()
+				.get(&key("actor"))
+				.and_then(|v| v.saturation),
 			(!skip).then_some(0.5)
 		);
 	}
@@ -311,6 +313,38 @@ fn material_cues_reject_bad_values_out_of_range_times_and_incompatible_roles() {
 			.validate_scene(&project.startup_scene_id, &document)
 			.is_err()
 	);
+}
+
+#[test]
+fn simultaneous_material_cues_use_each_channels_own_range_and_duration() {
+	let (mut project, document) = material_fixture(0., 175);
+	let cue = |parameter, value, duration_ms| SequenceCue {
+		at_ms: 25,
+		action: SequenceAction::SetMaterialFloat {
+			role: key("surface"),
+			parameter,
+			value,
+			duration_ms,
+		},
+	};
+	project.sequences.assets[0].cues.extend([
+		cue(MaterialFloat::EmissionIntensity, 9., 125),
+		cue(MaterialFloat::Transparency, 0.75, 0),
+	]);
+	project.validate().unwrap();
+	let mut invalid = project.clone();
+	invalid.sequences.assets[0]
+		.cues
+		.push(cue(MaterialFloat::Dissolve, 1.01, 0));
+	assert!(invalid.validate().is_err());
+	let mut game = SimulationSession::new(project, document).unwrap();
+	game.queue_sequence(&key("reveal")).unwrap();
+	assert_eq!(game.tick(0.15).unwrap().steps, 3);
+	let values = game.materials()[&key("actor")];
+	assert!((values.saturation.unwrap() - 2. / 3.).abs() < 1e-6);
+	assert_eq!(values.emission_intensity, Some(5.));
+	assert_eq!(values.transparency, Some(0.75));
+	assert_eq!(values.normal_strength, None);
 }
 
 fn environment_cue(at_ms: u32, scale_milli: u16) -> SequenceCue {

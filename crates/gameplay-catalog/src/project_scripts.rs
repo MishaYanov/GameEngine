@@ -455,8 +455,8 @@ engine_script_sdk::export_script!(Behavior);
 			assert_eq!(game.tick(1. / 60.).unwrap().steps, 1);
 			assert_eq!(game.materials().len(), 1);
 			assert_eq!(
-				game.materials()[&EntityKey::new("owner").unwrap()],
-				expected
+				game.materials()[&EntityKey::new("owner").unwrap()].saturation,
+				Some(expected)
 			);
 		}
 		for name in ["bad-value", "bad-duration"] {

@@ -542,7 +542,7 @@ export function componentFromDraft(
 				if ('entity' in action) reference(action.entity, 'action target');
 				if (action.kind === 'set_material_float' &&
 					!targets.some(target => target.key === action.entity && isMaterialTarget(target)))
-					throw new Error('Choose a static mesh for the saturation action.');
+					throw new Error('Choose a static mesh for the material action.');
 			}
 		for (const target of machineReferences(draft.machine))
 			reference(target.entity, 'component target');

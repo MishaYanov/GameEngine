@@ -7,35 +7,125 @@ use std::collections::BTreeMap;
 pub mod definition;
 pub mod pbr;
 
-/// Committed per-entity saturation overrides for the current scene. Omitted
-/// entities inherit the authored material. No asset or GPU handles are retained.
-pub type MaterialSnapshot = BTreeMap<EntityKey, f32>;
+/// Each omitted entity or channel inherits its authored surface. Committed
+/// snapshots retain no texture, asset or GPU handles.
+pub type MaterialSnapshot = BTreeMap<EntityKey, MaterialOverrides>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct MaterialOverrides {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub saturation: Option<f32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub texture_contribution: Option<f32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub normal_strength: Option<f32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub emission_intensity: Option<f32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub dissolve: Option<f32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub transparency: Option<f32>,
+}
+
+impl MaterialOverrides {
+	/// Extract the standard scalar channels from a validated material definition.
+	pub fn from_parameters(parameters: &definition::MaterialParameters) -> Self {
+		let mut overrides = Self::default();
+		for parameter in MaterialFloat::ALL {
+			if let Some(definition::MaterialValue::Float(value)) = parameters.get(parameter.name())
+			{
+				overrides.set(parameter, *value);
+			}
+		}
+		overrides
+	}
+
+	pub fn get(&self, parameter: MaterialFloat) -> Option<f32> {
+		match parameter {
+			MaterialFloat::Saturation => self.saturation,
+			MaterialFloat::TextureContribution => self.texture_contribution,
+			MaterialFloat::NormalStrength => self.normal_strength,
+			MaterialFloat::EmissionIntensity => self.emission_intensity,
+			MaterialFloat::Dissolve => self.dissolve,
+			MaterialFloat::Transparency => self.transparency,
+		}
+	}
+
+	pub(crate) fn set(&mut self, parameter: MaterialFloat, value: f32) {
+		let slot = match parameter {
+			MaterialFloat::Saturation => &mut self.saturation,
+			MaterialFloat::TextureContribution => &mut self.texture_contribution,
+			MaterialFloat::NormalStrength => &mut self.normal_strength,
+			MaterialFloat::EmissionIntensity => &mut self.emission_intensity,
+			MaterialFloat::Dissolve => &mut self.dissolve,
+			MaterialFloat::Transparency => &mut self.transparency,
+		};
+		*slot = Some(value);
+	}
+}
 
 /// Scalar parameters exposed by the standard surface to simulation actions.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MaterialFloat {
 	Saturation,
+	TextureContribution,
+	NormalStrength,
+	EmissionIntensity,
+	Dissolve,
+	Transparency,
 }
 
 impl MaterialFloat {
 	/// Keep authored and scripted transitions within the same fixed-step budget.
 	pub const MAX_DURATION_TICKS: u32 = 1_000_000;
 
+	pub const ALL: [Self; 6] = [
+		Self::Saturation,
+		Self::TextureContribution,
+		Self::NormalStrength,
+		Self::EmissionIntensity,
+		Self::Dissolve,
+		Self::Transparency,
+	];
+
+	pub const fn name(self) -> &'static str {
+		match self {
+			Self::Saturation => "saturation",
+			Self::TextureContribution => "texture_contribution",
+			Self::NormalStrength => "normal_strength",
+			Self::EmissionIntensity => "emission_intensity",
+			Self::Dissolve => "dissolve",
+			Self::Transparency => "transparency",
+		}
+	}
+
 	/// The neutral value used when no authored override exists.
 	pub const fn default_value(self) -> f32 {
 		match self {
-			Self::Saturation => 1.0,
+			Self::Saturation
+			| Self::TextureContribution
+			| Self::NormalStrength
+			| Self::EmissionIntensity => 1.0,
+			Self::Dissolve | Self::Transparency => 0.0,
 		}
 	}
 
 	pub fn validate(self, value: f32) -> Result<(), String> {
-		match self {
-			Self::Saturation if !(0.0..=1.0).contains(&value) => {
-				Err("Material saturation must be finite and within 0..=1".into())
+		let maximum = match self {
+			Self::NormalStrength => 2.0,
+			Self::EmissionIntensity => 16.0,
+			Self::Saturation | Self::TextureContribution | Self::Dissolve | Self::Transparency => {
+				1.0
 			}
-			Self::Saturation => Ok(()),
+		};
+		if !(0.0..=maximum).contains(&value) {
+			return Err(format!(
+				"Material {} must be finite and within 0..={maximum}",
+				self.name()
+			));
 		}
+		Ok(())
 	}
 
 	/// Zero ticks applies the value immediately.
@@ -52,12 +142,11 @@ impl MaterialFloat {
 
 	/// Static meshes may receive values while hidden and reveal them later.
 	pub fn validate_target(self, entity: &EntityData) -> Result<(), String> {
-		match self {
-			Self::Saturation => {
-				if !is_static_mesh(entity) {
-					return Err("Material saturation requires a static mesh renderer".into());
-				}
-			}
+		if !is_static_mesh(entity) {
+			return Err(format!(
+				"Material {} requires a static mesh renderer",
+				self.name()
+			));
 		}
 		Ok(())
 	}
@@ -117,7 +206,7 @@ mod tests {
 	}
 
 	#[test]
-	fn saturation_is_limited_to_static_meshes_even_when_hidden() {
+	fn surface_scalars_are_limited_to_static_meshes_even_when_hidden() {
 		use crate::{
 			animation::{
 				AnimationComponent, AnimationPlayback, AnimationSettings, AnimationSourceRef,
@@ -128,10 +217,13 @@ mod tests {
 
 		let mut entity = EntityData::new(EntityKey::new("shape").unwrap(), "Shape", NO_MESH_PATH)
 			.with_renderable(false);
-		let parameter = MaterialFloat::Saturation;
-		assert!(parameter.validate_target(&entity).is_err());
+		for parameter in MaterialFloat::ALL {
+			assert!(parameter.validate_target(&entity).is_err());
+		}
 		entity.model_path = "shape.glb".into();
-		parameter.validate_target(&entity).unwrap();
+		for parameter in MaterialFloat::ALL {
+			parameter.validate_target(&entity).unwrap();
+		}
 		entity.animation = Some(AnimationComponent {
 			id: ComponentId::new("animation").unwrap(),
 			enabled: true,
@@ -153,7 +245,9 @@ mod tests {
 				environment_time: false,
 			},
 		});
-		assert!(parameter.validate_target(&entity).is_err());
+		for parameter in MaterialFloat::ALL {
+			assert!(parameter.validate_target(&entity).is_err());
+		}
 		entity.material = Some(MaterialOverrideData {
 			base_color_factor: [1.0; 4],
 			binding: None,

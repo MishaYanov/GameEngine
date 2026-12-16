@@ -26,6 +26,22 @@ describe('shared material drafts', () => {
         expect(bindingFromDraft(bindingDraft())).toBeUndefined();
     });
 
+    it('reserves the standard surface scalar names in definitions and overrides', () => {
+        for (const [name, max] of Object.entries({saturation: 1, texture_contribution: 1, normal_strength: 2,
+            emission_intensity: 16, dissolve: 1, transparency: 1})) {
+            for (const value of [0, max]) {
+                const parameters = {[name]: {type: 'float' as const, value}};
+                expect(parametersFromDraft(parameterDrafts(parameters))).toEqual(parameters);
+                expect(validMaterialBinding({asset_id: id, overrides: parameters})).toBe(true);
+            }
+            for (const wrong of [{type: 'float', value: -1}, {type: 'float', value: max + 0.1}, {type: 'integer', value: 1}]) {
+                const parameters = {[name]: wrong};
+                expect(validMaterialBinding({asset_id: id, overrides: parameters})).toBe(false);
+                expect(() => readMaterialRecord({...asset, definition: {schema_version: 1, parameters}})).toThrow();
+            }
+        }
+    });
+
     it('round-trips mesh and sphere masks at their limits in definitions and overrides', () => {
         const parameters = {
             saturation_mask: {type: 'float', value: 0},

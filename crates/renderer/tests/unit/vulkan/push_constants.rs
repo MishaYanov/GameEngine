@@ -5,9 +5,9 @@ use std::mem::{offset_of, size_of};
 fn instance_vertex_stream_layout_matches_shader_matrix_tint_and_surface_locations() {
 	use crate::vulkan::instancing::InstanceData;
 	let binding = InstanceData::binding_description();
-	assert_eq!(size_of::<InstanceData>(), 88);
+	assert_eq!(size_of::<InstanceData>(), 108);
 	assert_eq!(binding.binding, 1);
-	assert_eq!(binding.stride, 88);
+	assert_eq!(binding.stride, 108);
 	assert_eq!(binding.input_rate, ash::vk::VertexInputRate::INSTANCE);
 	let attributes = InstanceData::attribute_descriptions();
 	for (index, attribute) in attributes.iter().enumerate() {
@@ -20,7 +20,12 @@ fn instance_vertex_stream_layout_matches_shader_matrix_tint_and_surface_location
 	assert_eq!(surface.location, 10);
 	assert_eq!(surface.binding, 1);
 	assert_eq!(surface.offset, 80);
-	assert_eq!(surface.format, ash::vk::Format::R32G32_SFLOAT);
+	assert_eq!(surface.format, ash::vk::Format::R32G32B32A32_SFLOAT);
+	let shading = InstanceData::shading_attribute();
+	assert_eq!(shading.location, 11);
+	assert_eq!(shading.binding, 1);
+	assert_eq!(shading.offset, 96);
+	assert_eq!(shading.format, ash::vk::Format::R32G32B32_SFLOAT);
 }
 
 #[test]

@@ -97,6 +97,22 @@ no additional draw. Transparent surfaces do not write mask coverage.
   remained gray. The combined case also passed with environmental time stopped.
 - 30 documentation pages, eight site tests and five help corpus checks passed.
 
-## M06 · In progress
+## M06 · Verified locally
 
-Qualify advanced surface controls, coverage and transparency ordering. M07 through M10 remain open.
+Texture contribution, normal strength, emission intensity, dissolve and transparency
+animate independently. Dissolve uses matching camera and shadow UV coverage. The
+source-over path orders whole meshes by center with water and skips shadow casting.
+Intersecting transparent triangles can still be out of order.
+
+- 111 renderer cases, 23 SPIR-V modules, 18 core checks, 36 action and sequence tests,
+  one Wasm test, 242 runtime cases, strict compilation, 41 Angular cases, production
+  bundle, staged replay, 30 guide pages, eight site tests and five corpus checks passed.
+- The packaged Play and source-offline Player texture test matched from white (249 each)
+  to red (232, 31, 23), including pause, stable sibling and Player restart.
+- Release publication of 1,000 animated values over 1,000 commits with a retained
+  snapshot measured 11.3 microseconds median and 11.5 at p95. The 108-byte instance
+  record shares its draw across differing values. Vulkan tests check warm resource reuse.
+
+## M07 · In progress
+
+Validate visual displacement bounds and physical surface movement. M08 through M10 remain open.

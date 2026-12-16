@@ -163,6 +163,11 @@ it a new path and save it before applying the new assignment. Scene Undo covers 
 overrides. Saving a shared file is a separate operation. If another edit changed the definition,
 use **Reload materials** and review the current values before retrying.
 
+To expose another [surface parameter](graphics-and-assets.md#surface-parameters), choose **Edit shared material**
+and **Add texture contribution**. Save the material with its default of `1`. On one textured mesh,
+choose **Override texture contribution**, enter `0` and apply the component. Its tint remains while
+the base texture's RGB contribution disappears. **Reset texture contribution** restores the shared value.
+
 ## Keep selected surfaces in color
 
 1. Set [scene post-processing](graphics-and-assets.md#scene-post-processing) to **Saturation** `0`
@@ -190,8 +195,9 @@ neutral light. Give the objects different names so you can distinguish them in t
 3. Add **Native Behavior** and choose **State Machine**. Under **Sensor inputs**, choose the sensor
    and player as **Actor**, enter `interact` in **Game action ID** and select `activated` as the signal.
 4. Define an initial `idle` state and an `active` state. In `idle`, add a **Signal arrives** transition
-   for `activated` to `active`. Under **On entry** in `active`, add **Set material saturation**.
-   Choose the first mesh as **Target entity**, set **Target saturation** to `1` and enter `2` for
+   for `activated` to `active`. Under **On entry** in `active`, add **Set material parameter**.
+   Choose the first mesh as **Target entity** and **Saturation** under **Material parameter**.
+   Set **Target saturation** to `1` and enter `2` for
    **Duration (seconds)**. Apply the component and choose **Save All**.
 5. Start **Play**, enter the sensor and press the bound key. Only the first mesh gains color.
    **Pause** freezes the transition and **Resume** continues it. **Stop** restores the saved
@@ -200,6 +206,10 @@ neutral light. Give the objects different names so you can distinguish them in t
 The Editor rounds a positive duration to the nearest simulation tick with a minimum of one tick.
 Two seconds at 60 Hz saves 120 ticks. Zero applies the value immediately. For the shading order and
 the effect of colored lights, see [surface saturation](graphics-and-assets.md#surface-saturation).
+
+To fade another parameter at the same time, add a second entry action on the same mesh.
+For example, select **Dissolve** and set **Target dissolve** to `1` over four seconds. The color
+transition finishes halfway through the dissolve. Each parameter keeps its own end time.
 
 For a scripted transition, attach a project Rust script to the mesh. This Script SDK example restores
 the owner's color over 120 simulation ticks when the script starts.

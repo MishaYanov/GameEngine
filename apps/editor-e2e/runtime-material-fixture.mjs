@@ -57,12 +57,12 @@ export async function writeRuntimeMaterialFixture(root) {
 }
 
 /** One catalog identity shared by both scenes. Only the half reference overrides it locally. */
-export async function addSharedMaterial(root, saturation) {
+export async function addSharedMaterial(root, initial, parameter = 'saturation') {
     const assets = join(root, 'assets');
     const id = '10000000-0000-4000-8000-000000000001';
     const path = 'materials/shared.material.json';
     const definition = Buffer.from(JSON.stringify({schema_version: 1, parameters: {
-        saturation: {type: 'float', value: saturation}, base_color: {type: 'color', value: [1, 1, 1, 1]},
+        [parameter]: {type: 'float', value: initial}, base_color: {type: 'color', value: [1, 1, 1, 1]},
     }}));
     await mkdir(join(assets, 'materials'));
     await writeFile(join(assets, path), definition);
@@ -74,10 +74,12 @@ export async function addSharedMaterial(root, saturation) {
     const second = {id: 'secondary', asset_path: 'scenes/secondary.json'};
     project.scenes.push(second);
     const scene = JSON.parse(await readFile(join(assets, project.scenes[0].asset_path), 'utf8'));
+    const logic = scene.entities.find(entity => entity.key === 'zone').components[1].data.behavior.definition;
+    logic.states[1].on_enter[0].parameter = parameter;
     for (const key of ['target', 'control', 'half']) {
         const material = scene.entities.find(entity => entity.key === key).components[0].data.material;
         delete material.saturation;
-        material.binding = {asset_id: id, overrides: key === 'half' ? {saturation: {type: 'float', value: .5}} : {}};
+        material.binding = {asset_id: id, overrides: key === 'half' ? {[parameter]: {type: 'float', value: .5}} : {}};
     }
     for (const {asset_path} of project.scenes) await writeFile(join(assets, asset_path), JSON.stringify(scene));
     await writeFile(manifest, JSON.stringify(project));

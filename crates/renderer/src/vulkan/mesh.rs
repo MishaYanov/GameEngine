@@ -19,6 +19,7 @@ pub struct VulkanMesh {
 	vertex_buffer: VulkanBuffer,
 	index_buffer: VulkanBuffer,
 	index_count: u32,
+	sort_center: [f32; 3],
 	skin: Option<VulkanBuffer>,
 	editor_topology: Option<MeshTopology>,
 	editor_pick_geometry: Option<Arc<EditorPickGeometry>>,
@@ -100,6 +101,7 @@ impl VulkanMesh {
 			vertex_buffer,
 			index_buffer,
 			index_count: 0,
+			sort_center: [0.0; 3],
 			skin: None,
 			editor_topology: None,
 			editor_pick_geometry: None,
@@ -149,6 +151,7 @@ impl VulkanMesh {
 		let index_count =
 			u32::try_from(indices.len()).map_err(|_| VulkanMeshError::TooManyIndices)?;
 		let editor_vertex_count = u32::try_from(vertices.len()).unwrap_or(0);
+		let sort_center = mesh_center(vertices);
 
 		let (vertices, vertex_buffer) = VulkanBuffer::prepare_static(
 			instance,
@@ -169,6 +172,7 @@ impl VulkanMesh {
 				vertex_buffer,
 				index_buffer,
 				index_count,
+				sort_center,
 				skin: None,
 				editor_topology: None,
 				editor_pick_geometry: None,
@@ -208,6 +212,11 @@ impl VulkanMesh {
 		self.index_count
 	}
 
+	/// Static bounds center in bind pose. Dynamic effects sort at their origin.
+	pub(super) fn sort_center(&self) -> [f32; 3] {
+		self.sort_center
+	}
+
 	pub(crate) fn editor_vertex_count(&self) -> u32 {
 		self.editor_vertex_count
 	}
@@ -243,4 +252,16 @@ impl VulkanMesh {
 	pub(crate) fn editor_edges(&self) -> Option<(&VulkanBuffer, u32)> {
 		self.editor_topology.as_ref()?.edges()
 	}
+}
+
+fn mesh_center(vertices: &[Vertex]) -> [f32; 3] {
+	let mut low = glam::Vec3::splat(f32::INFINITY);
+	let mut high = glam::Vec3::splat(f32::NEG_INFINITY);
+	for vertex in vertices {
+		let point = glam::Vec3::from_array(vertex.position);
+		low = low.min(point);
+		high = high.max(point);
+	}
+	let center = low * 0.5 + high * 0.5;
+	if center.is_finite() { center.to_array() } else { [0.0; 3] }
 }
