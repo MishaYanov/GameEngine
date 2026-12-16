@@ -109,6 +109,42 @@ describe('Mesh Renderer material assets', () => {
         expect(intents).toMatchObject([{kind: 'replace', component: {data: {material: {binding: {asset_id: id}}}}}]);
     });
 
+    it('adds named masks, validates their geometry and applies independent mesh overrides', async () => {
+        const {click, set, button, root, intents, save} = await setup({asset_id: id});
+        await click('Edit shared material');
+        await click('Add mesh mask');
+        await click('Add sphere mask');
+        expect(button('Add mesh mask').disabled).toBe(true);
+        expect(button('Add sphere mask').disabled).toBe(true);
+        expect(root.textContent).toContain('The strongest mask wins');
+        await set('dialog input[aria-label="saturation_mask Strength"]', '0.75');
+        await set('dialog input[aria-label="saturation_sphere Radius"]', '0.25');
+        expect(button('Save material').disabled).toBe(true);
+        expect(root.querySelector('dialog [role="status"]')?.textContent).toContain('Inward feather');
+        await set('dialog input[aria-label="saturation_sphere Inward feather"]', '0.1');
+        const definition = {...STANDARD_SURFACE, parameters: {...STANDARD_SURFACE.parameters,
+            saturation_mask: {type: 'float', value: 0.75}, saturation_sphere: {type: 'vector3', value: [0.25, 0.1, 1]},
+        }} as const;
+        save.mockResolvedValueOnce({...stone, definition});
+        await click('Save material');
+        expect(save).toHaveBeenCalledExactlyOnceWith(null, definition, stone, scope);
+        await click('Override mesh mask');
+        await click('Override sphere mask');
+        await set('input[aria-label="saturation_mask Strength"]', '0');
+        await set('input[aria-label="saturation_sphere Weight"]', '2');
+        expect(button('Apply Component').disabled).toBe(true);
+        await click('Reset sphere mask');
+        await click('Override sphere mask');
+        await set('input[aria-label="saturation_sphere Weight"]', '0.25');
+        await click('Apply Component');
+        expect(intents).toMatchObject([{component: {data: {material: {binding: {asset_id: id, overrides: {
+            saturation_mask: {type: 'float', value: 0},
+            saturation_sphere: {type: 'vector3', value: [0.25, 0.1, 0.25]},
+        }}}}}}]);
+        expect(definition.parameters.saturation_sphere.value).toEqual([0.25, 0.1, 1]);
+        expect(save).toHaveBeenCalledTimes(1);
+    });
+
     it('chooses a known material and applies a sparse zero override without writing the definition', async () => {
         const {click, pick, set, load, intents, save, button} = await setup();
         await pick('editor-material-binding-fields input[role="combobox"]');

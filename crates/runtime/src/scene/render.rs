@@ -470,8 +470,8 @@ impl Scene {
 			constants.model = (matrix * instance.animation_mesh_matrix()).to_cols_array();
 			if let Some(material) = &entry.material {
 				constants.base_color_factor = material.base_color_factor;
-				if let Some((color, _)) = entry.shared_surface {
-					for (channel, factor) in constants.base_color_factor.iter_mut().zip(color) {
+				if let Some(surface) = entry.shared_surface {
+					for (channel, factor) in constants.base_color_factor.iter_mut().zip(surface.color) {
 						*channel *= factor;
 					}
 				}
@@ -527,6 +527,7 @@ impl Scene {
 				}
 				let mut object = RenderObject::new(part.mesh(), part.material(), constants)
 					.with_saturation(saturation)
+					.with_restoration_weight(entry.shared_surface.map_or(0.0, |surface| surface.mask))
 					.with_pass_visibility(visible, camera_is_base && shadow_caster)
 					.with_local_shadow_visibility(if camera_is_base { local_mask } else { 0 });
 				if let Some(palette) = instance.animation_palette() {
@@ -678,7 +679,25 @@ impl Scene {
 			vignette: post.vignette,
 			bloom_intensity: post.bloom_intensity,
 			bloom_threshold: post.bloom_threshold,
-		})
+		})?;
+		// Volume centers follow the same presentation transforms as the mesh, even offscreen.
+		use engine_core::material::definition::MAX_SATURATION_SPHERES;
+		use renderer::vulkan::RestorationSphere;
+		let mut spheres = [RestorationSphere { center: [0.0; 3], radius: 1.0, feather: 0.0, weight: 0.0 }; MAX_SATURATION_SPHERES];
+		let mut count = 0;
+		if post.saturation != 1.0 {
+			let matrices = self.cached_world_matrices()?;
+			for (index, entry) in self.entries.iter().enumerate() {
+				let Some([radius, feather, weight]) = entry.shared_surface.and_then(|s| s.sphere) else { continue };
+				if !entry.active || weight == 0.0 { continue; }
+				let matrix = entry.key.as_ref().and_then(|key| self.presentation_matrices.get(key))
+					.unwrap_or(&matrices[index]);
+				let slot = spheres.get_mut(count).ok_or("Too many resident saturation spheres")?;
+				*slot = RestorationSphere { center: matrix.w_axis.truncate().to_array(), radius, feather, weight };
+				count += 1;
+			}
+		}
+		renderer.set_restoration_spheres(&spheres[..count])
 	}
 
 	pub fn apply_renderer_probe_grid(&self, renderer: &mut WindowRenderer, assets: Option<&mut crate::assets::AssetManager>) -> Result<(), String> {

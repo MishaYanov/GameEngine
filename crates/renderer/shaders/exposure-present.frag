@@ -40,9 +40,12 @@ vec3 bloom(ivec2 pixel, vec3 center) {
     return sum * (present.gradeBloom.z / 28.0);
 }
 
-vec3 grade(vec3 color) {
-    float y = dot(color, EXPOSURE_LUMA);
-    color = mix(vec3(y), color, present.gradeBloom.x);
+vec3 grade(vec3 color, float globalWeight) {
+    if (present.gradeBloom.x != 1.0) {
+        float y = dot(color, EXPOSURE_LUMA);
+        float saturation = mix(1.0, present.gradeBloom.x, clamp(globalWeight, 0.0, 1.0));
+        color = mix(vec3(y), color, saturation);
+    }
     color = (color - 0.18) * present.gradeBloom.y + 0.18;
     color *= present.tintVignette.rgb;
     vec2 uv = (gl_FragCoord.xy - vec2(present.contentRect.xy)) / vec2(present.contentRect.zw);
@@ -53,14 +56,15 @@ vec3 grade(vec3 color) {
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    vec3 hdr = texelFetch(sceneColor, pixel, 0).rgb;
+    vec4 scene = texelFetch(sceneColor, pixel, 0);
+    vec3 hdr = scene.rgb;
     if (present.gradeBloom.z > 0.0) {
         hdr = finiteRadiance(hdr);
         hdr += bloom(pixel, hdr);
     }
     float ev = present.adaptive != 0u ? state.ev : present.manualEv;
     vec3 mapped = mapExposure(hdr, ev);
-    if (present.postEnabled != 0u) mapped = grade(mapped);
+    if (present.postEnabled != 0u) mapped = grade(mapped, scene.a);
     if (present.encodeSrgb != 0u) mapped = linearToSrgb(mapped);
     outColor = vec4(mapped, 1.0);
 }

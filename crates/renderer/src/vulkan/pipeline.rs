@@ -688,7 +688,7 @@ impl VulkanGraphicsPipeline {
 			vk::VertexInputRate::VERTEX
 		};
 		let mesh_binding = Vertex::binding_description().input_rate(input_rate);
-		let vertex_binding_descriptions = if skinned {
+		let mut vertex_binding_descriptions = if skinned {
 			vec![
 				mesh_binding,
 				vk::VertexInputBindingDescription {
@@ -697,10 +697,8 @@ impl VulkanGraphicsPipeline {
 					input_rate,
 				},
 			]
-		} else if marker || water {
-			vec![mesh_binding]
 		} else {
-			vec![mesh_binding, InstanceData::binding_description()]
+			vec![mesh_binding]
 		};
 		let mut vertex_attribute_descriptions = Vec::from(Vertex::attribute_descriptions());
 		if marker {
@@ -726,10 +724,14 @@ impl VulkanGraphicsPipeline {
 					offset: 8,
 				},
 			]);
-		} else if !marker && !water {
-			vertex_attribute_descriptions.extend(InstanceData::attribute_descriptions());
+		}
+		if !marker && !water && !(skinned && shadow) {
+			vertex_binding_descriptions.push(InstanceData::binding_description());
+			if !skinned {
+				vertex_attribute_descriptions.extend(InstanceData::attribute_descriptions());
+			}
 			if !shadow {
-				vertex_attribute_descriptions.push(InstanceData::saturation_attribute());
+				vertex_attribute_descriptions.push(InstanceData::surface_attribute());
 			}
 		}
 

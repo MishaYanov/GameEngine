@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {packageDirectory, withEditor} from './desktop.mjs';
 import {capture, captureEnvironment, hash, readProbe} from './material-fixture.mjs';
+import {addLocalEffects, masked} from './local-effects-fixture.mjs';
 import {writeRuntimeMaterialFixture} from './runtime-material-fixture.mjs';
 
 const root = process.env.GAME_ENGINE_EDITOR_E2E_ROOT;
@@ -47,58 +48,63 @@ function graded(frame) {
         && rgb[1][0] > rgb[0][0] + 10 && rgb[0][0] > rgb[2][0] + 8;
 }
 
-test('HDR grade is authored before export and reproduced with the source offline', {
-    skip: native ? false : 'Set a Windows package, output root and Vulkan screenshot layer', timeout: 120_000,
-}, async () => {
-    await mkdir(root, {recursive: true});
-    const work = await mkdtemp(join(await realpath(root), 'hdr-'));
-    const source = join(work, 'source');
-    const manifest = await writeRuntimeMaterialFixture(source);
-    const scene = join(source, 'assets/scenes/materials.json');
-    const data = JSON.parse(await readFile(scene, 'utf8'));
-    data.environment.lighting = {exposure: {mode: 'manual', compensation_ev: 0}};
-    await writeFile(scene, JSON.stringify(data));
-    const frames = join(work, 'editor');
-    const destination = join(work, 'export');
-    const playerFrames = join(work, 'player');
-    await Promise.all([frames, destination, playerFrames].map(dir => mkdir(dir)));
-    let installed, reference;
-    await withEditor('hdr', async ({view}) => {
-        await view.invoke('editor_open_project', {manifestPath: manifest, expectedRevision: null, discardUnsaved: false});
-        await view.evaluate('location.replace("/editor"); true');
-        await view.waitFor('document.querySelector("editor-workspace") && document.body.innerText.includes("Runtime Materials")', 'HDR workspace');
-        await view.resize(1580, 920);
-        await authorGrade(view);
-        await view.click(toolbar, {label: 'Save All'});
-        await view.waitFor(snapshot + '.then(s => !s.dirty && !s.project_dirty && s.scenes.every(scene => !scene.dirty))', 'saved grade');
-        assert.equal(JSON.parse(await readFile(scene, 'utf8')).environment.post_process.saturation, 0);
-        await view.click(toolbar, {label: 'Play'});
-        await view.waitFor(snapshot + '.then(s => s.mode === "play")', 'HDR play');
-        // Skip queued edit and resize frames while the Play viewport takes over.
-        const transition = await capture(frames, -1, graded);
-        reference = patches(await capture(frames, transition.index + 1, graded));
-        await view.click(toolbar, {label: 'Stop'});
-        const stopped = await view.waitFor(snapshot + '.then(s => s.mode === "edit" && !s.dirty && s)', 'finished playing');
-        const build = await view.invoke('editor_prepare_project_build', {expectedRevision: stopped.revision, destination});
-        installed = await view.invoke('editor_finish_project_build', {buildId: build.build_id});
-    }, {openSample: false, environment: {...captureEnvironment(frames), VK_SCREENSHOT_FRAMES: '0-350'}});
-    await rename(source, join(work, 'offline'));
-    const exe = join(installed.path, 'game.exe');
-    assert.equal(hash(await readFile(exe)), hash(await readFile(join(packageDirectory, 'release/player/game.exe'))));
-    const cwd = join(work, 'isolated');
-    const dirs = Object.fromEntries(['APPDATA', 'LOCALAPPDATA', 'TMP', 'TEMP', 'ENGINE_LOG_DIR'].map(k => [k, join(cwd, k)]));
-    await Promise.all(Object.values(dirs).map(path => mkdir(path, {recursive: true})));
-    const player = spawn(exe, [], {cwd, windowsHide: true, stdio: 'ignore',
-        env: {...process.env, ...dirs, ...captureEnvironment(playerFrames)}});
-    const closed = new Promise(resolve => player.once('exit', resolve));
-    try {
-        const result = patches(await capture(playerFrames, -1, graded));
-        assert.ok(result.flat().every((v, i) => Math.abs(v - reference.flat()[i]) <= 8));
-        await writeFile(join(work, 'report.json'), JSON.stringify({reference, result}));
-        await promisify(execFile)(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python',
-            ['-B', pointer, String(player.pid), exe, 'player-route-close'], {timeout: 6500, windowsHide: true});
-        assert.equal(await closed, 0);
-    } finally {
-        if (player.exitCode === null && player.pid) player.kill();
-    }
-});
+for (const local of [false, true]) {
+    test(local ? 'Local saturation masks match the Player with the source offline'
+        : 'HDR grade is authored before export and reproduced with the source offline', {
+        skip: native ? false : 'Set a Windows package, output root and Vulkan screenshot layer', timeout: 120_000,
+    }, async () => {
+        await mkdir(root, {recursive: true});
+        const work = await mkdtemp(join(await realpath(root), 'hdr-'));
+        const source = join(work, 'source');
+        const manifest = await writeRuntimeMaterialFixture(source);
+        const scene = join(source, 'assets/scenes/materials.json');
+        const data = JSON.parse(await readFile(scene, 'utf8'));
+        data.environment.lighting = {exposure: {mode: 'manual', compensation_ev: 0}};
+        await writeFile(scene, JSON.stringify(data));
+        if (local) await addLocalEffects(source);
+        const matches = frame => graded(frame) && (!local || masked(frame));
+        const frames = join(work, 'editor');
+        const destination = join(work, 'export');
+        const playerFrames = join(work, 'player');
+        await Promise.all([frames, destination, playerFrames].map(dir => mkdir(dir)));
+        let installed, reference;
+        await withEditor('hdr', async ({view}) => {
+            await view.invoke('editor_open_project', {manifestPath: manifest, expectedRevision: null, discardUnsaved: false});
+            await view.evaluate('location.replace("/editor"); true');
+            await view.waitFor('document.querySelector("editor-workspace") && document.body.innerText.includes("Runtime Materials")', 'HDR workspace');
+            await view.resize(1580, 920);
+            await authorGrade(view);
+            await view.click(toolbar, {label: 'Save All'});
+            await view.waitFor(snapshot + '.then(s => !s.dirty && !s.project_dirty && s.scenes.every(scene => !scene.dirty))', 'saved grade');
+            assert.equal(JSON.parse(await readFile(scene, 'utf8')).environment.post_process.saturation, 0);
+            await view.click(toolbar, {label: 'Play'});
+            await view.waitFor(snapshot + '.then(s => s.mode === "play")', 'HDR play');
+            // Skip queued edit and resize frames while the Play viewport takes over.
+            const transition = await capture(frames, -1, matches);
+            reference = patches(await capture(frames, transition.index + 1, matches));
+            await view.click(toolbar, {label: 'Stop'});
+            const stopped = await view.waitFor(snapshot + '.then(s => s.mode === "edit" && !s.dirty && s)', 'finished playing');
+            const build = await view.invoke('editor_prepare_project_build', {expectedRevision: stopped.revision, destination});
+            installed = await view.invoke('editor_finish_project_build', {buildId: build.build_id});
+        }, {openSample: false, environment: {...captureEnvironment(frames), VK_SCREENSHOT_FRAMES: '0-350'}});
+        await rename(source, join(work, 'offline'));
+        const exe = join(installed.path, 'game.exe');
+        assert.equal(hash(await readFile(exe)), hash(await readFile(join(packageDirectory, 'release/player/game.exe'))));
+        const cwd = join(work, 'isolated');
+        const dirs = Object.fromEntries(['APPDATA', 'LOCALAPPDATA', 'TMP', 'TEMP', 'ENGINE_LOG_DIR'].map(k => [k, join(cwd, k)]));
+        await Promise.all(Object.values(dirs).map(path => mkdir(path, {recursive: true})));
+        const player = spawn(exe, [], {cwd, windowsHide: true, stdio: 'ignore',
+            env: {...process.env, ...dirs, ...captureEnvironment(playerFrames)}});
+        const closed = new Promise(resolve => player.once('exit', resolve));
+        try {
+            const result = patches(await capture(playerFrames, -1, matches));
+            assert.ok(result.flat().every((v, i) => Math.abs(v - reference.flat()[i]) <= 8));
+            await writeFile(join(work, 'report.json'), JSON.stringify({reference, result}));
+            await promisify(execFile)(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python',
+                ['-B', pointer, String(player.pid), exe, 'player-route-close'], {timeout: 6500, windowsHide: true});
+            assert.equal(await closed, 0);
+        } finally {
+            if (player.exitCode === null && player.pid) player.kill();
+        }
+    });
+}

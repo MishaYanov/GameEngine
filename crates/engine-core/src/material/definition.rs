@@ -9,6 +9,9 @@ use std::{collections::BTreeMap, mem::discriminant};
 pub const SUFFIX: &str = ".material.json";
 pub const MAX_BYTES: usize = 64 * 1024;
 pub const MAX_PARAMETERS: usize = 64;
+pub const MAX_SATURATION_SPHERES: usize = 8;
+pub const SATURATION_MASK: &str = "saturation_mask";
+pub const SATURATION_SPHERE: &str = "saturation_sphere";
 const SATURATION: &str = "saturation";
 const BASE_COLOR: &str = "base_color";
 
@@ -186,6 +189,14 @@ impl MaterialValue {
 			return Err(format!("Invalid material parameter ID {id:?}"));
 		}
 		match (id, self) {
+			(SATURATION_MASK, Self::Float(value)) if (0.0..=1.0).contains(value) => return Ok(()),
+			(SATURATION_MASK, _) => return Err("saturation_mask requires a float within 0..=1".into()),
+			(SATURATION_SPHERE, Self::Vector3([radius, feather, weight]))
+				if *radius > 0.0 && *radius <= 100_000.0 && (0.0..=*radius).contains(feather)
+					&& (0.0..=1.0).contains(weight) => return Ok(()),
+			(SATURATION_SPHERE, _) => return Err(
+				"saturation_sphere requires [radius in (0, 100000], inward feather within radius, weight in 0..=1]".into(),
+			),
 			(SATURATION, Self::Float(value)) => return MaterialFloat::Saturation.validate(*value),
 			(SATURATION, _) => return Err("Material saturation must be a float".into()),
 			(BASE_COLOR, Self::Color(_)) => {}
@@ -479,5 +490,21 @@ mod tests {
 			.insert("overflow".into(), MaterialValue::Integer(0));
 		assert!(definition.validate().is_err());
 		assert!(MaterialDefinition::from_json(serde_json::to_vec(&definition).unwrap()).is_err());
+	}
+
+	#[test]
+	fn object_and_region_masks_validate_before_publication() {
+		for values in [[1.0, 0.0, 1.0], [3.0, 3.0, 0.5]] {
+			MaterialValue::Vector3(values).validate(SATURATION_SPHERE).unwrap();
+		}
+		for values in [
+			[0.0, 0.0, 1.0], [1.0, 2.0, 1.0], [1.0, -1.0, 0.0],
+			[f32::INFINITY, 0.0, 1.0], [4.0, 2.0, 1.1],
+		] {
+			assert!(MaterialValue::Vector3(values).validate(SATURATION_SPHERE).is_err());
+		}
+		assert!(MaterialValue::Float(0.0).validate(SATURATION_MASK).is_ok());
+		assert!(MaterialValue::Float(f32::NAN).validate(SATURATION_MASK).is_err());
+		assert!(MaterialValue::Integer(1).validate(SATURATION_MASK).is_err());
 	}
 }

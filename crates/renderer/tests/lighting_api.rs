@@ -18,7 +18,7 @@ fn empty_authored_lights_remain_ambient_only_and_default_preserves_legacy_direct
 	assert!(LightingUniform::from_lights(&[light; 17]).is_err());
 	assert_eq!(
 		std::mem::size_of::<LightingUniform>(),
-		16 + 16 * 64 + 4 * 16 + 2 * 16 + 16 + 3 * 16
+		16 + 16 * 64 + 4 * 16 + 2 * 16 + 16 + 3 * 16 + 8 * 32
 	);
 }
 

@@ -26,6 +26,39 @@ describe('shared material drafts', () => {
         expect(bindingFromDraft(bindingDraft())).toBeUndefined();
     });
 
+    it('round-trips mesh and sphere masks at their limits in definitions and overrides', () => {
+        const parameters = {
+            saturation_mask: {type: 'float', value: 0},
+            saturation_sphere: {type: 'vector3', value: [100000, 100000, 1]},
+        } as const;
+        const shared = readMaterialRecord({...asset, definition: {schema_version: 1, parameters}});
+        const rows = parameterDrafts(shared.definition.parameters);
+        expect(parametersFromDraft(rows)).toEqual(parameters);
+        expect(bindingFromDraft({assetId: id, overrides: rows})).toEqual({asset_id: id, overrides: parameters});
+        expect(validMaterialBinding({asset_id: id, overrides: {
+            saturation_mask: {type: 'float', value: 1}, saturation_sphere: {type: 'vector3', value: [0.01, 0, 0]},
+        }})).toBe(true);
+    });
+
+    it('rejects wrong mask types, invalid radii, feather beyond the radius and out-of-range weights', () => {
+        for (const row of [
+            {name: 'saturation_mask', type: 'integer', values: ['1']},
+            {name: 'saturation_mask', type: 'float', values: ['1.01']},
+            {name: 'saturation_sphere', type: 'vector2', values: ['2', '1']},
+            {name: 'saturation_sphere', type: 'vector3', values: ['0', '0', '0']},
+            {name: 'saturation_sphere', type: 'vector3', values: ['100001', '1', '1']},
+            {name: 'saturation_sphere', type: 'vector3', values: ['1', '1.01', '1']},
+            {name: 'saturation_sphere', type: 'vector3', values: ['1', '-1', '1']},
+            {name: 'saturation_sphere', type: 'vector3', values: ['1', '0', '1.01']},
+        ] as const) {
+            const value = row.values.length === 1 ? Number(row.values[0]) : row.values.map(Number);
+            const parameters = {[row.name]: {type: row.type, value}};
+            expect(validMaterialBinding({asset_id: id, overrides: parameters})).toBe(false);
+            expect(() => readMaterialRecord({...asset, definition: {schema_version: 1, parameters}})).toThrow();
+            expect(() => bindingFromDraft({assetId: id, overrides: [row]})).toThrow();
+        }
+    });
+
     it('rejects invalid catalog identities, stale shapes, unsupported versions and non-project paths', () => {
         expect(() => readMaterialCatalog([asset, asset])).toThrow();
         expect(() => readMaterialCatalog([{...asset, fingerprint: 'bad'}])).toThrow();

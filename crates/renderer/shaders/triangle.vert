@@ -12,7 +12,7 @@ layout(location = 1) in vec2 inUv;
 layout(location = 2) in vec3 inNormal;
 layout(location = 8) in vec4 inTangent;
 layout(location = 9) in vec2 inNormalUv;
-layout(location = 10) in float instanceSaturation;
+layout(location = 10) in vec2 instanceSurface;
 #include "normal-map.glsl"
 #endif
 layout(location = 3) in vec4 instanceColumn0;
@@ -29,7 +29,7 @@ layout(location = 3) out vec4 outTint;
 #ifndef DIRECTIONAL_SHADOW
 layout(location = 4) out vec4 outTangent;
 layout(location = 5) out vec2 outNormalUv;
-layout(location = 6) flat out float outSaturation;
+layout(location = 6) flat out vec2 outSurface;
 #endif
 
 layout(set = 0, binding = 0)
@@ -58,7 +58,7 @@ void main() {
 	outNormalUv = vec2(0.0);
 #endif
 #ifdef EDITOR_VERTEX_MARKERS
-	outSaturation = 1.0;
+	outSurface = vec2(1.0, 0.0);
 	vec4 vertex = camera.viewProjection * modelData.model * vec4(inPosition, 1.0);
 	gl_Position = editorVertexMarker(vertex, modelData.flags.w, outUv);
 	outNormal = vec3(0.0);
@@ -71,7 +71,7 @@ void main() {
 
 	#ifndef DIRECTIONAL_SHADOW
 	// The draw plan fills an instance slot even for unbatched draws.
-	outSaturation = instanceSaturation;
+	outSurface = instanceSurface;
 	if ((modelData.flags.x & 2u) != 0u) {
 		gl_Position = model * vec4(inPosition, 1.0);
 		outNormal = inNormal; // Overlay vertex color.

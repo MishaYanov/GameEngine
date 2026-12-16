@@ -131,8 +131,8 @@ the resolved `base_color` by the mesh tint, including alpha. All four linear col
 the `saturation` float must be within 0 to 1. Their defaults are white and full color.
 
 Other parameters can store finite floats, signed 32-bit integers, booleans, colors, two- to
-four-component vectors and texture references. The standard shader only consumes `base_color`
-and `saturation`. A texture parameter references a catalogued PNG by UUID. It is validated and
+four-component vectors and texture references. Two additional names control
+[local saturation masks](#local-saturation-masks). A texture parameter references a catalogued PNG by UUID. It is validated and
 [packaged](compiler/README.md) as a dependency and leaves the imported mesh texture in place.
 
 ### Surface saturation
@@ -318,7 +318,7 @@ and remains the fallback when the required HDR format is unavailable.
 1. In **Scene Information → Scene Lighting**, choose **Manual** or **Adaptive** exposure and
    select **Apply Lighting**.
 2. Under **Post-processing**, try **Saturation** at `0` with all other fields at their defaults.
-   Choose **Apply Post-processing**. The entire world image becomes grayscale, including colored
+   Choose **Apply Post-processing**. Unmasked world pixels become grayscale, including colored
    lights and emission. The HUD retains its colors.
 3. Use **Undo** to restore the previous settings or **Save All** to keep the change. To clear the
    profile before switching back to Legacy exposure, choose **Reset Post-processing** and then
@@ -337,6 +337,24 @@ Adaptive exposure meters the original scene. The renderer adds bloom before expo
 and limits its samples to the active viewport. It then applies saturation, contrast, tint and
 vignette in that order before display encoding and overlays. Diagnostic views and the Legacy
 fallback bypass these effects.
+
+### Local saturation masks
+
+[Add masks to a shared material](authoring-objects.md#keep-selected-surfaces-in-color) to reduce
+the effect of scene saturation on selected pixels. A weight of `0` applies the scene value in full.
+A weight of `1` uses neutral scene saturation. This preserves the current surface color, including
+any earlier [surface saturation](#surface-saturation) changes. Contrast, tint, vignette and bloom
+still apply. Masks have no visible effect at scene saturation `1`.
+
+| Parameter | Type | Meaning |
+| --- | --- | --- |
+| `saturation_mask` | `float` | Weight from 0 to 1 across the bound mesh. |
+| `saturation_sphere` | `vector3` | Radius greater than 0 and at most 100,000, inward feather from 0 to the radius, then weight from 0 to 1. |
+
+The sphere follows its active owner's origin, even offscreen. Radius and feather are in world
+units. Feather `0` gives a hard edge. The strongest weight at each surface point wins where
+masks overlap. A resident scene can have up to eight bindings that declare a sphere, including
+repeated uses of the same definition and bindings with zero weight.
 
 ### Volumetric fog
 

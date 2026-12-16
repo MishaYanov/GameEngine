@@ -122,8 +122,10 @@ cargo test --locked --offline -p renderer --lib post_process_grades_the_world --
 
 With the [Windows desktop settings](#runtime-material-checks) configured, run
 `node --test --test-concurrency=1 apps/editor-e2e/post-process-qualification.test.mjs`.
-Check that the case ran. It saves a grayscale profile through the Inspector and compares three
-color samples in Play with the exported Player after moving the disposable source offline.
+Check that both cases ran. They save a grayscale profile through the Inspector and compare three
+samples in Play with the exported Player after moving the disposable source offline. The second
+case also checks [local saturation masks](graphics-and-assets.md#local-saturation-masks) in both
+views. One mesh retains color throughout. The other retains color at the center with gray edges.
 
 ## Orbit camera obstruction checks
 

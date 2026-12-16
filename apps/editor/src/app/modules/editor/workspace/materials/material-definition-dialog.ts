@@ -5,7 +5,7 @@ import {
 } from '../../../../core/editor/material-assets.models';
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import type {SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
-import {MATERIAL_TYPES, newParameter, parameterDrafts, type ParameterDraft, parametersFromDraft} from './material-draft';
+import {MASK_HINT, MASK_PRESETS, MATERIAL_TYPES, newParameter, parameterDrafts, type ParameterDraft, parametersFromDraft} from './material-draft';
 import {MaterialValueFields} from './material-value-fields';
 
 export interface MaterialEdit {
@@ -33,11 +33,14 @@ export class MaterialDefinitionDialog {
     protected readonly dialogConfig = {width: '38rem'};
     protected readonly maxParameters = MAX_MATERIAL_PARAMETERS;
     protected readonly types = Object.entries(MATERIAL_TYPES);
+    protected readonly masks = MASK_PRESETS;
+    protected readonly maskHint = MASK_HINT;
     protected readonly confirming = linkedSignal({source: this.edit, computation: () => false});
     protected readonly existing = linkedSignal(() => this.edit()?.existing ?? null);
     protected readonly path = linkedSignal(() => this.edit()?.path ?? '');
     private readonly initial = computed(() => parameterDrafts(this.edit()?.definition.parameters ?? {}));
     protected readonly rows = linkedSignal(() => this.initial());
+    protected readonly names = computed(() => new Set(this.rows().map(row => row.name)));
     protected readonly dirty = computed(() => this.rows() !== this.initial() || this.path() !== this.edit()?.path);
     protected readonly candidate = computed(() => {
         const path = this.path().trim();
@@ -64,15 +67,17 @@ export class MaterialDefinitionDialog {
             this.replace(index, newParameter(this.rows()[index].name, type as MaterialValue['type']));
     }
 
-    protected add(): void {
-        if (this.rows().length >= MAX_MATERIAL_PARAMETERS) return;
-        const names = new Set(this.rows().map(row => row.name));
+    protected add(preset?: ParameterDraft): void {
+        if (this.pending() || this.rows().length >= MAX_MATERIAL_PARAMETERS ||
+            (preset && this.names().has(preset.name))) return;
         let number = 1;
-        while (names.has('parameter_' + number)) number++;
-        this.rows.update(rows => [...rows, newParameter('parameter_' + number, 'float')]);
+        while (this.names().has('parameter_' + number)) number++;
+        const row = preset ? {name: preset.name, type: preset.type, values: preset.values}
+            : newParameter('parameter_' + number, 'float');
+        this.rows.update(rows => [...rows, row]);
         afterNextRender(() => {
-            const inputs = this.content()?.nativeElement.querySelectorAll<HTMLInputElement>('input[name="parameter"]');
-            inputs?.item(inputs.length - 1)?.select();
+            const last = this.content()?.nativeElement.querySelector('fieldset:last-of-type');
+            last?.querySelector<HTMLInputElement>(preset ? 'editor-material-value-fields input' : 'input[name="parameter"]')?.select();
         }, {injector: this.injector});
     }
 

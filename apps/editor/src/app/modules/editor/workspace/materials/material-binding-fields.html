@@ -17,6 +17,7 @@
     }
     @if (selected()) {
         <p>Overrides affect only this mesh. The material base color multiplies the mesh tint.</p>
+        @if (maskHint(); as hint) { <p>{{ hint }}</p> }
         @if (localSaturation()) { <p>Clear the mesh Saturation field to use the shared value or its override.</p> }
         @if (binding().overrides.length) {
             <button type="button" (click)="reset()">Reset all overrides</button>
@@ -27,10 +28,10 @@
                 @if (row.override; as local) {
                     <editor-material-value-fields [parameter]="local" [textures]="textures()"
                         [disabled]="disabled() || pending()" (changed)="override($event)"/>
-                    <button type="button" (click)="reset(row.name)">Reset {{ row.name }}</button>
+                    <button type="button" (click)="reset(row.name)">Reset {{ row.label }}</button>
                 } @else {
-                    <p>Inherited {{ row.values.join(', ') }}</p>
-                    <button type="button" (click)="override(row)">Override {{ row.name }}</button>
+                    <p>Inherited {{ row.summary }}</p>
+                    <button type="button" (click)="override(row)">Override {{ row.label }}</button>
                 }
             </fieldset>
         }

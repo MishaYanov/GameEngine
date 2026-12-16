@@ -163,8 +163,18 @@ it a new path and save it before applying the new assignment. Scene Undo covers 
 overrides. Saving a shared file is a separate operation. If another edit changed the definition,
 use **Reload materials** and review the current values before retrying.
 
-The [standard surface](graphics-and-assets.md#shared-material-definitions) uses two named parameters.
-Additional typed values can be stored and overridden without changing the rendered surface.
+## Keep selected surfaces in color
+
+1. Set [scene post-processing](graphics-and-assets.md#scene-post-processing) to **Saturation** `0`
+   with Manual or Adaptive exposure. Start with a colored static mesh and leave its own saturation at `1`.
+2. Under **Shared material**, choose **New material** or **Edit shared material**. Select **Add mesh mask**
+   and leave **Strength** at `1` to retain color across the mesh. To affect nearby surfaces instead,
+   choose **Add sphere mask** on a material without a mesh mask.
+3. Try **Radius** `2`, **Inward feather** `0.5` and **Weight** `1`. Surfaces within 1.5 world units
+   of the object's origin retain their color. They fade to grayscale over the next half unit.
+4. Choose **Save material**, **Apply Component** and **Save All**. To tune one binding, use
+   **Override sphere mask** or **Override mesh mask**. Move the sphere owner and check that
+   neighboring surfaces regain the scene grade as they leave its [mask](graphics-and-assets.md#local-saturation-masks).
 
 ## Animate saturation on one object
 

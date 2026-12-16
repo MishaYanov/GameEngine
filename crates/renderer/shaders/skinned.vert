@@ -10,6 +10,7 @@ layout(location=1) in vec2 inUv;
 layout(location=2) in vec3 inNormal;
 layout(location=8) in vec4 inTangent;
 layout(location=9) in vec2 inNormalUv;
+layout(location=10) in vec2 instanceSurface;
 #include "normal-map.glsl"
 #endif
 #endif
@@ -22,7 +23,7 @@ layout(location=3) out vec4 outTint;
 #ifndef DIRECTIONAL_SHADOW
 layout(location=4) out vec4 outTangent;
 layout(location=5) out vec2 outNormalUv;
-layout(location=6) flat out float outSaturation;
+layout(location=6) flat out vec2 outSurface;
 #endif
 layout(set=0,binding=0) uniform CameraUniform { mat4 viewProjection; } camera;
 layout(set=2,binding=0,std430) readonly buffer SkinPalette { mat4 joints[]; } skin;
@@ -44,9 +45,10 @@ void main() {
 #ifndef DIRECTIONAL_SHADOW
     outTangent = vec4(0.0);
     outNormalUv = vec2(0.0);
-    outSaturation = 1.0;
+    outSurface = vec2(1.0, 0.0);
 #endif
 #if !defined(EDITOR_VERTEX_MARKERS) && !defined(DIRECTIONAL_SHADOW)
+    outSurface.y = instanceSurface.y;
     vec3 normal = vec3(0.0);
     vec3 dominantNormal = inNormal;
     vec3 tangent = vec3(0.0);

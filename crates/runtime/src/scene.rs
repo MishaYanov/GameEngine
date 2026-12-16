@@ -40,7 +40,7 @@ struct SceneEntry {
 	instance: ModelInstance,
 	parent: Option<EntityKey>,
 	material: Option<MaterialOverrideData>,
-	shared_surface: Option<([f32; 4], f32)>,
+	shared_surface: Option<SharedSurface>,
 	collider: Option<ColliderData>,
 	mesh_index: Option<usize>,
 	mesh_id: Option<engine_core::asset_catalog::MeshSubassetId>,
@@ -64,6 +64,14 @@ struct SceneEntry {
 	particle_emitter: Option<engine_core::components::ParticleEmitterComponent>,
 	terrain_tile: Option<Box<engine_core::components::TerrainTileComponent>>,
 	water_surface: Option<Box<engine_core::components::WaterSurfaceComponent>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SharedSurface {
+	color: [f32; 4],
+	saturation: f32,
+	mask: f32,
+	sphere: Option<[f32; 3]>,
 }
 
 impl SceneEntry {
@@ -202,7 +210,7 @@ impl Scene {
 			.and_then(|values| values.get(entry.key.as_ref()?))
 			.copied()
 			.or_else(|| entry.material.as_ref()?.saturation)
-			.or_else(|| entry.shared_surface.map(|(_, saturation)| saturation))
+			.or_else(|| entry.shared_surface.map(|surface| surface.saturation))
 			.unwrap_or(engine_core::material::MaterialFloat::Saturation.default_value())
 	}
 
@@ -1042,9 +1050,18 @@ impl Scene {
 		let entry = &mut self.entries[*self.id_indices.get(&id).ok_or("Entity is missing")?];
 		if let Some(binding) = entry.material.as_ref().and_then(|material| material.binding.as_ref()) {
 			let definition = library.get(&binding.asset_id).ok_or("Missing material asset")?;
-			entry.shared_surface = Some(engine_core::material::definition::apply_surface(
-				&definition.resolve(binding)?, [1.0; 4], None,
-			));
+			use engine_core::material::definition::{MaterialValue, SATURATION_MASK, SATURATION_SPHERE, apply_surface};
+			let parameters = definition.resolve(binding)?;
+			let (color, saturation) = apply_surface(&parameters, [1.0; 4], None);
+			let mask = match parameters.get(SATURATION_MASK) {
+				Some(MaterialValue::Float(weight)) => *weight,
+				_ => 0.0,
+			};
+			let sphere = match parameters.get(SATURATION_SPHERE) {
+				Some(MaterialValue::Vector3(values)) => Some(*values),
+				_ => None,
+			};
+			entry.shared_surface = Some(SharedSurface { color, saturation, mask, sphere });
 		}
 		Ok(())
 	}

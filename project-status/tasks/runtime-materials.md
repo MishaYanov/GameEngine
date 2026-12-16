@@ -83,6 +83,20 @@ and vignette before UI. It needs no new render target or extra draw.
   readings 109, 139 and 75 in both hosts.
 - The documentation site passed 30 pages, eight tests and five corpus checks.
 
-## M05 · In progress
+## M05 · Gate B
 
-Verify object masks and spatial weights in the same presentation path. M06 through M10 remain open.
+The HDR grade now accepts per-instance saturation masks and up to eight weighted spheres.
+Positions follow the owner transform, even outside the camera. Strongest contribution wins.
+The renderer reuses HDR alpha, adds four instance bytes and 256 uniform bytes, and needs
+no additional draw. Transparent surfaces do not write mask coverage.
+
+- 108 renderer checks including Vulkan, all 23 SPIR-V modules, 12 authoring cases,
+  11 core checks and six compiler cases passed.
+- The packaged Editor and exported Player matched with source offline. The left plate
+  retained color, only the middle of the adjacent plate retained color, and the third
+  remained gray. The combined case also passed with environmental time stopped.
+- 30 documentation pages, eight site tests and five help corpus checks passed.
+
+## M06 · In progress
+
+Qualify advanced surface controls, coverage and transparency ordering. M07 through M10 remain open.

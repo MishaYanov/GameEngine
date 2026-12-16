@@ -44,7 +44,7 @@ pub use exposure_reference::{AdaptiveExposure, ExposureSettings, PostProcessSett
 pub use frame::{FrameStatus, FrameTargets, VulkanFrame, VulkanFrameError};
 pub use instance::{PhysicalDeviceInfo, VulkanInitError, VulkanInstance, format_api_version};
 pub use instancing::DrawMetrics;
-pub use lighting::{Fog, Light, LightingUniform};
+pub use lighting::{Fog, Light, LightingUniform, RestorationSphere};
 pub use material::{MaterialSurface, VulkanMaterial};
 pub use material_layout::VulkanMaterialLayout;
 pub use mesh::{EditorPickGeometry, VulkanMesh, VulkanMeshError};

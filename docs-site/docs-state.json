@@ -1,18 +1,20 @@
 {
-  "last_checked_commit": "c3c5628e09a95a2c4748339f9ba46a53e570a92a",
+  "last_checked_commit": "b3cc0e751a39c7a98018c5110cc43b45b3ceae3c",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "c3c5628e09a95a2c4748339f9ba46a53e570a92a",
+  "last_documentation_update_commit": "b3cc0e751a39c7a98018c5110cc43b45b3ceae3c",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared 94978861 through c3c5628e and inspected the index, unstaged edits and untracked files. The three previous pending guide edits landed in c3c5628e. The paths below cover only the staged M04 scene post-processing changes.",
-  "documentation_scope": "Engine Developer guidance for scene post-processing controls, HDR rendering order, saved profiles and native qualification.",
+  "baseline_note": "Compared c3c5628e through b3cc0e75 and inspected the index, unstaged edits and untracked files. The three previous pending guide edits landed in b3cc0e75. The paths below cover only the isolated M05 local effects sources.",
+  "documentation_scope": "Engine Developer guidance for mesh and sphere saturation masks, scene grading, material bindings and native qualification.",
   "pending_documentation_changes": [
+    "update docs/authoring-objects.md",
     "update docs/graphics-and-assets.md",
     "update docs/scene-persistence.md",
     "update docs/testing.md"
   ],
   "verification": [
-    "Compared the examples with the staged M04 scene schema, environment Inspector, renderer, presentation shader and qualification sources.",
-    "The verification agent rebuilt and link-checked 30 pages. All eight static site checks and five help corpus tests passed."
+    "Compared the examples with the isolated M05 material schema, Inspector, asset resolver, renderer and native fixtures.",
+    "The M05 verification logs show 108 passing renderer tests including Vulkan. Both native HDR grading and local mask cases passed in Editor Play and the exported Player with the source offline.",
+    "Built and link-checked 30 pages across both spaces. All eight site tests and five help corpus checks passed."
   ],
   "verification_limits": [
     "Documentation checks cover the local static site and help sources. They do not establish native rendering, exported Player behavior, installed help contents or site publication. See project-status/tasks/runtime-materials.md for integration results."

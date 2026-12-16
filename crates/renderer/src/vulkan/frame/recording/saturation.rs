@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use super::*;
 use crate::vulkan::{
-	CameraUniform, ExposureSettings, LightingUniform, PbrMaterialInput, Vertex, VulkanMaterial,
-	VulkanMaterialLayout, VulkanMesh, VulkanPbrBinding, VulkanTexture,
+	CameraUniform, ExposureSettings, LightingUniform, MaterialSurface, PbrMaterialInput,
+	PostProcessSettings, RestorationSphere, Vertex, VulkanMaterial, VulkanMaterialLayout,
+	VulkanMesh, VulkanPbrBinding, VulkanTexture,
 	exposure::{
 		ExposureTarget, HDR_COLOR,
 		tests::{CONTENT, DISPLAY, EXTENT, Readback, begin_color, with_validation},
@@ -58,6 +59,10 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 		.unwrap();
 		let material = VulkanMaterial::new(base, true, [0.5, 1.0, 1.0, 1.0]);
 		let pbr = material.clone().with_pbr_binding(binding);
+		let cutout = pbr.clone().with_surface(MaterialSurface {
+			alpha_cutoff: Some(0.5),
+			..Default::default()
+		});
 		let vertices = [
 			Vertex::new([-1.0, -1.0, 0.5], [0.0, 0.0]),
 			Vertex::new([1.0, -1.0, 0.5], [1.0, 0.0]),
@@ -91,7 +96,23 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 		let mut frame = VulkanFrame::with_image_count(device, 1).unwrap();
 		let buffer = frame.instances.as_ref().unwrap().buffer.raw();
 		let created = || crate::metrics::snapshot(device.raw()).map(|m| m.totals.created_resources);
-		for material in [&material, &pbr] {
+		// Under the identity camera, pixel (6, 4) is at (0, 1/6, 0.5), halfway
+		// through the feather. Pixel (5, 4) on the same surface is outside.
+		let soft = RestorationSphere {
+			center: [0.0, 1.0 / 6.0, 0.625],
+			radius: 0.25,
+			feather: 0.25,
+			weight: 1.0,
+		};
+		let hard = RestorationSphere {
+			feather: 0.0,
+			weight: 0.375,
+			..soft
+		};
+		let empty: &[RestorationSphere] = &[];
+		let forward = [soft, hard];
+		let reverse = [hard, soft];
+		for material in [&material, &pbr, &cutout] {
 			let object = |x| {
 				RenderObject::new(
 					&mesh,
@@ -100,27 +121,45 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 				)
 			};
 			assert_eq!(object(0.0).saturation(), 1.0);
+			assert_eq!(object(0.0).restoration_weight(), 0.0);
 			for invalid in [f32::NAN, f32::INFINITY, -0.1, 1.1] {
 				assert_eq!(object(0.0).with_saturation(invalid).saturation(), 1.0);
+				let invalid_weight = object(0.0).with_restoration_weight(invalid);
+				assert_eq!(invalid_weight.restoration_weight(), 0.0);
 			}
 			// Colored ambient catches desaturation applied after lighting.
-			for (saturation, ambient) in [
-				(0.0, [1.0; 3]),
-				(0.5, [1.0; 3]),
-				(1.0, [1.0; 3]),
-				(0.0, [1.0; 3]),
-				(0.0, [0.8, 0.4, 0.2]),
+			for (saturation, ambient, global, spheres) in [
+				(0.0, [1.0; 3], 1.0, empty),
+				(0.5, [1.0; 3], 1.0, empty),
+				(1.0, [1.0; 3], 1.0, empty),
+				(0.0, [1.0; 3], 1.0, empty),
+				(0.0, [0.8, 0.4, 0.2], 1.0, empty),
+				(1.0, [1.0; 3], 0.0, forward.as_slice()),
+				(1.0, [1.0; 3], 0.0, reverse.as_slice()),
+				(0.5, [0.8, 0.4, 0.2], 0.25, forward.as_slice()),
+				(1.0, [1.0; 3], 0.0, empty),
 			] {
+				let active = global != 1.0;
+				let middle = if active { 1.0 } else { 0.0 };
+				let middle_weight = if spheres.is_empty() { 0.0 } else { 0.125 };
 				lighting.set_ambient(ambient).unwrap();
+				lighting.set_restoration_spheres(spheres).unwrap();
+				lighting.set_restoration_active(active);
 				camera.update_lighting(&lighting).unwrap();
 				let objects = [
-					object(-2.0 / 3.0).with_saturation(saturation),
-					object(0.0).with_saturation(0.0),
+					object(-2.0 / 3.0)
+						.with_saturation(saturation)
+						.with_restoration_weight(1.0),
+					object(0.0)
+						.with_saturation(middle)
+						.with_restoration_weight(middle_weight),
 					// A range forces a singleton with nonzero firstInstance.
 					object(2.0 / 3.0)
 						.with_index_range(0..mesh.index_count())
 						.unwrap()
-						.with_saturation(0.5),
+						.with_saturation(0.5)
+						.with_restoration_weight(0.75)
+						.with_tint([1.0, 1.0, 1.0, 0.25]),
 				];
 				let before = created();
 				frame.prepare_instances(device, &objects, &uniform).unwrap();
@@ -181,7 +220,11 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 						)
 						.unwrap();
 					target.prepare_sample(command, meter);
-					output.record(command, &target, present);
+					let profile = PostProcessSettings {
+						saturation: global,
+						..Default::default()
+					};
+					output.record(command, &target, present.with_post_process(profile));
 				})
 				.unwrap();
 				let pixels = output.pixels();
@@ -191,16 +234,26 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 				{
 					assert!(value.abs_diff(expected) <= 1);
 				}
-				for (x, amount) in [(4, saturation), (6, 0.0), (8, 0.5)] {
+				let center_weight = if spheres.is_empty() { 0.0 } else { 0.5 };
+				for (x, amount, restore) in [
+					(4, saturation, 1.0),
+					(5, middle, middle_weight),
+					(6, middle, center_weight),
+					(8, 0.5, 0.75),
+				] {
 					let offset = (4 * EXTENT.width as usize + x) * 4;
 					let actual = &pixels[offset..offset + 4];
-					let expected = expected_pixel(amount, ambient);
+					let expected = if x == 8 && material.surface().alpha_cutoff.is_some() {
+						[0, 0, 0, 255]
+					} else {
+						expected_pixel(amount, ambient, global + (1.0 - global) * restore)
+					};
 					assert!(
 						actual
 							.iter()
 							.zip(expected)
 							.all(|(&a, b)| a.abs_diff(b) <= 2),
-						"x={x} saturation={amount} actual={actual:?} expected={expected:?}"
+						"x={x} saturation={amount} global={global} restore={restore} actual={actual:?} expected={expected:?}"
 					);
 				}
 			}
@@ -214,6 +267,7 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 			wave.extend((0..1_000).map(|i| {
 				RenderObject::new(&mesh, &pbr, ModelPushConstants::identity())
 					.with_saturation(((step + i) % 1_000) as f32 / 999.0)
+					.with_restoration_weight(((step + i * 3) % 1_000) as f32 / 999.0)
 			}));
 			frame.prepare_instances(device, &wave, &uniform).unwrap();
 			let storage = frame.instances.as_ref().unwrap();
@@ -225,12 +279,15 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 	});
 }
 
-fn expected_pixel(saturation: f32, ambient: [f32; 3]) -> [u8; 4] {
+fn expected_pixel(saturation: f32, ambient: [f32; 3], grade: f32) -> [u8; 4] {
 	// Red is scaled by the material. The green texel decodes from sRGB 128.
 	let albedo = [0.5, 0.2158605, 0.0];
 	let y = albedo[0] * 0.2126 + albedo[1] * 0.7152;
 	let rgb = std::array::from_fn(|i| (y + saturation * (albedo[i] - y)) * ambient[i]);
-	let [r, g, b] = tone_map(rgb, 0.0).map(|c| {
+	let mapped = tone_map(rgb, 0.0);
+	let luma = mapped[0] * 0.2126 + mapped[1] * 0.7152 + mapped[2] * 0.0722;
+	let [r, g, b] = mapped.map(|component| {
+		let c = luma + grade * (component - luma);
 		let display = if c <= 0.0031308 {
 			c * 12.92
 		} else {

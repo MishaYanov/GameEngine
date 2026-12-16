@@ -5,7 +5,7 @@ import {type MaterialAsset, type MaterialRecord, MATERIAL_SUFFIX} from '../../..
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {MaterialDefinitionDialog, type MaterialEdit} from './material-definition-dialog';
 import {MaterialValueFields} from './material-value-fields';
-import {type BindingDraft, matchingParameter, type ParameterDraft, parameterDrafts, STANDARD_SURFACE} from './material-draft';
+import {type BindingDraft, MASK_HINT, maskPreset, matchingParameter, type ParameterDraft, parameterDrafts, STANDARD_SURFACE} from './material-draft';
 
 @Component({
     selector: 'editor-material-binding-fields',
@@ -38,8 +38,13 @@ export class MaterialBindingFields {
     protected readonly rows = computed(() => {
         const defaults = parameterDrafts(this.selected()?.definition.parameters ?? {});
         const local = new Map(this.binding().overrides.map(row => [row.name, row]));
-        return defaults.map(row => ({...row, override: local.get(row.name)}));
+        return defaults.map(row => {
+            const preset = maskPreset(row);
+            const summary = preset ? preset.fields.map((field, i) => field + ' ' + row.values[i]).join(', ') : row.values.join(', ');
+            return {...row, label: preset?.label ?? row.name, summary, override: local.get(row.name)};
+        });
     });
+    protected readonly maskHint = computed(() => this.rows().some(row => maskPreset(row)) ? MASK_HINT : null);
     readonly problem = computed(() => {
         if (!this.assetId()) return null;
         const record = this.selected();

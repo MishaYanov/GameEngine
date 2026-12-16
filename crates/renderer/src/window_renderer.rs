@@ -583,6 +583,7 @@ impl WindowRenderer {
 			})
 		};
 		let mut lighting = self.lighting;
+		lighting.set_restoration_active(hdr && self.exposure.restoration_active());
 		lighting.set_fog_camera(camera);
 		lighting.set_surface_sky(self.sky);
 		if hdr {

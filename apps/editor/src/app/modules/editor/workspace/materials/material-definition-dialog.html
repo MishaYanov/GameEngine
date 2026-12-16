@@ -18,7 +18,14 @@
                     <input #destination name="materialPath" [value]="path()" (input)="path.set(destination.value)" [disabled]="pending()"/>
                 </label>
             }
-            <p>The standard surface uses base_color and saturation. Other parameters are stored for custom effects.</p>
+            <p>The standard surface uses base_color and saturation. Add a mask to reduce the scene saturation effect.</p>
+            <div class="actions">
+                @for (preset of masks; track preset.name) {
+                    <button type="button" [disabled]="pending() || rows().length >= maxParameters || names().has(preset.name)"
+                            (click)="add(preset)">Add {{ preset.label }}</button>
+                }
+            </div>
+            <p>{{ maskHint }}</p>
             @for (row of rows(); track $index; let i = $index) {
                 <fieldset [disabled]="pending()">
                     <legend>Parameter {{ i + 1 }}</legend>

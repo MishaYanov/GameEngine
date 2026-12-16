@@ -42,6 +42,23 @@ pub struct Fog {
 	pub start_distance: f32,
 }
 
+/// World-space area that restores the global HDR grade's saturation toward one.
+/// Feather is measured inward from the radius, in world units. Zero gives a hard edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RestorationSphere {
+	pub center: [f32; 3],
+	pub radius: f32,
+	pub feather: f32,
+	pub weight: f32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct GpuRestorationSphere {
+	center_radius: [f32; 4],
+	feather_weight: [f32; 4],
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct GpuFog {
@@ -75,10 +92,12 @@ pub struct LightingUniform {
 	volume_tint_density: [f32; 4],
 	volume_falloff_base_start_end: [f32; 4],
 	volume_broad_radiance: [f32; 4],
+	restoration_spheres: [GpuRestorationSphere; Self::MAX_RESTORATION_SPHERES],
 }
 
 impl LightingUniform {
 	pub const MAX_LIGHTS: usize = 16;
+	pub const MAX_RESTORATION_SPHERES: usize = 8;
 
 	pub fn set_ambient(&mut self, ambient: [f32; 3]) -> Result<(), String> {
 		if !ambient.iter().all(|value| (0.0..=1.0).contains(value)) {
@@ -92,6 +111,43 @@ impl LightingUniform {
 		self.fog = existing.fog;
 		self.wet_horizon_time = existing.wet_horizon_time;
 		self.wet_zenith_rain = existing.wet_zenith_rain;
+		self.features[1] = existing.features[1];
+		self.restoration_spheres = existing.restoration_spheres;
+	}
+
+	pub(crate) fn set_restoration_spheres(
+		&mut self,
+		spheres: &[RestorationSphere],
+	) -> Result<(), String> {
+		if spheres.len() > Self::MAX_RESTORATION_SPHERES {
+			return Err("At most 8 restoration spheres are supported".into());
+		}
+		if spheres.is_empty() && self.features[1] == 0 {
+			return Ok(());
+		}
+		let mut packed = [GpuRestorationSphere::default(); Self::MAX_RESTORATION_SPHERES];
+		for (index, sphere) in spheres.iter().enumerate() {
+			if !sphere.center.into_iter().all(f32::is_finite)
+				|| !sphere.radius.is_finite()
+				|| sphere.radius <= 0.0
+				|| !(0.0..=sphere.radius).contains(&sphere.feather)
+				|| !(0.0..=1.0).contains(&sphere.weight)
+			{
+				return Err(format!("Invalid restoration sphere at index {index}"));
+			}
+			let [x, y, z] = sphere.center;
+			packed[index] = GpuRestorationSphere {
+				center_radius: [x, y, z, sphere.radius],
+				feather_weight: [sphere.feather, sphere.weight, 0.0, 0.0],
+			};
+		}
+		self.features[1] = spheres.len() as u32;
+		self.restoration_spheres = packed;
+		Ok(())
+	}
+
+	pub(crate) fn set_restoration_active(&mut self, active: bool) {
+		self.features[2] = u32::from(active);
 	}
 
 	pub(crate) fn set_surface_sky(&mut self, sky: Option<super::SkyGradient>) {
@@ -231,6 +287,7 @@ impl LightingUniform {
 			volume_tint_density: [0.0; 4],
 			volume_falloff_base_start_end: [0.0; 4],
 			volume_broad_radiance: [0.0; 4],
+			restoration_spheres: [GpuRestorationSphere::default(); Self::MAX_RESTORATION_SPHERES],
 		};
 		for (index, light) in lights.iter().enumerate() {
 			let (color, intensity) = match *light {
@@ -457,6 +514,41 @@ fn fog_camera(matrix: Mat4) -> Option<(Vec3, Vec3)> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn restoration_spheres_validate_atomically_and_survive_light_replacement() {
+		let sphere = RestorationSphere {
+			center: [0.0, 1.0, 2.0],
+			radius: 3.0,
+			feather: 0.5,
+			weight: 0.75,
+		};
+		let mut lighting = LightingUniform::default();
+		lighting.set_restoration_spheres(&[sphere; 8]).unwrap();
+		let previous = lighting.restoration_spheres;
+		assert_eq!(previous[7].center_radius, [0.0, 1.0, 2.0, 3.0]);
+		assert_eq!(previous[7].feather_weight, [0.5, 0.75, 0.0, 0.0]);
+		assert!(lighting.set_restoration_spheres(&[sphere; 9]).is_err());
+		for invalid in [
+			RestorationSphere { radius: 0.0, ..sphere },
+			RestorationSphere { radius: f32::INFINITY, ..sphere },
+			RestorationSphere { center: [f32::NAN; 3], ..sphere },
+			RestorationSphere { feather: -0.1, ..sphere },
+			RestorationSphere { feather: 3.1, ..sphere },
+			RestorationSphere { weight: -0.1, ..sphere },
+			RestorationSphere { weight: 1.1, ..sphere },
+		] {
+			assert!(lighting.set_restoration_spheres(&[sphere, invalid]).is_err());
+		}
+		let mut replacement = LightingUniform::default();
+		replacement.retain_environment(&lighting);
+		assert_eq!(replacement.features[1], 8);
+		assert_eq!(replacement.restoration_spheres, previous);
+		replacement.set_restoration_spheres(&[]).unwrap();
+		assert_eq!(replacement.features[1], 0);
+		assert_eq!(replacement.restoration_spheres, [GpuRestorationSphere::default(); 8]);
+		assert!(replacement.same_meter_lighting(&lighting));
+	}
 
 	#[test]
 	fn aperture_light_fades_with_distance_and_facing() {

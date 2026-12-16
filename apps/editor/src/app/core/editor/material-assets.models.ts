@@ -4,6 +4,7 @@ import type {Vec2, Vec3, Vec4} from './editor.models';
 
 export const MAX_MATERIAL_PARAMETERS = 64;
 export const MATERIAL_SUFFIX = '.material.json';
+export const MAX_SATURATION_RADIUS = 100_000;
 
 export type MaterialValue =
     | {readonly type: 'float' | 'integer'; readonly value: number}
@@ -50,7 +51,13 @@ function unit(value: unknown): boolean {
 export function validMaterialValue(name: string, entry: unknown): entry is MaterialValue {
     if (!validGameActionId(name) || !record(entry) || Object.keys(entry).length !== 2) return false;
     const type = entry['type'], value = entry['value'];
-    if (name === 'saturation') return type === 'float' && unit(value);
+    if (name === 'saturation' || name === 'saturation_mask') return type === 'float' && unit(value);
+    if (name === 'saturation_sphere') {
+        if (type !== 'vector3' || !Array.isArray(value) || value.length !== 3) return false;
+        const [radius, feather, weight] = value;
+        return finite(radius) && Math.fround(radius) > 0 && radius <= MAX_SATURATION_RADIUS &&
+            finite(feather) && feather >= 0 && feather <= radius && unit(weight);
+    }
     if (name === 'base_color' && type !== 'color') return false;
     switch (type) {
         case 'float': return finite(value);

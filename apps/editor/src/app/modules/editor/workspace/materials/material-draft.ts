@@ -3,7 +3,7 @@ import {validCatalogAssetId} from '../../../../core/editor/asset-identity.models
 import {validGameActionId} from '../../../../core/game-input/game-input.models';
 import {
     type MaterialBinding, type MaterialDefinition, type MaterialParameters, type MaterialValue,
-    MAX_MATERIAL_PARAMETERS, validMaterialValue,
+    MAX_MATERIAL_PARAMETERS, MAX_SATURATION_RADIUS, validMaterialValue,
 } from '../../../../core/editor/material-assets.models';
 
 export interface ParameterDraft {
@@ -15,6 +15,30 @@ export interface ParameterDraft {
 export interface BindingDraft {
     readonly assetId: string;
     readonly overrides: readonly ParameterDraft[];
+}
+
+interface MaskPreset extends ParameterDraft {
+    readonly label: string;
+    readonly fields: readonly string[];
+    readonly hint: string;
+}
+
+export const MASK_PRESETS: readonly MaskPreset[] = [
+    {
+        name: 'saturation_mask', type: 'float', label: 'mesh mask', values: ['1'], fields: ['Strength'],
+        hint: 'Protect the whole mesh from scene saturation. Use 0 for no protection or 1 for full protection.',
+    },
+    {
+        name: 'saturation_sphere', type: 'vector3', label: 'sphere mask', values: ['2', '0.5', '1'],
+        fields: ['Radius', 'Inward feather', 'Weight'],
+        hint: 'Center the sphere on the object origin. Radius and inward feather use world units. Weight controls protection from 0 to 1.',
+    },
+];
+
+export const MASK_HINT = 'The strongest mask wins where masks overlap. In Scene Information, use Manual or Adaptive exposure and set Post-processing saturation above or below 1.';
+
+export function maskPreset(row: ParameterDraft): MaskPreset | undefined {
+    return MASK_PRESETS.find(preset => preset.name === row.name && preset.type === row.type);
 }
 
 export const MATERIAL_TYPES: Readonly<Record<MaterialValue['type'], string>> = {
@@ -56,6 +80,17 @@ function typedValue({name, type, values}: ParameterDraft): MaterialValue {
     if (validMaterialValue(name, result)) return result;
     if (name === 'base_color') throw new Error('base_color must be a color with four channels from 0 to 1.');
     if (name === 'saturation') throw new Error('saturation must be a float from 0 to 1.');
+    if (name === 'saturation_mask') throw new Error('Mesh mask strength must be a float from 0 to 1.');
+    if (name === 'saturation_sphere') {
+        if (type !== 'vector3') throw new Error('The sphere mask requires Vector 3.');
+        const radius = parseF32(values[0]);
+        if (radius === null || radius <= 0 || radius > MAX_SATURATION_RADIUS)
+            throw new Error(`Sphere radius must be greater than 0 and at most ${MAX_SATURATION_RADIUS} world units.`);
+        const feather = parseF32(values[1]);
+        if (feather === null || feather < 0 || feather > radius)
+            throw new Error('Inward feather must be between 0 and the sphere radius.');
+        throw new Error('Sphere weight must be between 0 and 1.');
+    }
     if (type === 'color') throw new Error(`Enter four color channels from 0 to 1 for ${name}.`);
     if (type === 'integer') throw new Error(`Enter an integer from −2147483648 to 2147483647 for ${name}.`);
     if (type === 'texture') throw new Error(`Choose a project texture for ${name}.`);

@@ -9,7 +9,7 @@ layout(location = 2) in vec3 inWorldPosition;
 layout(location = 3) in vec4 inTint;
 #ifndef FLOWING_WATER
 layout(location = 4) in vec4 inTangent;
-layout(location = 6) flat in float inSaturation;
+layout(location = 6) flat in vec2 inSurface; // linear albedo saturation, HDR restoration weight
 #endif
 layout(location = 5) in vec2 inNormalUv;
 
@@ -25,6 +25,10 @@ struct Light {
 	vec4 colorIntensity;
 	vec4 coneCosines;
 };
+struct RestorationSphere {
+	vec4 centerRadius;
+	vec4 featherWeight;
+};
 layout(set = 0, binding = 1, std140)
 uniform LightingUniform {
 	vec4 ambientCount;
@@ -39,6 +43,7 @@ uniform LightingUniform {
 	vec4 volumeTintDensity;
 	vec4 volumeFalloffBaseStartEnd;
 	vec4 volumeBroadRadiance;
+	RestorationSphere restorationSpheres[8];
 } lighting;
 
 layout(set = 0, binding = 2, std140) uniform ShadowUniform {
@@ -159,9 +164,25 @@ void main() {
 
 // Albedo is linear here. Lighting, emission and atmosphere keep their own colors.
 vec3 saturateAlbedo(vec3 albedo) {
-	if (inSaturation == 1.0) return albedo;
+	if (inSurface.x == 1.0) return albedo;
 	float luminance = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-	return mix(vec3(luminance), albedo, inSaturation);
+	return mix(vec3(luminance), albedo, inSurface.x);
+}
+
+float restorationWeight() {
+	float weight = inSurface.y;
+	uint count = min(lighting.features.y, 8u);
+	for (uint i = 0u; i < count; ++i) {
+		RestorationSphere sphere = lighting.restorationSpheres[i];
+		float strength = sphere.featherWeight.y;
+		if (strength <= weight) continue;
+		float inward = sphere.centerRadius.w - distance(inWorldPosition, sphere.centerRadius.xyz);
+		if (inward < 0.0) continue;
+		float feather = sphere.featherWeight.x;
+		if (feather > 0.0) strength *= smoothstep(0.0, feather, inward);
+		weight = max(weight, strength);
+	}
+	return weight;
 }
 
 void main() {
@@ -353,6 +374,12 @@ void main() {
 	}
 	if ((modelData.flags.x & (1u << 18u)) != 0u) {
 		outColor.rgb = applyForwardAtmosphere(outColor.rgb);
+	}
+	// After cutout rejection the opaque HDR attachment can carry the remaining
+	// global saturation influence. Sky and clear use one. Source-over water,
+	// wet film and particles keep their alpha and attenuate restoration below.
+	if (lighting.features.z != 0u && !bitmap && !particleOpacity) {
+		outColor.a = 1.0 - restorationWeight();
 	}
 }
 #endif

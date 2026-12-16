@@ -58,6 +58,7 @@ pub fn prepare_entities(
 	});
 	let mut library = MaterialLibrary::new();
 	let mut textures = BTreeSet::new();
+	let mut sphere_count = 0;
 	for (owner, binding) in bindings {
 		let definition = cached_definition(
 			&mut library,
@@ -75,6 +76,12 @@ pub fn prepare_entities(
 				binding.asset_id.as_str()
 			)
 		})?;
+		if definition.parameters.contains_key(engine_core::material::definition::SATURATION_SPHERE) {
+			sphere_count += 1;
+			if sphere_count > engine_core::material::definition::MAX_SATURATION_SPHERES {
+				return Err("A resident scene supports at most eight saturation spheres".into());
+			}
+		}
 		textures.extend(binding.texture_dependencies());
 	}
 	verify_textures(root, catalog, &textures)?;

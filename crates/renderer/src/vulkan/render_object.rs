@@ -9,6 +9,7 @@ pub struct RenderObject<'a> {
 	material: &'a VulkanMaterial,
 	transform: ModelPushConstants,
 	saturation: f32,
+	restoration_weight: f32,
 	palette: Option<&'a [[f32; 16]]>,
 	vertex_markers: bool,
 	index_range: Option<Range<u32>>,
@@ -45,6 +46,19 @@ impl<'a> RenderObject<'a> {
 	}
 	pub(super) fn saturation(&self) -> f32 {
 		self.saturation
+	}
+	/// Restore the lit surface toward neutral HDR saturation without changing the material.
+	/// Zero (the default) and invalid weights leave the global grade in effect.
+	pub fn with_restoration_weight(mut self, weight: f32) -> Self {
+		self.restoration_weight = if (0.0..=1.0).contains(&weight) {
+			weight
+		} else {
+			0.0
+		};
+		self
+	}
+	pub(super) fn restoration_weight(&self) -> f32 {
+		self.restoration_weight
 	}
 	pub fn unlit(mut self) -> Self {
 		self.transform.flags[0] |= 1;
@@ -112,6 +126,7 @@ impl<'a> RenderObject<'a> {
 			material,
 			transform,
 			saturation: 1.0,
+			restoration_weight: 0.0,
 			palette: None,
 			vertex_markers: false,
 			index_range: None,

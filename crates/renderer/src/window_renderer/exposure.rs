@@ -8,7 +8,8 @@ use super::{WindowRenderer, adaptive_wake::AdaptiveWake};
 use crate::{
 	EditorShadingMode,
 	vulkan::{
-		ExposureSettings, LightingUniform, PostProcessSettings, VulkanMaterialPipelines,
+		ExposureSettings, LightingUniform, PostProcessSettings, RestorationSphere,
+		VulkanMaterialPipelines,
 		exposure::{ExposureFrame, ExposureTarget, HDR_COLOR},
 		exposure_reference::frame_delta,
 		sky::SkyPass,
@@ -98,6 +99,10 @@ impl ExposureState {
 		Ok(())
 	}
 
+	pub(super) fn restoration_active(&self) -> bool {
+		self.post_process.saturation != 1.0
+	}
+
 	pub(super) fn set_region(&mut self, region: vk::Rect2D) {
 		if self.region != Some(region) {
 			self.region = Some(region);
@@ -177,7 +182,11 @@ impl WindowRenderer {
 		settings: ExposureSettings,
 		reset_key: u64,
 	) -> Result<(), String> {
-		self.exposure.set(settings, reset_key)
+		self.exposure.set(settings, reset_key)?;
+		if settings == ExposureSettings::Legacy {
+			self.lighting.set_restoration_spheres(&[])?;
+		}
+		Ok(())
 	}
 
 	/// Set after exposure for this view. Active effects require Manual or Adaptive exposure.
@@ -185,6 +194,15 @@ impl WindowRenderer {
 	/// The meter sees the original world radiance, and overlays draw after the composite.
 	pub fn set_post_process(&mut self, settings: PostProcessSettings) -> Result<(), String> {
 		self.exposure.set_post_process(settings)
+	}
+
+	/// Replace up to eight areas after setting Manual or Adaptive exposure. An empty slice
+	/// clears the areas. Overlaps take the maximum of the surface and sphere weights.
+	pub fn set_restoration_spheres(&mut self, spheres: &[RestorationSphere]) -> Result<(), String> {
+		if !spheres.is_empty() && self.exposure.settings == ExposureSettings::Legacy {
+			return Err("Restoration spheres require Manual or Adaptive exposure".into());
+		}
+		self.lighting.set_restoration_spheres(spheres)
 	}
 
 	/// The most recent reason the selected view rendered in legacy mode.

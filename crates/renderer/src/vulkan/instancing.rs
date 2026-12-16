@@ -10,7 +10,7 @@ use super::RenderObject;
 pub(crate) struct InstanceData {
 	model: [f32; 16],
 	tint: [f32; 4],
-	saturation: f32,
+	surface: [f32; 2],
 }
 
 impl InstanceData {
@@ -22,7 +22,7 @@ impl InstanceData {
 		Self {
 			model: object.transform().model,
 			tint,
-			saturation: object.saturation(),
+			surface: [object.saturation(), object.restoration_weight()],
 		}
 	}
 
@@ -47,12 +47,12 @@ impl InstanceData {
 		})
 	}
 
-	pub fn saturation_attribute() -> vk::VertexInputAttributeDescription {
+	pub fn surface_attribute() -> vk::VertexInputAttributeDescription {
 		vk::VertexInputAttributeDescription {
 			location: 10,
 			binding: 1,
-			format: vk::Format::R32_SFLOAT,
-			offset: offset_of!(Self, saturation) as u32,
+			format: vk::Format::R32G32_SFLOAT,
+			offset: offset_of!(Self, surface) as u32,
 		}
 	}
 }

@@ -19,7 +19,9 @@ existing scene revision and undo history, and Save All persists the accepted
 defaults. [Camera setup](timing-input-camera.md#orbit-camera-obstruction).
 
 The optional `environment.post_process` object stores [scene post-processing](graphics-and-assets.md#scene-post-processing).
-With Manual or Adaptive exposure, `{"saturation":0}` gives a grayscale world. Omitted fields
+With Manual or Adaptive exposure, `{"saturation":0}` turns unmasked world pixels grayscale.
+[Local saturation masks](graphics-and-assets.md#local-saturation-masks) are material parameters.
+The sphere center comes from the owner's transform. Omitted post-processing fields
 inherit neutral defaults. The other keys are `contrast`, `tint` (three RGB multipliers), `vignette`,
 `bloom_intensity` and `bloom_threshold`. Unknown keys, nonfinite numbers and out-of-range values
 fail validation. Changing only the threshold leaves bloom inactive. The editor command
