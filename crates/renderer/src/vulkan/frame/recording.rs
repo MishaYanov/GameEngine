@@ -16,6 +16,7 @@ const WIREFRAME_SURFACE_COLOR: u32 = 128;
 #[derive(Clone, Copy)]
 enum DrawTarget {
 	Color,
+	Reflection,
 	HdrWorld,
 	AtmosphereOpaque,
 	AtmosphereEffects,
@@ -98,6 +99,19 @@ impl VulkanFrame {
 		if let Some(timer) = &self.timer {
 			unsafe { timer.record_boundary(self.command_buffer) };
 		}
+		let reflected = camera.planar()
+			.filter(|_| self.lighting.reflections.plane[2] > 0.0)
+			.map(|target| {
+				target.record(self.command_buffer, |descriptor| {
+					self.record_mesh_draws(
+						exposure.map_or(pipelines, |frame| frame.world_pipelines),
+						descriptor,
+						objects,
+						view,
+						DrawTarget::Reflection,
+					)
+				})
+			});
 
 		let range = vk::ImageSubresourceRange::default()
 			.aspect_mask(vk::ImageAspectFlags::COLOR)
@@ -408,6 +422,12 @@ impl VulkanFrame {
 
 		mesh_metrics.directional_shadow_draw_calls = shadow_draw_calls;
 		mesh_metrics.local_shadow_draw_calls = local_shadow_draw_calls;
+		if let Some(draws) = reflected {
+			mesh_metrics.planar_reflection_draw_calls = draws.draw_calls;
+			mesh_metrics.add_color_work(draws);
+		}
+		mesh_metrics.planar_reflection_allocation_bytes =
+			camera.planar().map_or(0, |target| target.allocation_bytes());
 		Ok(mesh_metrics)
 	}
 
@@ -423,10 +443,11 @@ impl VulkanFrame {
 			target,
 			DrawTarget::DirectionalShadow | DrawTarget::LocalShadow(_)
 		);
+		let reflection = matches!(target, DrawTarget::Reflection);
 		let wireframe = view.shading == Some(EditorShadingMode::Wireframe);
 		let passes = if shadow {
 			[Some(MeshPass::Shadow), None, None]
-		} else if matches!(target, DrawTarget::Overlay | DrawTarget::AtmosphereEffects) {
+		} else if matches!(target, DrawTarget::Overlay | DrawTarget::AtmosphereEffects | DrawTarget::Reflection) {
 			[Some(MeshPass::Surface), None, None]
 		} else {
 			[
@@ -477,6 +498,7 @@ impl VulkanFrame {
 				let water_material = material.water_sort_center().is_some();
 				let included_in_shadow = match target {
 					DrawTarget::Color
+					| DrawTarget::Reflection
 					| DrawTarget::HdrWorld
 					| DrawTarget::Overlay
 					| DrawTarget::AtmosphereOpaque
@@ -492,11 +514,13 @@ impl VulkanFrame {
 						object_flags,
 						material.surface().wet_surface,
 						water_material,
-					)) || (!shadow && !object.visible())
+					)) || (!shadow && !reflection && !object.visible())
 				{
 					continue;
 				}
 				let omitted = match target {
+					DrawTarget::Reflection => !object.reflection_visible() || overlay
+						|| material.surface().wet_surface || atmosphere_effect(object),
 					DrawTarget::HdrWorld => overlay,
 					DrawTarget::Overlay => !overlay,
 					DrawTarget::AtmosphereOpaque => overlay || atmosphere_effect(object),
@@ -565,7 +589,7 @@ impl VulkanFrame {
 					overlay,
 				);
 				let pipeline_layout = pipeline.layout();
-				let winding = front_winding(object.reflected(), overlay || markers);
+				let winding = front_winding(object.reflected() ^ reflection, overlay || markers);
 				let normal_map = (view.normal_maps
 					&& (mesh_pass.is_surface() || mesh_pass == MeshPass::WetSurface)
 					&& !overlay && !wireframe
@@ -814,6 +838,9 @@ mod saturation;
 
 #[cfg(test)]
 mod surfaces;
+
+#[cfg(test)]
+mod reflections;
 
 #[cfg(test)]
 mod tests {

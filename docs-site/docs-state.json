@@ -1,10 +1,10 @@
 {
-  "last_checked_commit": "e9073870f31a646c724f09887e78c56c19a0f113",
+  "last_checked_commit": "7c7ad1d17e9293859df218c8fb921bb66c65af29",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "e9073870f31a646c724f09887e78c56c19a0f113",
+  "last_documentation_update_commit": "7c7ad1d17e9293859df218c8fb921bb66c65af29",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared d9ba64bb through e9073870 and inspected the index, unstaged edits and untracked files. The six previous pending guide edits landed in e9073870. The paths below cover only the isolated M07 displacement and surface height sources.",
-  "documentation_scope": "Engine Developer guidance for visual vertex displacement and solid height changes, including authoring, collision, navigation, rollback and verification.",
+  "baseline_note": "Compared e9073870 through 7c7ad1d1 and inspected the index, unstaged edits and untracked files. The six previous pending guide edits landed in 7c7ad1d1. The paths below cover only the isolated M08 reflection and light sources.",
+  "documentation_scope": "Engine Developer guidance for live light changes, environment and probe reflections, horizontal mirrors, authoring limits and native qualification.",
   "pending_documentation_changes": [
     "update docs/authoring-objects.md",
     "update docs/crates/runtime/README.md",
@@ -14,8 +14,9 @@
     "update docs/testing.md"
   ],
   "verification": [
-    "Compared examples with the isolated M07 material schema, Inspector, State Machine, Timeline, vertex shader, simulation and navigation sources.",
-    "The verification agent reported 112 renderer tests including GPU checks, 23 SPIR-V modules, 82 core tests including rollback and navigation, 246 runtime tests, 43 Angular tests and strict checks. M07 had no separate package qualification.",
+    "Compared examples with the isolated M08 material schema, Inspector, State Machine, renderer, light actions and native fixture.",
+    "The verification agent reported 115 renderer tests including moving planar reflections under Vulkan validation, 23 SPIR-V modules, 19 core material tests, 37 gameplay tests, 10 bridge tests, 246 runtime tests, 47 Angular tests, strict checks and a release bundle.",
+    "Packaged Editor Play and the exported Player with source offline matched exactly at all three RGB samples after a live light and height change. The harness focused the Player before sampling the raised area, original surface and mirror.",
     "Built and link-checked 30 pages across both spaces. All eight site tests and five help corpus checks passed."
   ],
   "verification_limits": [

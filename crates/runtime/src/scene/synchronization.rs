@@ -310,6 +310,10 @@ impl Scene {
 						)
 						.map_err(|error| error.to_string())?;
 					candidate.set_entity_metadata(id, entity)?;
+					// The region loader has validated and resolved the catalog binding.
+					// Retain the prepared material when moving the model to the live scene.
+					let index = candidate.id_indices[&id];
+					candidate.entries[index].shared_surface = entry.shared_surface;
 				}
 			}
 			candidate.synchronize_retained(prepared.document(), &HashMap::new(), None)?;
@@ -477,7 +481,7 @@ impl Scene {
 					instance,
 					parent: entity.parent.clone(),
 					material: entity.material.clone(),
-					shared_surface: None,
+					shared_surface: template.and_then(|entry| entry.shared_surface),
 					collider: entity.collider.clone(),
 					mesh_index: entity.mesh_index,
 					mesh_id: entity.mesh_id.clone(),

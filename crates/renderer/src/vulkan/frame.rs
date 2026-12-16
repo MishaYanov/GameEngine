@@ -23,7 +23,7 @@ mod draw_plan;
 mod recording;
 pub(super) mod timing;
 
-// Bounds both CPU scratch storage and the reusable GPU allocation (112 MiB).
+// Bounds both CPU scratch storage and the reusable GPU allocation (120 MiB).
 const MAX_FRAME_INSTANCES: usize = 1_048_576;
 
 /// Extent-independent allocation and scratch retained between ordinary resizes.
@@ -571,6 +571,9 @@ impl VulkanFrame {
 			lighting.suppress_analytic_fog();
 		}
 		camera.update_lighting(&lighting)?;
+		if let Some(target) = camera.planar().filter(|_| lighting.reflections.plane[2] > 0.0) {
+			target.prepare(camera, view.uniform, lighting)?;
+		}
 		let local_shadow = view.local_shadow.filter(|_| {
 			pipelines.has_shadows()
 				&& !objects.is_empty()

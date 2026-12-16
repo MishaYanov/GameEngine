@@ -314,7 +314,11 @@ impl Scene {
 		detail: Option<(&mut WorldViewDetailState, WorldViewDetailSettings<'_>)>,
 	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
 		let mut part_count = 0usize;
+		let mut mirror = false;
 		for entry in self.entries.iter().filter(|entry| entry.is_renderable()) {
+			// A reflected object may be entirely outside the main camera frustum.
+			mirror |= entry.shared_surface.is_some_and(|s| s.planar > 0.)
+				&& self.active_surface_owner(entry);
 			part_count = part_count
 				.checked_add(entry.instance.model().parts().len())
 				.ok_or("Scene render-object count overflow")?;
@@ -464,7 +468,7 @@ impl Scene {
 				if !camera_visible {
 					stats.frustum_culled_entities += 1;
 				}
-				if !shadow_caster && local_mask == 0 {
+				if !mirror && !shadow_caster && local_mask == 0 {
 					continue;
 				}
 			}
@@ -544,6 +548,7 @@ impl Scene {
 				objects.push(
 					RenderObject::new(part.mesh(), part.material(), constants)
 						.with_surface_controls(controls)
+						.with_reflection_visibility(false)
 						.with_pass_visibility(false, shadow_caster)
 						.with_local_shadow_visibility(local_mask),
 				);
@@ -659,6 +664,20 @@ impl Scene {
 		&self.environment
 	}
 
+	fn active_surface_owner(&self, entry: &super::SceneEntry) -> bool {
+		let mut owner = Some(entry);
+		while let Some(current) = owner {
+			if !current.active {
+				return false;
+			}
+			owner = current.parent.as_ref()
+				.and_then(|key| self.key_ids.get(key))
+				.and_then(|id| self.id_indices.get(id))
+				.and_then(|&index| self.entries.get(index));
+		}
+		true
+	}
+
 	/// Reset adaptation when the host changes scene, run or view mode.
 	pub fn apply_renderer_exposure(&self, renderer: &mut WindowRenderer, reset_key: u64) -> Result<(), String> {
 		use engine_core::components::ExposureSettings as Authored;
@@ -688,18 +707,44 @@ impl Scene {
 		use renderer::vulkan::RestorationSphere;
 		let mut spheres = [RestorationSphere { center: [0.0; 3], radius: 1.0, feather: 0.0, weight: 0.0 }; MAX_SATURATION_SPHERES];
 		let mut count = 0;
-		if post.saturation != 1.0 {
-			let matrices = self.cached_world_matrices()?;
-			for (index, entry) in self.entries.iter().enumerate() {
-				let Some([radius, feather, weight]) = entry.shared_surface.and_then(|s| s.sphere) else { continue };
-				if !entry.active || weight == 0.0 { continue; }
-				let matrix = entry.key.as_ref().and_then(|key| self.presentation_matrices.get(key))
-					.unwrap_or(&matrices[index]);
+		let mut probe = None;
+		let mut plane = None;
+		let matrices = self.cached_world_matrices()?;
+		for (index, entry) in self.entries.iter().enumerate() {
+			let Some(surface) = entry.shared_surface else { continue };
+			if (surface.probe.is_none() && surface.planar == 0.
+				&& (post.saturation == 1. || surface.sphere.is_none()))
+				|| !self.active_surface_owner(entry)
+			{
+				continue;
+			}
+			let matrix = entry.key.as_ref().and_then(|key| self.presentation_matrices.get(key))
+				.unwrap_or(&matrices[index]);
+			let center = matrix.w_axis.truncate().to_array();
+			if let Some([x, y, z, intensity]) = surface.probe {
+				if probe.is_some() {
+					return Err("Only one reflection probe may be resident".into());
+				}
+				probe = Some(renderer::vulkan::ReflectionProbe {
+					center,
+					half_extents: [x, y, z],
+					intensity,
+				});
+			}
+			if surface.planar > 0. && plane.replace(center[1]).is_some() {
+				return Err("Only one horizontal reflection surface may be resident".into());
+			}
+			if post.saturation != 1.
+				&& let Some([radius, feather, weight]) = surface.sphere
+				&& weight > 0.
+			{
 				let slot = spheres.get_mut(count).ok_or("Too many resident saturation spheres")?;
-				*slot = RestorationSphere { center: matrix.w_axis.truncate().to_array(), radius, feather, weight };
+				*slot = RestorationSphere { center, radius, feather, weight };
 				count += 1;
 			}
 		}
+		renderer.set_reflection_probe(probe, None)?;
+		renderer.set_planar_reflection(plane)?;
 		renderer.set_restoration_spheres(&spheres[..count])
 	}
 

@@ -7,6 +7,7 @@ import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import type {SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
 import {
     FLOAT_PRESETS, MASK_HINT, MASK_PRESETS, MATERIAL_TYPES, newParameter, parameterDrafts, type ParameterDraft, parametersFromDraft,
+    REFLECTION_HINT, REFLECTION_PRESETS,
 } from './material-draft';
 import {MaterialValueFields} from './material-value-fields';
 
@@ -36,6 +37,8 @@ export class MaterialDefinitionDialog {
     protected readonly maxParameters = MAX_MATERIAL_PARAMETERS;
     protected readonly types = Object.entries(MATERIAL_TYPES);
     protected readonly masks = MASK_PRESETS;
+    protected readonly reflections = REFLECTION_PRESETS;
+    protected readonly reflectionHint = REFLECTION_HINT;
     protected readonly floats = FLOAT_PRESETS;
     protected readonly maskHint = MASK_HINT;
     protected readonly confirming = linkedSignal({source: this.edit, computation: () => false});

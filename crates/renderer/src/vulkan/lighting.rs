@@ -3,6 +3,7 @@ use glam::{Mat4, Vec3};
 use super::CameraUniform;
 use super::atmosphere_reference::{AtmosphereSun, VolumetricFog};
 use super::local_shadow_geometry::{LocalShadowViews, ShadowLight, SpotCone};
+use super::reflection::{ReflectionProbe, ReflectionUniform};
 
 /// A renderer light, independent of scene serialization or editor controls.
 /// Directional directions point in the direction the light rays travel.
@@ -93,6 +94,7 @@ pub struct LightingUniform {
 	volume_falloff_base_start_end: [f32; 4],
 	volume_broad_radiance: [f32; 4],
 	restoration_spheres: [GpuRestorationSphere; Self::MAX_RESTORATION_SPHERES],
+	pub(super) reflections: ReflectionUniform,
 }
 
 impl LightingUniform {
@@ -151,6 +153,8 @@ impl LightingUniform {
 	}
 
 	pub(crate) fn set_surface_sky(&mut self, sky: Option<super::SkyGradient>) {
+		self.reflections.sky[0] = sky.map_or(0.0, |s| s.yaw_degrees / 360.0);
+		self.reflections.sky[1] = sky.map_or(1.0, |s| s.exposure_ev.exp2());
 		let fallback = self.ambient_count[..3]
 			.try_into()
 			.expect("three color components");
@@ -163,6 +167,42 @@ impl LightingUniform {
 		});
 		self.wet_horizon_time[..3].copy_from_slice(&horizon);
 		self.wet_zenith_rain[..3].copy_from_slice(&zenith);
+	}
+
+	pub(crate) fn set_reflections(
+		&mut self,
+		probe: Option<ReflectionProbe>,
+		sky_image: bool,
+		probe_image: bool,
+		plane: Option<f32>,
+		region: ash::vk::Rect2D,
+	) {
+		let [yaw, gain, _, _] = self.reflections.sky;
+		let mut settings = ReflectionUniform {
+			sky: [yaw, gain, u32::from(sky_image) as f32, u32::from(probe_image) as f32],
+			..Default::default()
+		};
+		if let Some(probe) = probe {
+			let [x, y, z] = probe.center;
+			settings.probe_center = [x, y, z, probe.intensity];
+			settings.probe_extents[..3].copy_from_slice(&probe.half_extents);
+		}
+		if let Some(height) = plane {
+			let forward = self.fog.camera_forward[1];
+			let above = if forward.abs() > 1e-6 {
+				forward < 0.0
+			} else {
+				self.fog.camera_origin[1] >= height
+			};
+			settings.plane = [height, if above { 1.0 } else { -1.0 }, 1.0, 0.0];
+			settings.viewport = [
+				region.offset.x as f32,
+				region.offset.y as f32,
+				1.0 / region.extent.width.max(1) as f32,
+				1.0 / region.extent.height.max(1) as f32,
+			];
+		}
+		self.reflections = settings;
 	}
 
 	pub(crate) fn set_probe_grid_active(&mut self, active: bool) {
@@ -223,6 +263,7 @@ impl LightingUniform {
 			&& self.fog == other.fog
 			&& self.wet_horizon_time[..3] == other.wet_horizon_time[..3]
 			&& self.wet_zenith_rain == other.wet_zenith_rain
+			&& self.reflections == other.reflections
 	}
 	pub(crate) fn set_surface_time_seconds(&mut self, seconds: f64) {
 		if seconds.is_finite() {
@@ -288,6 +329,7 @@ impl LightingUniform {
 			volume_falloff_base_start_end: [0.0; 4],
 			volume_broad_radiance: [0.0; 4],
 			restoration_spheres: [GpuRestorationSphere::default(); Self::MAX_RESTORATION_SPHERES],
+			reflections: ReflectionUniform::default(),
 		};
 		for (index, light) in lights.iter().enumerate() {
 			let (color, intensity) = match *light {

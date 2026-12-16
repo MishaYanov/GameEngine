@@ -164,6 +164,13 @@ pub struct VulkanTexture {
 }
 
 impl VulkanTexture {
+	pub(super) fn sampler_descriptor(&self) -> vk::DescriptorImageInfo {
+		vk::DescriptorImageInfo::default()
+			.sampler(self.sampler)
+			.image_view(self.view)
+			.image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+	}
+
 	pub(crate) fn belongs_to(&self, device: &Device) -> bool {
 		self.device.handle() == device.handle()
 	}

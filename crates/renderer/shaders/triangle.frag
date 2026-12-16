@@ -11,6 +11,7 @@ layout(location = 3) in vec4 inTint;
 layout(location = 4) in vec4 inTangent;
 layout(location = 6) flat in vec4 inSurface; // saturation, restoration, dissolve, transparency
 layout(location = 7) flat in vec3 inShading; // base texture, normal map, emission
+layout(location = 8) flat in vec2 inReflection; // environment, planar
 #endif
 layout(location = 5) in vec2 inNormalUv;
 
@@ -45,6 +46,11 @@ uniform LightingUniform {
 	vec4 volumeFalloffBaseStartEnd;
 	vec4 volumeBroadRadiance;
 	RestorationSphere restorationSpheres[8];
+	vec4 reflectionSky; // yaw turns, energy, sky image and local image flags
+	vec4 reflectionCenter; // xyz, influence
+	vec4 reflectionExtents;
+	vec4 reflectionPlane; // Y, camera side, active, capture
+	vec4 reflectionViewport;
 } lighting;
 
 layout(set = 0, binding = 2, std140) uniform ShadowUniform {
@@ -160,6 +166,7 @@ void main() {
 #include "probe-grid.glsl"
 #include "wet-surface.glsl"
 #include "surface-coverage.glsl"
+#include "reflection.glsl"
 #ifdef PHYSICALLY_BASED
 #include "metallic-roughness.glsl"
 #endif
@@ -243,6 +250,12 @@ void main() {
 		else if (maskedMaterial) outColor.a = 1.0;
 	}
 	if (surfaceDissolved(inUv, inSurface.z)) discard;
+	if (lighting.reflectionPlane.w > 0.0) {
+		// Clip the back of the mirror and all mirror receivers. Derivatives for
+		// cutouts and mapped materials were evaluated before the discard.
+		float side = (inWorldPosition.y - lighting.reflectionPlane.x) * lighting.reflectionPlane.y;
+		if (side <= 0.0 || inReflection.y > 0.0) discard;
+	}
 	// Diagnostics run after alpha testing, before material tint, fog and emissive.
 	uint diagnostic = (modelData.flags.x >> 19u) & 7u;
 	float parameter = float((modelData.flags.x >> 22u) & 255u);
@@ -316,11 +329,7 @@ void main() {
 		}
 #ifdef PHYSICALLY_BASED
 		vec3 radiance = pbrIndirect(surface, indirect);
-		vec3 view = lighting.fogCameraOrigin.xyz - inWorldPosition;
-		if (dot(lighting.fogCameraForward.xyz, lighting.fogCameraForward.xyz) > 0.5) {
-			view = -lighting.fogCameraForward.xyz;
-		}
-		view = dot(view, view) > 1e-10 ? normalize(view) : normal;
+		vec3 view = surfaceView(normal);
 #else
 		vec3 irradiance = indirect;
 #endif
@@ -364,10 +373,18 @@ void main() {
 		}
 #ifdef PHYSICALLY_BASED
 		outColor.rgb = radiance;
+		if (reflectsLight()) {
+			vec3 f0 = mix(vec3(0.04), surface.baseColor, surface.metallic);
+			outColor.rgb = reflectSurface(radiance - surface.emission, normal, view, f0,
+				surface.roughness) + surface.emission;
+		}
 	} else {
 		outColor.rgb += surface.emission;
 #else
 		outColor.rgb *= irradiance;
+		if (reflectsLight()) {
+			outColor.rgb = reflectSurface(outColor.rgb, normal, surfaceView(normal), vec3(0.04), 0.0);
+		}
 #endif
 	}
 	if ((modelData.flags.x & (2u | 4u | 8u)) == 0u) {
@@ -383,7 +400,9 @@ void main() {
 	// After cutout rejection the opaque HDR attachment can carry the remaining
 	// global saturation influence. Sky and clear use one. Source-over water,
 	// wet film and particles keep their alpha and attenuate restoration below.
-	if (inSurface.w > 0.0) {
+	if (lighting.reflectionPlane.w > 0.0) {
+		outColor.a = 1.0;
+	} else if (inSurface.w > 0.0) {
 		outColor.a = clamp(outColor.a, 0.0, 1.0) * (1.0 - inSurface.w);
 	} else if (lighting.features.z != 0u && !bitmap && !particleOpacity) {
 		outColor.a = 1.0 - restorationWeight();

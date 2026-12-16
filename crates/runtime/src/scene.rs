@@ -73,6 +73,8 @@ struct SharedSurface {
 	saturation: f32,
 	mask: f32,
 	sphere: Option<[f32; 3]>,
+	probe: Option<[f32; 4]>,
+	planar: f32,
 }
 
 impl SceneEntry {
@@ -231,6 +233,8 @@ impl Scene {
 			dissolve: live.dissolve.or(shared.dissolve).unwrap_or(base.dissolve),
 			transparency: live.transparency.or(shared.transparency).unwrap_or(base.transparency),
 			displacement: live.displacement.or(shared.displacement).unwrap_or(base.displacement),
+			reflection: live.reflection.or(shared.reflection).unwrap_or(base.reflection),
+			planar_reflection: entry.shared_surface.map_or(0., |surface| surface.planar),
 		};
 		(saturation, controls)
 	}
@@ -1083,9 +1087,18 @@ impl Scene {
 				Some(MaterialValue::Vector3(values)) => Some(*values),
 				_ => None,
 			};
+			use engine_core::material::definition::{REFLECTION_PROBE, PLANAR_REFLECTION};
+			let probe = match parameters.get(REFLECTION_PROBE) {
+				Some(MaterialValue::Vector4(v)) if v[3] > 0. => Some(*v),
+				_ => None,
+			};
+			let planar = match parameters.get(PLANAR_REFLECTION) {
+				Some(MaterialValue::Float(value)) => *value,
+				_ => 0.,
+			};
 			entry.shared_surface = Some(SharedSurface {
 				controls: engine_core::material::MaterialOverrides::from_parameters(&parameters),
-				color, saturation, mask, sphere,
+				color, saturation, mask, sphere, probe, planar,
 			});
 		}
 		Ok(())

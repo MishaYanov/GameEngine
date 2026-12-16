@@ -57,13 +57,21 @@ import {spotConeDraft, type SpotConeDraft, spotConeValues} from './spot-cone-dra
 export {acceptsSaturation, isMaterialTarget} from '../materials/material-target';
 
 export interface ComponentTarget extends MaterialTarget, Partial<Pick<SceneEntity,
-	'transform' | 'active' | 'character_controller' | 'player_controller'>> {
+	'transform' | 'active' | 'light' | 'character_controller' | 'player_controller'>> {
 	readonly key: string;
 	readonly name: string;
 	readonly collider?: Collider | null;
 	readonly collision_enabled?: boolean;
 	readonly boundRigidBody?: boolean;
     readonly parent?: string | null;
+}
+
+/** A disabled attachment can be enabled by the action. Its object must be active. */
+export function machineLightTarget(target: ComponentTarget) {
+	if (target.active === false) return undefined;
+	if (target.light) return target.light.settings;
+	const light = (target.component_views ?? target.components)?.find(({data}) => data.kind === 'light');
+	return light?.data.kind === 'light' ? light.data.settings : undefined;
 }
 
 export interface ComponentDraft {
@@ -544,6 +552,9 @@ export function componentFromDraft(
 		for (const state of draft.machine.states)
 			for (const action of state.on_enter) {
 				if ('entity' in action) reference(action.entity, 'action target');
+				if (action.kind === 'set_light' &&
+					!targets.some(target => target.key === action.entity && machineLightTarget(target)))
+					throw new Error('Choose an active object with a Light component.');
 				if (action.kind === 'set_surface_height') {
 					surfaces ??= new Set(surfaceHeightTargets(targets).map(target => target.key));
 					if (!surfaces.has(action.entity))

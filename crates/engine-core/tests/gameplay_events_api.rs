@@ -2,6 +2,8 @@
 mod authored;
 #[path = "gameplay_events_api/environment.rs"]
 mod environment;
+#[path = "gameplay_events_api/lights.rs"]
+mod lights;
 #[path = "gameplay_events_api/materials.rs"]
 mod materials;
 #[path = "gameplay_events_api/motion.rs"]

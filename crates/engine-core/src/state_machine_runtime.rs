@@ -145,6 +145,9 @@ pub(crate) fn plan(
 				MachineAction::SetVisible { entity, visible } => {
 					output.push(SimulationAction::SetVisible { entity, visible })?
 				}
+				MachineAction::SetLight { entity, enabled, intensity, color } => {
+					output.set_light(entity, enabled, intensity, color)?;
+				}
 				MachineAction::SetCollisionEnabled { entity, enabled } => {
 					output.push(SimulationAction::SetCollisionEnabled { entity, enabled })?
 				}

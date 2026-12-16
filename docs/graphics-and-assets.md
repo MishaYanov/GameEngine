@@ -150,11 +150,35 @@ can animate each independently on a static mesh. An omitted channel starts at it
 | `dissolve` | 0–1 | 0 | Removes coverage using a repeating 128 × 128 pattern in mesh UVs. The shadow pass uses the same pattern. |
 | `transparency` | 0–1 | 0 | Scales opacity by one minus the value. At 1 the surface is invisible. |
 | `displacement` | 0–2 | 0 | Sets the maximum vertical vertex offset in world units. |
+| `reflection` | 0–1 | 0 | Blends the reflected environment into the lit surface according to view angle and roughness. |
 
 Positive transparency moves the surface into the back-to-front blend pass and excludes it from
 shadow casting. The renderer sorts by mesh center, so intersecting transparent meshes can show
 ordering artifacts. For a gradual cutout with matching shadow holes, leave transparency at zero
 and increase dissolve. Meshes with constant UVs sample a single dissolve cell.
+
+### Reflections
+
+Edit a [shared material](authoring-objects.md#share-a-material-across-meshes) and choose **Add reflection**.
+Set `reflection` to `0.5`, save the material and apply the component. Move the camera in the lit
+view to see the sky reflected on the mesh. The renderer uses the sky gradient when no panorama
+is available. A rough PBR surface softens the reflection.
+
+For a local environment, choose **Add reflection probe**. The `reflection_probe` parameter is a
+`vector4` containing X, Y and Z half-extents in world units followed by intensity. Each half-extent
+must be greater than 0 and at most 100,000. Try `[5, 5, 5, 0.8]`. Inside this box the renderer
+projects the sky onto the box around the owner's world origin. Reflective surfaces blend back to
+the regular sky over the outer 10% of the box.
+
+For a horizontal mirror, choose **Add planar reflection**. The `planar_reflection` float controls
+the contribution of a live mirrored view. Align the mesh surface with the owner's world Y position.
+The renderer captures geometry on the camera's side of the plane and excludes the mirror itself.
+This single reflection uses half the view dimensions, rounded up and capped at 1,024 pixels per axis.
+
+Probe and planar intensities each range from 0 to 1. A resident scene supports one binding with a
+positive probe intensity and one with a positive planar intensity. For a material used on several
+meshes, leave both defaults at zero. Use **Override reflection probe** or **Override planar reflection**
+on the chosen mesh, then apply the component and save.
 
 ### Vertex displacement
 

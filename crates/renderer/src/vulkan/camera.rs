@@ -11,6 +11,7 @@ use super::{
 	local_shadow_geometry::LocalShadowUniform,
 	local_shadow_map::LocalShadowMap,
 	probe_grid::ProbeGridSlot,
+	reflection::PlanarTarget,
 	shadow::{ShadowMap, ShadowUniform},
 };
 
@@ -29,6 +30,7 @@ pub struct VulkanCamera {
 	local_shadow_buffer: Option<VulkanBuffer>,
 	local_shadow: Option<LocalShadowMap>,
 	probe_grid: Option<ProbeGridSlot>,
+	planar: Option<Box<PlanarTarget>>,
 
 	descriptor_set_layout: vk::DescriptorSetLayout,
 
@@ -97,6 +99,7 @@ impl VulkanCamera {
 			local_shadow_buffer: None,
 			local_shadow: None,
 			probe_grid: None,
+			planar: None,
 			descriptor_set_layout: vk::DescriptorSetLayout::null(),
 			descriptor_pool: vk::DescriptorPool::null(),
 			descriptor_set: vk::DescriptorSet::null(),
@@ -145,6 +148,11 @@ impl VulkanCamera {
 		local_shadow_buffer.write(&[LocalShadowUniform::default()])?;
 		let probe_grid = ProbeGridSlot::new(device)?;
 
+		let sampler_binding = |binding| vk::DescriptorSetLayoutBinding::default()
+			.binding(binding)
+			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+			.descriptor_count(1)
+			.stage_flags(vk::ShaderStageFlags::FRAGMENT);
 		let bindings = [
 			vk::DescriptorSetLayoutBinding::default()
 				.binding(0)
@@ -181,6 +189,9 @@ impl VulkanCamera {
 				.descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
 				.descriptor_count(1)
 				.stage_flags(vk::ShaderStageFlags::FRAGMENT),
+			sampler_binding(7),
+			sampler_binding(8),
+			sampler_binding(9),
 		];
 
 		let layout_info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
@@ -188,20 +199,7 @@ impl VulkanCamera {
 		let descriptor_set_layout =
 			unsafe { ash_device.create_descriptor_set_layout(&layout_info, None)? };
 
-		let pool_sizes = [
-			vk::DescriptorPoolSize {
-				ty: vk::DescriptorType::UNIFORM_BUFFER,
-				descriptor_count: 4,
-			},
-			vk::DescriptorPoolSize {
-				ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-				descriptor_count: 2,
-			},
-			vk::DescriptorPoolSize {
-				ty: vk::DescriptorType::STORAGE_BUFFER,
-				descriptor_count: 1,
-			},
-		];
+		let pool_sizes = Self::pool_sizes();
 
 		let pool_info = vk::DescriptorPoolCreateInfo::default()
 			.pool_sizes(&pool_sizes)
@@ -259,6 +257,13 @@ impl VulkanCamera {
 			.buffer(local_shadow_buffer.raw())
 			.range(size_of::<LocalShadowUniform>() as u64)];
 		let probe_info = [probe_grid.descriptor(None)];
+		// The existing 2D depth sampler stays valid even without a scene sky or
+		// mirror. Uniform flags prevent sampling these fallback descriptors.
+		let fallback = |binding| vk::WriteDescriptorSet::default()
+			.dst_set(descriptor_set)
+			.dst_binding(binding)
+			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+			.image_info(&shadow_texture);
 		let writes = [
 			vk::WriteDescriptorSet::default()
 				.dst_set(descriptor_set)
@@ -295,6 +300,9 @@ impl VulkanCamera {
 				.dst_binding(6)
 				.descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
 				.buffer_info(&probe_info),
+			fallback(7),
+			fallback(8),
+			fallback(9),
 		];
 
 		unsafe {
@@ -334,6 +342,7 @@ impl VulkanCamera {
 			local_shadow_buffer: Some(local_shadow_buffer),
 			local_shadow: Some(local_shadow),
 			probe_grid: Some(probe_grid),
+			planar: None,
 
 			descriptor_set_layout,
 			descriptor_pool,
@@ -345,6 +354,46 @@ impl VulkanCamera {
 		self.uniform_buffer.write(std::slice::from_ref(camera))?;
 
 		Ok(())
+	}
+
+	pub(super) fn pool_sizes() -> [vk::DescriptorPoolSize; 3] {
+		[
+			vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: 4 },
+			vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 5 },
+			vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 1 },
+		]
+	}
+
+	/// Descriptor replacement and resource retirement require a completed scene draw.
+	fn replace_sampler(&self, binding: u32, descriptor: Option<vk::DescriptorImageInfo>) {
+		let image = [descriptor.unwrap_or_else(|| self.shadow_map().expect("camera shadow map").descriptor())];
+		let write = [vk::WriteDescriptorSet::default()
+			.dst_set(self.descriptor_set)
+			.dst_binding(binding)
+			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+			.image_info(&image)];
+		unsafe { self.device.update_descriptor_sets(&write, &[]) };
+	}
+
+	pub(crate) fn replace_environment(&mut self, image: Option<&super::VulkanTexture>) {
+		self.replace_sampler(7, image.map(super::VulkanTexture::sampler_descriptor));
+	}
+
+	pub(crate) fn replace_probe_panorama(&mut self, image: Option<&super::VulkanTexture>) {
+		self.replace_sampler(8, image.map(super::VulkanTexture::sampler_descriptor));
+	}
+
+	pub(crate) fn replace_planar(&mut self, target: Option<Box<PlanarTarget>>) {
+		self.replace_sampler(9, target.as_deref().map(PlanarTarget::descriptor));
+		self.planar = target;
+	}
+
+	pub(crate) fn set_planar_sampling(&mut self, active: bool) {
+		self.replace_sampler(9, self.planar().filter(|_| active).map(PlanarTarget::descriptor));
+	}
+
+	pub(crate) fn planar(&self) -> Option<&PlanarTarget> {
+		self.planar.as_deref()
 	}
 
 	/// The caller must finish the previous frame before updating uniforms.

@@ -57,6 +57,7 @@ describe('state-machine authoring', () => {
 		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_material_float');
 		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_environment_scale');
 		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_surface_height');
+		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_light');
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, action_kinds: MACHINE_DESCRIPTOR.action_kinds.slice(0, -1)})).toBe(false);
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, max_states: 64})).toBe(false);
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, signals: ['invented']})).toBe(false);
@@ -83,12 +84,74 @@ describe('state-machine authoring', () => {
 			id: 'ready', transitions: [], on_enter: [{kind: 'set_material_float', parameter, entity: 'wall', value, duration_ticks: 12}],
 		}]});
 		for (const [name, max] of Object.entries({saturation: 1, texture_contribution: 1, normal_strength: 2,
-			emission_intensity: 16, dissolve: 1, transparency: 1, displacement: 2})) {
+			emission_intensity: 16, dissolve: 1, transparency: 1, displacement: 2, reflection: 1})) {
 			expect(machineError(machine(name, 0))).toBeNull();
 			expect(machineError(machine(name, max))).toBeNull();
 			for (const invalid of [-0.1, max + 0.1, Infinity, '1']) expect(machineError(machine(name, invalid))).not.toBeNull();
 		}
 		expect(machineError(machine('saturation_mask', 1))).toContain('supported material parameter');
+	});
+	it('validates the light output limits and three linear RGB channels', () => {
+		const machine = (changes: object) => ({...defaultMachine(), states: [{
+			id: 'ready', transitions: [], on_enter: [{
+				kind: 'set_light', entity: 'lamp', enabled: false, intensity: 0, color: [0, 0.5, 1], ...changes,
+			}],
+		}]});
+		expect(machineError(machine({}))).toBeNull();
+		expect(machineError(machine({enabled: true, intensity: 1_000_000}))).toBeNull();
+		for (const invalid of [{entity: ''}, {enabled: 1}, {intensity: -1}, {intensity: 1000001}, {intensity: NaN},
+			{color: [0, 1]}, {color: [1, 1, 1, 1]}, {color: [2, 0, 1]}, {color: [0, -1, 1]}, {color: [1, 1, '0']}]) {
+			expect(machineError(machine(invalid))).toContain('linear RGB');
+		}
+	});
+	it('targets existing lights on active objects and preserves the authored light while drafting an entry action', async () => {
+		const fixture = TestBed.createComponent(ComponentEditor);
+		const root: HTMLElement = fixture.nativeElement;
+		const intents: ComponentEditIntent[] = [];
+		const light = {id: 'light', enabled: false, settings: {kind: 'point', color: [1, 0.25, 0], intensity: 4, range: 12}};
+		const objects = [{key: 'lamp', name: 'Lamp', light}, {key: 'stone', name: 'Stone'},
+			{key: 'inactive', name: 'Inactive', active: false, light}];
+		fixture.componentInstance.actionRequested.subscribe(intent => intents.push(intent));
+		fixture.componentRef.setInput('components', [{id: 'logic', schema_version: 1, enabled: true,
+			data: {kind: 'native_behavior', behavior: {kind: 'state_machine', definition: defaultMachine()}}}]);
+		fixture.componentRef.setInput('types', types);
+		fixture.componentRef.setInput('editable', true);
+		fixture.componentRef.setInput('ownerKey', 'stone');
+		fixture.componentRef.setInput('entities', objects);
+		await fixture.whenStable();
+		root.querySelector<HTMLButtonElement>('[aria-label="Edit State Machine"]')!.click();
+		await fixture.whenStable();
+		button(root, 'Add entry action').click();
+		await fixture.whenStable();
+		change(root, 'Entry action', 'set_light');
+		await fixture.whenStable();
+		const apply = button(root, 'Apply Component');
+		expect(apply.disabled).toBe(true);
+		root.querySelector<HTMLInputElement>('editor-machine-action input[role="combobox"]')!.click();
+		await fixture.whenStable();
+		const options = root.querySelectorAll<HTMLElement>('editor-machine-action [role="option"]');
+		expect(options).toHaveLength(1);
+		options[0].click();
+		await fixture.whenStable();
+		expect(Number(field(root, 'Light intensity').value)).toBe(4);
+		expect(Number(field(root, 'Linear green').value)).toBe(0.25);
+		change(root, 'Linear blue', '2');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		change(root, 'Linear blue', '0.75');
+		await fixture.whenStable();
+		change(root, 'Light intensity', '8');
+		await fixture.whenStable();
+		fixture.componentRef.setInput('entities', [{key: 'lamp', name: 'Lamp'}]);
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		fixture.componentRef.setInput('entities', objects);
+		await fixture.whenStable();
+		apply.click();
+		expect(intents).toMatchObject([{kind: 'replace', component: {data: {behavior: {definition: {
+			states: [{on_enter: [{kind: 'set_light', entity: 'lamp', enabled: true, intensity: 8, color: [1, 0.25, 0.75]}]}],
+		}}}}}]);
+		expect(light.settings.color).toEqual([1, 0.25, 0]);
 	});
 	it('requires finite total height in world units and a named entity', () => {
 		const machine = (height: unknown, entity = 'floor') => ({...defaultMachine(), states: [{

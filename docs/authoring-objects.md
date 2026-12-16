@@ -232,6 +232,20 @@ engine_script_sdk::export_script!(RestoreColor);
 The script can target only its own static mesh through this command. Use a State Machine for another
 entity or a [Timeline](editor-workspace.md#reuse-a-timeline) for a cue with a scene-specific role.
 
+## Change a light during Play
+
+1. Add a Light to an active object. The Light component can start disabled.
+2. In a State Machine state's **On entry** list, choose **Set light**. Pick the object under
+   **Target entity** and select **Light enabled**.
+3. For green light, enter `6` for **Light intensity** and `0`, `1`, `0` for **Linear red**,
+   **Linear green** and **Linear blue**. Apply the component, save and enter the state in Play.
+
+Intensity ranges from 0 to 1,000,000. Each linear RGB channel ranges from 0 to 1. The action
+preserves the light's position, direction, kind, range and cone. To turn the light off, clear
+**Light enabled** in a second state's action. Turning the selected local shadow caster back on
+restores its shadow selection. A [planar reflection](graphics-and-assets.md#reflections) can
+show the changed lighting on nearby geometry.
+
 ## Resize a solid surface during Play
 
 1. Start with an active static mesh at the root of the Hierarchy. Align a solid **Box** collider

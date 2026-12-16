@@ -106,6 +106,14 @@ or region removal retires its entries. Restart and scene replacement start fresh
 the overlay. [Replay checks](../../testing.md#runtime-material-checks) cover the CPU state separately
 from GPU output.
 
+## Light output
+
+Use `ActionWriter::set_light(entity, enabled, intensity, color)` with the `EntityKey` of an active
+object carrying a Light. The [State Machine action](../../authoring-objects.md#change-a-light-during-play)
+uses the same linear RGB and intensity limits. A changed output sets `lights_changed`. Switching
+the selected local shadow caster off or on also sets `environment_changed`. A rejected tick batch
+restores both the previous light output and shadow selection.
+
 ## Surface height changes
 
 Call `ActionWriter::set_surface_height(target, height)` with a live `RuntimeEntityHandle` for an

@@ -6,6 +6,7 @@ import type {Vec2, Vec3, Vec4} from './editor.models';
 export const MAX_MATERIAL_PARAMETERS = 64;
 export const MATERIAL_SUFFIX = '.material.json';
 export const MAX_SATURATION_RADIUS = 100_000;
+export const MAX_PROBE_HALF_EXTENT = 100_000;
 
 export type MaterialValue =
     | {readonly type: 'float' | 'integer'; readonly value: number}
@@ -53,7 +54,13 @@ export function validMaterialValue(name: string, entry: unknown): entry is Mater
     if (!validGameActionId(name) || !record(entry) || Object.keys(entry).length !== 2) return false;
     const type = entry['type'], value = entry['value'];
     if (materialFloat(name)) return type === 'float' && validMaterialFloat(name, value);
-    if (name === 'saturation_mask') return type === 'float' && unit(value);
+    if (name === 'saturation_mask' || name === 'planar_reflection') return type === 'float' && unit(value);
+    if (name === 'reflection_probe') {
+        if (type !== 'vector4' || !Array.isArray(value) || value.length !== 4) return false;
+        const [x, y, z, intensity] = value;
+        return [x, y, z].every(size => finite(size) && Math.fround(size) > 0 && size <= MAX_PROBE_HALF_EXTENT) &&
+            unit(intensity);
+    }
     if (name === 'saturation_sphere') {
         if (type !== 'vector3' || !Array.isArray(value) || value.length !== 3) return false;
         const [radius, feather, weight] = value;

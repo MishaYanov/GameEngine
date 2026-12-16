@@ -59,6 +59,8 @@ pub fn prepare_entities(
 	let mut library = MaterialLibrary::new();
 	let mut textures = BTreeSet::new();
 	let mut sphere_count = 0;
+	let mut probe = false;
+	let mut mirror = false;
 	for (owner, binding) in bindings {
 		let definition = cached_definition(
 			&mut library,
@@ -70,7 +72,7 @@ pub fn prepare_entities(
 				Ok(())
 			},
 		)?;
-		definition.resolve(binding).map_err(|error| {
+		let parameters = definition.resolve(binding).map_err(|error| {
 			format!(
 				"Material {} on {owner:?}: {error}",
 				binding.asset_id.as_str()
@@ -81,6 +83,17 @@ pub fn prepare_entities(
 			if sphere_count > engine_core::material::definition::MAX_SATURATION_SPHERES {
 				return Err("A resident scene supports at most eight saturation spheres".into());
 			}
+		}
+		use engine_core::material::definition::{REFLECTION_PROBE, PLANAR_REFLECTION, MaterialValue};
+		if matches!(parameters.get(REFLECTION_PROBE), Some(MaterialValue::Vector4(v)) if v[3] > 0.)
+			&& std::mem::replace(&mut probe, true)
+		{
+			return Err("A resident scene supports one active reflection probe".into());
+		}
+		if matches!(parameters.get(PLANAR_REFLECTION), Some(MaterialValue::Float(v)) if *v > 0.)
+			&& std::mem::replace(&mut mirror, true)
+		{
+			return Err("A resident scene supports one planar reflection surface".into());
 		}
 		textures.extend(binding.texture_dependencies());
 	}

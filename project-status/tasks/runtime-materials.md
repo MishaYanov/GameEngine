@@ -128,6 +128,22 @@ Unsupported physics or navigation combinations fail before committing changes.
 - Eight site tests and five corpus checks passed across 30 documentation pages.
   No separate M07 package was built. Native export is covered again at gate C.
 
-## M08 · In progress
+## M08 · Gate C
 
-Integrate light actions, reflections and export. M09 and M10 remain open.
+Set Light changes linear color, intensity and enabled state with transactional shadow
+selection. Materials can reflect the environment, project it through a local box probe
+or use one horizontal mirror. One clipped, half-resolution opaque pass is capped at
+1024 by 1024. It excludes transparent layers, overlays and recursive reflections.
+Resolved material metadata now follows streamed models into the resident scene.
+
+- 115 renderer checks including moving planar geometry, clipping and warm resource reuse,
+  23 SPIR-V modules, 19 core material tests, 37 gameplay tests, ten bridge checks,
+  246 runtime cases, 47 Angular tests, strict compilation and production frontend passed.
+- Corrected a PBR test layout to include the new sampler bindings. The exported Player
+  needed focus to advance beyond its launch frame. The packaged Editor and source-offline
+  Player matched the raised and original plate samples and the reflected green light.
+- 30 guide pages, eight site checks and five help corpus checks passed.
+
+## M09 · In progress
+
+Qualify the restricted surface program, recovery and independent export. M10 remains open.

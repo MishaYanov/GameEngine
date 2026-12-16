@@ -276,6 +276,8 @@ fn saturation_is_per_instance_before_lighting_and_reuses_the_warm_buffer() {
 						dissolve: 1.0 - amount,
 						transparency: 0.0,
 						displacement: 2.0 * amount,
+						reflection: amount,
+						planar_reflection: 1.0 - amount,
 					})
 			}));
 			frame.prepare_instances(device, &wave, &uniform).unwrap();

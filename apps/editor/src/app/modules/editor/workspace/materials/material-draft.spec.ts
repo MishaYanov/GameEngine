@@ -28,7 +28,7 @@ describe('shared material drafts', () => {
 
     it('reserves the standard surface scalar names in definitions and overrides', () => {
         for (const [name, max] of Object.entries({saturation: 1, texture_contribution: 1, normal_strength: 2,
-            emission_intensity: 16, dissolve: 1, transparency: 1, displacement: 2})) {
+            emission_intensity: 16, dissolve: 1, transparency: 1, displacement: 2, reflection: 1})) {
             for (const value of [0, max]) {
                 const parameters = {[name]: {type: 'float' as const, value}};
                 expect(parametersFromDraft(parameterDrafts(parameters))).toEqual(parameters);
@@ -39,6 +39,25 @@ describe('shared material drafts', () => {
                 expect(validMaterialBinding({asset_id: id, overrides: parameters})).toBe(false);
                 expect(() => readMaterialRecord({...asset, definition: {schema_version: 1, parameters}})).toThrow();
             }
+        }
+    });
+
+    it('bounds the probe half-extents and both local reflection intensities', () => {
+        const values = {
+            reflection_probe: {type: 'vector4', value: [0.01, 1, 100000, 1]},
+            planar_reflection: {type: 'float', value: 0},
+        } as const;
+        expect(parametersFromDraft(parameterDrafts(values))).toEqual(values);
+        expect(validMaterialBinding({asset_id: id, overrides: values})).toBe(true);
+        for (const overrides of [
+            {reflection_probe: {type: 'vector3', value: [1, 1, 1]}},
+            {reflection_probe: {type: 'vector4', value: [1, 1, 0, 1]}},
+            {reflection_probe: {type: 'vector4', value: [100001, 2, 1, 1]}},
+            {reflection_probe: {type: 'vector4', value: [1, 1, 1, 1.1]}},
+            {planar_reflection: {type: 'integer', value: 1}}, {planar_reflection: {type: 'float', value: -1}},
+        ]) {
+            expect(validMaterialBinding({asset_id: id, overrides})).toBe(false);
+            expect(() => readMaterialRecord({...asset, definition: {schema_version: 1, parameters: overrides}})).toThrow();
         }
     });
 

@@ -87,6 +87,12 @@ impl MachineDef {
 			for action in &state.on_enter {
 				match action {
 					MachineAction::Emit { target, .. } => endpoint(target)?,
+					MachineAction::SetLight { entity: key, .. } if !slots.contains(key) => {
+						let target = entity(key)?;
+						if !target.active || target.light.is_none() {
+							return Err("Machine light action requires an active object with a light".into());
+						}
+					}
 					MachineAction::SetSurfaceHeight { entity: key, height }
 						if !slots.contains(key) =>
 					{

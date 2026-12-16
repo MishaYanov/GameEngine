@@ -1,7 +1,7 @@
 import {Component, computed, input, output} from '@angular/core';
 import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
 import {linearColorFromHex, linearColorToHex} from '../scene-actions/linear-color-field';
-import {maskPreset, type ParameterDraft} from './material-draft';
+import {surfacePreset, type ParameterDraft} from './material-draft';
 import {materialFloat} from '../../../../core/editor/material-float.models';
 
 @Component({
@@ -16,7 +16,7 @@ import {materialFloat} from '../../../../core/editor/material-float.models';
                 <p>Vertical movement in world units. The collider stays in place.</p>
             }
         }
-        @if (mask(); as preset) { <p>{{ preset.hint }}</p> }
+        @if (preset(); as surface) { <p>{{ surface.hint }}</p> }
         @switch (row.type) {
             @case ('boolean') {
                 <label class="check">
@@ -53,11 +53,11 @@ export class MaterialValueFields {
     readonly disabled = input(false);
     readonly textures = input.required<readonly SearchPickerOption[]>();
     readonly changed = output<ParameterDraft>();
-    protected readonly mask = computed(() => maskPreset(this.parameter()));
+    protected readonly preset = computed(() => surfacePreset(this.parameter()));
     protected readonly channel = computed(() => materialFloat(this.parameter().name));
     protected readonly labels = computed(() => {
-        const mask = this.mask();
-        if (mask) return mask.fields;
+        const preset = this.preset();
+        if (preset) return preset.fields;
         const {type, values} = this.parameter();
         if (type === 'color') return ['R', 'G', 'B', 'A'];
         return values.length === 1 ? ['Value'] : ['X', 'Y', 'Z', 'W'].slice(0, values.length);

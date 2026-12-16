@@ -125,6 +125,8 @@ pub struct SimulationSession {
 	particles: ParticleBank,
 	materials: materials::MaterialState,
 	environment: Option<RuntimeEnvironment>,
+	// Retain the authored selection while its light is switched off during Play.
+	local_shadow_light: Option<EntityKey>,
 	environment_clock: EnvironmentClock,
 	environment_cues: environment::EnvironmentCueHistory,
 	playtest_sampler: Option<playtest::PlaytestSampler>,
@@ -357,6 +359,8 @@ impl SimulationSession {
 			particles,
 			materials: Default::default(),
 			environment,
+			local_shadow_light: world.data().environment.lighting.as_ref()
+				.and_then(|lighting| lighting.local_shadow_light.clone()),
 			environment_clock: EnvironmentClock::default(),
 			environment_cues: Default::default(),
 			playtest_sampler: None,
@@ -967,6 +971,8 @@ impl SimulationSession {
 			return Err("Simulation tick counter is exhausted".into());
 		}
 		let mut before = HashMap::<EntityKey, EntityData>::new();
+		let shadow_was_enabled = self.world.data().environment.lighting.as_ref()
+			.is_some_and(|lighting| lighting.local_shadow_light.is_some());
 		let mut structural_before: Option<Arc<SceneData>> = None;
 		let mut structural_work = 0usize;
 		let mut lifecycle = self.lifecycle.clone();
@@ -1676,6 +1682,7 @@ impl SimulationSession {
 						SimulationAction::Move { entity, .. }
 						| SimulationAction::Rotate { entity, .. }
 						| SimulationAction::SetVisible { entity, .. }
+						| SimulationAction::SetLight { entity, .. }
 						| SimulationAction::SetCollisionEnabled { entity, .. }
 						| SimulationAction::SetMaterial { entity, .. }
 						| SimulationAction::SetLocalPosition { entity, .. }
@@ -1691,7 +1698,9 @@ impl SimulationSession {
 						.or_insert_with(|| self.world.data().entities[index].clone());
 					let affects_collision = !matches!(
 						&action,
-						SimulationAction::SetVisible { .. } | SimulationAction::SetMaterial { .. }
+						SimulationAction::SetVisible { .. }
+							| SimulationAction::SetMaterial { .. }
+							| SimulationAction::SetLight { .. }
 					);
 					let change = match action {
 						SimulationAction::Progress(_)
@@ -1791,6 +1800,13 @@ impl SimulationSession {
 						}
 						SimulationAction::SetMaterial { entity, material } => {
 							self.world.set_material(&entity, material)?
+						}
+						SimulationAction::SetLight { entity, enabled, intensity, color } => {
+							if self.environment.as_ref().and_then(|profile| profile.sun.as_ref()) == Some(&entity) {
+								return Err("The environment profile controls this sun".into());
+							}
+							let casts_shadows = self.local_shadow_light.as_ref() == Some(&entity);
+							self.world.set_light(&entity, enabled, intensity, color, casts_shadows)?
 						}
 					};
 					if affects_collision && !change.is_empty() {
@@ -2109,8 +2125,13 @@ impl SimulationSession {
 		if let Err(error) = result {
 			// Cold failure path restores only entities touched by planned
 			// actions. A full document copy is never retained per steady tick.
-			let restored =
+			let mut restored =
 				structural_before.unwrap_or_else(|| restore_entities(&self.world, &mut before));
+			if let Some(key) = &self.local_shadow_light
+				&& let Some(lighting) = &mut Arc::make_mut(&mut restored).environment.lighting
+			{
+				lighting.local_shadow_light = shadow_was_enabled.then(|| key.clone());
+			}
 			self.world
 				.restore_runtime_document(restored, initial_matrix_updates)?;
 			self.collisions = CollisionWorld::with_matrix(&self.world, self.collisions.matrix())?;

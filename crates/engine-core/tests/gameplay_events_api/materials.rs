@@ -383,6 +383,7 @@ fn concurrent_surface_actions_start_from_authored_channels_and_replay_in_stable_
 			scalar("left", MaterialFloat::EmissionIntensity, 10., 4),
 			scalar("left", MaterialFloat::Dissolve, 0.5, 2),
 			scalar("left", MaterialFloat::Transparency, 0.75, 0),
+			scalar("left", MaterialFloat::Reflection, 0.5, 2),
 			scalar("left", MaterialFloat::Displacement, 1.5, 2),
 		];
 		if reverse {
@@ -405,6 +406,7 @@ fn concurrent_surface_actions_start_from_authored_channels_and_replay_in_stable_
 		first[&left],
 		MaterialOverrides {
 			saturation: Some(0.),
+			reflection: Some(0.),
 			displacement: Some(0.),
 			texture_contribution: Some(1.),
 			normal_strength: Some(0.5),
@@ -418,6 +420,7 @@ fn concurrent_surface_actions_start_from_authored_channels_and_replay_in_stable_
 		run.materials()[&left],
 		MaterialOverrides {
 			saturation: Some(0.25),
+			reflection: Some(0.25),
 			displacement: Some(0.75),
 			texture_contribution: Some(0.5),
 			normal_strength: Some(0.75),

@@ -5,7 +5,7 @@ import {
 	type GameplaySignal,
 	type MachineAction,
 } from '../../../../core/editor/state-machine.models';
-import {isMaterialTarget, type ComponentTarget} from './component-draft';
+import {isMaterialTarget, machineLightTarget, type ComponentTarget} from './component-draft';
 import {surfaceHeightTargets} from './surface-height-targets';
 import {parseF32} from '../../../../core/editor/authoring-number';
 import {MATERIAL_FLOATS, materialFloat} from '../../../../core/editor/material-float.models';
@@ -22,6 +22,7 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 			>Entry action<select #kind [value]="value().kind" (change)="choose(kind.value)">
 				<option value="emit">Send signal</option>
 				<option value="set_visible">Set visibility</option>
+				<option value="set_light">Set light</option>
 				<option value="set_collision_enabled">Set collision</option>
 				<option value="set_material_float">Set material parameter</option>
 				<option value="set_surface_height">Set surface height</option>
@@ -65,6 +66,20 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 						"
 					/>Visible</label
 				>
+			} @else if (action.kind === 'set_light') {
+				<label class="check"><input #lightEnabled type="checkbox" [checked]="action.enabled"
+					(change)="setLightEnabled(lightEnabled.checked)"/>Light enabled</label>
+				<label>Light intensity
+					<input #intensity type="number" min="0" max="1000000" step="any" inputmode="decimal"
+						[value]="action.intensity" (input)="setLightIntensity(intensity.valueAsNumber)"/>
+				</label>
+				@for (channel of lightChannels; track channel; let i = $index) {
+					<label>Linear {{ channel }}
+						<input #color type="number" min="0" max="1" step="any" inputmode="decimal"
+							[value]="action.color[i]" (input)="setLightChannel(i, color.valueAsNumber)"/>
+					</label>
+				}
+				<p>Use a light on an active object. Enter linear RGB values from 0 to 1.</p>
 			} @else if (action.kind === 'set_surface_height') {
 				<label>Surface height (world units)
 					<input #height type="number" min="0.001" max="10000" step="any" inputmode="decimal"
@@ -133,6 +148,7 @@ export class MachineActionEditor {
     readonly referencePrefix = input<string>();
 	readonly changed = output<MachineAction>();
 	protected readonly materialFloats = MATERIAL_FLOATS;
+	protected readonly lightChannels = ['red', 'green', 'blue'] as const;
 	protected readonly parameter = computed(() => {
 		const action = this.value();
 		return action.kind === 'set_material_float' ? materialFloat(action.parameter) : undefined;
@@ -142,6 +158,7 @@ export class MachineActionEditor {
 		switch (this.value().kind) {
 			case 'set_material_float': return sceneReferenceOptions(entities.filter(isMaterialTarget));
 			case 'set_surface_height': return sceneReferenceOptions(surfaceHeightTargets(entities));
+			case 'set_light': return sceneReferenceOptions(entities.filter(machineLightTarget));
 			default: return sceneReferenceOptions(entities);
 		}
 	});
@@ -167,6 +184,9 @@ export class MachineActionEditor {
 			case 'set_surface_height':
 				this.changed.emit({kind, entity: '', height: 1});
 				break;
+			case 'set_light':
+				this.changed.emit({kind, entity: '', enabled: true, intensity: 1, color: [1, 1, 1]});
+				break;
 			case 'despawn_owner':
 				this.changed.emit({ kind });
 				break;
@@ -179,7 +199,28 @@ export class MachineActionEditor {
 	}
 	protected setEntity(entity: string): void {
 		const action = this.value();
+		if (action.kind === 'set_light' && !action.entity && entity) {
+			const target = this.entities().find(item => item.key === entity);
+			const settings = target && machineLightTarget(target);
+			if (settings) this.changed.emit({...action, entity, intensity: settings.intensity, color: settings.color});
+			return;
+		}
 		if ('entity' in action) this.changed.emit({ ...action, entity });
+	}
+	protected setLightEnabled(enabled: boolean): void {
+		const action = this.value();
+		if (action.kind === 'set_light') this.changed.emit({...action, enabled});
+	}
+	protected setLightIntensity(intensity: number): void {
+		const action = this.value();
+		if (action.kind === 'set_light') this.changed.emit({...action, intensity});
+	}
+	protected setLightChannel(index: number, value: number): void {
+		const action = this.value();
+		if (action.kind !== 'set_light' || index < 0 || index >= 3) return;
+		const color: [number, number, number] = [...action.color];
+		color[index] = value;
+		this.changed.emit({...action, color});
 	}
 	protected setHeight(height: number): void {
 		const action = this.value();

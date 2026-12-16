@@ -444,7 +444,7 @@ mod tests {
 			vk::ShaderStageFlags::FRAGMENT,
 			vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
 		];
-		let components = std::array::from_fn::<_, 7, _>(|binding| {
+		let components = std::array::from_fn::<_, 10, _>(|binding| {
 			vk::DescriptorSetLayoutBinding::default()
 				.binding(binding as u32)
 				.descriptor_count(1)
@@ -455,7 +455,7 @@ mod tests {
 						.unwrap_or(vk::ShaderStageFlags::FRAGMENT),
 				)
 				.descriptor_type(match binding {
-					3 | 4 => vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+					3 | 4 | 7..=9 => vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
 					6 => vk::DescriptorType::STORAGE_BUFFER,
 					_ => vk::DescriptorType::UNIFORM_BUFFER,
 				})

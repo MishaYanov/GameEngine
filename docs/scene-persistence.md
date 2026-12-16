@@ -40,7 +40,7 @@ The separate `components[].data.material.saturation` is an optional finite numbe
 An absent field stays absent on round trip and inherits the resolved binding or `1`. An explicit zero
 survives save and reopen and takes precedence over the binding. A State Machine stores its optional
 sensor `action` and its `set_material_float` entry action in the Native Behavior definition.
-The `parameter` field uses one of the seven [surface parameter IDs](graphics-and-assets.md#surface-parameters).
+The `parameter` field uses one of the eight [surface parameter IDs](graphics-and-assets.md#surface-parameters).
 The entry references the target's persistent entity key and
 stores the duration in simulation ticks. Live [material transitions](crates/runtime/README.md#runtime-material-transitions)
 belong to the current simulation and never enter the scene file.
@@ -57,6 +57,12 @@ For example, this entry in a state's `on_enter` array restores the color of the 
   "duration_ticks": 120
 }
 ```
+
+The [light action](authoring-objects.md#change-a-light-during-play)
+`{"kind":"set_light","entity":"lamp","enabled":true,"intensity":6,"color":[0,1,0]}`
+references an existing Light by its owner's key. The scene retains the authored starting light
+settings. [Probe and planar reflection settings](graphics-and-assets.md#reflections) live in
+material definitions and binding overrides.
 
 The entry `{"kind":"set_surface_height","entity":"floor","height":2.0}` stores an immediate
 [solid height change](authoring-objects.md#resize-a-solid-surface-during-play). Its `height`

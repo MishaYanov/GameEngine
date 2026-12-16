@@ -4,7 +4,7 @@ use ash::vk;
 
 use super::RenderObject;
 
-/// Per-instance vertex input. Static meshes use locations 3–7 and 10–11.
+/// Per-instance vertex input. Static meshes use locations 3–7 and 10–12.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InstanceData {
@@ -13,6 +13,7 @@ pub(crate) struct InstanceData {
 	// Keep both shadow controls in location 10. Shadows never fetch location 11.
 	surface: [f32; 4],
 	shading: [f32; 4],
+	reflection: [f32; 2],
 }
 
 impl InstanceData {
@@ -37,6 +38,7 @@ impl InstanceData {
 				controls.emission_intensity,
 				controls.transparency,
 			],
+			reflection: [controls.reflection, controls.planar_reflection],
 		}
 	}
 
@@ -78,6 +80,15 @@ impl InstanceData {
 			offset: offset_of!(Self, shading) as u32,
 		}
 	}
+
+	pub fn reflection_attribute() -> vk::VertexInputAttributeDescription {
+		vk::VertexInputAttributeDescription {
+			location: 12,
+			binding: 1,
+			format: vk::Format::R32G32_SFLOAT,
+			offset: offset_of!(Self, reflection) as u32,
+		}
+	}
 }
 
 /// Actual submitted work; GPU time belongs to a previously completed frame.
@@ -93,6 +104,8 @@ pub struct DrawMetrics {
 	pub pbr_draw_calls: u64,
 	pub directional_shadow_draw_calls: u64,
 	pub local_shadow_draw_calls: u64,
+	pub planar_reflection_draw_calls: u64,
+	pub planar_reflection_allocation_bytes: u64,
 	pub exposure_draw_calls: u64,
 	pub exposure_meter_dispatches: u64,
 	pub atmosphere_integration_dispatches: u64,

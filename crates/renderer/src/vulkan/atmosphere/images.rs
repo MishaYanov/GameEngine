@@ -2,16 +2,16 @@ use ash::{Device, vk};
 
 use super::VulkanDevice;
 
-pub(super) struct FogImage {
+pub(in crate::vulkan) struct SampledImage {
 	device: Device,
 	image: vk::Image,
 	memory: vk::DeviceMemory,
-	pub(super) view: vk::ImageView,
-	pub(super) allocation_bytes: vk::DeviceSize,
+	pub(in crate::vulkan) view: vk::ImageView,
+	pub(in crate::vulkan) allocation_bytes: vk::DeviceSize,
 	_metrics: Option<engine_logger::metrics::ResourceGuard>,
 }
 
-impl FogImage {
+impl SampledImage {
 	pub(super) fn new(
 		device: &VulkanDevice,
 		extent: vk::Extent2D,
@@ -19,6 +19,18 @@ impl FogImage {
 		bytes_per_texel: u64,
 		name: &str,
 		budget: u64,
+	) -> Result<Self, String> {
+		Self::allocate(device, extent, format, bytes_per_texel, name, budget, vk::ImageUsageFlags::STORAGE)
+	}
+
+	pub(in crate::vulkan) fn allocate(
+		device: &VulkanDevice,
+		extent: vk::Extent2D,
+		format: vk::Format,
+		bytes_per_texel: u64,
+		name: &str,
+		budget: u64,
+		usage: vk::ImageUsageFlags,
 	) -> Result<Self, String> {
 		let raw = device.raw();
 		let failure = |error| format!("Prepare {name}: {error:?}");
@@ -33,7 +45,7 @@ impl FogImage {
 			.mip_levels(1)
 			.array_layers(1)
 			.samples(vk::SampleCountFlags::TYPE_1)
-			.usage(vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED);
+			.usage(usage | vk::ImageUsageFlags::SAMPLED);
 		let image = unsafe { raw.create_image(&create, None) }.map_err(failure)?;
 		let mut owner = Self {
 			device: raw.clone(),
@@ -46,7 +58,7 @@ impl FogImage {
 		let requirements = unsafe { raw.get_image_memory_requirements(image) };
 		if requirements.size > budget {
 			return Err(format!(
-				"{name} exceeds the remaining volumetric render target budget"
+				"{name} exceeds the remaining render target budget"
 			));
 		}
 		let memory = device.memory_properties();
@@ -72,7 +84,7 @@ impl FogImage {
 		owner.allocation_bytes = requirements.size;
 		owner._metrics = Some(crate::metrics::allocation(
 			device,
-			"atmosphere_image",
+			if usage == vk::ImageUsageFlags::STORAGE { "atmosphere_image" } else { "reflection_image" },
 			image,
 			u64::from(extent.width) * u64::from(extent.height) * bytes_per_texel,
 			requirements.size,
@@ -97,7 +109,7 @@ impl FogImage {
 			.dst_access_mask(vk::AccessFlags::SHADER_READ)
 	}
 
-	fn barrier(&self) -> vk::ImageMemoryBarrier<'static> {
+	pub(in crate::vulkan) fn barrier(&self) -> vk::ImageMemoryBarrier<'static> {
 		vk::ImageMemoryBarrier::default()
 			.image(self.image)
 			.subresource_range(color_range())
@@ -106,7 +118,7 @@ impl FogImage {
 	}
 }
 
-impl Drop for FogImage {
+impl Drop for SampledImage {
 	fn drop(&mut self) {
 		unsafe {
 			self.device.destroy_image_view(self.view, None);

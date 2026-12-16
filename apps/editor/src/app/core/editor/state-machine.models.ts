@@ -1,4 +1,5 @@
 import {validGameActionId} from '../game-input/game-input.models';
+import type {Vec3} from './editor.models';
 import {type MaterialFloat, materialFloat, validMaterialFloat} from './material-float.models';
 import {ENVIRONMENT_SPEED_ERROR, type EnvironmentScaleAction, validEnvironmentScale} from './environment-time.models';
 
@@ -28,7 +29,7 @@ export const MACHINE_DESCRIPTOR: MachineDescriptor = {
 	definition_version: 1,
 	signals: GAMEPLAY_SIGNALS,
 	action_kinds: ['emit', 'set_visible', 'set_collision_enabled', 'despawn_owner', 'set_material_float',
-		'set_environment_scale', 'set_surface_height'],
+		'set_environment_scale', 'set_surface_height', 'set_light'],
 	max_states: 32,
 	max_inputs: 8,
 	max_transitions: 128,
@@ -59,6 +60,13 @@ export type MachineTrigger =
 export type MachineAction =
 	| EnvironmentScaleAction
 	| { readonly kind: 'set_surface_height'; readonly entity: string; readonly height: number }
+	| {
+			readonly kind: 'set_light';
+			readonly entity: string;
+			readonly enabled: boolean;
+			readonly intensity: number;
+			readonly color: Vec3;
+	  }
 	| { readonly kind: 'emit'; readonly target: ComponentReference; readonly signal: GameplaySignal }
 	| { readonly kind: 'set_visible'; readonly entity: string; readonly visible: boolean }
 	| { readonly kind: 'set_collision_enabled'; readonly entity: string; readonly enabled: boolean }
@@ -126,6 +134,13 @@ function action(value: unknown): value is MachineAction {
 			return entity(value['entity']) && typeof value['enabled'] === 'boolean';
 		case 'set_environment_scale':
 			return Object.keys(value).length === 2 && validEnvironmentScale(value['scale_milli']);
+		case 'set_light': {
+			const color = value['color'], intensity = value['intensity'];
+			return Object.keys(value).length === 5 && entity(value['entity']) && typeof value['enabled'] === 'boolean' &&
+				typeof intensity === 'number' && intensity >= 0 && intensity <= 1_000_000 &&
+				Array.isArray(color) && color.length === 3 &&
+				color.every(channel => typeof channel === 'number' && channel >= 0 && channel <= 1);
+		}
 		case 'set_surface_height': {
 			const height = value['height'];
 			return Object.keys(value).length === 3 && entity(value['entity']) &&
@@ -185,6 +200,8 @@ export function machineError(value: unknown): string | null {
 		for (const entry of state['on_enter'] as unknown[]) {
 			if (action(entry)) continue;
 			if (object(entry) && entry['kind'] === 'set_environment_scale') return ENVIRONMENT_SPEED_ERROR;
+			if (object(entry) && entry['kind'] === 'set_light')
+				return 'Choose a light, intensity from 0 to 1000000 and linear RGB channels from 0 to 1.';
 			if (object(entry) && entry['kind'] === 'set_surface_height')
 				return 'Choose a solid box mesh and a surface height from 0.001 to 10000 world units.';
 			if (object(entry) && entry['kind'] === 'set_material_float') {

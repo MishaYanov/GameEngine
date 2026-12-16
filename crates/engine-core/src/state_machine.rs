@@ -74,6 +74,12 @@ pub enum MachineAction {
 		entity: EntityKey,
 		visible: bool,
 	},
+	SetLight {
+		entity: EntityKey,
+		enabled: bool,
+		intensity: f32,
+		color: [f32; 3],
+	},
 	SetCollisionEnabled {
 		entity: EntityKey,
 		enabled: bool,
@@ -125,6 +131,7 @@ pub fn descriptor() -> MachineDescriptor {
 			"set_material_float",
 			"set_environment_scale",
 			"set_surface_height",
+			"set_light",
 		]
 		.into_iter()
 		.map(str::to_owned)
@@ -220,6 +227,9 @@ impl MachineDef {
 					MachineAction::SetSurfaceHeight { height, .. } => {
 						crate::surface_deformation::validate_height(*height)?;
 					}
+					MachineAction::SetLight { intensity, color, .. } => {
+						crate::components::LightSettings::validate_output(*color, *intensity)?;
+					}
 					_ => {}
 				}
 			}
@@ -289,6 +299,7 @@ impl MachineDef {
 				match action {
 					MachineAction::Emit { target, .. } => refs.push(&target.entity),
 					MachineAction::SetVisible { entity, .. }
+					| MachineAction::SetLight { entity, .. }
 					| MachineAction::SetMaterialFloat { entity, .. }
 					| MachineAction::SetSurfaceHeight { entity, .. }
 					| MachineAction::SetCollisionEnabled { entity, .. } => refs.push(entity),
@@ -322,6 +333,7 @@ impl MachineDef {
 				match action {
 					MachineAction::Emit { target, .. } => replace(&mut target.entity),
 					MachineAction::SetVisible { entity, .. }
+					| MachineAction::SetLight { entity, .. }
 					| MachineAction::SetMaterialFloat { entity, .. }
 					| MachineAction::SetSurfaceHeight { entity, .. }
 					| MachineAction::SetCollisionEnabled { entity, .. } => replace(entity),

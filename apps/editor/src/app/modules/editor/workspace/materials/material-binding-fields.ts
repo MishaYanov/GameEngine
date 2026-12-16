@@ -6,7 +6,10 @@ import {type MaterialAsset, type MaterialRecord, MATERIAL_SUFFIX} from '../../..
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {MaterialDefinitionDialog, type MaterialEdit} from './material-definition-dialog';
 import {MaterialValueFields} from './material-value-fields';
-import {type BindingDraft, MASK_HINT, maskPreset, matchingParameter, type ParameterDraft, parameterDrafts, STANDARD_SURFACE} from './material-draft';
+import {
+    type BindingDraft, MASK_HINT, MASK_PRESETS, matchingParameter, type ParameterDraft, parameterDrafts,
+    REFLECTION_HINT, REFLECTION_PRESETS, STANDARD_SURFACE, surfacePreset,
+} from './material-draft';
 
 @Component({
     selector: 'editor-material-binding-fields',
@@ -40,13 +43,16 @@ export class MaterialBindingFields {
         const defaults = parameterDrafts(this.selected()?.definition.parameters ?? {});
         const local = new Map(this.binding().overrides.map(row => [row.name, row]));
         return defaults.map(row => {
-            const preset = maskPreset(row);
+            const preset = surfacePreset(row);
             const summary = preset ? preset.fields.map((field, i) => field + ' ' + row.values[i]).join(', ') : row.values.join(', ');
             const label = preset?.label ?? materialFloat(row.name)?.label.toLowerCase() ?? row.name;
             return {...row, label, summary, override: local.get(row.name)};
         });
     });
-    protected readonly maskHint = computed(() => this.rows().some(row => maskPreset(row)) ? MASK_HINT : null);
+    protected readonly maskHint = computed(() => MASK_PRESETS.some(preset =>
+        this.rows().some(row => row.name === preset.name)) ? MASK_HINT : null);
+    protected readonly reflectionHint = computed(() => REFLECTION_PRESETS.some(preset =>
+        this.rows().some(row => row.name === preset.name)) ? REFLECTION_HINT : null);
     readonly problem = computed(() => {
         if (!this.assetId()) return null;
         const record = this.selected();

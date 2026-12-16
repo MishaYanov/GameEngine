@@ -18,6 +18,7 @@
     @if (selected()) {
         <p>Overrides affect only this mesh. The material base color multiplies the mesh tint.</p>
         @if (maskHint(); as hint) { <p>{{ hint }}</p> }
+        @if (reflectionHint(); as hint) { <p>{{ hint }}</p> }
         @if (localSaturation()) { <p>Clear the mesh Saturation field to use the shared value or its override.</p> }
         @if (binding().overrides.length) {
             <button type="button" (click)="reset()">Reset all overrides</button>

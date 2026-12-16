@@ -119,20 +119,26 @@ which a particular parameter value is reached.
 ## Scene post-processing checks
 
 Run the [scene post-processing](graphics-and-assets.md#scene-post-processing) schema and editor
-command tests first. The second command requires a Vulkan 1.3 GPU and validation layers. It
-checks grading, bloom at the viewport boundary and overlay colors.
+command tests first. The last two commands require a Vulkan 1.3 GPU and validation layers. They
+check grading, bloom, overlays, the sky, a box probe and moving geometry in a planar reflection.
 
 ```powershell
 cargo test --locked --offline -p engine-core --test post_process_api
+cargo test --locked --offline -p engine-core --test gameplay_events_api lights::
 cargo test --locked --offline -p renderer --lib post_process_grades_the_world -- --ignored
+cargo test --locked --offline -p renderer --lib reflections_resolve_sky -- --ignored
 ```
 
 With the [Windows desktop settings](#runtime-material-checks) configured, run
 `node --test --test-concurrency=1 apps/editor-e2e/post-process-qualification.test.mjs`.
-Check that both cases ran. They save a grayscale profile through the Inspector and compare three
+Check that all three cases ran. The first two save a grayscale profile through the Inspector and compare three
 samples in Play with the exported Player after moving the disposable source offline. The second
 case also checks [local saturation masks](graphics-and-assets.md#local-saturation-masks) in both
 views. One mesh retains color throughout. The other retains color at the center with gray edges.
+
+The third case changes a light and resizes a solid in Play. It samples the raised area, the original
+surface and the [planar reflection](graphics-and-assets.md#reflections) in both applications.
+Allow the harness to focus the exported Player so its simulation advances before capture.
 
 ## Orbit camera obstruction checks
 

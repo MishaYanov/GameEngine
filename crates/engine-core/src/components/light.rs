@@ -52,13 +52,19 @@ impl SpotCone {
 }
 
 impl LightSettings {
-	pub fn validate(self) -> Result<(), String> {
-		if !self.color.iter().all(|value| (0.0..=1.0).contains(value))
-			|| !(0.0..=1_000_000.0).contains(&self.intensity)
-			|| !self.range.is_finite()
-			|| self.range <= 0.0
+	pub(crate) fn validate_output(color: [f32; 3], intensity: f32) -> Result<(), String> {
+		if !color.iter().all(|value| (0.0..=1.0).contains(value))
+			|| !(0.0..=1_000_000.0).contains(&intensity)
 		{
-			return Err("Light requires a linear RGB color, intensity from 0 to 1000000, and positive range".into());
+			return Err("Light requires a linear RGB color and intensity from 0 to 1000000".into());
+		}
+		Ok(())
+	}
+
+	pub fn validate(self) -> Result<(), String> {
+		Self::validate_output(self.color, self.intensity)?;
+		if !self.range.is_finite() || self.range <= 0.0 {
+			return Err("Light requires a finite positive range".into());
 		}
 		match (self.kind, self.spot) {
 			(LightKind::Spot, Some(cone)) => cone.validate()?,

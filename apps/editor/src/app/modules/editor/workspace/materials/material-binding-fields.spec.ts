@@ -142,6 +142,36 @@ describe('Mesh Renderer material assets', () => {
         expect(save).toHaveBeenCalledTimes(1);
     });
 
+    it('creates neutral reflection defaults and assigns the probe and planar intensity locally', async () => {
+        const {click, set, button, root, intents, save} = await setup({asset_id: id});
+        await click('Edit shared material');
+        await click('Add reflection');
+        await click('Add reflection probe');
+        await click('Add planar reflection');
+        expect(button('Add reflection probe').disabled).toBe(true);
+        expect(root.textContent).toContain('Only one mesh per scene');
+        await set('dialog input[aria-label="reflection_probe X half-extent"]', '0');
+        expect(button('Save material').disabled).toBe(true);
+        await set('dialog input[aria-label="reflection_probe X half-extent"]', '4');
+        const definition = {...STANDARD_SURFACE, parameters: {...STANDARD_SURFACE.parameters,
+            reflection: {type: 'float', value: 0}, reflection_probe: {type: 'vector4', value: [4, 5, 5, 0]},
+            planar_reflection: {type: 'float', value: 0},
+        }} as const;
+        save.mockResolvedValueOnce({...stone, definition});
+        await click('Save material');
+        expect(save).toHaveBeenCalledExactlyOnceWith(null, definition, stone, scope);
+        await click('Override reflection probe');
+        await set('input[aria-label="reflection_probe Intensity"]', '0.5');
+        await click('Override planar reflection');
+        await set('input[aria-label="planar_reflection Intensity"]', '2');
+        expect(button('Apply Component').disabled).toBe(true);
+        await set('input[aria-label="planar_reflection Intensity"]', '0.75');
+        await click('Apply Component');
+        expect(intents).toMatchObject([{component: {data: {material: {binding: {asset_id: id, overrides: {
+            reflection_probe: {type: 'vector4', value: [4, 5, 5, 0.5]}, planar_reflection: {type: 'float', value: 0.75},
+        }}}}}}]);
+    });
+
     it('adds named masks, validates their geometry and applies independent mesh overrides', async () => {
         const {click, set, button, root, intents, save} = await setup({asset_id: id});
         await click('Edit shared material');

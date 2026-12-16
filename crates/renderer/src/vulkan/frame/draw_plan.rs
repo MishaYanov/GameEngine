@@ -191,7 +191,8 @@ fn batch_key(object: &RenderObject<'_>) -> [u64; 16] {
 		u64::from(object.visible())
 			| u64::from(object.shadow_caster()) << 1
 			| u64::from(object.reflected()) << 2
-			| u64::from(object.local_shadow_faces()) << 3,
+			| u64::from(object.local_shadow_faces()) << 3
+			| u64::from(object.reflection_visible()) << 9,
 		normal_map.map_or(0, |(set, _)| set.as_raw()),
 		normal_map.map_or(0, |(_, scale)| u64::from(scale.to_bits())),
 		object

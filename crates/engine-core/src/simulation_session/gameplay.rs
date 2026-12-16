@@ -89,6 +89,12 @@ pub enum SimulationAction {
 		entity: EntityKey,
 		visible: bool,
 	},
+	SetLight {
+		entity: EntityKey,
+		enabled: bool,
+		intensity: f32,
+		color: [f32; 3],
+	},
 	SetCollisionEnabled {
 		entity: EntityKey,
 		enabled: bool,
@@ -177,6 +183,18 @@ impl ActionWriter<'_> {
 			component_id,
 			enabled,
 		})
+	}
+
+	/// Change an existing light's output in linear RGB, retaining its shape and pose.
+	pub fn set_light(
+		&mut self,
+		entity: EntityKey,
+		enabled: bool,
+		intensity: f32,
+		color: [f32; 3],
+	) -> Result<(), String> {
+		crate::components::LightSettings::validate_output(color, intensity)?;
+		self.push(SimulationAction::SetLight { entity, enabled, intensity, color })
 	}
 
 	pub fn set_material_float(

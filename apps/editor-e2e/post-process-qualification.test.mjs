@@ -3,10 +3,12 @@ import {execFile, spawn} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, realpath, rename, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import test from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {packageDirectory, withEditor} from './desktop.mjs';
 import {capture, captureEnvironment, hash, readProbe} from './material-fixture.mjs';
+import {reflections} from './reflection-fixture.mjs';
 import {addLocalEffects, masked} from './local-effects-fixture.mjs';
 import {writeRuntimeMaterialFixture} from './runtime-material-fixture.mjs';
 
@@ -15,6 +17,21 @@ const native = process.platform === 'win32' && packageDirectory && root && proce
 const snapshot = 'window.__TAURI_INTERNALS__.invoke("editor_snapshot")';
 const toolbar = 'workspace-toolbar button';
 const pointer = fileURLToPath(new URL('./native-pointer.py', import.meta.url));
+
+async function focusPlayer(pid, exe) {
+    // The Player can present its startup frame before Windows grants foreground input.
+    for (let attempt = 0; ; attempt++) {
+        try {
+            const {stdout} = await promisify(execFile)(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python',
+                ['-B', pointer, String(pid), exe, 'player-route-focus'], {timeout: 6500, windowsHide: true});
+            assert.equal(JSON.parse(stdout).pid, pid);
+            return;
+        } catch (error) {
+            if (attempt >= 4 || !String(error).includes('foreground')) throw error;
+            await delay(450);
+        }
+    }
+}
 
 async function authorGrade(view) {
     await view.click('button[popovertarget="editor-game-menu"]');
@@ -48,9 +65,26 @@ function graded(frame) {
         && rgb[1][0] > rgb[0][0] + 10 && rgb[0][0] > rgb[2][0] + 8;
 }
 
-for (const local of [false, true]) {
-    test(local ? 'Local saturation masks match the Player with the source offline'
-        : 'HDR grade is authored before export and reproduced with the source offline', {
+async function setupGrade(source) {
+    const scene = join(source, 'assets/scenes/materials.json');
+    const data = JSON.parse(await readFile(scene, 'utf8'));
+    data.environment.lighting = {exposure: {mode: 'manual', compensation_ev: 0}};
+    await writeFile(scene, JSON.stringify(data));
+}
+
+const grades = [false, true].map(local => ({
+    name: local ? 'Local saturation masks match the Player with the source offline'
+        : 'HDR grade is authored before export and reproduced with the source offline',
+    async setup(source) {
+        await setupGrade(source);
+        if (local) await addLocalEffects(source);
+    },
+    matches: frame => graded(frame) && (!local || masked(frame)),
+    sample: patches, author: authorGrade,
+}));
+
+for (const {name, setup, matches, sample, author} of [...grades, reflections]) {
+    test(name, {
         skip: native ? false : 'Set a Windows package, output root and Vulkan screenshot layer', timeout: 120_000,
     }, async () => {
         await mkdir(root, {recursive: true});
@@ -58,11 +92,7 @@ for (const local of [false, true]) {
         const source = join(work, 'source');
         const manifest = await writeRuntimeMaterialFixture(source);
         const scene = join(source, 'assets/scenes/materials.json');
-        const data = JSON.parse(await readFile(scene, 'utf8'));
-        data.environment.lighting = {exposure: {mode: 'manual', compensation_ev: 0}};
-        await writeFile(scene, JSON.stringify(data));
-        if (local) await addLocalEffects(source);
-        const matches = frame => graded(frame) && (!local || masked(frame));
+        await setup(source);
         const frames = join(work, 'editor');
         const destination = join(work, 'export');
         const playerFrames = join(work, 'player');
@@ -73,15 +103,17 @@ for (const local of [false, true]) {
             await view.evaluate('location.replace("/editor"); true');
             await view.waitFor('document.querySelector("editor-workspace") && document.body.innerText.includes("Runtime Materials")', 'HDR workspace');
             await view.resize(1580, 920);
-            await authorGrade(view);
-            await view.click(toolbar, {label: 'Save All'});
-            await view.waitFor(snapshot + '.then(s => !s.dirty && !s.project_dirty && s.scenes.every(scene => !scene.dirty))', 'saved grade');
-            assert.equal(JSON.parse(await readFile(scene, 'utf8')).environment.post_process.saturation, 0);
+            if (author) {
+                await author(view);
+                await view.click(toolbar, {label: 'Save All'});
+                await view.waitFor(snapshot + '.then(s => !s.dirty && !s.project_dirty && s.scenes.every(scene => !scene.dirty))', 'saved grade');
+                assert.equal(JSON.parse(await readFile(scene, 'utf8')).environment.post_process.saturation, 0);
+            }
             await view.click(toolbar, {label: 'Play'});
             await view.waitFor(snapshot + '.then(s => s.mode === "play")', 'HDR play');
             // Skip queued edit and resize frames while the Play viewport takes over.
             const transition = await capture(frames, -1, matches);
-            reference = patches(await capture(frames, transition.index + 1, matches));
+            reference = sample(author ? await capture(frames, transition.index + 1, matches) : transition);
             await view.click(toolbar, {label: 'Stop'});
             const stopped = await view.waitFor(snapshot + '.then(s => s.mode === "edit" && !s.dirty && s)', 'finished playing');
             const build = await view.invoke('editor_prepare_project_build', {expectedRevision: stopped.revision, destination});
@@ -97,7 +129,11 @@ for (const local of [false, true]) {
             env: {...process.env, ...dirs, ...captureEnvironment(playerFrames)}});
         const closed = new Promise(resolve => player.once('exit', resolve));
         try {
-            const result = patches(await capture(playerFrames, -1, matches));
+            if (!author) {
+                await capture(playerFrames, -1);
+                await focusPlayer(player.pid, exe);
+            }
+            const result = sample(await capture(playerFrames, -1, matches));
             assert.ok(result.flat().every((v, i) => Math.abs(v - reference.flat()[i]) <= 8));
             await writeFile(join(work, 'report.json'), JSON.stringify({reference, result}));
             await promisify(execFile)(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python',

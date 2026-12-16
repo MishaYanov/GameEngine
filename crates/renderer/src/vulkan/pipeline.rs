@@ -806,6 +806,7 @@ impl VulkanGraphicsPipeline {
 			vertex_attribute_descriptions.push(InstanceData::surface_attribute());
 			if !shadow {
 				vertex_attribute_descriptions.push(InstanceData::shading_attribute());
+				vertex_attribute_descriptions.push(InstanceData::reflection_attribute());
 			}
 		}
 

@@ -33,6 +33,13 @@
                 }
             </div>
             <p>{{ maskHint }}</p>
+            <div class="actions">
+                @for (preset of reflections; track preset.name) {
+                    <button type="button" [disabled]="pending() || rows().length >= maxParameters || names().has(preset.name)"
+                            (click)="add(preset)">Add {{ preset.label }}</button>
+                }
+            </div>
+            <p>{{ reflectionHint }}</p>
             @for (row of rows(); track $index; let i = $index) {
                 <fieldset [disabled]="pending()">
                     <legend>Parameter {{ i + 1 }}</legend>

@@ -27,6 +27,8 @@ pub struct MaterialOverrides {
 	pub transparency: Option<f32>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub displacement: Option<f32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub reflection: Option<f32>,
 }
 
 impl MaterialOverrides {
@@ -51,6 +53,7 @@ impl MaterialOverrides {
 			MaterialFloat::Dissolve => self.dissolve,
 			MaterialFloat::Transparency => self.transparency,
 			MaterialFloat::Displacement => self.displacement,
+			MaterialFloat::Reflection => self.reflection,
 		}
 	}
 
@@ -63,6 +66,7 @@ impl MaterialOverrides {
 			MaterialFloat::Dissolve => &mut self.dissolve,
 			MaterialFloat::Transparency => &mut self.transparency,
 			MaterialFloat::Displacement => &mut self.displacement,
+			MaterialFloat::Reflection => &mut self.reflection,
 		};
 		*slot = Some(value);
 	}
@@ -80,13 +84,14 @@ pub enum MaterialFloat {
 	Transparency,
 	/// Maximum vertical excursion in world units. Rendering only.
 	Displacement,
+	Reflection,
 }
 
 impl MaterialFloat {
 	/// Keep authored and scripted transitions within the same fixed-step budget.
 	pub const MAX_DURATION_TICKS: u32 = 1_000_000;
 
-	pub const ALL: [Self; 7] = [
+	pub const ALL: [Self; 8] = [
 		Self::Saturation,
 		Self::TextureContribution,
 		Self::NormalStrength,
@@ -94,6 +99,7 @@ impl MaterialFloat {
 		Self::Dissolve,
 		Self::Transparency,
 		Self::Displacement,
+		Self::Reflection,
 	];
 
 	pub const fn name(self) -> &'static str {
@@ -105,6 +111,7 @@ impl MaterialFloat {
 			Self::Dissolve => "dissolve",
 			Self::Transparency => "transparency",
 			Self::Displacement => "displacement",
+			Self::Reflection => "reflection",
 		}
 	}
 
@@ -115,7 +122,7 @@ impl MaterialFloat {
 			| Self::TextureContribution
 			| Self::NormalStrength
 			| Self::EmissionIntensity => 1.0,
-			Self::Dissolve | Self::Transparency | Self::Displacement => 0.0,
+			Self::Dissolve | Self::Transparency | Self::Displacement | Self::Reflection => 0.0,
 		}
 	}
 
@@ -123,7 +130,7 @@ impl MaterialFloat {
 		let maximum = match self {
 			Self::NormalStrength | Self::Displacement => 2.0,
 			Self::EmissionIntensity => 16.0,
-			Self::Saturation | Self::TextureContribution | Self::Dissolve | Self::Transparency => {
+			Self::Saturation | Self::TextureContribution | Self::Dissolve | Self::Transparency | Self::Reflection => {
 				1.0
 			}
 		};

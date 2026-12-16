@@ -19,6 +19,10 @@ pub struct SurfaceControls {
 	pub transparency: f32,
 	/// Vertical wave amplitude in 0..=2 world units, applied as A * sin(world X) * cos(world Z).
 	pub displacement: f32,
+	/// View-dependent environment and local probe reflection in 0..=1.
+	pub reflection: f32,
+	/// Dynamic horizontal mirror contribution in 0..=1.
+	pub planar_reflection: f32,
 }
 
 impl Default for SurfaceControls {
@@ -30,6 +34,8 @@ impl Default for SurfaceControls {
 			dissolve: 0.0,
 			transparency: 0.0,
 			displacement: 0.0,
+			reflection: 0.0,
+			planar_reflection: 0.0,
 		}
 	}
 }
@@ -46,6 +52,8 @@ impl SurfaceControls {
 			dissolve: bounded(self.dissolve, 1.0, 0.0),
 			transparency: bounded(self.transparency, 1.0, 0.0),
 			displacement: bounded(self.displacement, 2.0, 0.0),
+			reflection: bounded(self.reflection, 1.0, 0.0),
+			planar_reflection: bounded(self.planar_reflection, 1.0, 0.0),
 		}
 	}
 }
@@ -61,6 +69,7 @@ pub struct RenderObject<'a> {
 	vertex_markers: bool,
 	index_range: Option<Range<u32>>,
 	visible: bool,
+	reflection_visible: bool,
 	shadow_caster: bool,
 	local_shadow_faces: Option<u8>,
 	reflected: bool,
@@ -197,6 +206,7 @@ impl<'a> RenderObject<'a> {
 			vertex_markers: false,
 			index_range: None,
 			visible: true,
+			reflection_visible: true,
 			shadow_caster: true,
 			local_shadow_faces: None,
 			reflected,
@@ -208,6 +218,22 @@ impl<'a> RenderObject<'a> {
 		self.visible = visible;
 		self.shadow_caster = shadow_caster;
 		self
+	}
+
+	/// Mirror visibility is independent of main-camera culling. Turn this off on
+	/// shadow-only geometry when a different LOD supplies the reflected surface.
+	pub fn with_reflection_visibility(mut self, visible: bool) -> Self {
+		self.reflection_visible = visible;
+		self
+	}
+
+	pub(super) fn reflection_visible(&self) -> bool {
+		self.reflection_visible
+	}
+
+	pub(crate) fn needs_planar_reflection(&self) -> bool {
+		self.visible && self.controls.planar_reflection > 0.0
+			&& self.surface_controls().planar_reflection > 0.0
 	}
 
 	/// Override local shadow visibility with one bit per light-space layer.
@@ -260,6 +286,8 @@ mod tests {
 			dissolve: 1.0,
 			transparency: 1.0,
 			displacement: 2.0,
+			reflection: 1.0,
+			planar_reflection: 1.0,
 		};
 		assert_eq!(limits.validated(), limits);
 		for invalid in [f32::NAN, f32::INFINITY, -0.01, 16.01] {
@@ -270,6 +298,8 @@ mod tests {
 				dissolve: invalid,
 				transparency: invalid,
 				displacement: invalid,
+				reflection: invalid,
+				planar_reflection: invalid,
 			};
 			assert_eq!(values.validated(), SurfaceControls::default());
 		}

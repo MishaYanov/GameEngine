@@ -10,6 +10,8 @@ pub const SUFFIX: &str = ".material.json";
 pub const MAX_BYTES: usize = 64 * 1024;
 pub const MAX_PARAMETERS: usize = 64;
 pub const MAX_SATURATION_SPHERES: usize = 8;
+pub const REFLECTION_PROBE: &str = "reflection_probe";
+pub const PLANAR_REFLECTION: &str = "planar_reflection";
 pub const SATURATION_MASK: &str = "saturation_mask";
 pub const SATURATION_SPHERE: &str = "saturation_sphere";
 const SATURATION: &str = MaterialFloat::Saturation.name();
@@ -203,6 +205,14 @@ impl MaterialValue {
 			};
 		}
 		match (id, self) {
+			(PLANAR_REFLECTION, Self::Float(value)) if (0.0..=1.0).contains(value) => return Ok(()),
+			(PLANAR_REFLECTION, _) => return Err("planar_reflection requires a float within 0..=1".into()),
+			(REFLECTION_PROBE, Self::Vector4([x, y, z, weight]))
+				if [x, y, z].into_iter().all(|e| *e > 0.0 && *e <= 100_000.0)
+					&& (0.0..=1.0).contains(weight) => return Ok(()),
+			(REFLECTION_PROBE, _) => return Err(
+				"reflection_probe requires three positive world half-extents up to 100000 and weight in 0..=1".into(),
+			),
 			(SATURATION_MASK, Self::Float(value)) if (0.0..=1.0).contains(value) => return Ok(()),
 			(SATURATION_MASK, _) => return Err("saturation_mask requires a float within 0..=1".into()),
 			(SATURATION_SPHERE, Self::Vector3([radius, feather, weight]))
@@ -339,6 +349,30 @@ mod tests {
 	}
 
 	#[test]
+	fn reflection_owners_require_bounded_weights_and_nonempty_volumes() {
+		let mut material = MaterialDefinition::default();
+		for (name, value) in [
+			(REFLECTION_PROBE, MaterialValue::Vector4([4., 2., 6., 0.5])),
+			(PLANAR_REFLECTION, MaterialValue::Float(0.75)),
+		] {
+			material.parameters.insert(name.into(), value);
+		}
+		let saved = material.to_json().unwrap();
+		assert_eq!(MaterialDefinition::from_json(saved).unwrap(), material);
+		for (name, value) in [
+			(REFLECTION_PROBE, MaterialValue::Vector4([0., 2., 6., 0.5])),
+			(REFLECTION_PROBE, MaterialValue::Vector4([4., 2., 6., 1.1])),
+			(REFLECTION_PROBE, MaterialValue::Float(1.)),
+			(PLANAR_REFLECTION, MaterialValue::Float(f32::NAN)),
+			(PLANAR_REFLECTION, MaterialValue::Float(-0.5)),
+		] {
+			let mut invalid = material.clone();
+			invalid.parameters.insert(name.into(), value);
+			assert!(invalid.validate().unwrap_err().contains(name));
+		}
+	}
+
+	#[test]
 	fn standard_scalar_names_bounds_and_inheritance_match_their_actions() {
 		use crate::material::MaterialOverrides;
 		for (parameter, neutral, maximum) in [
@@ -349,6 +383,7 @@ mod tests {
 			(MaterialFloat::Dissolve, 0., 1.),
 			(MaterialFloat::Transparency, 0., 1.),
 			(MaterialFloat::Displacement, 0., 2.),
+			(MaterialFloat::Reflection, 0., 1.),
 		] {
 			let id = parameter.name();
 			assert_eq!(serde_json::to_value(parameter).unwrap(), id);

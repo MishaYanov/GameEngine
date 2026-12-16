@@ -160,6 +160,41 @@ impl RuntimeWorld {
 			..WorldChange::default()
 		})
 	}
+	pub(crate) fn set_light(
+		&mut self,
+		key: &EntityKey,
+		enabled: bool,
+		intensity: f32,
+		color: [f32; 3],
+		casts_shadows: bool,
+	) -> Result<WorldChange, String> {
+		let index = self.entity_index(key).ok_or("Light target is missing")?;
+		let entity = &self.document.entities[index];
+		let light = entity.light.as_deref().filter(|_| entity.active)
+			.ok_or("Light action requires an active object with a light")?;
+		let settings = crate::components::LightSettings { intensity, color, ..light.settings };
+		settings.validate()?;
+		if light.enabled == enabled && light.settings == settings {
+			return Ok(WorldChange::default());
+		}
+		// A scene may only select an enabled Point or Spot as its local shadow caster.
+		let environment_changed = casts_shadows && light.enabled != enabled;
+		let document = Arc::make_mut(&mut self.document);
+		if environment_changed {
+			let lighting = document.environment.lighting.as_mut()
+				.ok_or("Local shadow settings are missing")?;
+			lighting.local_shadow_light = enabled.then(|| key.clone());
+		}
+		let light = document.entities[index].light.as_deref_mut().ok_or("Light is missing")?;
+		light.enabled = enabled;
+		light.settings = settings;
+		Ok(WorldChange {
+			changed_entities: vec![key.clone()],
+			lights_changed: true,
+			environment_changed,
+			..WorldChange::default()
+		})
+	}
 	pub fn set_collision_enabled(
 		&mut self,
 		key: &EntityKey,

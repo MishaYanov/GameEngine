@@ -20,6 +20,7 @@ use crate::vulkan::{local_shadow_geometry::LocalShadowViews, local_shadow_map::L
 mod adaptive_wake;
 mod atmosphere;
 mod exposure;
+mod reflection;
 mod targets;
 
 use targets::finish_draw;
@@ -37,6 +38,7 @@ struct RendererResources {
 	sky: Option<crate::vulkan::sky::SkyPass>,
 	sky_panorama_pass: Option<crate::vulkan::sky::SkyPass>,
 	sky_panorama: Option<Arc<VulkanTexture>>,
+	probe_panorama: Option<Arc<VulkanTexture>>,
 	pipelines: Option<VulkanMaterialPipelines>,
 	camera: VulkanCamera,
 	material_layout: Arc<VulkanMaterialLayout>,
@@ -78,6 +80,9 @@ pub struct WindowRenderer {
 	atmosphere: atmosphere::AtmosphereState,
 	editor_visuals: crate::EditorVisuals,
 	sky: Option<SkyGradient>,
+	reflection_probe: Option<ReflectionProbe>,
+	reflection_plane: Option<f32>,
+	planar_active: bool,
 	editor_topology: Option<EditorTopologyBudget>,
 	external_resources_retained: AtomicBool,
 }
@@ -132,6 +137,7 @@ impl WindowRenderer {
 				sky: None,
 				sky_panorama_pass: None,
 				sky_panorama: None,
+				probe_panorama: None,
 				pipelines: None,
 				camera,
 				material_layout,
@@ -151,6 +157,9 @@ impl WindowRenderer {
 			atmosphere: atmosphere::AtmosphereState::default(),
 			editor_visuals: crate::EditorVisuals::default(),
 			sky: None,
+			reflection_probe: None,
+			reflection_plane: None,
+			planar_active: false,
 			editor_topology,
 			external_resources_retained: AtomicBool::new(false),
 		};
@@ -389,7 +398,10 @@ impl WindowRenderer {
 		}
 		if current.is_some() {
 			self.wait_idle()?;
+		} else {
+			self.wait_for_scene_draw()?;
 		}
+		self.resources.camera.replace_environment(panorama.as_deref());
 		self.resources.sky_panorama = panorama;
 		self.invalidate_exposure_measurement();
 		Ok(())
@@ -501,6 +513,7 @@ impl WindowRenderer {
 		)?;
 		let hdr = self.prepare_exposure(edges, markers, shading)?;
 		let volumetrics = self.prepare_atmosphere(hdr, shading, camera)?;
+		self.prepare_reflections(hdr, shading, region.extent, objects)?;
 		let now = std::time::Instant::now();
 		self.exposure.set_region(region);
 		let resources = &mut **self.resources;
@@ -589,6 +602,13 @@ impl WindowRenderer {
 		lighting.set_restoration_active(hdr && self.exposure.restoration_active());
 		lighting.set_fog_camera(camera);
 		lighting.set_surface_sky(self.sky);
+		lighting.set_reflections(
+			self.reflection_probe,
+			resources.sky_panorama.is_some(),
+			resources.probe_panorama.is_some(),
+			self.reflection_plane.filter(|_| self.planar_active),
+			region,
+		);
 		if hdr {
 			self.exposure
 				.observe_world(camera.view_projection, lighting);

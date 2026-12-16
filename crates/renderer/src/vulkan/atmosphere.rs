@@ -15,7 +15,8 @@ mod benchmark;
 mod images;
 mod pipelines;
 
-use images::FogImage;
+pub(super) use images::SampledImage;
+use images::SampledImage as FogImage;
 use pipelines::AtmospherePipelines;
 
 const DEPTH_LAYOUT: vk::ImageLayout = vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
