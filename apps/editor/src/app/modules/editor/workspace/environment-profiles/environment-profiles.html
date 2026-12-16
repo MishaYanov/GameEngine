@@ -39,6 +39,7 @@
                             <editor-search-picker label="Precipitation emitter" placeholder="Find a particle emitter…"
                                 [options]="emitters()" [value]="row.member.precipitation ?? null" [disabled]="!available()"
                                 [clearable]="true" (picked)="bind(scene, 'precipitation', $event)"/>
+                            <small>While this profile is active, precipitation automatically follows environment time.</small>
                         } @else {
                             <p>Open {{ scene }} to edit its sun and precipitation bindings.</p>
                             @if (row.member.sun) { <small>Sun {{ row.member.sun }}</small> }

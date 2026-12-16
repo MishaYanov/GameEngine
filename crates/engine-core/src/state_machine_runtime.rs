@@ -159,6 +159,9 @@ pub(crate) fn plan(
 						.ok_or("Machine material target is missing")?;
 					output.set_material_float(target, parameter, value, duration_ticks)?;
 				}
+				MachineAction::SetEnvironmentScale { scale_milli } => {
+					output.set_environment_scale(scale_milli)?;
+				}
 				MachineAction::DespawnOwner => output.push(SimulationAction::Despawn {
 					handle: owner.owner.clone(),
 				})?,

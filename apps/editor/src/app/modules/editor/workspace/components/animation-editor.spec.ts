@@ -95,6 +95,46 @@ async function setup() {
 	};
 }
 describe('native animation authoring', () => {
+    it('opts a single clip into environment time, preserves it on review and clears it for locomotion', async () => {
+        const p = await setup();
+        const toggle = () => [...p.root.querySelectorAll('label')].find(label =>
+            label.textContent.includes('Use environment time'))?.querySelector('input');
+        expect(toggle()?.checked).toBe(false);
+        toggle()!.click();
+        const optedIn = {...settings, environment_time: true};
+        expect(p.changes.at(-1)).toEqual(optedIn);
+        p.fixture.componentRef.setInput('value', optedIn);
+        await p.fixture.whenStable();
+        p.button('Review Animation Asset').click();
+        await p.fixture.whenStable();
+        expect(p.changes).toEqual([optedIn, optedIn]);
+        toggle()!.click();
+        expect(p.changes.at(-1)).toStrictEqual(settings);
+        const mode = [...p.root.querySelectorAll('select')].find(select =>
+            [...select.options].some(option => option.value === 'locomotion3'))!;
+        mode.value = 'locomotion3';
+        mode.dispatchEvent(new Event('change'));
+        const locomotion = p.changes.at(-1)!;
+        expect(locomotion.playback.kind).toBe('locomotion3');
+        expect(locomotion).not.toHaveProperty('environment_time');
+        expect(validAnimationSettings({...locomotion, environment_time: true})).toBe(false);
+        p.fixture.componentRef.setInput('value', locomotion);
+        await p.fixture.whenStable();
+        expect(toggle()).toBeUndefined();
+    });
+    it('rejects malformed environment settings and excludes Animator-owned playback', async () => {
+        expect(validAnimationSettings({...settings, environment_time: 1})).toBe(false);
+        expect(validAnimationSettings({...settings, environment_time: false})).toBe(true);
+        expect(validAnimationSettings({...settings, environment_time: true})).toBe(true);
+        const p = await setup();
+        p.fixture.componentRef.setInput('hasAnimator', true);
+        await p.fixture.whenStable();
+        const toggle = [...p.root.querySelectorAll('label')].find(label =>
+            label.textContent.includes('Use environment time'))!.querySelector('input')!;
+        expect(toggle.disabled).toBe(true);
+        toggle.click();
+        expect(p.changes).toEqual([]);
+    });
     it('asks the author to choose a clip when a standard GLB changes', async () => {
         const p = await setup();
         const revised = {...review.metadata.source, expected_sha256: 'b'.repeat(64)};

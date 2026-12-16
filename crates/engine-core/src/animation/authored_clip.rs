@@ -48,6 +48,7 @@ impl AnimationClipRef {
 				},
 				speed_numerator: 1,
 				speed_denominator: 1,
+				environment_time: false,
 			}
 			.validate(),
 			Self::Authored {

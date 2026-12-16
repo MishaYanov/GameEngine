@@ -452,6 +452,7 @@ impl EditorWorkspace {
 			},
 			speed_numerator: 1,
 			speed_denominator: 1,
+			environment_time: false,
 		};
 		asset.validate_settings(&settings)?;
 		entity.animation = Some(AnimationComponent {

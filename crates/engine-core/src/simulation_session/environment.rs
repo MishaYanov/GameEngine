@@ -71,6 +71,7 @@ impl SimulationSession {
 				.project
 				.environment_profile_for(&self.scene_id)
 				.ok_or("Active environment profile could not be resolved")?;
+			self.environment_clock = source.environment_clock;
 			next.phase_ticks = previous.phase_ticks % profile.duration_ticks;
 			next.values = profile
 				.evaluate(next.phase_ticks)

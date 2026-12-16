@@ -108,6 +108,7 @@ fn locomotion_mapping_requires_named_character_clips_and_preserves_the_source() 
 			},
 			speed_numerator: 1,
 			speed_denominator: 1,
+			environment_time: false,
 		},
 	});
 	let mut draft = GameBuilderDraft {

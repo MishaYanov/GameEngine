@@ -312,3 +312,54 @@ fn material_cues_reject_bad_values_out_of_range_times_and_incompatible_roles() {
 			.is_err()
 	);
 }
+
+fn environment_cue(at_ms: u32, scale_milli: u16) -> SequenceCue {
+	SequenceCue {
+		at_ms,
+		action: SequenceAction::SetEnvironmentScale { scale_milli },
+	}
+}
+
+#[test]
+fn environment_cues_require_a_bounded_integer_and_no_role() {
+	let (mut project, _) = fixture(20, false);
+	project.sequences.instances[0].bindings.clear();
+	project.sequences.assets[0].cues = vec![environment_cue(0, 1001)];
+	assert!(project.validate().is_err());
+	let action = environment_cue(0, 500).action;
+	let mut wire = serde_json::json!({"kind": "set_environment_scale", "scale_milli": 500});
+	assert_eq!(serde_json::to_value(&action).unwrap(), wire);
+	assert_eq!(
+		serde_json::from_value::<SequenceAction>(wire.clone()).unwrap(),
+		action
+	);
+	for invalid in [-1., 0.5, 65536.] {
+		wire["scale_milli"] = serde_json::json!(invalid);
+		assert!(serde_json::from_value::<SequenceAction>(wire.clone()).is_err());
+	}
+	wire["scale_milli"] = serde_json::json!(500);
+	wire["role"] = serde_json::json!("shot");
+	assert!(serde_json::from_value::<SequenceAction>(wire).is_err());
+}
+
+#[test]
+fn timeline_keeps_running_while_the_environment_is_held_and_resumes_in_order() {
+	let (mut project, document) = fixture(20, false);
+	project.sequences.instances[0].bindings.clear();
+	project.sequences.assets[0].cues = vec![
+		environment_cue(0, 0),
+		environment_cue(100, 500),
+		environment_cue(150, 1000),
+	];
+	project.validate().unwrap();
+	let mut game = SimulationSession::new(project, document).unwrap();
+	game.queue_sequence(&key("reveal")).unwrap();
+	for (scale, ticks) in [(0, 1), (0, 1), (500, 1), (1000, 1), (1000, 2)] {
+		game.tick(0.05).unwrap();
+		assert_eq!(game.environment_clock().scale_milli(), scale);
+		assert_eq!(game.environment_clock().ticks(), ticks);
+	}
+	assert!(game.active_sequence().is_none());
+	assert_eq!(game.tick_index(), 5);
+	assert_eq!(game.environment_clock().elapsed_seconds(20), 0.125);
+}

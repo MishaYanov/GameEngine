@@ -203,6 +203,7 @@ pub fn prepare_scene_with_pins(
 				},
 				speed_numerator: 1,
 				speed_denominator: 1,
+				environment_time: false,
 			};
 			&default
 		};

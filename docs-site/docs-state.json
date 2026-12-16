@@ -1,25 +1,18 @@
 {
-  "last_checked_commit": "b3c0b9dff77aa2f6e4fe23bc7f25ad36cdd818cf",
+  "last_checked_commit": "94978861e5805981a3bc7f2d5d5272d2f7a525e8",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "b3c0b9dff77aa2f6e4fe23bc7f25ad36cdd818cf",
+  "last_documentation_update_commit": "94978861e5805981a3bc7f2d5d5272d2f7a525e8",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared 7cf6bd5 through b3c0b9d and inspected the index, unstaged edits and untracked files. The eight previous pending guide edits landed in b3c0b9d. The paths below describe the shared material changes in the working tree at inspection.",
-  "documentation_scope": "Engine Developer guides for reusable material assets, typed defaults, static mesh bindings and overrides, Timeline and Script SDK saturation control, dependency verification and qualification.",
+  "baseline_note": "Compared b3c0b9df through 94978861 and inspected the index, unstaged edits and untracked files. The eight previous pending guide edits landed in 94978861. The paths below cover only the environmental time changes in the isolated M03 source.",
+  "documentation_scope": "Engine Developer guidance for environmental time, Timeline and State Machine controls, participating effects, fixed steps, scene changes and replay.",
   "pending_documentation_changes": [
-    "update docs/authoring-objects.md",
-    "update docs/compiler/README.md",
-    "update docs/crates/bridge/README.md",
     "update docs/crates/runtime/README.md",
     "update docs/editor-workspace.md",
-    "update docs/graphics-and-assets.md",
-    "update docs/scene-persistence.md",
-    "update docs/testing.md"
+    "update docs/graphics-and-assets.md"
   ],
   "verification": [
-    "npm.cmd test --prefix docs-site rebuilt and link-checked 30 pages. All eight checks passed, including diagrams, anchors, search and the empty Game App Developer space.",
-    "Checked the generated search index for shared material definitions, resetting overrides, Timeline fade duration, Script SDK set_saturation and material catalog requirements.",
-    "cargo test --locked --offline -p authoring-agent --test corpus passed all five tests. All ten approved help sources fit the 64 KiB limit. The largest is 47,456 bytes.",
-    "Compared the guide examples to the current material schema, Inspector, Timeline, runtime resolver, Script SDK, compiler and qualification source."
+    "Compared the examples with the isolated M03 environment clock, simulation session, scene validation, Inspector, Timeline and State Machine sources.",
+    "The verification agent rebuilt and link-checked 30 pages. All eight static site checks and five help corpus tests passed."
   ],
   "verification_limits": [
     "Documentation checks cover the local static site and help sources. They do not establish native rendering, exported Player behavior, installed help contents or site publication. See project-status/tasks/runtime-materials.md for integration results."

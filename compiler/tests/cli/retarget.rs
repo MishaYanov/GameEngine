@@ -159,6 +159,7 @@ fn retarget_cli_bakes_a_second_character_rig_and_plays_the_staged_clip() {
 			},
 			speed_numerator: 1,
 			speed_denominator: 1,
+			environment_time: false,
 		},
 	});
 	scene.entities.push(actor);

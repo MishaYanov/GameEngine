@@ -12,6 +12,7 @@ import {WorkspaceViewService} from '../scene-viewport/workspace-view.service';
 import {SelectedCameraPreviewService} from '../game-settings/selected-camera-preview.service';
 import {InputActionsCatalog} from '../game-input/input-actions-catalog.service';
 import {AnimatorInspector} from '../animator/animator-inspector';
+import {animatorPlaybackIssue} from '../animator/animator-actor-binding';
 import {ControlGraphInspector} from '../control-graph/control-graph-inspector';
 import {type ComponentEditIntent, ComponentEditor} from './component-editor';
 import type {SpecialistAttachment, SpecialistAttachmentChoice} from './add-component-catalog';
@@ -158,12 +159,10 @@ export class SceneComponentInspector {
         const choices: SpecialistAttachmentChoice[] = [];
         if (this.animatorSupported()) {
             const previous = actor.animator !== undefined && actor.animator !== null;
-            const legacy = actor.animation?.enabled || this.basicComponents().some(component =>
-                component.enabled && component.data.kind === 'animation');
             choices.push({
                 id: 'animator',
                 unavailableReason: previous ? 'The object already has an Animator.'
-                    : legacy ? 'Disable its existing Animation component before attaching an Animator.' : undefined,
+                    : animatorPlaybackIssue(actor) ?? undefined,
             });
         }
         if (this.editor.capabilities()?.controls_graph_assets) {

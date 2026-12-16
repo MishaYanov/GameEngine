@@ -14,6 +14,16 @@ export type ActorGraph =
     | {readonly kind: 'imported'; readonly source: Extract<AnimatorBinding, {kind: 'imported'}>['source']}
     | {readonly kind: 'visual'; readonly channels: readonly AnimatorChannel[]};
 
+export function animatorPlaybackIssue(actor: SceneEntity): string | null {
+    const animation = actor.component_views?.find(component => component.data.kind === 'animation');
+    if (actor.animation?.settings.environment_time ||
+        (animation?.data.kind === 'animation' && animation.data.settings.environment_time)) {
+        return 'Turn off environment time in Animation before attaching an Animator.';
+    }
+    return actor.animation?.enabled || animation?.enabled
+        ? 'Disable the Animation component before enabling an Animator on this actor.' : null;
+}
+
 export function animatorDescendants(actor: SceneEntity, document: SceneDocument | null): readonly SceneEntity[] {
     if (!document) return [];
     const {entities, bindings} = document;

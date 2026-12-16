@@ -10,10 +10,11 @@ import {parseF32} from '../../../../core/editor/authoring-number';
 import { MachineReferencePicker } from './machine-reference-picker';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {sceneReferenceOptions} from '../scene-reference-options';
+import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-field';
 
 @Component({
 	selector: 'editor-machine-action',
-    imports: [MachineReferencePicker, EditorSearchPicker],
+    imports: [MachineReferencePicker, EditorSearchPicker, EnvironmentSpeedField],
 	template: `
 		<label
 			>Entry action<select #kind [value]="value().kind" (change)="choose(kind.value)">
@@ -21,6 +22,7 @@ import {sceneReferenceOptions} from '../scene-reference-options';
 				<option value="set_visible">Set visibility</option>
 				<option value="set_collision_enabled">Set collision</option>
 				<option value="set_material_float">Set material saturation</option>
+				<option value="set_environment_scale">Set environment speed</option>
 				<option value="despawn_owner">Despawn owner</option>
 			</select></label
 		>
@@ -41,6 +43,9 @@ import {sceneReferenceOptions} from '../scene-reference-options';
 					}
 				</select></label
 			>
+		} @else if (action.kind === 'set_environment_scale') {
+			<editor-environment-speed [scaleMilli]="action.scale_milli"
+				(scaleMilliChanged)="changed.emit({kind: 'set_environment_scale', scale_milli: $event})"/>
 		} @else if (action.kind !== 'despawn_owner') {
 			<editor-search-picker label="Target entity" placeholder="Search entities…"
 				[attr.data-component-reference-field]="referencePrefix() ? referencePrefix() + ': Target entity' : null"
@@ -121,6 +126,9 @@ export class MachineActionEditor {
 				break;
 			case 'set_material_float':
 				this.changed.emit({kind, entity: '', parameter: 'saturation', value: 1, duration_ticks: 0});
+				break;
+			case 'set_environment_scale':
+				this.changed.emit({kind, scale_milli: 1000});
 				break;
 			case 'despawn_owner':
 				this.changed.emit({ kind });

@@ -55,6 +55,7 @@ describe('state-machine authoring', () => {
 	it('accepts the supported native descriptor and rejects changed definition limits', () => {
 		expect(validMachineDescriptor(MACHINE_DESCRIPTOR)).toBe(true);
 		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_material_float');
+		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_environment_scale');
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, action_kinds: MACHINE_DESCRIPTOR.action_kinds.slice(0, -1)})).toBe(false);
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, max_states: 64})).toBe(false);
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, signals: ['invented']})).toBe(false);
@@ -74,6 +75,48 @@ describe('state-machine authoring', () => {
 		for (const action of ['', 'bad name', null, 42]) {
 			expect(machineError({...machine(), inputs: [{...input, action}]})).toContain('Game action ID');
 		}
+	});
+	it('requires an integer environment scale in thousandths with no target', () => {
+		const machine = (scale_milli: unknown, extra = {}) => ({...defaultMachine(), states: [{
+			id: 'ready', transitions: [], on_enter: [{kind: 'set_environment_scale', scale_milli, ...extra}],
+		}]});
+		for (const value of [0, 1, 255, 1000]) expect(machineError(machine(value))).toBeNull();
+		for (const value of [-1, 0.5, 1001, NaN, Infinity, null, true, '500'])
+			expect(machineError(machine(value))).toContain('environment speed');
+		expect(machineError(machine(500, {entity: 'actor'}))).toContain('environment speed');
+	});
+	it('authors a global environment speed without an entity reference', async () => {
+		const fixture = TestBed.createComponent(ComponentEditor);
+		const root: HTMLElement = fixture.nativeElement;
+		const intents: ComponentEditIntent[] = [];
+		fixture.componentInstance.actionRequested.subscribe(intent => intents.push(intent));
+		fixture.componentRef.setInput('components', [{id: 'logic', schema_version: 1, enabled: true,
+			data: {kind: 'native_behavior', behavior: {kind: 'state_machine', definition: defaultMachine()}}}]);
+		fixture.componentRef.setInput('types', types);
+		fixture.componentRef.setInput('editable', true);
+		fixture.componentRef.setInput('ownerKey', 'clock');
+		await fixture.whenStable();
+		root.querySelector<HTMLButtonElement>('[aria-label="Edit State Machine"]')!.click();
+		await fixture.whenStable();
+		button(root, 'Add entry action').click();
+		await fixture.whenStable();
+		change(root, 'Entry action', 'set_environment_scale');
+		await fixture.whenStable();
+		expect(root.querySelector('editor-machine-action [role="combobox"]')).toBeNull();
+		expect(field(root, 'Environment speed (0–1)').value).toBe('1');
+		const apply = button(root, 'Apply Component');
+		for (const invalid of ['-0.01', '0.0001', '1.001', '']) {
+			change(root, 'Environment speed (0–1)', invalid);
+			await fixture.whenStable();
+			expect(apply.disabled).toBe(true);
+		}
+		change(root, 'Environment speed (0–1)', '0.375');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(false);
+		apply.click();
+		expect(intents).toMatchObject([{kind: 'replace', component: {data: {behavior: {definition: {
+			states: [{on_enter: [{kind: 'set_environment_scale', scale_milli: 375}]}],
+		}}}}}]);
 	});
 	it('authors a local action and a two-second material transition using the project rate', async () => {
 		TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {

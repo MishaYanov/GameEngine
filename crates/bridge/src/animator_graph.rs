@@ -121,6 +121,7 @@ pub fn prepare_actor_assets(
 						},
 						speed_numerator: 1,
 						speed_denominator: 1,
+						environment_time: false,
 					})
 					.map_err(|error| format!("Animator state {:?}: {error}", state.id))?;
 			}

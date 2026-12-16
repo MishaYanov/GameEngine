@@ -145,10 +145,16 @@ pub struct AnimationSettings {
 	pub playback: AnimationPlayback,
 	pub speed_numerator: u16,
 	pub speed_denominator: u16,
+	/// Advance this single clip only on environment clock steps.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub environment_time: bool,
 }
 impl AnimationSettings {
 	pub fn validate(&self) -> Result<(), String> {
 		self.source.validate()?;
+		if self.environment_time && !matches!(self.playback, AnimationPlayback::SingleClip { .. }) {
+			return Err("Environment time requires single-clip playback. Locomotion follows the character controller.".into());
+		}
 		let (n, d) = (
 			u32::from(self.speed_numerator),
 			u32::from(self.speed_denominator),

@@ -19,6 +19,8 @@ pub(super) struct LoopPhase {
 	clip_index: u32,
 	speed_numerator: u16,
 	speed_denominator: u16,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	environment_time: bool,
 	elapsed_ticks: u64,
 }
 
@@ -43,6 +45,7 @@ impl LoopPhase {
 			clip_index,
 			speed_numerator: component.settings.speed_numerator,
 			speed_denominator: component.settings.speed_denominator,
+			environment_time: component.settings.environment_time,
 			elapsed_ticks,
 		};
 		phase.validate()?;
@@ -172,6 +175,7 @@ mod tests {
 			clip_index: 1,
 			speed_numerator: 3,
 			speed_denominator: 2,
+			environment_time: false,
 			elapsed_ticks: 143,
 		};
 		assert!(phase.validate().is_ok());

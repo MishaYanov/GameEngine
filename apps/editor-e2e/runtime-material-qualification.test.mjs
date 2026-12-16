@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {packageDirectory, withEditor} from './desktop.mjs';
 import {capture, captureEnvironment, hash, readProbe} from './material-fixture.mjs';
-import {addSharedMaterial, writeRuntimeMaterialFixture} from './runtime-material-fixture.mjs';
+import {addEnvironmentHold, addSharedMaterial, writeRuntimeMaterialFixture} from './runtime-material-fixture.mjs';
 
 const exec = promisify(execFile);
 const root = process.env.GAME_ENGINE_EDITOR_E2E_ROOT;
@@ -18,8 +18,10 @@ const pointer = fileURLToPath(new URL('./native-pointer.py', import.meta.url));
 const snapshot = 'window.__TAURI_INTERNALS__.invoke("editor_snapshot")';
 const toolbar = 'workspace-toolbar button';
 
-for (const shared of [false, true]) {
-    test((shared ? 'Shared definition' : 'Independent material') + ' values replay identically from source and the staged inventory', {
+for (const variant of ['imported', 'asset', 'time']) {
+    const shared = variant === 'asset';
+    const timed = variant === 'time';
+    test((timed ? 'Environmental time' : shared ? 'Shared definition' : 'Independent material') + ' values replay identically from source and the staged inventory', {
         skip: root && bin ? false : 'Set GAME_ENGINE_MATERIAL_TEST_BIN and GAME_ENGINE_EDITOR_E2E_ROOT',
     }, async () => {
         await mkdir(root, {recursive: true});
@@ -27,6 +29,7 @@ for (const shared of [false, true]) {
         const source = await writeRuntimeMaterialFixture(join(work, 'source'));
         const initial = shared ? .25 : 0;
         if (shared) await addSharedMaterial(join(work, 'source'), initial);
+        if (timed) await addEnvironmentHold(join(work, 'source'));
         const destination = join(work, 'staged');
         await mkdir(destination);
         const options = {cwd: work, env: {...process.env, ENGINE_LOG_DIR: join(work, 'logs')}};
@@ -42,6 +45,7 @@ for (const shared of [false, true]) {
             await writeFile(replay, JSON.stringify({schema_version: 6, actions: steps}));
             const original = await observe(source);
             assert.deepEqual(await observe(staged), original);
+            if (timed) assert.deepEqual(original.environment_clock, {scale_milli: 0, whole_ticks: 1, remainder: 0});
             assert.deepEqual(original.materials.map(item => item.key), ['target']);
             assert.ok(Math.abs(original.materials[0].saturation - (initial + (1 - initial) * Math.min(offset / 120, 1))) < .000001);
         }
@@ -61,6 +65,19 @@ for (const shared of [false, true]) {
 }
 
 async function send(pid, image, action, ...args) {
+    // Activation can lag the first presentation. Only retry a focus request, never a key or click.
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await deliverOnce(pid, image, action, ...args);
+        } catch (error) {
+            if (attempt >= 4 || !['menu-focus', 'player-route-focus'].includes(action) ||
+                !String(error).includes('foreground')) throw error;
+            await delay(450);
+        }
+    }
+}
+
+async function deliverOnce(pid, image, action, ...args) {
     const {stdout} = await exec(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python',
         ['-B', pointer, String(pid), image, action, ...args.map(String)], {timeout: 7000, windowsHide: true});
     const result = JSON.parse(stdout);
@@ -81,7 +98,7 @@ const grayscale = rgb => [0, 3, 6].every(i => {
 });
 const environment = frames => ({...captureEnvironment(frames), VK_SCREENSHOT_FRAMES: '0-500', ENGINE_LOG_MODE: 'debug'});
 
-async function exercise(frames, press, pause, resume) {
+async function exercise(frames, timed, press, pause, resume) {
     let last = -1;
     async function waitFor(probe) {
         const frame = await capture(frames, last, frame => {
@@ -107,11 +124,23 @@ async function exercise(frames, press, pause, resume) {
     const half = await waitFor(p => delta(p.target, p.half) <= 12);
     const end = await waitFor(p => delta(p.target, p.full) <= 3);
     for (const p of [half, end]) assert.ok(delta(initial.control, p.control) <= 3);
+    if (timed) {
+        const red = (frame, x) => {
+            const [r, g] = readProbe(frame, [x, 3, 1], 4).mean;
+            return r - g;
+        };
+        const active = await capture(frames, half.index - 1, frame => frame.index <= end.index &&
+            red(frame, 4) > 50 && red(frame, -4) < 25);
+        assert.ok(active.index >= half.index, 'ordinary emitter moves with the environmental emitter held');
+        await capture(frames, end.index, frame => red(frame, -4) > 50);
+    }
     return {initial, held, half, end};
 }
 
-for (const shared of [false, true]) {
-    test('Packaged Play and standalone export animate one instance of ' + (shared ? 'a material file' : 'an imported material'), {
+for (const variant of ['imported', 'asset', 'time']) {
+    const shared = variant === 'asset';
+    const timed = variant === 'time';
+    test(timed ? 'Environmental time in packaged Play and exported Player' : 'Packaged Play and standalone export animate one instance of ' + (shared ? 'a material file' : 'an imported material'), {
         skip: native ? false : 'Set the standard Windows package, output root and Vulkan capture layer', timeout: 180_000,
     }, async () => {
         await mkdir(root, {recursive: true});
@@ -119,6 +148,7 @@ for (const shared of [false, true]) {
         const source = join(work, 'source');
         const manifest = await writeRuntimeMaterialFixture(source);
         if (shared) await addSharedMaterial(source, 0);
+        if (timed) await addEnvironmentHold(source);
         const paths = ['project.json', 'assets/scenes/materials.json', 'assets/models/shared.glb'];
         if (shared) paths.push('assets/materials/shared.material.json', 'assets/scenes/secondary.json');
         const fingerprints = async () => Promise.all(paths.map(async path => hash(await readFile(join(source, path)))));
@@ -137,9 +167,11 @@ for (const shared of [false, true]) {
             await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(s => s.visible && !s.error && s.draw_calls > 0)', 'rendered viewport');
             await view.send('Page.bringToFront').catch(() => undefined);
             const image = await realpath(join(packageDirectory, 'game-engine-editor.exe'));
+            await delay(500);
             const aperture = await send(pid, image, 'menu-focus');
             await send(pid, image, 'click', Math.round(aperture.width / 2), Math.round(aperture.height / 2));
-            editor = await exercise(frames, async () => {
+            editor = await exercise(frames, timed, async () => {
+                await send(pid, image, 'menu-focus');
                 await send(pid, image, 'route-down');
                 try { await delay(120); } finally { await send(pid, image, 'route-up'); }
             }, async () => {
@@ -174,9 +206,13 @@ for (const shared of [false, true]) {
         try {
             await capture(playerFrames, -1);
             await deliver('focus');
-            const player = await exercise(playerFrames, async () => {
+            const player = await exercise(playerFrames, timed, async () => {
+                await deliver('focus');
+                await delay(350);
+                await deliver('focus');
                 await deliver('down');
-                try { await delay(120); } finally { await deliver('up'); }
+                try { await delay(300); } finally { await deliver('up'); }
+                await delay(50);
             }, () => deliver('pause'), () => deliver('pause'));
             for (const stage of ['initial', 'end']) assert.ok(delta(editor[stage].target, player[stage].target) <= 12);
             await deliver('restart');

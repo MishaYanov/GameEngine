@@ -270,10 +270,12 @@ export class ParticleDesignerSession {
         if (this.pending()) return;
         const preset = PARTICLE_PRESETS.find(item => item.label === label);
         if (preset) {
-            const {sprite_asset_id, sprite_blend, sheet, variation, linger_on_despawn, spawn, motion, physics} = this.draft();
+            const {sprite_asset_id, sprite_blend, sheet, variation, linger_on_despawn, environment_time,
+                spawn, motion, physics} = this.draft();
             this.exactColor.set(preset.settings.color);
             const draft = draftFromSettings(preset.settings);
-            this.draft.set({...draft, sprite_asset_id, sprite_blend, sheet, variation, linger_on_despawn, spawn, motion, physics});
+            this.draft.set({...draft, sprite_asset_id, sprite_blend, sheet, variation, linger_on_despawn, environment_time,
+                spawn, motion, physics});
         }
     }
 

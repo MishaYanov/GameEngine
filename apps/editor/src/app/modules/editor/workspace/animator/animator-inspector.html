@@ -101,11 +101,11 @@
         @if (plan().issue; as issue) {
             <p role="status">{{ issue }}</p>
         }
-        @if (legacyActive()) {
-            <p>Disable the Animation component before enabling an Animator on this actor.</p>
+        @if (playbackIssue(); as issue) {
+            <p>{{ issue }}</p>
         }
         <button type="button" (click)="assign()"
-                [disabled]="!available() || !plan().binding || legacyActive() || !!rootMotionIssue() || !!footIkIssue()">
+                [disabled]="!available() || !plan().binding || !!playbackIssue() || !!rootMotionIssue() || !!footIkIssue()">
             {{ actor().animator ? 'Apply Animator Binding' : 'Attach Animator' }}
         </button>
     }
@@ -113,7 +113,7 @@
         <div class="asset-actions">
             <button type="button" (click)="validate()" [disabled]="!available()">Validate Animator</button>
             <button type="button" (click)="toggle(!attachment.enabled)"
-                    [disabled]="!available() || !attachment.enabled && legacyActive()">
+                    [disabled]="!available() || !attachment.enabled && !!playbackIssue()">
                 {{ attachment.enabled ? 'Disable Animator' : 'Enable Animator' }}
             </button>
             <button type="button" (click)="remove()" [disabled]="!available()">Remove Animator</button>

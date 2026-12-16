@@ -185,6 +185,11 @@ export class ComponentEditor {
 	protected readonly collider = signal<Collider>(defaultCollider('box')!);
 	protected readonly colliderInvalid = signal(false);
 	protected readonly animationPending = signal(false);
+	protected readonly hasAnimator = computed(() => {
+		const owner = this.entities().find(entity => entity.key === this.ownerKey());
+		return !!owner?.animator || (owner?.component_views ?? owner?.components ?? this.components())
+			.some(component => component.data.kind === 'animator');
+	});
 	protected readonly original = signal<ComponentRecord | undefined>(undefined);
     protected readonly draftTitle = computed(() => {
         const original = this.original();
@@ -301,6 +306,8 @@ export class ComponentEditor {
 			const bodyIssue = this.playerBodyIssue();
 			if (draft.kind === 'player_controller' && draft.enabled && bodyIssue) throw new Error(bodyIssue);
 			if (this.animationPending()) throw new Error('Wait for animation preparation to finish.');
+			if (draft.kind === 'animation' && draft.animation?.environment_time && this.hasAnimator())
+				throw new Error('Turn off environment time or remove the Animator from this object.');
 			if (this.colliderInvalid()) throw new Error('Finish or discard the invalid collider value.');
 			if (draft.kind === 'mesh_renderer') {
 				const problem = this.materialFields()?.problem();

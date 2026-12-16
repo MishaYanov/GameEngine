@@ -34,6 +34,7 @@ export type ParticleDraft = Record<ParticleNumberKey | 'color' | 'sprite_asset_i
     };
     variation: Record<keyof ParticleVariation, string>;
     linger_on_despawn: boolean;
+    environment_time: boolean;
     spawn: ParticleSpawnDraft;
     motion: ParticleMotionDraft;
     physics: ParticleCollisionDraft;
@@ -121,6 +122,7 @@ export function draftFromSettings(settings: ParticleEmitterSettings): ParticleDr
             rotation_degrees: String(settings.variation?.rotation_degrees ?? 0),
         },
         linger_on_despawn: settings.linger_on_despawn ?? false,
+        environment_time: settings.environment_time ?? false,
         spawn: particleSpawnDraft(settings.spawn_radius),
         motion: particleMotionDraft(settings),
         physics: particleCollisionDraft(settings),
@@ -176,6 +178,7 @@ export function settingsFromDraft(
         ...(sheet ? {sprite_sheet: sheet} : {}),
         ...(Object.values(variation).some(amount => amount !== 0) ? {variation} : {}),
         ...(draft.linger_on_despawn ? {linger_on_despawn: true} : {}),
+        ...(draft.environment_time ? {environment_time: true} : {}),
     };
     return validParticleEmitterSettings(settings) ? settings : null;
 }
@@ -225,6 +228,7 @@ export function sameParticleSettings(first: ParticleEmitterSettings, second: Par
         first.collision?.layers === second.collision?.layers && first.collision?.mask === second.collision?.mask &&
         first.collision?.require_open_sky === second.collision?.require_open_sky &&
         sameCurve(first.lifetime_curve, second.lifetime_curve) &&
+        Boolean(first.environment_time) === Boolean(second.environment_time) &&
         Boolean(first.linger_on_despawn) === Boolean(second.linger_on_despawn);
 }
 

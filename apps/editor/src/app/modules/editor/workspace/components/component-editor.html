@@ -102,9 +102,11 @@
                 @case ('animation') {
                     @let playback = component.data.settings.playback;
                     <p class="binding">{{ playback.kind === 'single_clip' ? 'Imported clip ' + (playback.clip_index + 1) : 'Locomotion clips' }}</p>
+                    @if (component.data.settings.environment_time) { <p class="binding">Environment time</p> }
                 }
                 @case ('particle_emitter') {
                     <p class="binding">{{ particlePresetLabel(component.data.settings) || 'Custom settings' }}</p>
+                    @if (component.data.settings.environment_time) { <p class="binding">Environment time</p> }
                     <p class="binding">{{ component.data.settings.rate_per_second }} particles per second
                         · {{ component.data.settings.lifetime_seconds }} s lifetime</p>
                     <editor-particle-inspector-preview [settings]="component.data.settings"/>
@@ -198,6 +200,11 @@
                                                    [disabled]="!available()"
                                                    (picked)="fields.particle.sprite_asset_id().value.set($event)"/>
                     <editor-particle-collision-fields [fields]="fields.particle.physics"/>
+                    <editor-property property="particle.environment_time" [defaultValue]="defaults().particle.environment_time">
+                        <label class="check"><input [formField]="fields.particle.environment_time" type="checkbox"/>
+                            Use environment time</label>
+                    </editor-property>
+                    <p>Follow environment speed in Play. Active profile precipitation follows it automatically.</p>
                     <editor-property property="particle.linger_on_despawn" [defaultValue]="defaults().particle.linger_on_despawn">
                         <label class="check"><input [formField]="fields.particle.linger_on_despawn" type="checkbox"/>Keep
                             trail after despawn</label>
@@ -762,6 +769,7 @@
 				@case ('animation') {
 					<editor-animation-editor
 						[value]="draft().animation"
+						[hasAnimator]="hasAnimator()"
 						[models]="models()"
 						[entityKey]="ownerKey()"
 						[previewAllowed]="previewSourceMatches()"

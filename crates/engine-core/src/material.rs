@@ -150,6 +150,7 @@ mod tests {
 				},
 				speed_numerator: 1,
 				speed_denominator: 1,
+				environment_time: false,
 			},
 		});
 		assert!(parameter.validate_target(&entity).is_err());

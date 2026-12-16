@@ -102,6 +102,23 @@ or region removal retires its entries. Restart and scene replacement start fresh
 the overlay. [Replay checks](../../testing.md#runtime-material-checks) cover the CPU state separately
 from GPU output.
 
+## Environment time
+
+Call `ActionWriter::set_environment_scale(500)` for half speed. State Machine actions and Timeline
+cues use `{"kind":"set_environment_scale","scale_milli":500}`. The valid range is `0..=1000`.
+Each fixed step advances the clock at its previous speed before applying actions. The new speed
+takes effect on the next step. A rejected batch leaves the committed clock unchanged.
+
+`SimulationSession::environment_clock()` accumulates thousandths of a tick. A hold at zero
+retains the fractional remainder. Whole ticks advance the profile, its precipitation and
+[participating components](../../graphics-and-assets.md#environment-time). Surface weather uses
+`elapsed_seconds(fixed_hz)`, which includes the fraction. Gameplay, camera movement, Timelines
+and material transitions continue on simulation time.
+
+Moving between scenes with the same active profile carries the clock and phase forward. A fresh
+session starts at full speed. Replay state includes `native_components.environment_clock` when
+the speed differs from `1000` or the whole tick count differs from the simulation tick.
+
 ## Game progress
 
 `game_progress` is re-exported from engine-core. `GameSession` owns one game-defined progress value for a run, separate

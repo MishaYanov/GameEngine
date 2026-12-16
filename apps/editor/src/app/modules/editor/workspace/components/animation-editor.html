@@ -90,6 +90,17 @@
 				(change)="looping(loop.checked)"
 			/>Loop clip</label
 		>
+		<label class="check">
+			<input #environmentTime type="checkbox" [checked]="settings.environment_time === true"
+				   [disabled]="pending() || (hasAnimator() && !settings.environment_time)"
+				   (change)="useEnvironmentTime(environmentTime.checked)"/>
+			Use environment time
+		</label>
+		@if (hasAnimator()) {
+			<p>Remove the Animator to use environment time with a single clip.</p>
+		} @else {
+			<p>In Play, this clip follows environment speed changes from a Timeline or state machine.</p>
+		}
 	} @else {
 		@for (slot of locomotionSlots; track slot) {
 			<label
@@ -108,7 +119,7 @@
 		}
 		<p>
 			Requires an enabled Character Controller on the same entity. Uses resolved ground contact and
-			speed.
+			speed. Locomotion always uses gameplay time.
 		</p>
 	}
 	<label

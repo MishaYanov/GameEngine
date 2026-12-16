@@ -41,6 +41,16 @@ pub fn validate_scene_components_with_slots(
 			}
 		}
 		if let Some(animator) = &entity.animator {
+			if entity
+				.animation
+				.as_ref()
+				.is_some_and(|animation| animation.settings.environment_time)
+			{
+				return Err(format!(
+					"Environment time on {:?} requires a single-clip Animation without an Animator",
+					entity.key.as_str()
+				));
+			}
 			if animator.enabled
 				&& entity
 					.animation

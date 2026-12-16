@@ -204,6 +204,8 @@ impl Worker {
 			} else {
 				(elapsed, false)
 			};
+			// Water also moves on fractional environment steps, but stays idle at scale zero.
+			let surface_before = flowing.then(|| workspace.backend.session().surface_weather().elapsed_seconds);
 			let outcome = workspace.backend.tick(elapsed);
 			#[cfg(feature = "native-examples")]
 			{
@@ -237,7 +239,10 @@ impl Worker {
 				|| outcome.materials_changed
 				|| outcome.particles_changed
 				|| outcome.environment_changed
-				|| (flowing && outcome.steps > 0);
+				|| surface_before.is_some_and(|before| {
+					outcome.steps > 0
+						&& workspace.backend.session().surface_weather().elapsed_seconds != before
+				});
 			let target = if replaying {
 				// The driver verifies observations at the outgoing tick before
 				// authorizing the matching scene change on its next frame.

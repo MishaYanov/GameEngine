@@ -3,6 +3,7 @@ use crate::{
 	EntityKey, SceneData,
 	material::MaterialFloat,
 	scene_catalog::{SceneCatalog, SceneId},
+	simulation_session::EnvironmentClock,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -133,7 +134,10 @@ impl SequenceLibrary {
 					SequenceAction::SetMaterialFloat { parameter, .. } => {
 						parameter.validate_target(actor).is_ok()
 					}
-					SequenceAction::Subtitle { .. } => unreachable!("Subtitle has no binding"),
+					SequenceAction::Subtitle { .. }
+					| SequenceAction::SetEnvironmentScale { .. } => {
+						unreachable!("Cue has no binding")
+					}
 				};
 				if !compatible {
 					return Err(format!(
@@ -197,6 +201,9 @@ impl SequenceAsset {
 			previous = cue.at_ms;
 			if let Some(role) = cue.action.role() {
 				validate_key(role)?;
+			}
+			if let SequenceAction::SetEnvironmentScale { scale_milli } = &cue.action {
+				EnvironmentClock::validate_scale(*scale_milli)?;
 			}
 			if let SequenceAction::SetMaterialFloat {
 				parameter,
@@ -307,6 +314,9 @@ pub enum SequenceAction {
 		value: f32,
 		duration_ms: u32,
 	},
+	SetEnvironmentScale {
+		scale_milli: u16,
+	},
 }
 
 impl SequenceAction {
@@ -316,7 +326,7 @@ impl SequenceAction {
 			| Self::PlayClip { role, .. }
 			| Self::Audio { role }
 			| Self::SetMaterialFloat { role, .. } => Some(role),
-			Self::Subtitle { .. } => None,
+			Self::Subtitle { .. } | Self::SetEnvironmentScale { .. } => None,
 		}
 	}
 }

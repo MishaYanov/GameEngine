@@ -419,6 +419,19 @@ impl AnimationBank {
 		tick: u64,
 		fixed_hz: u32,
 	) -> Result<bool, String> {
+		self.step_with_environment(world, motions, tick, fixed_hz, true)
+	}
+
+	/// Held environment clips retain their local pose, playback and blend clocks.
+	/// Their world bounds still follow transforms from the gameplay step.
+	pub fn step_with_environment(
+		&mut self,
+		world: &RuntimeWorld,
+		motions: &BTreeMap<EntityKey, AnimationMotion>,
+		tick: u64,
+		fixed_hz: u32,
+		environment_step: bool,
+	) -> Result<bool, String> {
 		if fixed_hz == 0 {
 			return Err("Animation fixed rate cannot be zero".into());
 		}
@@ -437,19 +450,17 @@ impl AnimationBank {
 				.entity_index(key)
 				.ok_or("Animation owner disappeared")?;
 			let placement = world.world_matrices()[index];
-			if !instance.component.enabled {
-				instance.pose = make_pose(
-					Arc::clone(&instance.pose.asset),
-					instance.pose.local.clone(),
-					placement,
-					instance.pose.elapsed_ticks,
-					instance.pose.clip_index,
-					instance.pose.mode,
-					instance.pose.revision,
-				)?;
+			let settings = &instance.component.settings;
+			if !instance.component.enabled || (settings.environment_time && !environment_step) {
+				let pose = &mut instance.pose;
+				let bounds = placed_bounds(&pose.asset, &pose.globals, placement)?;
+				if instance.component.enabled && pose.bounds != bounds {
+					pose.revision = next_revision;
+					changed = true;
+				}
+				pose.bounds = bounds;
 				continue;
 			}
-			let settings = &instance.component.settings;
 			let (target, mode, looping) = match settings.playback {
 				AnimationPlayback::SingleClip {
 					clip_index,
@@ -578,6 +589,18 @@ fn check_asset_budget(bindings: &PreparedAnimationBindings) -> Result<(), String
 	Ok(())
 }
 
+fn placed_bounds(
+	asset: &AnimationAsset,
+	globals: &[Mat4],
+	placement: Mat4,
+) -> Result<crate::Bounds3, String> {
+	checked_similarity_inverse(placement)?;
+	for (joint, inverse_bind) in asset.skin.joints.iter().zip(&asset.skin.inverse_bind) {
+		checked_similarity_inverse(placement * globals[usize::from(*joint)] * *inverse_bind)?;
+	}
+	animated_bounds(asset, globals, placement)
+}
+
 pub(super) fn make_pose(
 	asset: Arc<AnimationAsset>,
 	local: Vec<LocalTrs>,
@@ -587,14 +610,10 @@ pub(super) fn make_pose(
 	mode: MotionMode,
 	revision: u64,
 ) -> Result<AnimationPose, String> {
-	checked_similarity_inverse(placement)?;
 	let globals = global_pose(&asset, &local)?;
-	for (j, b) in asset.skin.joints.iter().zip(&asset.skin.inverse_bind) {
-		checked_similarity_inverse(placement * globals[usize::from(*j)] * *b)?;
-	}
+	let bounds = placed_bounds(&asset, &globals, placement)?;
 	let palette = mesh_local_palette(&asset, &globals)?;
 	let mesh_matrix = globals[usize::from(asset.skin.mesh_node)];
-	let bounds = animated_bounds(&asset, &globals, placement)?;
 	Ok(AnimationPose {
 		asset,
 		local,

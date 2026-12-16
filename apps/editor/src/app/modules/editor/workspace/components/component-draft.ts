@@ -86,6 +86,7 @@ export interface ComponentDraft {
 	light: {kind: LightKind; color: Record<'red' | 'green' | 'blue', string>; intensity: string; range: string; spot: SpotConeDraft};
 	particle: Record<ParticleNumberKey | 'r' | 'g' | 'b' | 'sprite_asset_id', string> & {
 		linger_on_despawn: boolean;
+		environment_time: boolean;
 		spawn: ParticleSpawnDraft;
 		motion: ParticleMotionDraft;
         physics: ParticleCollisionDraft;
@@ -310,6 +311,7 @@ function particleDraft(settings: ParticleEmitterSettings): ComponentDraft['parti
         b: String(settings.color[2]),
         sprite_asset_id: settings.sprite_asset_id ?? '',
         linger_on_despawn: settings.linger_on_despawn ?? false,
+        environment_time: settings.environment_time ?? false,
 		spawn: particleSpawnDraft(settings.spawn_radius),
 		motion: particleMotionDraft(settings),
         physics: particleCollisionDraft(settings),
@@ -342,6 +344,7 @@ function particleSettings(draft: ComponentDraft['particle']): ParticleEmitterSet
         } : {}),
         ...(draft.variation ? {variation: draft.variation} : {}),
         ...(draft.linger_on_despawn ? {linger_on_despawn: true} : {}),
+        ...(draft.environment_time ? {environment_time: true} : {}),
     };
     if (!validParticleEmitterSettings(value)) throw new Error('Review the Particle Emitter settings.');
     return value;
@@ -516,7 +519,8 @@ export function componentFromDraft(
 			throw new Error(
 				'Review an animation asset, choose its clips, and enter a valid speed ratio.',
 			);
-		data = { kind: 'animation', settings: structuredClone(draft.animation) };
+		const {environment_time, ...settings} = structuredClone(draft.animation);
+		data = {kind: 'animation', settings: environment_time ? {...settings, environment_time} : settings};
 	} else if (draft.kind === 'camera') {
 		const settings = original?.data.kind === 'camera' ? original.data.settings : undefined;
 		data = {kind: 'camera', settings: cameraComponentFromDraft(draft.camera, targets.map(target => target.key), settings)};

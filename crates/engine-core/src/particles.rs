@@ -439,18 +439,42 @@ impl ParticleBank {
 		queries: &mut ParticleQueries<'_>,
 		precipitation: Option<(&EntityKey, f32)>,
 	) -> bool {
-		let had_particles = !self.retired.is_empty()
-			|| self
-				.emitters
-				.values()
-				.any(|emitter| !emitter.particles.is_empty());
+		self.step_with_environment(world, fixed_hz, queries, precipitation, true)
+	}
+
+	/// Held emitters retain their age, birth credit and random streams. Their
+	/// existing particles still occupy slots in the shared scene budget.
+	pub(crate) fn step_with_environment(
+		&mut self,
+		world: &RuntimeWorld,
+		fixed_hz: u32,
+		queries: &mut ParticleQueries<'_>,
+		precipitation: Option<(&EntityKey, f32)>,
+		environment_step: bool,
+	) -> bool {
+		let uses_environment = |key: &EntityKey, emitter: &Emitter| {
+			emitter.settings.environment_time
+				|| precipitation.is_some_and(|(bound, _)| bound == key)
+		};
+		let mut changed = false;
 		self.retired.retain_mut(|emitter| {
+			if !environment_step && emitter.settings.environment_time {
+				return true;
+			}
+			changed = true;
 			emitter.age(fixed_hz, emitter.object_pose, queries);
 			!emitter.particles.is_empty()
 		});
 		let mut rotations = BirthRotations::default();
-		for (_, mut emitter) in self.emitters.extract_if(.., |key, emitter| {
+		for (key, mut emitter) in self.emitters.extract_if(.., |key, emitter| {
 			let index = world.entity_index(key);
+			if !environment_step && uses_environment(key, emitter) {
+				if index.is_none() && !emitter.settings.linger_on_despawn {
+					changed |= !emitter.particles.is_empty();
+				}
+				return index.is_none();
+			}
+			changed |= !emitter.particles.is_empty();
 			let mut pose = emitter.object_pose;
 			if let Some(i) = index
 				&& emitter.settings.simulation_space == Some(ParticleSimulationSpace::Object)
@@ -464,13 +488,17 @@ impl ParticleBank {
 			index.is_none()
 		}) {
 			if emitter.settings.linger_on_despawn && !emitter.particles.is_empty() {
-				// Retired groups never add births. Keep their motion/texture settings.
+				// Retired precipitation keeps its clock even without an owner key.
+				emitter.settings.environment_time = uses_environment(&key, &emitter);
 				emitter.birth_credit = 0.0;
 				self.retired.push(emitter);
 			}
 		}
 		let mut active = self.particle_count();
 		for (key, emitter) in &mut self.emitters {
+			if !environment_step && uses_environment(key, emitter) {
+				continue;
+			}
 			let scale = precipitation.filter(|(bound, _)| *bound == key).map_or(1.0, |(_, scale)| scale);
 			let births = emitter.accepted_births(fixed_hz, MAX_PARTICLES - active, scale);
 			let follows_object =
@@ -492,9 +520,11 @@ impl ParticleBank {
 				}
 				None => emitter.emit(births, origin, rotations.get(world, index), queries),
 			}
-			active += emitter.particles.len() - previous_count;
+			let added = emitter.particles.len() - previous_count;
+			active += added;
+			changed |= added > 0;
 		}
-		had_particles || active > 0
+		changed
 	}
 }
 
@@ -530,3 +560,7 @@ impl BirthRotations {
 		rotation.normalize()
 	}
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/particle_environment.rs"]
+mod environment_tests;

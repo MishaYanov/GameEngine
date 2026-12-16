@@ -44,6 +44,7 @@ impl LoopFixture {
 				},
 				speed_numerator: 3,
 				speed_denominator: 2,
+				environment_time: false,
 			},
 		}
 	}
@@ -72,6 +73,201 @@ impl LoopFixture {
 		assert!(prepared_bank.pose(&key("world-clock")).is_some());
 		simulation.commit_region_change(prepared).unwrap();
 	}
+}
+
+#[test]
+fn environment_clip_holds_pose_but_updates_world_placement_and_resumes_from_its_phase() {
+	let mut fixture = LoopFixture::new();
+	let world = Arc::make_mut(&mut fixture.regions.world);
+	let actor = world.entities.last_mut().unwrap();
+	actor.animation.as_mut().unwrap().settings.environment_time = true;
+	let owner = actor.key.clone();
+	let mut transform = actor.transform.clone();
+	let mut simulation = fixture.play();
+	let mut bank = simulation.animations().clone();
+	let mut world = engine_core::world::RuntimeWorld::new(simulation.document()).unwrap();
+	let motions = Default::default();
+	assert!(bank.step(&world, &motions, 1, 10).unwrap());
+	let initial = bank.pose(&owner).unwrap().clone();
+	let replay = bank.replay_state();
+	for tick in 2..20 {
+		assert!(
+			!bank
+				.step_with_environment(&world, &motions, tick, 10, false)
+				.unwrap()
+		);
+	}
+	assert_eq!(bank.replay_state(), replay);
+	transform.position[0] += 4.0;
+	world.set_transform(&owner, transform).unwrap();
+	assert!(
+		bank.step_with_environment(&world, &motions, 20, 10, false)
+			.unwrap()
+	);
+	let held = bank.pose(&owner).unwrap();
+	assert_eq!(held.elapsed_ticks, 1);
+	assert_eq!(held.local, initial.local);
+	assert_eq!(held.palette, initial.palette);
+	// The conservative bounds padding grows with distance from the origin.
+	let center_x = |bounds: &Bounds3| (bounds.min()[0] + bounds.max()[0]) * 0.5;
+	assert!((center_x(&held.bounds) - center_x(&initial.bounds) - 4.0).abs() < 1e-5);
+	let mut uninterrupted = bank.clone();
+	assert!(
+		bank.step_with_environment(&world, &motions, 21, 10, true)
+			.unwrap()
+	);
+	uninterrupted.step(&world, &motions, 2, 10).unwrap();
+	assert_eq!(bank.replay_state(), uninterrupted.replay_state());
+
+	fixture.attach(&mut simulation);
+	let mut mixed = simulation.animations().clone();
+	assert!(
+		mixed
+			.step_with_environment(simulation.world(), &motions, 1, 10, false)
+			.unwrap()
+	);
+	assert_eq!(mixed.pose(&owner).unwrap().elapsed_ticks, 0);
+	assert_eq!(mixed.pose(&key("gate-2")).unwrap().elapsed_ticks, 1);
+}
+
+#[test]
+fn environment_time_is_optional_and_requires_a_single_clip_without_an_animator() {
+	use engine_core::animation::{AnimatorBinding, AnimatorComponent, AnimatorSettings};
+
+	let mut fixture = LoopFixture::new();
+	let mut settings = fixture.loop_component().settings;
+	let old = serde_json::to_value(&settings).unwrap();
+	assert!(old.get("environment_time").is_none());
+	assert_eq!(
+		serde_json::from_value::<AnimationSettings>(old).unwrap(),
+		settings
+	);
+	settings.environment_time = true;
+	settings.validate().unwrap();
+	let authored = serde_json::to_value(&settings).unwrap();
+	assert_eq!(authored["environment_time"], true);
+	assert_eq!(
+		serde_json::from_value::<AnimationSettings>(authored).unwrap(),
+		settings
+	);
+	settings.playback = AnimationPlayback::Locomotion3 {
+		idle: 0,
+		walk: 0,
+		air: 0,
+	};
+	assert!(settings.validate().unwrap_err().contains("Locomotion"));
+	let world = Arc::make_mut(&mut fixture.regions.world);
+	let actor = world.entities.last_mut().unwrap();
+	let animation = actor.animation.as_mut().unwrap();
+	animation.settings.environment_time = true;
+	animation.enabled = false;
+	actor.animator = Some(Box::new(AnimatorComponent {
+		id: ComponentId::new("animator").unwrap(),
+		enabled: true,
+		settings: AnimatorSettings {
+			asset_id: AssetId::generate(),
+			binding: AnimatorBinding::Imported {
+				source: animation.settings.source.clone(),
+			},
+			root_motion_source_node: None,
+			foot_ik: None,
+		},
+	}));
+	assert!(world.to_json().unwrap_err().contains("Environment time"));
+}
+
+struct HalfSpeedEnvironment;
+
+impl super::GameModuleFactory for HalfSpeedEnvironment {
+	fn create(
+		&self,
+		_: &super::ProjectData,
+		_: &super::SceneId,
+	) -> Result<Box<dyn super::GameModule>, String> {
+		Ok(Box::new(Self))
+	}
+}
+
+impl super::GameModule for HalfSpeedEnvironment {
+	fn needs_tick(&self, _: &super::InputFrame) -> bool {
+		true
+	}
+
+	fn plan(
+		&self,
+		_: &super::RuntimeWorld,
+		_: &super::InputFrame,
+		_: f32,
+		actions: &mut super::ActionWriter<'_>,
+	) -> Result<(), String> {
+		actions.set_environment_scale(500)
+	}
+}
+
+#[test]
+fn gameplay_and_environment_particles_and_clips_agree_across_catch_up() {
+	use engine_core::components::{ParticleEmitterComponent, ParticleEmitterSettings};
+
+	let mut fixture = LoopFixture::new();
+	fixture.regions.project.fixed_hz = 20;
+	let world = Arc::make_mut(&mut fixture.regions.world);
+	let actor = world.entities.last_mut().unwrap();
+	actor.animation.as_mut().unwrap().settings.environment_time = true;
+	for (name, environment_time) in [("snow", true), ("spell", false)] {
+		let mut effect = entity(name, [0.0; 3]);
+		effect.particle_emitter = Some(ParticleEmitterComponent {
+			id: ComponentId::new("effect").unwrap(),
+			enabled: true,
+			settings: ParticleEmitterSettings {
+				environment_time,
+				rate_per_second: 20.0,
+				..Default::default()
+			},
+		});
+		world.entities.push(effect);
+	}
+	let start = || {
+		let mut game = SimulationSession::with_factory(
+			fixture.regions.project.clone(),
+			Arc::clone(&fixture.regions.world),
+			&HalfSpeedEnvironment,
+		)
+		.unwrap();
+		let asset = Arc::clone(&fixture.asset);
+		game.set_animation_resolver(Arc::new(move |document| Ok(bindings(document, &asset))))
+			.unwrap();
+		fixture.attach(&mut game);
+		game
+	};
+	let mut single = start();
+	for _ in 0..4 {
+		single.tick(0.05).unwrap();
+	}
+	let mut batched = start();
+	assert_eq!(batched.tick(0.2).unwrap().steps, 4);
+	assert_eq!(batched.environment_clock().ticks(), 2);
+	assert_eq!(
+		batched
+			.animations()
+			.pose(&key("world-clock"))
+			.unwrap()
+			.elapsed_ticks,
+		2
+	);
+	assert_eq!(
+		batched
+			.animations()
+			.pose(&key("gate-2"))
+			.unwrap()
+			.elapsed_ticks,
+		4
+	);
+	assert_eq!(batched.particles().count(), 6);
+	assert!(batched.particles().eq(single.particles()));
+	assert_eq!(
+		batched.animations().replay_state(),
+		single.animations().replay_state()
+	);
 }
 
 #[test]
@@ -290,7 +486,7 @@ fn stale_and_unrenderable_candidates_leave_phase_and_live_state_unchanged() {
 }
 
 #[test]
-fn valid_archived_phase_with_changed_source_or_speed_restarts_at_zero() {
+fn valid_archived_phase_with_changed_source_speed_or_clock_restarts_at_zero() {
 	let fixture = LoopFixture::new();
 	let mut simulation = fixture.play();
 	fixture.attach(&mut simulation);
@@ -298,6 +494,20 @@ fn valid_archived_phase_with_changed_source_or_speed_restarts_at_zero() {
 	fixture.detach(&mut simulation);
 	let region = &fixture.regions.ids[2];
 	let loop_key = key("gate-2");
+	let mut changed_clock = (*fixture.regions.regions[2]).clone();
+	changed_clock.entities[0]
+		.animation
+		.as_mut()
+		.unwrap()
+		.settings
+		.environment_time = true;
+	let prepared = simulation
+		.prepare_region_attach(region, Arc::new(changed_clock))
+		.unwrap();
+	assert_eq!(
+		prepared.animation_phase_restarts(),
+		std::slice::from_ref(&loop_key)
+	);
 	let mut document = (*fixture.regions.regions[2]).clone();
 	document.entities[0]
 		.animation

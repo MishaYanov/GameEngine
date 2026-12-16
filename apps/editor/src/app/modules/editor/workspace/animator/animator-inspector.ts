@@ -9,7 +9,7 @@ import type {EditorCommand, SceneEntity} from '../../../../core/editor/editor.mo
 import type {WorkspaceAssetScope} from '../../../../core/editor/editor.service';
 import {SceneEditingService} from '../scene-editing.service';
 import {AnimatorAssetEditor} from './animator-asset-editor';
-import {animatorDescendants, type ActorGraph, reviewActorGraph} from './animator-actor-binding';
+import {animatorDescendants, animatorPlaybackIssue, type ActorGraph, reviewActorGraph} from './animator-actor-binding';
 import {AnimatorAssets} from './animator-assets.service';
 import {type AnimatorPaneTarget, AnimatorWorkspaceService} from './animator-workspace.service';
 import type {InspectorSubject} from '../inspector-panel/inspector-subject';
@@ -96,8 +96,7 @@ export class AnimatorInspector {
         return id ? this.library.assets().find(asset => asset.id === id)?.path ?? 'Unavailable Animator' : null;
     });
     protected readonly canOpenAttached = computed(() => this.available() && !!this.paneTarget() && !this.workspace?.pending());
-    protected readonly legacyActive = computed(() => this.actor().animation?.enabled === true ||
-        this.actor().component_views?.some(component => component.enabled && component.data.kind === 'animation') === true);
+    protected readonly playbackIssue = computed(() => animatorPlaybackIssue(this.actor()));
     protected readonly plan = computed<{binding: AnimatorBinding | null; issue: string | null}>(() => {
         const review = this.reviewed();
         if (!review?.actor) return {binding: null, issue: null};
@@ -224,7 +223,7 @@ export class AnimatorInspector {
         const binding = this.plan().binding;
         const prior = this.actor().animator;
         const key = this.actor().key;
-        if (!this.available() || !document || !binding || this.legacyActive() || this.rootMotionIssue() || this.footIkIssue()) return;
+        if (!this.available() || !document || !binding || this.playbackIssue() || this.rootMotionIssue() || this.footIkIssue()) return;
         const rootNode = this.rootMotionNode();
         const foot = this.footIkDraft();
         const footIk: FootIkSettings | undefined = binding.kind === 'imported' && foot.joint
@@ -249,7 +248,7 @@ export class AnimatorInspector {
 
     protected toggle(enabled: boolean): void {
         const attachment = this.actor().animator;
-        if (!attachment || enabled && this.legacyActive()) return;
+        if (!attachment || enabled && this.playbackIssue()) return;
         void this.mutate({type: 'set_component_enabled', key: this.actor().key, component_id: attachment.id, enabled}, enabled);
     }
 

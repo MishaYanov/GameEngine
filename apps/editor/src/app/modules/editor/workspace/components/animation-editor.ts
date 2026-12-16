@@ -32,6 +32,7 @@ export class AnimationEditor {
 	readonly models = input<readonly ModelAsset[]>([]);
 	readonly entityKey = input('');
 	readonly previewAllowed = input(false);
+	readonly hasAnimator = input(false);
 	readonly changed = output<AnimationSettings>();
 	readonly pendingChanged = output<boolean>();
 	private readonly editor = inject(EditorService);
@@ -153,6 +154,7 @@ export class AnimationEditor {
             playback,
             speed_numerator: previous?.speed_numerator ?? 1,
             speed_denominator: previous?.speed_denominator ?? 1,
+            ...(previous?.environment_time && playback.kind === 'single_clip' ? {environment_time: true} : {}),
         });
     }
 
@@ -172,9 +174,10 @@ export class AnimationEditor {
     }
 	protected playback(kind: string): void {
 		const current = this.value();
-		if (!current) return;
+		if (!current || current.playback.kind === kind) return;
+		const {environment_time, ...settings} = current;
 		this.changed.emit({
-			...current,
+			...settings,
 			playback:
 				kind === 'locomotion3'
 					? { kind: 'locomotion3', idle: 0, walk: 0, air: 0 }
@@ -196,6 +199,12 @@ export class AnimationEditor {
 		const current = this.value();
 		if (current?.playback.kind === 'single_clip')
 			this.changed.emit({ ...current, playback: { ...current.playback, looping } });
+	}
+	protected useEnvironmentTime(enabled: boolean): void {
+		const current = this.value();
+		if (current?.playback.kind !== 'single_clip' || (enabled && this.hasAnimator())) return;
+		const {environment_time, ...settings} = current;
+		this.changed.emit(enabled ? {...settings, environment_time: true} : settings);
 	}
 	protected speed(field: 'speed_numerator' | 'speed_denominator', value: string): void {
 		const current = this.value();

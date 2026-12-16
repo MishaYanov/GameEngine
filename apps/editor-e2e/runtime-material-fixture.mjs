@@ -82,3 +82,23 @@ export async function addSharedMaterial(root, saturation) {
     for (const {asset_path} of project.scenes) await writeFile(join(assets, asset_path), JSON.stringify(scene));
     await writeFile(manifest, JSON.stringify(project));
 }
+
+/** Freeze one emitter while its sibling, input and material animation continue. */
+export async function addEnvironmentHold(root) {
+    const file = join(root, 'assets/scenes/materials.json');
+    const scene = JSON.parse(await readFile(file, 'utf8'));
+    const logic = scene.entities.find(entity => entity.key === 'zone').components[1].data.behavior.definition;
+    const scale = scale_milli => ({kind: 'set_environment_scale', scale_milli});
+    logic.states[0].on_enter.push(scale(0));
+    logic.states[1].transitions.push({when: {kind: 'after_ticks', ticks: 150}, next: 'resume'});
+    logic.states.push({id: 'resume', on_enter: [scale(1000)], transitions: []});
+    for (const x of [-4, 4]) {
+        scene.entities.push(entity(x < 0 ? 'environment' : 'gameplay', [x, 2, 1], [component('emitter', {
+            kind: 'particle_emitter', settings: {
+                environment_time: x < 0, rate_per_second: 90, lifetime_seconds: 1.2, speed: 2,
+                spread_degrees: 4, emission_direction: 'up', gravity: 0, size: .3, color: [1, .05, .03], seed: 14,
+            },
+        })]));
+    }
+    await writeFile(file, JSON.stringify(scene));
+}

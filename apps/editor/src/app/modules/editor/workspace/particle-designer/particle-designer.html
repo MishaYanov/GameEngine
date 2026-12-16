@@ -141,6 +141,9 @@
                 </details>
                 <details class="module" open>
                 <summary>Emission and initial values</summary>
+                <label class="trail-option"><input [formField]="fields.environment_time" type="checkbox">
+                    Use environment time</label>
+                <small>Follow environment speed in Play. Active profile precipitation follows it automatically.</small>
                 @for (field of numberFields; track field.key) {
                     @let error = fieldError(field);
                     <label>

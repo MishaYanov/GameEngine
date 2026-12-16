@@ -165,6 +165,9 @@ pub struct ParticleEmitterSettings {
 	pub variation: Option<ParticleVariation>,
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub linger_on_despawn: bool,
+	/// Advance emission and particle lifetimes on environment clock steps.
+	#[serde(default, skip_serializing_if = "is_false")]
+	pub environment_time: bool,
 }
 
 impl Default for ParticleEmitterSettings {
@@ -189,6 +192,7 @@ impl Default for ParticleEmitterSettings {
 			sprite_sheet: None,
 			variation: None,
 			linger_on_despawn: false,
+			environment_time: false,
 		}
 	}
 }

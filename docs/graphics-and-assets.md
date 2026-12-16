@@ -340,6 +340,18 @@ Use **Environment Preview** in the Scene workspace to sample a saved phase, then
 Environment** to return to the saved scene settings. The preview changes only the viewport. Use Play to observe
 committed ticks, emission changes and cues. Save All updates the project manifest after authoring profile changes.
 
+### Environment time
+
+Use a [Timeline cue](editor-workspace.md#reuse-a-timeline) or State Machine action to change the
+speed of environmental motion. Enter up to three decimal places from `0` to `1`. At `0.5` the
+profile cycle and its cues run at half speed. At `0` they hold their current phase. The active
+profile's precipitation emitter follows automatically. Surface weather also samples environment time.
+
+Select **Use environment time** on a Particle Emitter or a single-clip Animation to include it.
+Remove any Animator from the object before enabling this for Animation. Other emitters and clips
+continue on simulation time. In Play, check that gameplay still responds during a hold and that
+setting the speed back to `1` resumes the effect from the held phase.
+
 ### Mesh detail and occlusion
 
 Open **Scene Information → Project Mesh Visibility**. Choose a cataloged base mesh and add up to three meshes

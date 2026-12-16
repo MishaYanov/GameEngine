@@ -621,6 +621,27 @@ describe('Interactable Inspector', () => {
         expect(preview.querySelector('canvas')).toBeNull();
     });
 
+    it('turns off environment time on a saved emitter without writing a default flag', async () => {
+        const panel = await setup();
+        const emitter: ComponentRecord = {
+            id: 'mist', schema_version: 1, enabled: true,
+            data: {kind: 'particle_emitter', settings: {...DEFAULT_PARTICLE_EMITTER, environment_time: true}},
+        };
+        panel.fixture.componentRef.setInput('components', [emitter]);
+        await panel.fixture.whenStable();
+        panel.host.querySelector<HTMLButtonElement>('button[aria-label="Edit Particle Emitter"]')!.click();
+        await panel.fixture.whenStable();
+        const toggle = [...panel.host.querySelectorAll('label')].find(label =>
+            label.textContent.includes('Use environment time'))!.querySelector('input')!;
+        expect(toggle.checked).toBe(true);
+        toggle.click();
+        await panel.fixture.whenStable();
+        panel.button('Apply Component').click();
+        const intent = panel.intents[0];
+        if (intent?.kind !== 'replace' || intent.component.data.kind !== 'particle_emitter') throw new Error('Expected emitter edit');
+        expect(intent.component.data.settings).toStrictEqual(DEFAULT_PARTICLE_EMITTER);
+    });
+
     it('saves a disc radius through the compact Particle Emitter inspector', async () => {
         const panel = await setup();
         const emitter: ComponentRecord = {

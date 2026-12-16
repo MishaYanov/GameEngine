@@ -8,9 +8,11 @@ import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {SceneEditingService} from '../scene-editing.service';
 import {isMaterialTarget} from '../materials/material-target';
+import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-field';
 import {RouteOverview} from './route-overview';
 import {projectWorldMap} from '../world-map/world-map-projection';
 import {
+    cueNeedsRole,
     cueRoles,
     type FlowDraft,
     flowFields,
@@ -27,7 +29,7 @@ type ObjectKind = 'entities' | 'sensors' | 'cameras' | 'actors' | 'audio' | 'mes
 
 @Component({
     selector: 'editor-scene-flow',
-    imports: [EditorDialog, EditorSearchPicker, FormField, RouteOverview],
+    imports: [EditorDialog, EditorSearchPicker, FormField, RouteOverview, EnvironmentSpeedField],
     templateUrl: './scene-flow.html',
     styleUrl: './scene-flow.scss',
 })
@@ -158,7 +160,7 @@ export class SceneFlow {
     protected roleList(scene: SceneId, role: string): string | null {
         const instance = this.instance();
         const timeline = this.draft().timelines.find(asset => asset.id.trim() === instance?.asset);
-        const cue = timeline?.cues.find(entry => entry.kind !== 'subtitle' && entry.role.trim() === role);
+        const cue = timeline?.cues.find(entry => cueNeedsRole(entry) && entry.role.trim() === role);
         if (!cue) return this.objectList(scene, 'entities');
         switch (cue.kind) {
             case 'camera_cut':

@@ -24,6 +24,8 @@ mod camera_objects;
 mod conditional_input;
 mod control_graph;
 mod environment;
+mod environment_clock;
+pub use environment_clock::EnvironmentClock;
 mod gameplay;
 mod input;
 mod materials;
@@ -123,6 +125,7 @@ pub struct SimulationSession {
 	particles: ParticleBank,
 	materials: materials::MaterialState,
 	environment: Option<RuntimeEnvironment>,
+	environment_clock: EnvironmentClock,
 	environment_cues: environment::EnvironmentCueHistory,
 	playtest_sampler: Option<playtest::PlaytestSampler>,
 	project: Arc<ProjectData>,
@@ -354,6 +357,7 @@ impl SimulationSession {
 			particles,
 			materials: Default::default(),
 			environment,
+			environment_clock: EnvironmentClock::default(),
 			environment_cues: Default::default(),
 			playtest_sampler: None,
 			project,
@@ -497,6 +501,9 @@ impl SimulationSession {
 	pub fn require_presentation_clock(&mut self, required: bool) {
 		self.presentation_clock_required = required;
 	}
+	pub fn environment_clock(&self) -> EnvironmentClock {
+		self.environment_clock
+	}
 	pub fn tick_index(&self) -> u64 {
 		self.tick
 	}
@@ -504,6 +511,9 @@ impl SimulationSession {
 	/// state. The visible world and project remain separate host hash inputs.
 	pub fn native_replay_state(&self) -> serde_json::Value {
 		let mut state = serde_json::json!({"schema_version":1,"lifecycle":self.lifecycle.replay_state(),"characters":self.characters.replay_state(),"animations":self.animations.replay_state()});
+		if self.environment_clock.scale_milli() != 1000 || self.environment_clock.ticks() != self.tick {
+			state["environment_clock"] = serde_json::json!(self.environment_clock);
+		}
 		if let Some(materials) = self.materials.replay_state() {
 			state["materials"] = materials;
 		}
@@ -988,6 +998,8 @@ impl SimulationSession {
 		let mut sequence_events = Vec::new();
 		let mut playtest_observations = Vec::new();
 		let mut environment_cues = Vec::new();
+		let mut environment_clock = self.environment_clock;
+		let mut environment_step = false;
 		let mut environment_values = self
 			.environment
 			.as_ref()
@@ -1042,7 +1054,8 @@ impl SimulationSession {
 				}
 				let sequence_was_active = sequences.needs_tick();
 				let sequence_event_start = sequence_events.len();
-				let pending_environment_cue = if let Some(((phase, values), profile)) =
+				environment_step = environment_clock.advance()?;
+				let pending_environment_cue = if environment_step && let Some(((phase, values), profile)) =
 					environment_values.as_mut().zip(environment_profile)
 				{
 					*phase = profile.advance_from(*phase)?;
@@ -1455,6 +1468,10 @@ impl SimulationSession {
 							});
 							continue;
 						}
+						SimulationAction::SetEnvironmentScale { scale_milli } => {
+							environment_clock.set_scale(scale_milli)?;
+							continue;
+						}
 						SimulationAction::SetMaterialFloat { target, parameter, value, duration_ticks } => {
 							lifecycle.validate_handle(&target)?;
 							let index = self.world.entity_index(&target.key)
@@ -1615,6 +1632,7 @@ impl SimulationSession {
 						| SimulationAction::ApplyRigidBodyImpulse { .. }
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
+						| SimulationAction::SetEnvironmentScale { .. }
 						| SimulationAction::SetMaterialFloat { .. }
 						| SimulationAction::ExcludeParticlesInBox { .. }
 						| SimulationAction::EmitParticleBurst { .. }
@@ -1654,6 +1672,7 @@ impl SimulationSession {
 						| SimulationAction::ApplyRigidBodyImpulse { .. }
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
+						| SimulationAction::SetEnvironmentScale { .. }
 						| SimulationAction::SetMaterialFloat { .. }
 						| SimulationAction::ExcludeParticlesInBox { .. }
 						| SimulationAction::EmitParticleBurst { .. }
@@ -1894,14 +1913,22 @@ impl SimulationSession {
 					}
 				}
 				let motions = animation_motion(&characters, &lifecycle);
-				if animations.step(
+				if animations.step_with_environment(
 					&self.world,
 					&motions,
 					self.tick + u64::from(steps) + 1,
 					self.project.fixed_hz,
+					environment_step,
 				)? {
+					// A gameplay clip can advance while environmental poses are held.
+					// Moved held clips receive this revision when their bounds change.
+					let revision = animations.revision();
 					changes.merge(WorldChange {
-						changed_entities: animations.poses().map(|(k, _)| k.clone()).collect(),
+						changed_entities: animations
+							.poses()
+							.filter(|(_, pose)| environment_step || pose.revision == revision)
+							.map(|(key, _)| key.clone())
+							.collect(),
 						..WorldChange::default()
 					});
 				}
@@ -2000,11 +2027,13 @@ impl SimulationSession {
 					let scale = precipitation
 						.zip(environment_values.as_ref())
 						.map(|(key, (_, values))| (key, values.precipitation_scale));
-					particles_changed |= particles.step_with_precipitation(
-						&self.world, self.project.fixed_hz, &mut queries, scale,
+					particles_changed |= particles.step_with_environment(
+						&self.world, self.project.fixed_hz, &mut queries, scale, environment_step,
 					);
 					for (position, settings) in particle_bursts {
-						particles_changed |= particles.burst(position, &settings, &mut queries)?;
+						if environment_step || !settings.settings.environment_time {
+							particles_changed |= particles.burst(position, &settings, &mut queries)?;
+						}
 					}
 				}
 				if self.playtest_sampler.is_some() && let Some(actor) = self.playtest_actor(&possession) {
@@ -2069,6 +2098,7 @@ impl SimulationSession {
 			self.regions.requested = requested;
 		}
 		outcome.tick = self.tick;
+		self.environment_clock = environment_clock;
 		outcome.materials_changed = self.materials.commit(material_instances, self.tick);
 		outcome.steps = steps;
 		outcome.pending_steps = pending_steps;
@@ -2090,11 +2120,12 @@ impl SimulationSession {
 					.as_ref()
 					.map(|key| (key, environment.values.precipitation_scale))
 			});
-			steps > 0 && self.particles.step_with_precipitation(
+			steps > 0 && self.particles.step_with_environment(
 				&self.world,
 				self.project.fixed_hz,
 				&mut crate::collision::ParticleQueries::new(&self.collisions),
 				scale,
+				environment_step,
 			)
 		};
 		outcome.dropped_seconds = report.dropped_seconds

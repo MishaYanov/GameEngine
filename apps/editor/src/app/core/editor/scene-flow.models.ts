@@ -1,4 +1,5 @@
 import type {EntityKey, SceneId, Vec3} from './editor.models';
+import type {EnvironmentScaleAction} from './environment-time.models';
 
 export type SceneRouteActivation =
     | { readonly kind: 'enter_sensor'; readonly sensor: EntityKey; readonly actor?: EntityKey }
@@ -29,6 +30,7 @@ export interface SceneRoute {
 }
 
 export type SequenceAction =
+    | EnvironmentScaleAction
     | { readonly kind: 'camera_cut' | 'audio'; readonly role: string }
     | { readonly kind: 'play_clip'; readonly role: string; readonly clip_index: number }
     | {

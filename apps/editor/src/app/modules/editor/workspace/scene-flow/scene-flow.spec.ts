@@ -261,6 +261,34 @@ describe('Scene Flow', () => {
         });
     });
 
+    it('writes environment speed cues in thousandths and drops the previous role when the kind changes', async () => {
+        const {button, click, write, execute, root} = await createFlow();
+        await click('Timelines');
+        await click('Add Timeline');
+        await write('Timeline ID', 'freeze');
+        await write('Role ID', 'old-camera');
+        await click('Add Scene Instance');
+        await write('Instance ID', 'hall-freeze');
+        await write('old-camera object', 'camera');
+        await write('Cue type', 'set_environment_scale');
+        expect(root.textContent).not.toContain('old-camera object');
+        expect(root.textContent).toContain('Gameplay keeps running.');
+        await write('Environment speed (0–1)', '0.1234');
+        expect(button('Apply Scene Flow').disabled).toBe(true);
+        await write('Environment speed (0–1)', '0.333');
+        expect(button('Apply Scene Flow').disabled).toBe(false);
+        await write('Environment speed (0–1)', '0');
+        await click('Apply Scene Flow');
+        const command = execute.mock.calls[0]?.[0];
+        expect(command?.type).toBe('set_project');
+        if (command?.type !== 'set_project') return;
+        expect(command.project.sequences?.assets?.[0].cues).toEqual([{
+            at_ms: 0, action: {kind: 'set_environment_scale', scale_milli: 0},
+        }]);
+        expect(command.project.sequences?.instances?.[0].bindings).toEqual({});
+        expect(flowFields(readFlow(command.project)).sequences).toEqual(command.project.sequences);
+    });
+
     it('binds material fades to active static meshes and keeps them within the Timeline', async () => {
         const initial = snapshot();
         const mesh: SceneEntity = {

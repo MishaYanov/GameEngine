@@ -50,6 +50,7 @@ export interface ParticleEmitterSettings {
     readonly sprite_sheet?: ParticleSpriteSheet;
     readonly variation?: ParticleVariation;
     readonly linger_on_despawn?: boolean;
+    readonly environment_time?: boolean;
     readonly pool_capacity?: number;
     readonly collision?: {readonly layers: number; readonly mask: number; readonly require_open_sky: boolean};
 }
@@ -187,7 +188,7 @@ export function validParticleVariation(value: unknown): value is ParticleVariati
 
 export function validParticleEmitterSettings(value: unknown): value is ParticleEmitterSettings {
     if (!isRecord(value) || Object.keys(value).some(key => key !== 'color' &&
-        key !== 'sprite_asset_id' && key !== 'linger_on_despawn' && key !== 'spawn_radius' &&
+        key !== 'sprite_asset_id' && key !== 'linger_on_despawn' && key !== 'environment_time' && key !== 'spawn_radius' &&
         key !== 'simulation_space' && key !== 'emission_direction' && key !== 'pool_capacity' && key !== 'collision' && key !== 'lifetime_curve' &&
         key !== 'sprite_blend' && key !== 'sprite_sheet' && key !== 'variation' &&
         !PARTICLE_NUMBER_FIELDS.some(field => field.key === key))) return false;
@@ -214,6 +215,7 @@ export function validParticleEmitterSettings(value: unknown): value is ParticleE
             validParticleSpriteSheet(value['sprite_sheet']))) &&
         (value['variation'] === undefined || validParticleVariation(value['variation'])) &&
         (value['lifetime_curve'] === undefined || validParticleLifetimeCurve(value['lifetime_curve'])) &&
+        (value['environment_time'] === undefined || typeof value['environment_time'] === 'boolean') &&
         (value['linger_on_despawn'] === undefined || typeof value['linger_on_despawn'] === 'boolean');
 }
 

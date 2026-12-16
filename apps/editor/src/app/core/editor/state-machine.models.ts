@@ -1,4 +1,5 @@
 import {validGameActionId} from '../game-input/game-input.models';
+import {ENVIRONMENT_SPEED_ERROR, type EnvironmentScaleAction, validEnvironmentScale} from './environment-time.models';
 
 /** Authored tables only. Live queues and current states remain native runtime data. */
 export const GAMEPLAY_SIGNALS = [
@@ -25,7 +26,7 @@ export interface MachineDescriptor {
 export const MACHINE_DESCRIPTOR: MachineDescriptor = {
 	definition_version: 1,
 	signals: GAMEPLAY_SIGNALS,
-	action_kinds: ['emit', 'set_visible', 'set_collision_enabled', 'despawn_owner', 'set_material_float'],
+	action_kinds: ['emit', 'set_visible', 'set_collision_enabled', 'despawn_owner', 'set_material_float', 'set_environment_scale'],
 	max_states: 32,
 	max_inputs: 8,
 	max_transitions: 128,
@@ -54,6 +55,7 @@ export type MachineTrigger =
 	  }
 	| { readonly kind: 'after_ticks'; readonly ticks: number };
 export type MachineAction =
+	| EnvironmentScaleAction
 	| { readonly kind: 'emit'; readonly target: ComponentReference; readonly signal: GameplaySignal }
 	| { readonly kind: 'set_visible'; readonly entity: string; readonly visible: boolean }
 	| { readonly kind: 'set_collision_enabled'; readonly entity: string; readonly enabled: boolean }
@@ -119,6 +121,8 @@ function action(value: unknown): value is MachineAction {
 			return entity(value['entity']) && typeof value['visible'] === 'boolean';
 		case 'set_collision_enabled':
 			return entity(value['entity']) && typeof value['enabled'] === 'boolean';
+		case 'set_environment_scale':
+			return Object.keys(value).length === 2 && validEnvironmentScale(value['scale_milli']);
 		case 'set_material_float': {
 			const amount = value['value'], ticks = value['duration_ticks'];
 			return entity(value['entity']) && value['parameter'] === 'saturation' &&
@@ -173,6 +177,7 @@ export function machineError(value: unknown): string | null {
 			return 'Use unique state IDs (1–64 letters, digits, _ or -) and up to 8 valid entry actions per state.';
 		for (const entry of state['on_enter'] as unknown[]) {
 			if (action(entry)) continue;
+			if (object(entry) && entry['kind'] === 'set_environment_scale') return ENVIRONMENT_SPEED_ERROR;
 			if (object(entry) && entry['kind'] === 'set_material_float')
 				return `Choose a target mesh, a saturation from 0 to 1 and a duration from 0 to ${MACHINE_DESCRIPTOR.max_timer_ticks} ticks.`;
 			return `Finish the entry actions in ${state['id']}.`;

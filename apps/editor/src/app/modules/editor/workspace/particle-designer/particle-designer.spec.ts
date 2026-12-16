@@ -344,6 +344,24 @@ describe('Particle Designer', () => {
         expect(p.session.pending()).toBe(false);
     });
 
+    it('keeps an emitter on environment time through a preset change and validates the optional flag', async () => {
+        expect(validParticleEmitterSettings({...DEFAULT_PARTICLE_EMITTER, environment_time: false})).toBe(true);
+        expect(validParticleEmitterSettings({...DEFAULT_PARTICLE_EMITTER, environment_time: 1})).toBe(false);
+        const p = await setup();
+        const toggle = [...p.root.querySelectorAll('label')].find(label =>
+            label.textContent.includes('Use environment time'))!.querySelector('input')!;
+        expect(toggle.checked).toBe(false);
+        toggle.click();
+        await p.fixture.whenStable();
+        expect(p.session.dirty()).toBe(true);
+        p.session.pickPreset('Fountain');
+        await p.fixture.whenStable();
+        expect(toggle.checked).toBe(true);
+        await p.click('Apply');
+        expect(p.snapshot().document.entities[0].particle_emitter?.settings)
+            .toStrictEqual({...PARTICLE_PRESETS[1].settings, environment_time: true});
+    });
+
     it('assigns world-space emission and preserves its launch direction across presets', async () => {
         const p = await setup();
         const selectField = (label: string) => [...p.root.querySelectorAll('label')].find(field =>

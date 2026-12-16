@@ -286,7 +286,7 @@ impl EditorSession {
 			return SurfaceWeather::default();
 		};
 		let active = play.active();
-		let elapsed_seconds = active.tick_index() as f64 / f64::from(active.project().fixed_hz);
+		let elapsed_seconds = active.environment_clock().elapsed_seconds(active.project().fixed_hz);
 		if let Some(environment) = play.environment() {
 			return SurfaceWeather { elapsed_seconds, rain_intensity: environment.values.wet_intensity };
 		}

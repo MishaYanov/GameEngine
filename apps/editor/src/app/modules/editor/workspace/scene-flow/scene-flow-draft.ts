@@ -1,5 +1,6 @@
 import type {ProjectData, SceneId} from '../../../../core/editor/editor.models';
 import {parseF32} from '../../../../core/editor/authoring-number';
+import {ENVIRONMENT_SPEED_ERROR, validEnvironmentScale} from '../../../../core/editor/environment-time.models';
 import type {
     SceneRoute, SceneRouteActivation, SceneRoutePreload, SequenceAction, SequenceAsset, SequenceInstance, WorldRegion,
 } from '../../../../core/editor/scene-flow.models';
@@ -33,6 +34,7 @@ export interface CueDraft {
     subtitleDuration: number;
     saturation: string;
     materialDuration: number;
+    scaleMilli: number;
 }
 
 export interface TimelineDraft {
@@ -84,7 +86,7 @@ export function newRoute(from: SceneId, to: SceneId): RouteDraft {
 export function newCue(at = 0): CueDraft {
     return {
         at, kind: 'camera_cut', role: '', clip: 0, subtitle: '', subtitleDuration: 1_000,
-        saturation: '1', materialDuration: 0,
+        saturation: '1', materialDuration: 0, scaleMilli: 1000,
     };
 }
 
@@ -127,6 +129,7 @@ export function readFlow(fields: FlowFields): FlowDraft {
                 subtitleDuration: cue.action.kind === 'subtitle' ? cue.action.duration_ms : 1_000,
                 saturation: cue.action.kind === 'set_material_float' ? String(cue.action.value) : '1',
                 materialDuration: cue.action.kind === 'set_material_float' ? cue.action.duration_ms : 0,
+                scaleMilli: cue.action.kind === 'set_environment_scale' ? cue.action.scale_milli : 1000,
             })),
         })),
         instances: (fields.sequences?.instances ?? []).map(instance => ({
@@ -159,9 +162,13 @@ export function flowFields(draft: FlowDraft): Required<FlowFields> {
     };
 }
 
+export function cueNeedsRole(cue: CueDraft): boolean {
+    return cue.kind !== 'subtitle' && cue.kind !== 'set_environment_scale';
+}
+
 export function cueRoles(timeline: TimelineDraft): readonly string[] {
     return Array.from(new Set(timeline.cues
-        .filter(cue => cue.kind !== 'subtitle' && !!cue.role.trim())
+        .filter(cue => cueNeedsRole(cue) && !!cue.role.trim())
         .map(cue => cue.role.trim())));
 }
 
@@ -210,7 +217,8 @@ export function sceneFlowError(
             if (!Number.isInteger(cue.at) || cue.at < 0 || cue.at >= timeline.duration) {
                 return 'Every cue time must be within its Timeline duration.';
             }
-            if (cue.kind !== 'subtitle' && !validKey(cue.role)) return 'Enter a role ID for every camera, actor, audio, and material cue.';
+            if (cueNeedsRole(cue) && !validKey(cue.role)) return 'Enter a role ID for every camera, actor, audio, and material cue.';
+            if (cue.kind === 'set_environment_scale' && !validEnvironmentScale(cue.scaleMilli)) return ENVIRONMENT_SPEED_ERROR;
             if (cue.kind === 'set_material_float') {
                 const value = parseF32(cue.saturation);
                 if (value === null || value < 0 || value > 1) return 'Enter a saturation between 0 and 1.';
@@ -312,6 +320,8 @@ function timelineData(timeline: TimelineDraft): SequenceAsset {
 function cueAction(cue: CueDraft): SequenceAction {
     const role = cue.role.trim();
     switch (cue.kind) {
+        case 'set_environment_scale':
+            return {kind: cue.kind, scale_milli: cue.scaleMilli};
         case 'subtitle':
             return {kind: cue.kind, text: cue.subtitle.trim(), duration_ms: cue.subtitleDuration};
         case 'play_clip':

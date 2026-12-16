@@ -207,6 +207,9 @@ impl SequenceDirector {
 						u32::try_from(remaining).map_err(|_| "Sequence transition is too long")?,
 					)?;
 				}
+				SequenceAction::SetEnvironmentScale { scale_milli } => {
+					actions.set_environment_scale(*scale_milli)?;
+				}
 				SequenceAction::Subtitle { text, duration_ms } => {
 					playback.subtitle = Some((text.clone(), cue.at_ms.saturating_add(*duration_ms)));
 					events.push(SequenceEvent::Subtitle {
@@ -373,7 +376,7 @@ impl Playback {
 						.ok_or("Sequence material entity is missing")?;
 					parameter.validate_target(&step.world.data().entities[index])?;
 				}
-				SequenceAction::Subtitle { .. } => {}
+				SequenceAction::Subtitle { .. } | SequenceAction::SetEnvironmentScale { .. } => {}
 			}
 		}
 		Ok(Self {

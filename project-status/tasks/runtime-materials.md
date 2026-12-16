@@ -3,7 +3,7 @@
 Started 2026-12-16 on local main at 7cf6bd5. The primary agent coordinates the
 [ten milestones](../roadmaps/runtime-materials.md) and independent acceptance checks.
 
-## M01 Ãƒâ€šÃ‚Â· In progress
+## M01 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· In progress
 
 Two static mesh renderers share an imported glTF material. A local action in a sensor animates
 only the selected target from grayscale to color in two seconds. Keep Play state separate from
@@ -32,7 +32,7 @@ stationary grayscale control. It adds no example game or project-owned rules to 
   No installation was changed. Independent concurrent workspace edits were excluded.
 - Static site rebuilt with 30 pages, eight checks passed, and the approved help corpus passed.
 
-## M02 Â· Gate A
+## M02 Ã‚Â· Gate A
 
 M01 landed in b3c0b9d. Reusable material files now use UUID catalog entries, bounded typed
 defaults and sparse instance overrides. Mesh Renderer editing, shared definition publication,
@@ -53,7 +53,23 @@ bindings. Only base_color and saturation are rendered by the standard surface at
   to 41.3 microseconds with two parameters, and 3,798.3 to 460.4 with 64 parameters. This
   measures validated lookup alone. The optimized path borrows values without copying the map.
 
-## M03 Â· In progress
+## M03 · Verified locally
 
-Environmental time is staged alongside gameplay. Qualify pause, fractional progression,
-weather, opted clips and particles, replay and exported behavior. M04 through M10 remain open.
+M02 landed in 94978861. A fixed-step accumulator drives water, weather, precipitation and
+opted-in single clips and emitters. Scale is an integer from 0 through 1,000 thousandths.
+Machines and Timelines set it for subsequent steps. The current step and unrelated gameplay
+keep their timing. A failed batch rolls back the clock. Shared environment profiles carry it
+across scenes. Held poses and water avoid redundant redraws.
+
+- 335 core and 110 bridge/compiler cases passed. The verification agent confirmed 53 targeted
+  Rust checks and source/staged replay. The isolated Angular suite passed 217 tests.
+- The packaged Editor and source-offline Player both showed gameplay particles and a material
+  transition while the environmental emitter held, followed by resumption. The Player initially
+  launched paused on lost focus. The successful run used bounded focus retries and longer key
+  timing, incorporated in the harness while preserving process and foreground checks.
+- The documentation build covered 30 pages, eight site tests and five help corpus tests.
+
+## M04 · In progress
+
+Verify authored HDR color grading, bloom, vignette, resource reuse and overlays in both hosts.
+M05 through M10 remain open.

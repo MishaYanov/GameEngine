@@ -185,11 +185,15 @@
                                             <option value="camera_cut">Camera cut</option>
                                             <option value="play_clip">Imported actor clip</option>
                                             <option value="set_material_float">Material saturation</option>
+                                            <option value="set_environment_scale">Set environment speed</option>
                                             <option value="audio">Audio source</option>
                                             <option value="subtitle">Subtitle</option>
                                         </select>
                                     </label>
-                                    @if (cue.kind === 'subtitle') {
+                                    @if (cue.kind === 'set_environment_scale') {
+                                        <editor-environment-speed class="wide" [scaleMilli]="cue.scaleMilli"
+                                            (scaleMilliChanged)="cueFields.scaleMilli().value.set($event)"/>
+                                    } @else if (cue.kind === 'subtitle') {
                                         <label>Subtitle <input [formField]="cueFields.subtitle"></label>
                                         <label>Subtitle duration (ms)
                                             <input [formField]="cueFields.subtitleDuration" type="number">

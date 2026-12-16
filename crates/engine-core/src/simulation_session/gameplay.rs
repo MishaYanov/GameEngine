@@ -1,4 +1,4 @@
-use super::InputFrame;
+use super::{EnvironmentClock, InputFrame};
 use crate::{
 	EntityKey,
 	collision::CollisionWorld,
@@ -104,6 +104,10 @@ pub enum SimulationAction {
 		value: f32,
 		duration_ticks: u32,
 	},
+	/// Change environmental motion from the next fixed step. Gameplay keeps its own clock.
+	SetEnvironmentScale {
+		scale_milli: u16,
+	},
 	/// Acknowledge a routed semantic press after the gameplay rule admits it.
 	AcceptAction {
 		actor: EntityKey,
@@ -179,6 +183,12 @@ impl ActionWriter<'_> {
 	) -> Result<(), String> {
 		parameter.validate_transition(value, duration_ticks)?;
 		self.push(SimulationAction::SetMaterialFloat { target, parameter, value, duration_ticks })
+	}
+
+	/// Use 0 to hold the environment, 500 for half speed or 1000 for normal time.
+	pub fn set_environment_scale(&mut self, scale_milli: u16) -> Result<(), String> {
+		EnvironmentClock::validate_scale(scale_milli)?;
+		self.push(SimulationAction::SetEnvironmentScale { scale_milli })
 	}
 
 	pub fn set_local_possession(

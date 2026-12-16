@@ -23,6 +23,7 @@ export type AnimationPlayback =
 export interface AnimationSettings {
 	readonly source: AnimationSource;
 	readonly playback: AnimationPlayback;
+	readonly environment_time?: boolean;
 	readonly speed_numerator: number;
 	readonly speed_denominator: number;
 }
@@ -154,6 +155,8 @@ export function validAnimationSettings(value: unknown): value is AnimationSettin
 		!uint(source['mesh_node'], 255) ||
 		!uint(source['skin_index'], 127) ||
         (source['character'] !== undefined && !validCharacter(source['character'])) ||
+		(value['environment_time'] !== undefined && typeof value['environment_time'] !== 'boolean') ||
+		(value['environment_time'] === true && playback['kind'] !== 'single_clip') ||
 		!uint(value['speed_numerator'], 16) ||
 		!uint(value['speed_denominator'], 16) ||
 		value['speed_numerator'] === 0 ||

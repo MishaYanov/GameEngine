@@ -321,7 +321,8 @@ discarding and restarting preparation at the threshold. The activation still con
 ### Reuse a Timeline
 
 1. Open **Timelines → Add Timeline**. Set its duration and add timed cues for camera cuts, imported actor clips,
-   Audio Sources, material saturation and subtitles. Every cue except a subtitle uses a named role.
+   Audio Sources, material saturation, environment speed and subtitles. Environment speed and subtitles
+   need no role. Bind each other cue to a named role.
 2. Use **Add Scene Instance** to choose a scene and Timeline. For each role, bind the corresponding object in
    that scene. Reuse the same Timeline by creating another instance with that scene's own object keys.
 3. To start it in-scene, provide an **Entry sensor** and **Triggering actor**. To start it after a route, select
@@ -337,6 +338,12 @@ For a color transition, choose **Material saturation** under **Cue type**. Set *
 by 2,500 ms. The Timeline must run at least that long. A zero-duration cue changes the value
 immediately. Skipping past an unfired cue leaves it unapplied. The [runtime](crates/runtime/README.md#runtime-material-transitions)
 uses simulation ticks for the fade, rounding the absolute end time up to a fixed step.
+
+To hold environmental motion for two seconds, add **Set environment speed** at `500` ms with
+**Environment speed (0–1)** set to `0`. Add a second cue at `2500` ms set to `1`. The Timeline
+continues during the hold. You can also use **Set environment speed** as a State Machine entry
+action. Choose which [effects follow environment time](graphics-and-assets.md#environment-time)
+before testing in Play.
 
 ### Add a streamed region
 

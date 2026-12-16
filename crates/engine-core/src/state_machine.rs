@@ -7,6 +7,7 @@ use crate::{
 	EntityKey,
 	gameplay_events::{ComponentRef, Signal},
 	material::MaterialFloat,
+	simulation_session::EnvironmentClock,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -83,6 +84,9 @@ pub enum MachineAction {
 		value: f32,
 		duration_ticks: u32,
 	},
+	SetEnvironmentScale {
+		scale_milli: u16,
+	},
 	DespawnOwner,
 }
 
@@ -115,6 +119,7 @@ pub fn descriptor() -> MachineDescriptor {
 			"set_collision_enabled",
 			"despawn_owner",
 			"set_material_float",
+			"set_environment_scale",
 		]
 		.into_iter()
 		.map(str::to_owned)
@@ -197,14 +202,17 @@ impl MachineDef {
 				);
 			}
 			for action in &state.on_enter {
-				if let MachineAction::SetMaterialFloat {
-					parameter,
-					value,
-					duration_ticks,
-					..
-				} = action
-				{
-					parameter.validate_transition(*value, *duration_ticks)?;
+				match action {
+					MachineAction::SetMaterialFloat {
+						parameter,
+						value,
+						duration_ticks,
+						..
+					} => parameter.validate_transition(*value, *duration_ticks)?,
+					MachineAction::SetEnvironmentScale { scale_milli } => {
+						EnvironmentClock::validate_scale(*scale_milli)?;
+					}
+					_ => {}
 				}
 			}
 			let mut timer = false;
@@ -275,7 +283,7 @@ impl MachineDef {
 					MachineAction::SetVisible { entity, .. }
 					| MachineAction::SetMaterialFloat { entity, .. }
 					| MachineAction::SetCollisionEnabled { entity, .. } => refs.push(entity),
-					MachineAction::DespawnOwner => {}
+					MachineAction::DespawnOwner | MachineAction::SetEnvironmentScale { .. } => {}
 				}
 			}
 		}
@@ -307,7 +315,7 @@ impl MachineDef {
 					MachineAction::SetVisible { entity, .. }
 					| MachineAction::SetMaterialFloat { entity, .. }
 					| MachineAction::SetCollisionEnabled { entity, .. } => replace(entity),
-					MachineAction::DespawnOwner => {}
+					MachineAction::DespawnOwner | MachineAction::SetEnvironmentScale { .. } => {}
 				}
 			}
 		}

@@ -7,6 +7,7 @@ import type {EditorCommand} from '../../../../core/editor/editor.models';
 import {SceneEditingService} from '../scene-editing.service';
 import {AnimatorAssets} from './animator-assets.service';
 import {AnimatorInspector} from './animator-inspector';
+import {animatorPlaybackIssue} from './animator-actor-binding';
 
 const source: AnimationSource = {
     asset_id: '12345678-1234-4234-8234-123456789014', expected_sha256: 'a'.repeat(64),
@@ -28,6 +29,21 @@ const review: AnimationReview = {
         ]
     },
 };
+
+it('blocks Animator assignment even on a disabled environment-time Animation', () => {
+    const actor = {
+        key: 'banner', name: 'Banner', model_path: 'banner.glb', renderable: true,
+        transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
+    } as const;
+    const settings = {source, playback: {kind: 'single_clip', clip_index: 0, looping: true},
+        speed_numerator: 1, speed_denominator: 1, environment_time: true} as const;
+    const animation = {id: 'cloth', enabled: false, settings};
+    expect(animatorPlaybackIssue({...actor, animation})).toContain('environment time');
+    expect(animatorPlaybackIssue({...actor, component_views: [{
+        id: 'cloth', enabled: false, schema_version: 1, data: {kind: 'animation', settings},
+    }]})).toContain('environment time');
+    expect(animatorPlaybackIssue({...actor, animation: {...animation, settings: {...settings, environment_time: false}}})).toBeNull();
+});
 
 describe('Animator Foot IK settings', () => {
     it('offers the eligible foot and applies its stable ID and distances with the Animator attachment', async () => {
