@@ -10,10 +10,12 @@ import {
     validTransition,
 } from './animation/animation.models';
 
-export type GraphDomain = 'animation' | 'shader' | 'controls';
+export type GraphDomain = 'animation' | 'shader' | 'controls' | 'surface';
 export type GraphMode = 'pose' | 'stateMachine';
 export type GraphPortType =
     | 'float'
+    | 'color'
+    | 'surface_value'
     | 'int'
     | 'bool'
     | 'trigger'
@@ -39,6 +41,7 @@ export interface GraphPort {
 }
 
 export interface GraphNodeValues extends AnimationNodeValues {
+    'surface.node': {title: string; inputs: readonly GraphPort[]; result: 'float' | 'color' | 'surface_value' | ''};
     'control.node': {title: string; nodeKind: ControlNodeKind; result: ControlValueKind | ''};
     'animation.clip': { clip: string; speed: number; loop: boolean };
     'animation.blend': { weight: number };
@@ -100,6 +103,10 @@ export interface GraphNodeDefinition<K extends GraphNodeKind = GraphNodeKind> {
 
 export const GRAPH_NODES = {
     ...ANIMATION_NODES,
+    'surface.node': {
+        title: 'Surface node', domain: 'surface', category: 'Surface',
+        inputs: [], outputs: [], defaults: {title: 'Surface', inputs: [], result: ''},
+    },
     'control.node': {
         title: 'Control node', domain: 'controls', category: 'Controls',
         inputs: [], outputs: [], defaults: {title: 'Action', nodeKind: 'action', result: 'button'},
@@ -210,6 +217,15 @@ export function createGraphNode<K extends GraphNodeKind>(
 export function validGraphValues(kind: GraphNodeKind, values: GraphValues): boolean {
     const definition = graphDefinition(kind);
     if (!definition || !values || typeof values !== 'object') return false;
+    if (kind === 'surface.node') {
+        const node = values as GraphNodeValues['surface.node'];
+        const types = ['float', 'color', 'surface_value'];
+        return typeof node.title === 'string' && (node.result === '' || types.includes(node.result)) &&
+            Array.isArray(node.inputs) && node.inputs.length <= 3 &&
+            node.inputs.every(port => port && typeof port.id === 'string' && port.id &&
+                typeof port.label === 'string' && types.includes(port.type)) &&
+            new Set(node.inputs.map(port => port.id)).size === node.inputs.length;
+    }
     if (kind === 'control.node') {
         const control = values as GraphNodeValues['control.node'];
         return sameShape(control, definition.defaults) && Object.hasOwn(CONTROL_NODE_LABELS, control.nodeKind) &&
@@ -262,6 +278,12 @@ function sameShape(value: unknown, shape: unknown): boolean {
 export function graphPorts(node: GraphNode, direction: 'input' | 'output'): readonly GraphPort[] {
     const definition = graphDefinition(node.kind);
     const ports = direction === 'input' ? definition.inputs : definition.outputs;
+    if (node.kind === 'surface.node') {
+        if (direction === 'input') return node.values.inputs;
+        const type = node.values.result;
+        if (!type) return [];
+        return [{id: 'result', label: type === 'surface_value' ? 'Value' : type === 'float' ? 'Float' : 'Color', type}];
+    }
     if (node.kind === 'control.node') {
         if (direction === 'output') {
             const type = node.values.result;
@@ -306,7 +328,7 @@ export function graphDocumentError(document: GraphDocument): string | null {
     if (
         !document ||
         document.version !== 1 ||
-        !['animation', 'shader', 'controls'].includes(document.domain) ||
+        !['animation', 'shader', 'controls', 'surface'].includes(document.domain) ||
         !['pose', 'stateMachine'].includes(document.kind ?? 'pose') ||
         (document.kind === 'stateMachine' && document.domain !== 'animation') ||
         !Array.isArray(document.nodes) ||
@@ -377,7 +399,10 @@ export function connectionError(
     if (!output || !input) return 'Connect an output to an input.';
     const anyControlValue = document.domain === 'controls' && input.type === 'control_value' &&
         ['bool', 'button', 'vector2', 'delta2'].includes(output.type);
-    if (output.type !== input.type && !anyControlValue) return `Cannot connect ${output.type} to ${input.type}.`;
+    const eitherSurfaceType = document.domain === 'surface' &&
+        (input.type === 'surface_value' || output.type === 'surface_value');
+    if (output.type !== input.type && !anyControlValue && !eitherSurfaceType)
+        return `Cannot connect ${output.type} to ${input.type}.`;
     if (document.kind === 'stateMachine') {
         if (output.type !== 'transition') return 'State machines use transition connections.';
         if (

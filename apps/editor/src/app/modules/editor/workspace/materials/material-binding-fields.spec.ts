@@ -9,6 +9,8 @@ import {LAYOUT_PREFERENCES_STORAGE} from '../../../../shared/services/layout-pre
 import {ComponentEditor, type ComponentEditIntent} from '../components/component-editor';
 import {STANDARD_SURFACE} from './material-draft';
 import {INVERT_BASE, UV_BLEND} from './material-effect-draft';
+import {addShaderSubgraph, starterGraph} from './shader-graph-draft';
+import type {GraphDocument} from '../../../../shared/components/graph/graph.models';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const copyId = '22222222-2222-4222-8222-222222222222';
@@ -41,18 +43,20 @@ describe('Mesh Renderer material assets', () => {
         else Reflect.deleteProperty(prototype, 'close');
     });
 
-    async function setup(binding?: MaterialBinding, initial = stone) {
+    async function setup(binding?: MaterialBinding, initial = stone, legacy?: GraphDocument) {
         const generation = signal(3);
         const save = vi.fn<() => Promise<MaterialRecord>>();
         const load = vi.fn(async () => initial);
         const list = vi.fn(async () => [initial]);
         const preview = vi.fn<EditorService['previewMaterialEffect']>();
+        const migrate = vi.fn<EditorService['migrateShaderGraph']>();
         TestBed.configureTestingModule({providers: [
             {provide: LAYOUT_PREFERENCES_STORAGE, useValue: {load: async () => ({}), save: vi.fn()}},
             {provide: EditorService, useValue: {
                 capabilities: () => ({material_assets: true}), workspaceGeneration: generation, authoringScope: async () => scope,
                 catalogueFiles: () => [{kind: 'texture', asset_id: textureId, name: 'Noise', path: 'textures/noise.png'}],
                 assets: async () => [], listMaterials: list, openMaterial: load, saveMaterial: save, previewMaterialEffect: preview,
+                migrateShaderGraph: migrate,
             }},
         ]});
         const fixture = TestBed.createComponent(ComponentEditor);
@@ -62,7 +66,7 @@ describe('Mesh Renderer material assets', () => {
         fixture.componentRef.setInput('components', [{
             id: 'mesh', schema_version: 1, enabled: true, data: {
                 kind: 'mesh_renderer', model_path: 'statue.glb',
-                material: binding ? {base_color_factor: [1, 1, 1, 1], binding} : null,
+                material: binding ? {base_color_factor: [1, 1, 1, 1], binding, ...(legacy ? {source_graph: legacy} : {})} : null,
             },
         }]);
         fixture.componentRef.setInput('editable', true);
@@ -91,8 +95,80 @@ describe('Mesh Renderer material assets', () => {
             await fixture.whenStable();
         };
         await vi.waitFor(() => expect(button('New material').matches(':disabled')).toBe(false));
-        return {root, intents, save, load, click, button, set, pick, generation, fixture, preview};
+        return {root, intents, save, load, click, button, set, pick, generation, fixture, preview, migrate};
     }
+
+    it('edits a shader graph, saves it and retains the graph after reopening for a parameter change', async () => {
+        const {root, click, set, button, preview, save} = await setup({asset_id: id});
+        preview.mockResolvedValue(image);
+        await click('Edit shared material');
+        root.querySelector<HTMLElement>('editor-material-effect-editor summary')!.click();
+        await click('New shader graph');
+        expect(root.querySelectorAll('editor-shader-graph-editor editor-graph-node')).toHaveLength(3);
+        await click('Add subgraph');
+        expect(root.querySelector<HTMLSelectElement>('[aria-label="Shader canvas"]')!.value).toBe('group1');
+        await click('Undo graph edit');
+        expect(button('Add subgraph')).toBeTruthy();
+        await click('Redo graph edit');
+        await click('Back to surface');
+        const definition = {...STANDARD_SURFACE, shader_graph: addShaderSubgraph(starterGraph())};
+        await vi.waitFor(() => expect(button('Save material').disabled).toBe(false));
+        expect(preview).toHaveBeenLastCalledWith(definition, 0, 3);
+        const asset = {...stone, definition};
+        save.mockResolvedValueOnce(asset);
+        await click('Save material');
+        expect(save).toHaveBeenCalledExactlyOnceWith(null, definition, stone, scope);
+        await click('Edit shared material');
+        expect(root.querySelector<HTMLSelectElement>('[aria-label="Base color output"]')!.value).toBe('call1');
+        await set('dialog input[aria-label="saturation Value"]', '0.4');
+        expect(button('Save material').disabled).toBe(true);
+        await vi.waitFor(() => expect(button('Save material').disabled).toBe(false));
+        const edited = {...definition, parameters: {...definition.parameters, saturation: {type: 'float' as const, value: 0.4}}};
+        save.mockResolvedValueOnce({...asset, definition: edited});
+        await click('Save material');
+        expect(save).toHaveBeenLastCalledWith(null, edited, asset, scope);
+    });
+
+    it('keeps a good preview when a graph becomes disconnected or fails compilation and recovers after undo', async () => {
+        const asset = {...stone, definition: {...STANDARD_SURFACE, shader_graph: starterGraph()}};
+        const {root, click, button, set, preview, save} = await setup({asset_id: id}, asset);
+        preview.mockResolvedValueOnce(image).mockRejectedValueOnce(new Error('Connect shader node float1 to an output'))
+            .mockResolvedValueOnce(image);
+        await click('Edit shared material');
+        await vi.waitFor(() => expect(button('Save material').disabled).toBe(false));
+        await set('[aria-label="Base color output"]', '');
+        expect(button('Save material').disabled).toBe(true);
+        expect(root.textContent).toContain('Connect a color');
+        await click('Undo graph edit');
+        await set('[aria-label="Shader node type"]', 'float');
+        await click('Add shader node');
+        await vi.waitFor(() => expect(root.textContent).toContain('Connect shader node float1'));
+        expect(button('Save material').disabled).toBe(true);
+        expect(root.textContent).toContain('last successful preview');
+        expect(save).not.toHaveBeenCalled();
+        await click('Undo graph edit');
+        await vi.waitFor(() => expect(button('Save material').disabled).toBe(false));
+    });
+
+    it('imports the mesh graph explicitly, preserving it after a failed conversion and on success', async () => {
+        const legacy: GraphDocument = {version: 1, domain: 'shader', nodes: [], connections: []};
+        const {root, click, button, preview, save, migrate} = await setup({asset_id: id}, stone, legacy);
+        migrate.mockRejectedValueOnce(new Error('Unsupported graph')).mockResolvedValueOnce(starterGraph());
+        preview.mockResolvedValue(image);
+        await click('Edit shared material');
+        root.querySelector<HTMLElement>('editor-material-effect-editor summary')!.click();
+        await click('Import mesh graph');
+        expect(root.textContent).toContain('Unsupported graph');
+        expect(root.querySelector('editor-shader-graph-editor')).toBeNull();
+        await click('Import mesh graph');
+        expect(migrate).toHaveBeenLastCalledWith(legacy, 3);
+        await vi.waitFor(() => expect(button('Save material').disabled).toBe(false));
+        const definition = {...STANDARD_SURFACE, shader_graph: starterGraph()};
+        save.mockResolvedValueOnce({...stone, definition});
+        await click('Save material');
+        expect(save).toHaveBeenCalledExactlyOnceWith(null, definition, stone, scope);
+        expect(root.textContent).toContain('Material Graph controls RGB.');
+    });
 
     it('keeps the last good preview on errors and saves only the newly compiled draft', async () => {
         const {root, click, set, button, preview, save} = await setup({asset_id: id});

@@ -12,6 +12,7 @@ import {
     type MaterialAsset, type MaterialDefinition, type MaterialRecord, readMaterialCatalog, readMaterialRecord,
 } from './material-assets.models';
 import {type MaterialEffectPreview, readMaterialEffectPreview} from './material-effect.models';
+import {type ShaderGraph, readShaderGraph} from './shader-graph.models';
 import {type AudioClipDetails, readAudioClipDetails} from './audio-clip.models';
 import {
     type GlbPackImportResult, type GlbPackPreset, type GlbPackReview, type GlbReimportResult, type GlbReimportReview,
@@ -143,6 +144,7 @@ import type {
     EditorCommandRequest,
     EditorSnapshot,
     EntityKey,
+    MaterialOverride,
     ModelAsset,
     PlayTransformReviewDto,
     Prefab,
@@ -1199,6 +1201,10 @@ export class EditorService {
 
     openMaterial(assetId: string, scope: WorkspaceAssetScope): Promise<MaterialRecord> {
         return this.workspaceAssetOperation('editor_load_material', {assetId}, scope, readMaterialRecord);
+    }
+
+    migrateShaderGraph(graph: NonNullable<MaterialOverride['source_graph']>, generation: number): Promise<ShaderGraph> {
+        return this.readSurfaceRequest('editor_migrate_shader_graph', {graph}, generation, readShaderGraph);
     }
 
     previewMaterialEffect(definition: MaterialDefinition, seconds: number, generation: number): Promise<MaterialEffectPreview> {

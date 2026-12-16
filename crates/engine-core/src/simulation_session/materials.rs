@@ -16,9 +16,18 @@ pub type MaterialResolver =
 
 impl super::SimulationSession {
 	pub fn set_material_resolver(&mut self, resolver: &MaterialResolver) -> Result<(), String> {
-		let library = resolver(self.world.data())?;
-		self.materials.library = library;
-		self.materials.resolver = Some(Arc::clone(resolver));
+		// Custom hosts may supply definitions without a catalog. Check them on
+		// installation, including replacement libraries from spawns and streaming.
+		let resolve = Arc::clone(resolver);
+		let checked: MaterialResolver = Arc::new(move |scene| {
+			let library = resolve(scene)?;
+			for definition in library.values() {
+				definition.validate()?;
+			}
+			Ok(library)
+		});
+		self.materials.library = checked(self.world.data())?;
+		self.materials.resolver = Some(checked);
 		Ok(())
 	}
 }

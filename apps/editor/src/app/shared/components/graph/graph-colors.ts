@@ -2,6 +2,8 @@ import type {GraphPortType} from './graph.models';
 
 const portColors: Partial<Record<GraphPortType, string>> = {
     float: 'var(--color-graph-float)',
+    color: 'var(--color-graph-vector)',
+    surface_value: 'var(--color-text-secondary)',
     int: 'var(--color-graph-float)',
     vector2: 'var(--color-graph-vector)',
     vector3: 'var(--color-graph-vector)',

@@ -168,10 +168,50 @@ and **Add texture contribution**. Save the material with its default of `1`. On 
 choose **Override texture contribution**, enter `0` and apply the component. Its tint remains while
 the base texture's RGB contribution disappears. **Reset texture contribution** restores the shared value.
 
+## Build a shader graph
+
+1. Open **Inspector → Mesh Renderer → Edit** on a static mesh. Choose **New material** and
+   enter its path. Expand **Material effect** and choose **New shader graph**. The starting
+   graph connects **Base texture** through **Invert** to **Base color output**.
+2. Choose **UV · U** under **Shader node type** and click **Add shader node**. Repeat for **Mix**.
+   The preview keeps the last successful result while new nodes are disconnected.
+3. Select **Mix** on the canvas or under **Selected shader node**. Connect **Base texture** to
+   **A**, **Invert** to **B** and **UV · U** to **Weight**. Drag from output to input or use the
+   selectors below the canvas. Set **Base color output** to the Mix node. The checkerboard now
+   blends toward its inverse as U increases.
+4. To make a value editable per mesh, add a float or color to the material's parameters.
+   Add a **Parameter** node, choose its **Exposed parameter** and wire it into the graph.
+   For example, replace **UV · U** with a float weight and remove the unused UV node.
+5. Wait for **Effect compiled.** Choose **Save material**, **Apply Component** and **Save All**.
+   Check the surface in Play. See [preview limits](#preview-a-material-effect) and
+   [graph validation](graphics-and-assets.md#shader-graph-format).
+
+Select a wire and choose **Disconnect wire** to rewire an input. **Remove shader node** clears
+its outgoing connections. Use **Undo graph edit** and **Redo graph edit** within the draft.
+
+### Reuse a subgraph
+
+On the **Surface** canvas, **Add subgraph** inserts a call on the base color output, or on
+emission when it is the only output. The editor opens the new canvas with **Input** connected
+directly to **Subgraph output**. Insert a node such as **Clamp** between them.
+
+Choose **Back to surface**. To use the same operation again, add a **Call subgraph** node,
+select the **Subgraph** and connect its input and result. Choose **Open subgraph** or use
+**Shader canvas** to edit the shared operation. **Remove subgraph** bypasses every call to it.
+
+### Import a mesh color graph
+
+On a mesh with a saved [Material Graph](#create-a-graph-for-mesh-color), open a new material
+and choose **Material effect → Import mesh graph**. This copies the version 1 graph into the
+material draft. The original graph continues to set the mesh tint. Check the combined appearance
+in Play. A failed import leaves the original and the draft intact.
+
 ## Preview a material effect
 
 1. In **Inspector → Mesh Renderer → Edit**, choose **New material** or **Edit shared material**.
-   Expand **Material effect**. Choosing **UV blend** or **Invert base** replaces the current effect.
+   Expand **Material effect**. Choosing **UV blend** or **Invert base** replaces the current JSON effect.
+   A material can contain one program. Use **Remove shader graph** to switch to JSON or
+   **Remove effect** to start a graph. Use **Duplicate material** first to keep both versions.
 2. Edit **Effect source (JSON)** using the [material effect format](graphics-and-assets.md#material-effects).
    Enter **Preview time (seconds)** to sample a time-dependent effect. Wait for **Effect compiled.**
    The register list shows each result type and the parameters used by the program.

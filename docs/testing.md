@@ -124,6 +124,7 @@ programs sharing a draw and verifies that invalid updates preserve the previous 
 
 ```powershell
 cargo test --locked --offline -p engine-core --lib material::effect
+cargo test --locked --offline -p engine-core --test shader_graph_api
 cargo test --locked --offline -p bridge --test material_effects_api
 cargo test --locked --offline -p renderer --lib material_effects_share_a_draw -- --ignored
 ```
@@ -131,7 +132,9 @@ cargo test --locked --offline -p renderer --lib material_effects_share_a_draw --
 With the [Windows desktop settings](#runtime-material-checks) configured, run
 `node --test --test-concurrency=1 apps/editor-e2e/material-effect-qualification.test.mjs`.
 Check preview recovery after invalid wiring and rejection of a ninth bound variant before a
-shared definition changes on disk.
+shared definition changes on disk. The [shader graph case](authoring-objects.md#build-a-shader-graph)
+adds a subgraph, undoes and redoes the edit, then reopens the project and compares the saved
+graph with the reloaded definition.
 
 ## Scene post-processing checks
 
@@ -148,7 +151,7 @@ cargo test --locked --offline -p renderer --lib reflections_resolve_sky -- --ign
 
 With the [Windows desktop settings](#runtime-material-checks) configured, run
 `node --test --test-concurrency=1 apps/editor-e2e/post-process-qualification.test.mjs`.
-Check that all four cases ran. The first two save a grayscale profile through the Inspector and compare three
+Check that all six cases ran. The first two save a grayscale profile through the Inspector and compare three
 samples in Play with the exported Player after moving the disposable source offline. The second
 case also checks [local saturation masks](graphics-and-assets.md#local-saturation-masks) in both
 views. One mesh retains color throughout. The other retains color at the center with gray edges.
@@ -157,6 +160,8 @@ The third case changes a light and resizes a solid in Play. It samples the raise
 surface and the [planar reflection](graphics-and-assets.md#reflections) in both applications.
 Allow the harness to focus the exported Player so its simulation advances before capture.
 The fourth case compares a base-color inversion and a UV blend in Play and the exported Player.
+The fifth exercises a time-dependent material. The sixth renders two graph materials, one
+using a reusable inversion subgraph and the other using an exposed color in a UV blend.
 
 ## Orbit camera obstruction checks
 

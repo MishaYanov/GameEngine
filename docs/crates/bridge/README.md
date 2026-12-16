@@ -34,9 +34,15 @@ check the workspace generation and revision. Creating a definition uses a new pa
 requires its asset ID and expected fingerprint. Saving during Play or an open scene transaction
 is rejected. Reload a stale definition before retrying.
 
+`editor_migrate_shader_graph` accepts an existing mesh color graph and returns a version 2
+[shader graph](../../graphics-and-assets.md#shader-graph-format) for the material draft.
+It preserves source positions and creates float nodes for unconnected multiplier values.
+The mesh graph stays attached. Saving the material remains a separate operation.
+
 `editor_preview_material_effect` takes the whole material definition as JSON text in `source`
 and a finite `seconds` value. It returns a reference RGB image, register types and referenced
-parameter types without writing to the scene or catalog. Preview uses the definition defaults.
+parameter types without writing to the scene or catalog. Both the visual graph and JSON effect
+use the definition defaults for preview.
 Before replacing an asset, `material_asset::validate_replacement` resolves bindings in each
 retained working and saved document independently. This catches a replacement that would
 exceed the [eight-program limit](../runtime/README.md#material-effect-variants) before publication.

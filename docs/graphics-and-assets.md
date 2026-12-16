@@ -135,6 +135,39 @@ four-component vectors and texture references. Two additional names control
 [local saturation masks](#local-saturation-masks). A texture parameter references a catalogued PNG by UUID. It is validated and
 [packaged](compiler/README.md) as a dependency and leaves the imported mesh texture in place.
 
+### Shader graph format
+
+A [visual shader graph](authoring-objects.md#build-a-shader-graph) lives under `shader_graph`
+in a version 1 `.material.json` file. Its own version is `2`. A material may omit both program
+fields or use one of `shader_graph` and [`effect`](#material-effects). This complete material
+uses the same inversion as the starter graph.
+
+```json
+{
+  "schema_version": 1,
+  "parameters": {},
+  "shader_graph": {
+    "version": 2,
+    "nodes": [
+      {"id": "base", "position": {"x": 0, "y": 0}, "op": "base"},
+      {"id": "invert", "position": {"x": 248, "y": 0}, "op": "invert", "input": "base"}
+    ],
+    "base_color": "invert"
+  }
+}
+```
+
+Inputs refer to node IDs. Use unique IDs within each canvas, with 1–128 ASCII letters, digits,
+underscores, periods or hyphens. Keep both position coordinates within ±1,000,000. Connect
+every node to an output without cycles. At least one of `base_color` or `emission` must point
+to a color result. The [material effect operations](#material-effects) use the same types.
+
+Each canvas allows 1–17 nodes. A graph can contain up to four subgraphs, each with one `input`
+node and a single `output` ID. Only the surface may contain `call` nodes. Each call names a
+subgraph and supplies one input. Every subgraph must contribute to a surface output. The
+expanded program must fit 16 expressions. Each call expands its body separately, while the
+input reuses its caller's register. A single node feeding multiple wires uses one result.
+
 ### Material effects
 
 The optional `effect` field of a shared material describes a restricted fragment program.

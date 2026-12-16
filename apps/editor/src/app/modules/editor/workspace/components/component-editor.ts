@@ -207,9 +207,9 @@ export class ComponentEditor {
     });
 	protected readonly axes = ['x', 'y', 'z'] as const;
 	protected readonly colors = ['r', 'g', 'b', 'a'] as const;
-	protected readonly draftUsesMaterialGraph = computed(() => {
+	protected readonly meshSourceGraph = computed(() => {
 		const material = this.original()?.data;
-		return material?.kind === 'mesh_renderer' && !!material.material?.source_graph;
+		return material?.kind === 'mesh_renderer' ? material.material?.source_graph : undefined;
 	});
     protected readonly pbrMaterialsAvailable = computed(() => this.editor?.capabilities?.()?.pbr_materials === true);
     protected readonly materialAssetsAvailable = computed(() => this.editor?.capabilities?.()?.material_assets === true);

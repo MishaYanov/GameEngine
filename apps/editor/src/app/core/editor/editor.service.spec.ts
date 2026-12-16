@@ -405,6 +405,18 @@ describe('EditorService native command and viewport queues', () => {
         expect(service.authoredClipCatalogVersion()).toBe(2);
     });
 
+    it('requests an explicit mesh graph conversion and accepts only version 2 shader graphs', async () => {
+        const service = TestBed.inject(EditorService);
+        const graph = {version: 1, domain: 'shader', nodes: [], connections: []} as const;
+        const converted = {version: 2, base_color: 'swatch',
+            nodes: [{op: 'color', value: [1, 0, 0], id: 'swatch', position: {x: 0, y: 10}}]};
+        vi.mocked(invoke).mockResolvedValueOnce(converted).mockResolvedValueOnce(graph);
+        await expect(service.migrateShaderGraph(graph, service.workspaceGeneration())).resolves.toEqual(converted);
+        expect(invoke).toHaveBeenCalledExactlyOnceWith('editor_migrate_shader_graph', {graph});
+        await expect(service.migrateShaderGraph(graph, service.workspaceGeneration())).rejects.toThrow('version 2');
+        expect(service.snapshot()).toBeNull();
+    });
+
     it('previews the entire material draft and checks the reflected types and RGB bytes without publishing', async () => {
         const service = TestBed.inject(EditorService);
         const generation = service.workspaceGeneration();

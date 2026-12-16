@@ -4,14 +4,16 @@ import type {Vec3} from './editor.models';
 export const MAX_EFFECT_EXPRESSIONS = 16;
 export const MATERIAL_PREVIEW_SIZE = 48;
 
-export type MaterialExpression =
+export type MaterialOperation<Wire> =
     | {readonly op: 'float'; readonly value: number}
     | {readonly op: 'color'; readonly value: Vec3}
     | {readonly op: 'parameter'; readonly name: string}
     | {readonly op: 'base' | 'u' | 'v' | 'time' | 'world_y' | 'normal_y'}
-    | {readonly op: 'add' | 'multiply'; readonly a: number; readonly b: number}
-    | {readonly op: 'mix'; readonly a: number; readonly b: number; readonly weight: number}
-    | {readonly op: 'sine' | 'clamp' | 'invert' | 'fract'; readonly input: number};
+    | {readonly op: 'add' | 'multiply'; readonly a: Wire; readonly b: Wire}
+    | {readonly op: 'mix'; readonly a: Wire; readonly b: Wire; readonly weight: Wire}
+    | {readonly op: 'sine' | 'clamp' | 'invert' | 'fract'; readonly input: Wire};
+
+export type MaterialExpression = MaterialOperation<number>;
 
 export interface MaterialEffect {
     readonly version: 1;
@@ -43,7 +45,7 @@ function port(value: unknown): value is EffectPort {
     return value === 'float' || value === 'color';
 }
 
-function expression(value: unknown): value is MaterialExpression {
+export function validMaterialOperation<T>(value: unknown, wire: (id: unknown) => id is T): value is MaterialOperation<T> {
     if (!record(value)) return false;
     const count = Object.keys(value).length;
     switch (value['op']) {
@@ -57,11 +59,11 @@ function expression(value: unknown): value is MaterialExpression {
         case 'base': case 'u': case 'v': case 'time': case 'world_y': case 'normal_y':
             return count === 1;
         case 'add': case 'multiply':
-            return count === 3 && byte(value['a']) && byte(value['b']);
+            return count === 3 && wire(value['a']) && wire(value['b']);
         case 'mix':
-            return count === 4 && byte(value['a']) && byte(value['b']) && byte(value['weight']);
+            return count === 4 && wire(value['a']) && wire(value['b']) && wire(value['weight']);
         case 'sine': case 'clamp': case 'invert': case 'fract':
-            return count === 2 && byte(value['input']);
+            return count === 2 && wire(value['input']);
         default:
             return false;
     }
@@ -76,7 +78,7 @@ export function readMaterialEffect(value: unknown): MaterialEffect {
     const expressions = value['expressions'];
     if (!Array.isArray(expressions) || expressions.length < 1 || expressions.length > MAX_EFFECT_EXPRESSIONS)
         throw new Error('A material effect needs 1 to 16 expressions.');
-    const invalid = expressions.findIndex(item => !expression(item));
+    const invalid = expressions.findIndex(item => !validMaterialOperation(item, byte));
     if (invalid !== -1) throw new Error(`Effect expression ${invalid} has an unknown operation or invalid fields.`);
     const base = value['base_color'], emission = value['emission'];
     if ((base !== undefined && !byte(base)) || (emission !== undefined && !byte(emission)))

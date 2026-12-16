@@ -109,7 +109,7 @@ export class GraphNodeValuesEditor {
             </div>
         } @else if (stateMotion(); as motion) {
             <p class="state-motion">{{ motion }}</p>
-        } @else if (hasValues() && node().kind !== 'control.node') {
+        } @else if (hasValues() && node().kind !== 'control.node' && node().kind !== 'surface.node') {
 			<editor-graph-values
 				[node]="node()"
 				[title]="definition().title"
@@ -155,7 +155,7 @@ export class GraphNodeCard {
     protected readonly outputs = computed(() => graphPorts(this.node(), 'output'));
     protected readonly title = computed(() => {
         const node = this.node();
-        if (node.kind === 'control.node') return node.values.title;
+        if (node.kind === 'control.node' || node.kind === 'surface.node') return node.values.title;
         return node.kind === 'animation.state' ? node.values.name : this.definition().title;
     });
     protected readonly summary = computed(() => {

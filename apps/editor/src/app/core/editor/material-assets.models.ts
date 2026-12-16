@@ -2,6 +2,7 @@ import {validGameActionId} from '../game-input/game-input.models';
 import {validCatalogAssetId} from './asset-identity.models';
 import {materialFloat, validMaterialFloat} from './material-float.models';
 import {type MaterialEffect, readMaterialEffect} from './material-effect.models';
+import {type ShaderGraph, readShaderGraph} from './shader-graph.models';
 import type {Vec2, Vec3, Vec4} from './editor.models';
 
 export const MAX_MATERIAL_PARAMETERS = 64;
@@ -23,6 +24,7 @@ export interface MaterialDefinition {
     readonly schema_version: 1;
     readonly parameters: MaterialParameters;
     readonly effect?: MaterialEffect;
+    readonly shader_graph?: ShaderGraph;
 }
 
 export interface MaterialBinding {
@@ -118,8 +120,11 @@ export function readMaterialRecord(value: unknown): MaterialRecord {
     if (!record(definition) || definition['schema_version'] !== 1 || !validParameters(definition['parameters']))
         throw new Error('The editor returned an invalid material definition.');
     const effect = definition['effect'];
+    const graph = definition['shader_graph'];
+    if (effect != null && graph != null) throw new Error('A material can have one effect or one shader graph.');
     return {...value, definition: {
         schema_version: 1, parameters: definition['parameters'],
         ...(effect == null ? {} : {effect: readMaterialEffect(effect)}),
+        ...(graph == null ? {} : {shader_graph: readShaderGraph(graph)}),
     }};
 }

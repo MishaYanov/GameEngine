@@ -1,5 +1,5 @@
 <editor-dialog [title]="existing() ? 'Edit shared material' : 'New material'" preferenceKey="material-definition"
-    [open]="edit() !== null" [config]="dialogConfig" [renderFields]="false" [closeBlocked]="pending() || dirty()"
+    [open]="edit() !== null" [config]="dialogConfig()" [renderFields]="false" [closeBlocked]="pending() || dirty()"
     (openChange)="!$event && dismissed.emit()" (closeAttempted)="review(true)">
     @if (edit(); as editing) {
         @if (confirming()) {
@@ -19,6 +19,7 @@
                 </label>
             }
             <editor-material-effect-editor [(source)]="effectSource" [definition]="candidate().definition"
+                [(graph)]="shaderGraph" [legacyGraph]="legacyGraph()" [parameters]="rows()"
                 [context]="editing.definition" [disabled]="pending()" [problem]="candidate().problem"/>
             <p>Add a surface parameter to set a shared default and allow overrides on individual meshes.</p>
             <div class="actions">
@@ -66,7 +67,9 @@
                 <button type="button" [disabled]="pending() || rows().length >= maxParameters" (click)="add()">Add parameter</button>
                 <p>{{ rows().length }} of {{ maxParameters }}</p>
             </div>
-            @if (effectSource() === null && candidate().problem; as message) { <p role="status" class="error">{{ message }}</p> }
+            @if (!shaderGraph() && effectSource() === null && candidate().problem; as message) {
+                <p role="status" class="error">{{ message }}</p>
+            }
             @if (error(); as message) { <p role="alert" class="error">{{ message }}</p> }
         </section>
     }

@@ -164,6 +164,43 @@ Failed compiles retain the latest good preview and block saving.
   presentation clock. Both cache tests passed. Native idle coverage follows at gate E.
 - 30 guide pages, eight site checks and five corpus checks passed.
 
-## M10 · In progress
+## M10 · Gate E
 
-Verify graph authoring, compilation, reusable subgraphs, migration and standard export.
+All ten milestones passed their local checkpoints. The visual shader editor lowers
+version 2 graphs, typed ports and reusable subgraphs through the same compiler as
+authored expressions. Legacy mesh tint graphs remain editable. Explicit import copies
+a compatible legacy graph without modifying its source. Immutable definitions are
+validated at library installation so animated scalar writes never lower a graph.
+
+### Final verification on Windows x64
+
+- The test agent ran the isolated integration suite with 837 engine-core, 340 runtime
+  and 68 bridge checks, 118 renderer tests including GPU validation, eight compiler
+  packaging cases, four source and staged replays, strict Angular compilation and all
+  1,285 editor tests across 148 files. Reruns covered the optimized resolver, the
+  presentation clock, six graph API cases and both native runtime Vulkan cases.
+- The full Angular sweep found early input access in the effect editor. The repaired
+  editor passed the focused tests and the full rerun. The native harness waits for
+  the selected mesh Inspector to settle before opening the material editor.
+- The standard portable package including the updated help passed all 17 desktop
+  cases after reruns. Coverage includes graph create, subgraph, Undo, Redo, save,
+  reopen, invalid preview recovery, ninth-variant rollback, legacy PBR, prop workflows,
+  time in an otherwise idle scene, and separately launched Players with source offline.
+- I compared the package sources to the committed and isolated milestone files.
+  The text and graph export reports produced the same samples, with at most 0.6
+  channel difference between hosts. The idle-time scene reached RGB (249, 0, 0)
+  in both hosts. The three lighting and reflection samples matched exactly.
+- The release benchmark with 1,000 animated values and a retained frame measured
+  15.6 microseconds median and 20.0 at p95 over 1,000 commits. The 1,000-instance
+  batch test verified allocation reuse. It does not measure frame rate.
+- The Engine Developer build checked 30 pages across both spaces. Eight static
+  site tests and five help corpus checks passed. Game App Developer remains empty.
+
+### Scope and limits
+
+Qualification used isolated engine sources to keep concurrent workspace edits out
+of the packages and commits. Fifteen unrelated opt-in checks for timing, audio,
+filesystem junctions and Blender were skipped. No installer or installed application
+was changed. The portable test builds are disposable. The graph and material limits,
+transparency ordering, physical box requirements and horizontal reflection plane are
+documented in the Engine Developer guides. No game content was added.

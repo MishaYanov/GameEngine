@@ -38,6 +38,11 @@ async function authorMaterial(view, manifest, build) {
     await view.resize(1500, 940);
     await view.click('scene-entities-panel [role="treeitem"][data-key="target"]');
     await view.waitFor(snapshot + '.then(s => s.selection[0] === "target")', 'select target');
+    // On a cold launch, the Inspector can still be laying out the new selection.
+    await view.waitFor('document.querySelector("inspector-panel")?.innerText.includes("Mesh Renderer")',
+        'selected mesh inspector');
+    await view.evaluate('document.fonts.ready.then(() => true)');
+    await delay(300);
     await view.click('inspector-panel button', {label: 'Edit Mesh Renderer'});
     await view.click('editor-material-binding-fields button', {label: 'New material'});
     await view.waitFor('!!document.querySelector("dialog[open] input[name=materialPath]")', 'definition dialog');
@@ -62,6 +67,39 @@ test('Material effect preview recovers from invalid wiring before publication', 
     await withEditor('effect-author', ({view}) => authorMaterial(view, manifest, authorEffect), {openSample: false});
     const asset = JSON.parse(await readFile(join(source, 'assets/custom.material.json'), 'utf8'));
     assert.equal(asset.effect.expressions[asset.effect.base_color].op, 'invert');
+});
+
+test('Shader graph authoring compiles, persists a subgraph and reopens', {
+    skip: available ? false : 'Set a standard package and verification directory', timeout: 90_000,
+}, async () => {
+    await mkdir(root, {recursive: true});
+    const source = await mkdtemp(join(await realpath(root), 'graph-authoring-'));
+    const manifest = await writeRuntimeMaterialFixture(source);
+    const graph = 'editor-shader-graph-editor';
+    await withEditor('graph-author', ({view}) => authorMaterial(view, manifest, async view => {
+        await view.click(editor + ' button', {label: 'New shader graph'});
+        await view.waitFor(compiled, 'compiled graph');
+        await view.waitFor('!!document.querySelector("' + graph + ' editor-graph")', 'shader canvas');
+        await view.click(graph + ' button', {label: 'Add subgraph'});
+        await view.waitFor(compiled, 'compiled subgraph');
+        await view.click(graph + ' button', {label: 'Undo graph edit'});
+        await view.click(graph + ' button', {label: 'Redo graph edit'});
+        await view.waitFor(compiled, 'compiled restored graph');
+    }), {openSample: false});
+    const asset = JSON.parse(await readFile(join(source, 'assets/custom.material.json'), 'utf8'));
+    assert.equal(asset.shader_graph.version, 2);
+    assert.equal(asset.shader_graph.subgraphs.length, 1);
+    assert.equal(asset.effect, undefined);
+    await withEditor('graph-read', async ({view}) => {
+        await view.invoke('editor_open_project', {manifestPath: manifest, expectedRevision: null, discardUnsaved: false});
+        const state = await view.invoke('editor_authoring_scope');
+        const request = {expectedGeneration: state.workspace_generation, expectedRevision: state.revision};
+        const materials = await view.invoke('editor_list_materials', request);
+        const loaded = await view.invoke('editor_load_material', {...request, assetId: materials[0].id});
+        assert.deepEqual(loaded.definition.shader_graph, asset.shader_graph);
+        const preview = await view.invoke('editor_preview_material_effect', {source: JSON.stringify(loaded.definition), seconds: 0});
+        assert.equal(preview.rgb.length, 48 * 48 * 3);
+    }, {openSample: false});
 });
 
 test('A ninth bound effect variant leaves the saved material, catalog and preview intact', {

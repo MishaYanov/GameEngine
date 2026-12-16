@@ -102,6 +102,13 @@ self-contained PNG of at most 4 MiB and 1024 × 1024 pixels. Missing dependencie
 kinds, changed fingerprints, incompatible overrides and corrupt images block export. Include the
 definition and its catalog entry in source control with the scene and textures.
 
+An authored [shader graph](../graphics-and-assets.md#shader-graph-format) travels inside that
+same definition, including node positions, parameter references and reusable subgraphs. Save
+the material and its scene binding before export. The Player resolves the graph with each
+binding's overrides using the [shared program limits](../crates/runtime/README.md#material-effect-variants).
+To check an export, launch it with the source project offline and compare both the graph's
+base color and emission with Play.
+
 A streamed region is validated as additive content in its persistent world. The region document holds static
 props and colliders and can include a cataloged single-clip animation in looping mode. Its persistent world
 supplies the camera, player, lighting, audio and active gameplay. Each entity key must be unique across the world

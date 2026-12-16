@@ -1,0 +1,9 @@
+editor-graph {
+    display: block;
+    min-width: 0;
+    height: clamp(17rem, 43dvh, 30rem);
+}
+
+.values label {
+    flex-basis: 9rem;
+}

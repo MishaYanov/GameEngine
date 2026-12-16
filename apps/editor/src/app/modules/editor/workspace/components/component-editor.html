@@ -470,10 +470,11 @@
                     }
 					@if (materialAssetsAvailable() && saturationAvailable()) {
 						<editor-material-binding-fields [binding]="draft().materialBinding" [contextKey]="contextKey()"
+							[legacyGraph]="meshSourceGraph()"
 							[disabled]="!available()" [localSaturation]="!!draft().saturation.trim()"
 							(changed)="materialChanged($event)"/>
 					}
-					@if (draftUsesMaterialGraph()) {
+					@if (meshSourceGraph()) {
 						<p>Material Graph controls RGB.</p>
 						<editor-property property="color.a" [defaultValue]="defaults().color.a">
 						    <label>Opacity <input [formField]="fields.color.a" inputmode="decimal" aria-label="Material A"/></label>

@@ -1,0 +1,114 @@
+<div class="values">
+    <label>Shader canvas
+        <select #canvasPicker aria-label="Shader canvas" [disabled]="disabled()" [value]="scope()"
+                (change)="choose(canvasPicker.value)">
+            <option value="" [selected]="!scope()">Surface</option>
+            @for (group of groups(); track group.id) {
+                <option [value]="group.id" [selected]="scope() === group.id">{{ group.id }}</option>
+            }
+        </select>
+    </label>
+    @if (scope()) {
+        <button type="button" [disabled]="disabled()" (click)="choose('')">Back to surface</button>
+        <button type="button" [disabled]="disabled()" (click)="removeGroup()">Remove subgraph</button>
+    } @else {
+        <button type="button" [disabled]="disabled() || groups().length >= maxGroups || canvas().nodes.length >= maxNodes"
+                (click)="addGroup()">Add subgraph</button>
+    }
+    <button type="button" [disabled]="disabled() || !past().length" (click)="travel(true)">Undo graph edit</button>
+    <button type="button" [disabled]="disabled() || !future().length" (click)="travel(false)">Redo graph edit</button>
+</div>
+@if (scope()) {
+    <p>Each call supplies one input. Connect it to the result through your nodes. Removing this subgraph bypasses all its calls.</p>
+} @else {
+    <p>Add subgraph inserts a reusable operation on the first surface output. Add a Call subgraph node to use it again.</p>
+}
+<div class="values">
+    <label>Shader node type
+        <select #palette aria-label="Shader node type" [disabled]="disabled()">
+            @for (kind of kinds(); track kind) {
+                <option [value]="kind">{{ labels[kind] }}</option>
+            }
+        </select>
+    </label>
+    <button type="button" [disabled]="disabled() || canvas().nodes.length >= maxNodes" (click)="add(palette.value)">Add shader node</button>
+    <label>Selected shader node
+        <select #selectionPicker aria-label="Selected shader node" [disabled]="disabled()" [value]="selected()?.id ?? ''"
+                (change)="selection.set(selectionPicker.value ? {kind: 'node', id: selectionPicker.value} : null)">
+            <option value="" [selected]="!selected()">Choose a node</option>
+            @for (node of canvas().nodes; track node.id) {
+                <option [value]="node.id" [selected]="selected()?.id === node.id">{{ node.id }} · {{ labels[node.op] }}</option>
+            }
+        </select>
+    </label>
+</div>
+<editor-graph [graph]="document()" [managed]="true" [label]="scope() || 'Surface'"
+    [managedRevision]="revision()" [managedSelection]="selection()" [attr.inert]="disabled() ? '' : null"
+    (canvasEdited)="edit($event)" (selectedItem)="selection.set($event)"/>
+<p>Connect an output to an input or use the selectors. Add and Multiply accept floats and colors. Mix needs
+    matching inputs and a float weight. Connect every node and keep the expanded effect within 16 expressions.</p>
+@if (selected(); as node) {
+    <div class="values">
+        @switch (node.op) {
+            @case ('float') {
+                <label>Float value
+                    <input #number type="number" step="any" aria-label="Shader float" [value]="display(node.value)"
+                        [disabled]="disabled()" (input)="literal(node, number.value)"/>
+                </label>
+            }
+            @case ('color') {
+                @for (channel of channels; track channel; let index = $index) {
+                    <label>{{ channel }}
+                        <input #number type="number" step="any" [attr.aria-label]="'Shader ' + channel"
+                            [disabled]="disabled()" [value]="display(node.value[index])" (input)="literal(node, number.value, index)"/>
+                    </label>
+                }
+            }
+            @case ('parameter') {
+                <label>Exposed parameter
+                    <select #parameter aria-label="Exposed parameter" [disabled]="disabled()" [value]="node.name"
+                            (change)="reference(node, parameter.value)">
+                        <option value="">Choose a float or color</option>
+                        @for (row of exposed(); track $index) {
+                            <option [value]="row.name" [selected]="node.name === row.name">{{ row.name }} · {{ row.type }}</option>
+                        }
+                    </select>
+                </label>
+            }
+            @case ('call') {
+                <label>Subgraph
+                    <select #call aria-label="Subgraph" [disabled]="disabled()" [value]="node.name"
+                            (change)="reference(node, call.value)">
+                        @for (group of groups(); track group.id) {
+                            <option [value]="group.id" [selected]="node.name === group.id">{{ group.id }}</option>
+                        }
+                    </select>
+                </label>
+                <button type="button" [disabled]="disabled()" (click)="choose(node.name)">Open subgraph</button>
+            }
+        }
+        @if (node.op !== 'input') {
+            <button type="button" [disabled]="disabled()" (click)="edit({kind: 'remove_node', id: node.id})">Remove shader node</button>
+        }
+    </div>
+}
+@if (selectedWire(); as wire) {
+    <div class="actions">
+        <button type="button" [disabled]="disabled()" (click)="edit({kind: 'remove_connection', id: wire.id})">Disconnect wire</button>
+        <p>{{ wire.from.node }} → {{ wire.to.node }} · {{ wire.to.port }}</p>
+    </div>
+}
+<div class="values">
+    @for (plug of plugs(); track plug.id + ':' + plug.port) {
+        <label>{{ plug.label }}
+            <select #source [attr.aria-label]="plug.label" [value]="plug.value" [disabled]="disabled()"
+                    (change)="connect(plug.id, plug.port, source.value)">
+                <option value="" [selected]="!plug.value">Disconnected</option>
+                @for (option of plug.options; track option.id) {
+                    <option [value]="option.id" [selected]="option.id === plug.value">{{ option.id }} · {{ labels[option.op] }}</option>
+                }
+            </select>
+        </label>
+    }
+</div>
+@if (error(); as message) { <p role="alert" class="error">{{ message }}</p> }

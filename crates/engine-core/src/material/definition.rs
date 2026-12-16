@@ -31,6 +31,8 @@ pub struct MaterialDefinition {
 	pub parameters: MaterialParameters,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub effect: Option<super::effect::MaterialEffect>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub shader_graph: Option<super::shader_graph::ShaderGraph>,
 }
 
 impl MaterialDefinition {
@@ -70,7 +72,12 @@ impl MaterialDefinition {
 		&self,
 		parameters: &MaterialParameters,
 	) -> Result<Option<CompiledEffect>, String> {
-		self.effect.as_ref().map(|effect| effect.compile(parameters)).transpose()
+		match (&self.effect, &self.shader_graph) {
+			(None, None) => Ok(None),
+			(Some(effect), None) => effect.compile(parameters).map(Some),
+			(None, Some(graph)) => graph.compile(parameters).map(Some),
+			(Some(_), Some(_)) => Err("Choose one material source, effect or shader_graph".into()),
+		}
 	}
 
 	/// Apply only declared and type-compatible overrides. Neither the definition
@@ -85,24 +92,27 @@ impl MaterialDefinition {
 		binding: &MaterialBinding,
 	) -> Result<(MaterialParameters, Option<CompiledEffect>), String> {
 		self.validate_binding(binding)?;
+		validate_parameters(&self.parameters)?;
+		let mut program = self.compile_effect(&self.parameters)?;
 		let mut result = self.parameters.clone();
 		for (id, value) in &binding.overrides {
 			if let Some(target) = result.get_mut(id) {
 				target.clone_from(value);
 			}
 		}
+		if program.is_some() && !binding.overrides.is_empty() {
+			program = self.compile_effect(&result)?;
+		}
 		for (id, value) in neutral_surface() {
 			if !result.contains_key(id) {
 				result.insert(id.into(), value);
 			}
 		}
-		// Validate bound constants as well as defaults, including separate overrides.
-		let program = self.compile_effect(&result)?;
 		Ok((result, program))
 	}
 
-	/// Gameplay writes need just the starting scalar. Validate custom resolvers
-	/// as strictly as full resolution without copying the parameter or texture IDs.
+	/// The session checks immutable definitions on installation. Recheck only
+	/// the binding here so a scalar write never compiles a material graph.
 	pub(crate) fn resolve_float(
 		&self,
 		binding: &MaterialBinding,
@@ -124,7 +134,9 @@ impl MaterialDefinition {
 	}
 
 	fn validate_binding(&self, binding: &MaterialBinding) -> Result<(), String> {
-		self.validate()?;
+		if self.schema_version != 1 {
+			return Err("Unsupported material definition schema version".into());
+		}
 		binding.validate()?;
 		for (id, value) in &binding.overrides {
 			let target = self
@@ -148,6 +160,7 @@ impl Default for MaterialDefinition {
 		Self {
 			schema_version: 1,
 			effect: None,
+			shader_graph: None,
 			parameters: neutral_surface()
 				.into_iter()
 				.map(|(id, value)| (id.into(), value))
@@ -596,6 +609,7 @@ mod tests {
 		let mut definition = MaterialDefinition {
 			schema_version: 1,
 			effect: None,
+			shader_graph: None,
 			parameters: (0..MAX_PARAMETERS)
 				.map(|i| (format!("p{i}"), MaterialValue::Integer(0)))
 				.collect(),

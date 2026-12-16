@@ -687,3 +687,28 @@ fn despawning_a_spawned_receiver_cancels_its_transition() {
 	assert!(run.materials().is_empty());
 	assert!(!run.needs_tick());
 }
+
+#[test]
+fn invalid_effect_library_is_rejected_before_the_first_scalar_write() {
+	use engine_core::{
+		asset_catalog::AssetId,
+		material::{definition::MaterialDefinition, effect::{Expression, MaterialEffect}},
+		simulation_session::MaterialResolver,
+	};
+	let mut run = session(pair());
+	let before = run.native_replay_state();
+	let resolver: MaterialResolver = Arc::new(|_| {
+		let material = MaterialDefinition {
+			effect: Some(MaterialEffect {
+				version: 1,
+				expressions: vec![Expression::Invert { input: 0 }],
+				base_color: Some(0),
+				emission: None,
+			}),
+			..Default::default()
+		};
+		Ok([(AssetId::generate(), material)].into())
+	});
+	assert!(run.set_material_resolver(&resolver).unwrap_err().contains("earlier expression"));
+	assert_eq!(run.native_replay_state(), before);
+}

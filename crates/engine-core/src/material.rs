@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 pub mod definition;
 pub mod effect;
+pub mod shader_graph;
 pub mod pbr;
 
 /// Each omitted entity or channel inherits its authored surface. Committed

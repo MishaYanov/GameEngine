@@ -12,6 +12,8 @@ import {
 import {MaterialValueFields} from './material-value-fields';
 import {formatEffect, parseEffectSource} from './material-effect-draft';
 import {MaterialEffectEditor} from './material-effect-editor';
+import type {GraphDocument} from '../../../../shared/components/graph/graph.models';
+import {shaderGraphProblem} from './shader-graph-draft';
 
 export interface MaterialEdit {
     readonly existing: MaterialAsset | null;
@@ -29,6 +31,7 @@ export class MaterialDefinitionDialog {
     readonly edit = input.required<MaterialEdit | null>();
     readonly textures = input.required<readonly SearchPickerOption[]>();
     readonly pending = input(false);
+    readonly legacyGraph = input<GraphDocument>();
     readonly error = input<string | null>(null);
     readonly save = output<MaterialEdit>();
     readonly dismissed = output<void>();
@@ -36,7 +39,7 @@ export class MaterialDefinitionDialog {
     private readonly keepButton = viewChild<ElementRef<HTMLButtonElement>>('keep');
     private readonly content = viewChild<ElementRef<HTMLElement>>('content');
     private readonly effectEditor = viewChild(MaterialEffectEditor);
-    protected readonly dialogConfig = {width: '38rem'};
+    protected readonly dialogConfig = computed(() => ({width: this.shaderGraph() ? '60rem' : '38rem'}));
     protected readonly maxParameters = MAX_MATERIAL_PARAMETERS;
     protected readonly types = Object.entries(MATERIAL_TYPES);
     protected readonly masks = MASK_PRESETS;
@@ -52,8 +55,9 @@ export class MaterialDefinitionDialog {
     protected readonly names = computed(() => new Set(this.rows().map(row => row.name)));
     private readonly initialSource = computed(() => formatEffect(this.edit()?.definition.effect));
     protected readonly effectSource = linkedSignal({source: this.edit, computation: edit => formatEffect(edit?.definition.effect)});
+    protected readonly shaderGraph = linkedSignal({source: this.edit, computation: edit => edit?.definition.shader_graph ?? null});
     protected readonly dirty = computed(() => this.rows() !== this.initial() || this.path() !== this.edit()?.path ||
-        this.effectSource() !== this.initialSource());
+        this.effectSource() !== this.initialSource() || this.shaderGraph() !== (this.edit()?.definition.shader_graph ?? null));
     protected readonly candidate = computed<{definition: MaterialDefinition | null; problem: string | null}>(() => {
         const path = this.path().trim();
         if (!this.existing() && !validMaterialPath(path))
@@ -61,6 +65,13 @@ export class MaterialDefinitionDialog {
         try {
             const parameters = parametersFromDraft(this.rows());
             const source = this.effectSource();
+            const graph = this.shaderGraph();
+            if (graph) {
+                if (source !== null) return {problem: 'Choose one shader graph or one effect.', definition: null};
+                const problem = shaderGraphProblem(graph);
+                if (problem) return {problem, definition: null};
+                return {problem: null, definition: {schema_version: 1, parameters, shader_graph: graph}};
+            }
             return {problem: null, definition: {
                 schema_version: 1, parameters, ...(source === null ? {} : {effect: parseEffectSource(source)}),
             }};
@@ -70,7 +81,8 @@ export class MaterialDefinitionDialog {
     });
     protected readonly ready = computed(() => {
         const definition = this.candidate().definition;
-        return !!definition && (!definition.effect || this.effectEditor()?.approvedDefinition() === definition);
+        if (!definition || this.effectEditor()?.migrating()) return false;
+        return (!definition.effect && !definition.shader_graph) || this.effectEditor()?.approvedDefinition() === definition;
     });
 
     protected replace(index: number, row: ParameterDraft): void {

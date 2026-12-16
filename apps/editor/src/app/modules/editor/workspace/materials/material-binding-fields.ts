@@ -1,5 +1,6 @@
 import {Component, computed, DestroyRef, effect, inject, input, output, signal, untracked} from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
+import type {GraphDocument} from '../../../../shared/components/graph/graph.models';
 import {validCatalogAssetId} from '../../../../core/editor/asset-identity.models';
 import {materialFloat} from '../../../../core/editor/material-float.models';
 import {type MaterialAsset, type MaterialRecord, MATERIAL_SUFFIX} from '../../../../core/editor/material-assets.models';
@@ -21,6 +22,7 @@ export class MaterialBindingFields {
     readonly binding = input.required<BindingDraft>();
     readonly contextKey = input.required<string>();
     readonly localSaturation = input(false);
+    readonly legacyGraph = input<GraphDocument>();
     readonly disabled = input(false);
     readonly changed = output<BindingDraft>();
     private readonly editor = inject(EditorService);

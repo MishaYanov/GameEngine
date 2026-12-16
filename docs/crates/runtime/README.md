@@ -108,8 +108,11 @@ from GPU output.
 
 ## Material effect variants
 
-`MaterialDefinition::resolve_surface` applies binding overrides and compiles any
-[fragment program](../../graphics-and-assets.md#material-effects) against the resolved values.
+`MaterialDefinition::resolve_surface` applies binding overrides and compiles a
+[shader graph](../../graphics-and-assets.md#shader-graph-format) or
+[JSON effect](../../graphics-and-assets.md#material-effects) against the resolved values.
+Both sources produce the same register format. Graph compilation follows output dependencies
+and expands each subgraph call with the supplied argument type.
 Each fresh scene has eight slots for distinct bound programs. Identical compiled words share a
 slot across meshes. An override of a referenced parameter can produce a new variant. A binding
 edit that exceeds the limit fails during scene preparation. Reset the differing override or

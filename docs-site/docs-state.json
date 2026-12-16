@@ -1,21 +1,22 @@
 {
-  "last_checked_commit": "fb1838245c6f5c6fbb5f97223348d6121b0ec68d",
+  "last_checked_commit": "fcf83b5b698d40bc2ad5a675e6ae101b7fc59e31",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "fb1838245c6f5c6fbb5f97223348d6121b0ec68d",
+  "last_documentation_update_commit": "fcf83b5b698d40bc2ad5a675e6ae101b7fc59e31",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared 7c7ad1d1 through fb183824 and inspected the index, unstaged edits and untracked files. The six previous pending guide edits landed in fb183824. The paths below cover only the isolated M09 material effect sources.",
-  "documentation_scope": "Engine Developer guidance for restricted fragment programs, offline preview, binding limits, replacement validation and native qualification.",
+  "baseline_note": "Compared fb183824 through fcf83b5b and inspected the index, unstaged edits and untracked files. The five previous pending guide edits landed in fcf83b5b. The paths below cover only the isolated M10 shader graph sources.",
+  "documentation_scope": "Engine Developer guidance for visual shader graphs, reusable subgraphs, mesh color graph migration, shared compilation, limits and export.",
   "pending_documentation_changes": [
     "update docs/authoring-objects.md",
+    "update docs/compiler/README.md",
     "update docs/crates/bridge/README.md",
     "update docs/crates/runtime/README.md",
     "update docs/graphics-and-assets.md",
     "update docs/testing.md"
   ],
   "verification": [
-    "Compared examples with the isolated M09 expression compiler, offline preview, binding resolution, renderer and native fixtures. Defensive review confirmed bounded operations. Asset replacement checks aggregate program limits before publication.",
-    "The verification agent reported 118 renderer tests including GPU checks, 23 SPIR-V modules, 22 material tests, 10 bridge tests, one bound program limit test, 236 runtime tests, 135 Angular tests, strict checks and a production bundle.",
-    "Packaged Editor preview rejection and recovery passed. Editor Play and the exported Player rendered both custom programs.",
+    "Compared examples with the isolated M10 graph editor, compiler, migration, preview and export fixtures.",
+    "The verification agent reported six graph API tests, three shared effect tests, two cache tests, 118 renderer tests including reuse of a warm 1,000-instance batch, eight compiler tests and four staged replay cases.",
+    "Strict Angular compilation and 1285 tests passed. The Windows portable build passed 17 native checks, including shader graph authoring, subgraph reopen, invalid draft recovery, existing PBR workflows and export with the project source offline.",
     "Built and link-checked 30 pages across both spaces. All eight site tests and five help corpus checks passed."
   ],
   "verification_limits": [

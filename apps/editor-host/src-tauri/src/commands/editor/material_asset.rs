@@ -36,6 +36,15 @@ fn check(current: &EditorWorkspace, generation: u64, revision: u64) -> Result<()
 	current.check_revision(revision)
 }
 
+#[tauri::command]
+pub fn editor_migrate_shader_graph(
+	window: WebviewWindow,
+	graph: runtime::material_graph::MaterialGraph,
+) -> Result<runtime::material::shader_graph::ShaderGraph, String> {
+	trusted_window(&window)?;
+	runtime::material::shader_graph::ShaderGraph::migrate(&graph)
+}
+
 /// Pure, bounded preview. Failed edits never touch the asset catalog or current scene.
 #[tauri::command]
 pub fn editor_preview_material_effect(
