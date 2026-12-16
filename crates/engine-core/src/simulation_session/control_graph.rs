@@ -196,6 +196,14 @@ impl SimulationSession {
 				actor.key.as_str()
 			));
 		}
+		super::player_control::validate_machine_actions(
+			self.world.data(),
+			&self.project,
+			&self.scene_id,
+			self.input_action_map.as_ref(),
+			self.conditional_input.as_ref(),
+			candidate.as_ref(),
+		)?;
 		self.control_graph = candidate;
 		self.control_graph_ready = true;
 		self.control_graph_step = None;

@@ -16,6 +16,7 @@ fn bulk_setup_fits_only_missing_colliders_and_roundtrips_in_one_undo_entry() {
 	let mut pillar = entity("pillar", [0.0; 3]);
 	pillar.material = Some(MaterialOverrideData {
 		base_color_factor: [0.8, 0.7, 0.6, 0.5],
+		saturation: Some(0.0),
 		source_graph: None,
 		pbr: Some(PbrMaterialOverride {
 			roughness: Some(0.65),
@@ -48,6 +49,10 @@ fn bulk_setup_fits_only_missing_colliders_and_roundtrips_in_one_undo_entry() {
 		})
 	);
 	assert_eq!(after.entities[1].collider, Some(existing));
+	assert_eq!(
+		after.entities[1].material.as_ref().unwrap().saturation,
+		Some(0.0)
+	);
 	assert_eq!(
 		after.entities[1].material.as_ref().unwrap().pbr,
 		before.entities[1].material.as_ref().unwrap().pbr

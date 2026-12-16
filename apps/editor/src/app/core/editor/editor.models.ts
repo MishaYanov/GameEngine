@@ -162,6 +162,7 @@ export interface CameraComponentSettings {
 
 export interface MaterialOverride {
     readonly base_color_factor: Vec4;
+    readonly saturation?: number;
     readonly source_graph?: GraphDocument;
     readonly pbr?: PbrMaterialOverride | null;
 }

@@ -229,6 +229,7 @@ impl Worker {
 						warming: workspace.scene_warming.context(),
 						warmed,
 						animations: session.animations().cloned(),
+						materials: session.play_materials(),
 						animation_preview,
 						particle_preview,
 						document,
@@ -274,6 +275,7 @@ impl Worker {
 			warm_requested,
 			warming,
 			animations,
+			materials,
 			animation_preview,
 			particle_preview,
 			mut document,
@@ -632,6 +634,7 @@ impl Worker {
 			}) {
 			self.play_load = None;
 		}
+		gpu.scene.synchronize_materials(materials);
 		gpu.scene.reset_animation_overrides();
 		if let Some(bank) = &animations {
 			gpu.scene.synchronize_animation(bank)?;

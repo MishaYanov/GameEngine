@@ -247,6 +247,23 @@ impl CompiledControlGraph {
 		})
 	}
 
+	/// Controls replace the raw jump and attack edges, even when an output is
+	/// disconnected. Follow the button link through gates to its physical source.
+	pub(crate) fn button_source(&self, output: &str) -> Option<&str> {
+		let mut source = self.steps.iter().find_map(|node| match (&node.operation, output) {
+			(CompiledOperation::Output(index, Output::Jump), "jump")
+			| (CompiledOperation::Output(index, Output::Attack), "attack") => Some(*index),
+			_ => None,
+		})?;
+		loop {
+			match &self.steps[source].operation {
+				CompiledOperation::Action(action, InputActionKind::Button) => return Some(action),
+				CompiledOperation::Gate(_, input) => source = *input,
+				_ => return None,
+			}
+		}
+	}
+
 	fn evaluate_inner<const TRACE: bool>(
 		&self,
 		source: &impl ControlActionSource,

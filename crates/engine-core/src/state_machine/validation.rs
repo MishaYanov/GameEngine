@@ -34,6 +34,17 @@ impl MachineDef {
 			Ok(())
 		};
 		for input in &self.inputs {
+			if input.action.is_some()
+				&& !slots.contains(&input.actor)
+				&& !entity(&input.actor)?
+					.player_controller
+					.as_ref()
+					.is_some_and(|player| player.enabled)
+			{
+				return Err(
+					"Machine action input requires a Player Controller on its actor".into(),
+				);
+			}
 			let sensor = if slots.contains(&input.sensor) {
 				None
 			} else {
@@ -76,6 +87,13 @@ impl MachineDef {
 			for action in &state.on_enter {
 				match action {
 					MachineAction::Emit { target, .. } => endpoint(target)?,
+					MachineAction::SetMaterialFloat {
+						entity: key,
+						parameter,
+						..
+					} if !slots.contains(key) => {
+						parameter.validate_target(entity(key)?)?;
+					}
 					MachineAction::SetVisible { entity: key, .. }
 						if !slots.contains(key) && !entity(key)?.has_mesh_component() =>
 					{

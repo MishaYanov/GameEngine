@@ -7,8 +7,8 @@ use super::*;
 mod atmosphere;
 use crate::vulkan::{AdaptiveExposure, VulkanInstance, upload};
 
-const DISPLAY: vk::Format = vk::Format::R8G8B8A8_UNORM;
-const EXTENT: vk::Extent2D = vk::Extent2D {
+pub(in crate::vulkan) const DISPLAY: vk::Format = vk::Format::R8G8B8A8_UNORM;
+pub(in crate::vulkan) const EXTENT: vk::Extent2D = vk::Extent2D {
 	width: 12,
 	height: 8,
 };
@@ -16,7 +16,7 @@ const SURFACE: vk::Rect2D = vk::Rect2D {
 	offset: vk::Offset2D { x: 0, y: 0 },
 	extent: EXTENT,
 };
-const CONTENT: vk::Rect2D = vk::Rect2D {
+pub(in crate::vulkan) const CONTENT: vk::Rect2D = vk::Rect2D {
 	offset: vk::Offset2D { x: 3, y: 1 },
 	extent: vk::Extent2D {
 		width: 7,
@@ -32,7 +32,7 @@ const OVERLAY: vk::Rect2D = vk::Rect2D {
 };
 const BYTE_COUNT: usize = EXTENT.width as usize * EXTENT.height as usize * 4;
 
-struct Readback {
+pub(in crate::vulkan) struct Readback {
 	device: Device,
 	image: vk::Image,
 	image_memory: vk::DeviceMemory,
@@ -42,7 +42,7 @@ struct Readback {
 }
 
 impl Readback {
-	fn new(device: &VulkanDevice) -> Self {
+	pub(in crate::vulkan) fn new(device: &VulkanDevice) -> Self {
 		let raw = device.raw();
 		let image = unsafe {
 			raw.create_image(
@@ -124,7 +124,12 @@ impl Readback {
 		}
 	}
 
-	fn record(&self, command: vk::CommandBuffer, target: &ExposureTarget, present: PresentPush) {
+	pub(in crate::vulkan) fn record(
+		&self,
+		command: vk::CommandBuffer,
+		target: &ExposureTarget,
+		present: PresentPush,
+	) {
 		let barrier = vk::ImageMemoryBarrier::default()
 			.image(self.image)
 			.subresource_range(color_range())
@@ -195,7 +200,7 @@ impl Readback {
 		}
 	}
 
-	fn pixels(&self) -> [u8; BYTE_COUNT] {
+	pub(in crate::vulkan) fn pixels(&self) -> [u8; BYTE_COUNT] {
 		unsafe {
 			let ptr = self
 				.device
@@ -231,7 +236,12 @@ fn clear_value(float32: [f32; 4]) -> vk::ClearValue {
 	}
 }
 
-fn begin_color(device: &Device, command: vk::CommandBuffer, view: vk::ImageView, color: [f32; 4]) {
+pub(in crate::vulkan) fn begin_color(
+	device: &Device,
+	command: vk::CommandBuffer,
+	view: vk::ImageView,
+	color: [f32; 4],
+) {
 	let attachments = [vk::RenderingAttachmentInfo::default()
 		.image_view(view)
 		.image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
@@ -262,7 +272,7 @@ fn clear_rect(device: &Device, command: vk::CommandBuffer, rect: vk::Rect2D, col
 	};
 }
 
-fn with_validation(test: impl FnOnce(&Instance, &VulkanDevice)) {
+pub(in crate::vulkan) fn with_validation(test: impl FnOnce(&Instance, &VulkanDevice)) {
 	unsafe extern "system" fn report(
 		_: vk::DebugUtilsMessageSeverityFlagsEXT,
 		_: vk::DebugUtilsMessageTypeFlagsEXT,
@@ -412,8 +422,9 @@ fn hdr_manual_and_adaptive_composite_matches_display_pixels() {
 #[ignore = "requires a Vulkan 1.3 GPU and validation-layer SDK"]
 fn uploaded_probe_grid_changes_mesh_indirect_lighting_in_the_hdr_pass() {
 	use crate::vulkan::{
-		CameraUniform, LightingUniform, ModelPushConstants, ProbeGridInput, Vertex, VulkanCamera,
-		VulkanGraphicsPipeline, VulkanMaterialLayout, VulkanMesh, VulkanTexture,
+		CameraUniform, LightingUniform, ModelPushConstants, ProbeGridInput, RenderObject, Vertex,
+		VulkanCamera, VulkanGraphicsPipeline, VulkanMaterial, VulkanMaterialLayout, VulkanMesh,
+		VulkanTexture, instancing::InstanceData,
 	};
 	use std::sync::Arc;
 	with_validation(|instance, device| {
@@ -433,6 +444,7 @@ fn uploaded_probe_grid_changes_mesh_indirect_lighting_in_the_hdr_pass() {
 		)
 		.unwrap();
 		let white = VulkanTexture::from_rgba8(instance, device, layout, 1, 1, &[255; 4]).unwrap();
+		let white = VulkanMaterial::new(Arc::new(white), true, [1.0; 4]);
 		let vertices = [
 			Vertex::new([-1.0, -1.0, 0.5], [0.0, 0.0]),
 			Vertex::new([1.0, -1.0, 0.5], [1.0, 0.0]),
@@ -440,8 +452,12 @@ fn uploaded_probe_grid_changes_mesh_indirect_lighting_in_the_hdr_pass() {
 			Vertex::new([1.0, 1.0, 0.5], [1.0, 1.0]),
 		];
 		let mesh = VulkanMesh::new(instance, device, &vertices, &[0, 1, 2, 2, 1, 3]).unwrap();
-		let instance_buffer = VulkanBuffer::host_vertex(device, 80).unwrap();
-		instance_buffer.write(&[0.0_f32; 20]).unwrap();
+		let instance_buffer =
+			VulkanBuffer::host_vertex(device, size_of::<InstanceData>() as u64).unwrap();
+		let object = RenderObject::new(&mesh, &white, ModelPushConstants::identity());
+		instance_buffer
+			.write(&[InstanceData::from_object(&object)])
+			.unwrap();
 		let target = ExposureTarget::new(
 			instance,
 			device,

@@ -1,9 +1,10 @@
 use super::*;
 use crate::{
 	InputState, Key,
-	components::{InputActionsRef, PlayerMovementSpace},
+	components::{InputActionsRef, NativeBehaviorSpec, PlayerMovementSpace},
 	input::{
-		ControlButton, GameKeyboardInput, HeldGameActions, InputActionMap, PhysicalGamepadSample,
+		ControlButton, GameKeyboardInput, HeldGameActions, InputActionKind, InputActionMap,
+		PhysicalGamepadSample,
 	},
 };
 
@@ -16,6 +17,75 @@ pub(super) struct PlayerControllerIntent {
 
 pub type InputActionsResolver =
 	Arc<dyn Fn(&SceneData) -> Result<Option<InputActionMap>, String> + Send + Sync>;
+
+/// Validate sensor presses against the input source that will actually supply the
+/// local player's buttons. An asset is resolved after simulation construction.
+pub(super) fn validate_machine_actions(
+	scene: &SceneData,
+	project: &ProjectData,
+	scene_id: &SceneId,
+	map: Option<&InputActionMap>,
+	layouts: Option<&super::conditional_input::ConditionalInputs>,
+	graph: Option<&crate::input::CompiledControlGraph>,
+) -> Result<(), String> {
+	let local = scene
+		.local_player()
+		.and_then(|actor| actor.player_controller.as_ref());
+	if map.is_none()
+		&& local.is_some_and(|c| matches!(c.settings.input, InputActionsRef::Asset { .. }))
+	{
+		return Ok(());
+	}
+	for owner in &scene.entities {
+		for component in &owner.native_behaviors {
+			let NativeBehaviorSpec::StateMachine { definition } = &component.behavior else {
+				continue;
+			};
+			for input in &definition.inputs {
+				let Some(action) = &input.action else {
+					continue;
+				};
+				let source = if matches!(action.as_str(), "jump" | "attack")
+					&& local.is_some_and(|controller| controller.settings.control_graph.is_some())
+				{
+					// The host resolves the controls graph after the action map.
+					let Some(graph) = graph else { continue };
+					graph.button_source(action).ok_or_else(|| {
+						format!(
+							"Machine sensor {:?} on {:?} requires a Controls Graph {action:?} output",
+							input.id,
+							owner.key.as_str(),
+						)
+					})?
+				} else {
+					action.as_str()
+				};
+				let bound = |map: &InputActionMap| {
+					map.actions.iter().any(|button| {
+						button.id == source
+							&& button.value == InputActionKind::Button
+							&& !button.bindings.is_empty()
+					})
+				};
+				let available = match (layouts, map) {
+					(Some(layouts), _) => layouts.any_layout_matches(scene_id, bound),
+					(None, Some(map)) => bound(map),
+					(None, None) => project.input_profile.as_ref().is_some_and(|profile| {
+						profile.actions.iter().any(|binding| binding.id == source)
+					}),
+				};
+				if local.is_none() || !available {
+					return Err(format!(
+						"Machine sensor {:?} on {:?} requires a bound local button {source:?} for action {action:?}",
+						input.id,
+						owner.key.as_str(),
+					));
+				}
+			}
+		}
+	}
+	Ok(())
+}
 
 pub(super) fn apply_local_player(
 	world: &RuntimeWorld,
@@ -112,11 +182,20 @@ impl SimulationSession {
 			map.validate()?;
 			map.validate_scenes(&self.project.scenes)?;
 		}
-		self.conditional_input = candidate
+		let layouts = candidate
 			.as_ref()
 			.filter(|map| !map.layouts.is_empty())
 			.map(super::conditional_input::ConditionalInputs::new)
 			.transpose()?;
+		validate_machine_actions(
+			self.world.data(),
+			&self.project,
+			&self.scene_id,
+			candidate.as_ref(),
+			layouts.as_ref(),
+			self.control_graph.as_ref(),
+		)?;
+		self.conditional_input = layouts;
 		self.input_action_map = candidate;
 		Ok(())
 	}

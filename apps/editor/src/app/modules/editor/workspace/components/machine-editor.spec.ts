@@ -13,6 +13,7 @@ import {
 } from '../../../../core/editor/editor-components';
 import { componentDraft, componentFromDraft } from './component-draft';
 import { ComponentEditor, type ComponentEditIntent } from './component-editor';
+import {EditorService} from '../../../../core/editor/editor.service';
 
 const box = {
 	kind: 'box' as const,
@@ -53,8 +54,95 @@ function change(root: HTMLElement, label: string, value: string): void {
 describe('state-machine authoring', () => {
 	it('accepts the supported native descriptor and rejects changed definition limits', () => {
 		expect(validMachineDescriptor(MACHINE_DESCRIPTOR)).toBe(true);
+		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_material_float');
+		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, action_kinds: MACHINE_DESCRIPTOR.action_kinds.slice(0, -1)})).toBe(false);
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, max_states: 64})).toBe(false);
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, signals: ['invented']})).toBe(false);
+	});
+	it('rejects invalid sensor IDs and unsupported or out-of-range material transitions', () => {
+		const input = {id: 'near', actor: 'actor', sensor: 'sensor', signal: 'activated'};
+		const entry = {kind: 'set_material_float', entity: 'stone', parameter: 'saturation', value: 0, duration_ticks: 0};
+		const machine = (changes: object = {}) => ({
+			...defaultMachine(), inputs: [input], states: [{id: 'ready', transitions: [], on_enter: [{...entry, ...changes}]}],
+		});
+		expect(machineError(machine())).toBeNull();
+		expect(machineError(machine({value: 1, duration_ticks: 1_000_000}))).toBeNull();
+		for (const change of [{entity: ''}, {parameter: 'other'}, {value: true}, {value: NaN}, {value: -1}, {value: 1.1},
+			{duration_ticks: Infinity}, {duration_ticks: -1}, {duration_ticks: 0.5}, {duration_ticks: 1_000_001}]) {
+			expect(machineError(machine(change))).toContain('saturation');
+		}
+		for (const action of ['', 'bad name', null, 42]) {
+			expect(machineError({...machine(), inputs: [{...input, action}]})).toContain('Game action ID');
+		}
+	});
+	it('authors a local action and a two-second material transition using the project rate', async () => {
+		TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {
+			snapshot: () => ({project: {fixed_hz: 50}}),
+		}}]});
+		const fixture = TestBed.createComponent(ComponentEditor);
+		const root: HTMLElement = fixture.nativeElement;
+		const intents: ComponentEditIntent[] = [];
+		fixture.componentInstance.actionRequested.subscribe(intent => intents.push(intent));
+		const input = {id: 'near', actor: 'player', sensor: 'sensor', signal: 'activated'};
+		const definition = {...defaultMachine(), inputs: [input]};
+		fixture.componentRef.setInput('components', [{id: 'logic', schema_version: 1, enabled: true,
+			data: {kind: 'native_behavior', behavior: {kind: 'state_machine', definition}}}]);
+		fixture.componentRef.setInput('types', types);
+		fixture.componentRef.setInput('editable', true);
+		fixture.componentRef.setInput('ownerKey', 'stone');
+		fixture.componentRef.setInput('gameActions', ['restore']);
+		const objects = [{key: 'player', name: 'Player'}, {key: 'sensor', name: 'Sensor'},
+			{key: 'stone', name: 'Stone', model_path: 'stone.glb'}];
+		fixture.componentRef.setInput('entities', objects);
+		await fixture.whenStable();
+		root.querySelector<HTMLButtonElement>('[aria-label="Edit State Machine"]')!.click();
+		await fixture.whenStable();
+		const apply = button(root, 'Apply Component');
+		expect(field(root, 'Game action ID').value).toBe('');
+		expect(root.querySelector('datalist option[value="restore"]')).toBeTruthy();
+		change(root, 'Game action ID', 'bad name');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		change(root, 'Game action ID', 'restore');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(false);
+		button(root, 'Add entry action').click();
+		await fixture.whenStable();
+		change(root, 'Entry action', 'set_material_float');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		const picker = root.querySelector<HTMLInputElement>('editor-machine-action input[role="combobox"]')!;
+		picker.click();
+		await fixture.whenStable();
+		const options = root.querySelectorAll<HTMLElement>('editor-machine-action [role="option"]');
+		expect(options).toHaveLength(1);
+		options[0].click();
+		await fixture.whenStable();
+		expect(field(root, 'Duration (seconds)').value).toBe('0');
+		expect(apply.disabled).toBe(false);
+		change(root, 'Duration (seconds)', '-0.01');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		change(root, 'Duration (seconds)', '2');
+		await fixture.whenStable();
+		change(root, 'Target saturation', '0.75');
+		await fixture.whenStable();
+		expect(root.textContent).toContain('100 simulation ticks at 50 Hz');
+		fixture.componentRef.setInput('entities', objects.map(object => ({...object, model_path: '__no_mesh__'})));
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		fixture.componentRef.setInput('entities', objects);
+		await fixture.whenStable();
+		const report = await axe.run(root, {rules: {'color-contrast': {enabled: false}}});
+		expect(report.violations.map(item => item.id)).toEqual([]);
+		apply.click();
+		expect(intents).toMatchObject([{kind: 'replace', component: {data: {behavior: {definition: {
+			inputs: [{...input, action: 'restore'}], states: [{on_enter: [
+				{kind: 'set_material_float', parameter: 'saturation', value: 0.75, duration_ticks: 100, entity: 'stone'},
+			]}],
+		}}}}}]);
+		expect(definition.inputs[0]).not.toHaveProperty('action');
+		expect(definition.states[0].on_enter).toEqual([]);
 	});
 	it('rejects ambiguous transitions, missing destinations, invalid timers and duplicate sensor IDs', () => {
 		const base = defaultMachine();

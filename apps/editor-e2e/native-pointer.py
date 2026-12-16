@@ -24,7 +24,8 @@ def canonical_image(path):
 PID = int(sys.argv[1])
 EXPECTED_IMAGE = canonical_image(sys.argv[2])
 ACTION = sys.argv[3]
-PLAYER_ACTIONS = ('player-route-focus', 'player-route-down', 'player-route-up', 'player-route-close')
+PLAYER_ACTIONS = ('player-route-focus', 'player-route-down', 'player-route-up', 'player-route-close',
+                  'player-route-pause', 'player-route-restart')
 PLAYER = ACTION in PLAYER_ACTIONS
 if PID <= 0 or os.path.basename(EXPECTED_IMAGE) != ('game.exe' if PLAYER else 'game-engine-editor.exe'):
     raise ValueError("Expected the disposable native test PID and executable")
@@ -426,6 +427,15 @@ elif ACTION == 'player-route-focus':
     if (not request_foreground(target) or not belongs_to_test(target)
             or user.GetForegroundWindow() != target):
         raise RuntimeError('The disposable Player must be in the foreground')
+elif ACTION in ('player-route-pause', 'player-route-restart'):
+    if ARGUMENTS or not belongs_to_test(target) or user.GetForegroundWindow() != target:
+        raise RuntimeError('Player shortcuts require the foreground disposable Player')
+    key, scan = (0x20, 0x39) if ACTION == 'player-route-pause' else (0x79, 0x44)
+    if not user.PostMessageW(target, 0x0100, key, 1 | (scan << 16)):
+        raise C.WinError(C.get_last_error())
+    time.sleep(0.08)
+    if not belongs_to_test(target) or not user.PostMessageW(target, 0x0101, key, 1 | (scan << 16) | (3 << 30)):
+        raise RuntimeError('The disposable Player could not receive the key release')
 elif ACTION in ('route-down', 'route-up', 'player-route-down', 'player-route-up'):
     if ARGUMENTS not in ([], [1]):
         raise ValueError('Expected the default forward direction or reverse flag 1')

@@ -205,12 +205,23 @@ impl RuntimeWorld {
 		if requested_pbr.is_some() && requested_pbr != authored_pbr {
 			return Err("Physically based material settings are fixed during Play".into());
 		}
-		if let Some(pbr) = authored_pbr {
-			material.get_or_insert(MaterialOverrideData {
+		// SetMaterial changes tint. Live saturation belongs to the simulation's
+		// parameter state, so a tint change or reset must keep its authored base.
+		let saturation = current.as_ref().and_then(|value| value.saturation);
+		if let Some(requested) = material.as_ref().and_then(|value| value.saturation)
+			&& Some(requested) != saturation
+		{
+			return Err("Use a material float action to change saturation during Play".into());
+		}
+		if authored_pbr.is_some() || saturation.is_some() {
+			let updated = material.get_or_insert(MaterialOverrideData {
 				base_color_factor: [1.0; 4],
+				saturation: None,
 				source_graph: None,
 				pbr: None,
-			}).pbr = Some(pbr.clone());
+			});
+			updated.pbr = authored_pbr.cloned();
+			updated.saturation = saturation;
 		}
 		if *current == material {
 			return Ok(WorldChange::default());

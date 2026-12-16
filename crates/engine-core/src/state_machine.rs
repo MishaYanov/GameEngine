@@ -6,6 +6,7 @@ pub(crate) use evaluator::{CompiledMachine, MachineInstance, compile, evaluate};
 use crate::{
 	EntityKey,
 	gameplay_events::{ComponentRef, Signal},
+	material::MaterialFloat,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,9 @@ pub struct SensorInput {
 	pub id: String,
 	pub sensor: EntityKey,
 	pub actor: EntityKey,
+	/// Omit to fire on Enter. Otherwise require a local action edge during overlap.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub action: Option<String>,
 	pub signal: Signal,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -73,6 +77,12 @@ pub enum MachineAction {
 		entity: EntityKey,
 		enabled: bool,
 	},
+	SetMaterialFloat {
+		entity: EntityKey,
+		parameter: MaterialFloat,
+		value: f32,
+		duration_ticks: u32,
+	},
 	DespawnOwner,
 }
 
@@ -104,6 +114,7 @@ pub fn descriptor() -> MachineDescriptor {
 			"set_visible",
 			"set_collision_enabled",
 			"despawn_owner",
+			"set_material_float",
 		]
 		.into_iter()
 		.map(str::to_owned)
@@ -161,6 +172,13 @@ impl MachineDef {
 		let mut input_ids = HashSet::new();
 		for input in &self.inputs {
 			validate_id(&input.id)?;
+			if input
+				.action
+				.as_deref()
+				.is_some_and(|action| !crate::input::valid_game_action_id(action))
+			{
+				return Err("Machine sensor requires a valid game action ID".into());
+			}
 			if !input_ids.insert(&input.id) || input.actor == input.sensor {
 				return Err("Machine sensor IDs must be unique and actor/sensor distinct".into());
 			}
@@ -177,6 +195,17 @@ impl MachineDef {
 				return Err(
 					"Machine permits 128 total transitions and 8 entry actions per state".into(),
 				);
+			}
+			for action in &state.on_enter {
+				if let MachineAction::SetMaterialFloat {
+					parameter,
+					value,
+					duration_ticks,
+					..
+				} = action
+				{
+					parameter.validate_transition(*value, *duration_ticks)?;
+				}
 			}
 			let mut timer = false;
 			for (index, transition) in state.transitions.iter().enumerate() {
@@ -244,6 +273,7 @@ impl MachineDef {
 				match action {
 					MachineAction::Emit { target, .. } => refs.push(&target.entity),
 					MachineAction::SetVisible { entity, .. }
+					| MachineAction::SetMaterialFloat { entity, .. }
 					| MachineAction::SetCollisionEnabled { entity, .. } => refs.push(entity),
 					MachineAction::DespawnOwner => {}
 				}
@@ -275,6 +305,7 @@ impl MachineDef {
 				match action {
 					MachineAction::Emit { target, .. } => replace(&mut target.entity),
 					MachineAction::SetVisible { entity, .. }
+					| MachineAction::SetMaterialFloat { entity, .. }
 					| MachineAction::SetCollisionEnabled { entity, .. } => replace(entity),
 					MachineAction::DespawnOwner => {}
 				}
@@ -296,7 +327,9 @@ impl MachineDef {
 					.saturating_mul(std::mem::size_of::<StateDef>()),
 			);
 		for input in &self.inputs {
-			bytes = bytes.saturating_add(input.id.capacity());
+			bytes = bytes
+				.saturating_add(input.id.capacity())
+				.saturating_add(input.action.as_ref().map_or(0, String::capacity));
 		}
 		for state in &self.states {
 			bytes = bytes

@@ -280,6 +280,7 @@ struct RenderPacket {
 	warm_requested: bool,
 	warming: crate::editor::scene_warming::WarmingContext,
 	animations: Option<runtime::animation::AnimationBank>,
+	materials: Option<std::sync::Arc<runtime::material::MaterialSnapshot>>,
 	animation_preview: Option<(runtime::EntityKey, Arc<runtime::animation::AnimationPose>)>,
 	particle_preview: Option<Arc<()>>,
 	document: Option<Arc<runtime::SceneData>>,

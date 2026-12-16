@@ -3,9 +3,9 @@ use crate::{
 	components::NativeBehaviorSpec,
 	gameplay_events::{ComponentEndpoint, ComponentRef, Envelope},
 	runtime_lifecycle::RuntimeLifecycle,
-	simulation_session::{ActionWriter, SimulationAction},
+	simulation_session::{ActionWriter, InputFrame, SimulationAction},
 	state_machine::{self, MachineAction},
-	triggers::{TriggerEvent, TriggerPhase},
+	triggers::{TriggerEvent, TriggerPhase, TriggerView},
 	world::RuntimeWorld,
 };
 use std::{
@@ -55,13 +55,19 @@ fn live(world: &RuntimeWorld, lifecycle: &RuntimeLifecycle, endpoint: &Component
 			})
 }
 
+pub(crate) struct SensorSample<'a> {
+	pub events: &'a [TriggerEvent],
+	pub overlaps: TriggerView<'a>,
+	pub controls: Option<&'a InputFrame>,
+}
+
 /// Inbox is frozen before routes run. Routes for every machine precede all entry
 /// effects; every emission is queued for the next fixed step, including self sends.
 pub(crate) fn plan(
 	world: &RuntimeWorld,
 	lifecycle: &mut RuntimeLifecycle,
 	step: u64,
-	triggers: &[TriggerEvent],
+	sample: SensorSample<'_>,
 	delivered: &mut usize,
 	onsets: &mut Vec<crate::scene_audio::CommittedAudioOnset>,
 	output: &mut ActionWriter<'_>,
@@ -94,7 +100,14 @@ pub(crate) fn plan(
 	}
 	let machines = Arc::clone(&lifecycle.machines);
 	let mut emitted = 0;
-	route_sensors(world, lifecycle, step, triggers, &mut emitted)?;
+	route_sensors(
+		world,
+		lifecycle,
+		step,
+		sample,
+		&mut emitted,
+		|actor, action| output.accept_action(actor, action),
+	)?;
 	for (address, definition) in machines.iter() {
 		let current = lifecycle
 			.machine_states
@@ -135,6 +148,17 @@ pub(crate) fn plan(
 				MachineAction::SetCollisionEnabled { entity, enabled } => {
 					output.push(SimulationAction::SetCollisionEnabled { entity, enabled })?
 				}
+				MachineAction::SetMaterialFloat {
+					entity,
+					parameter,
+					value,
+					duration_ticks,
+				} => {
+					let target = lifecycle
+						.handle(&entity)
+						.ok_or("Machine material target is missing")?;
+					output.set_material_float(target, parameter, value, duration_ticks)?;
+				}
 				MachineAction::DespawnOwner => output.push(SimulationAction::Despawn {
 					handle: owner.owner.clone(),
 				})?,
@@ -151,12 +175,14 @@ fn route_sensors(
 	world: &RuntimeWorld,
 	lifecycle: &mut RuntimeLifecycle,
 	step: u64,
-	triggers: &[TriggerEvent],
+	sample: SensorSample<'_>,
 	emitted: &mut usize,
+	mut accept_action: impl FnMut(crate::EntityKey, &str) -> Result<(), String>,
 ) -> Result<(), String> {
 	// Lookup only: emissions still follow sorted machine/input order. Duplicate
 	// directed Enter edges represent one accepted contact for each input route.
-	let entered: HashSet<_> = triggers
+	let entered: HashSet<_> = sample
+		.events
 		.iter()
 		.filter(|event| event.phase == TriggerPhase::Enter)
 		.map(|event| (&event.sensor, &event.other))
@@ -172,17 +198,31 @@ fn route_sensors(
 			},
 		)?;
 		for input in &definition.inputs {
-			if entered.contains(&(&input.sensor, &input.actor)) {
-				lifecycle.events.emit_next(
-					step,
-					emitted,
-					Envelope {
-						source: owner.clone(),
-						target: owner.clone(),
-						signal: input.signal,
-					},
-				)?;
+			if let Some(action) = &input.action {
+				let Some(controls) = sample.controls else {
+					continue;
+				};
+				if !controls.action_pressed(action)
+					|| controls
+						.local_player()
+						.is_none_or(|player| player.key != input.actor)
+					|| !sample.overlaps.contains(&input.sensor, &input.actor)
+				{
+					continue;
+				}
+				accept_action(input.actor.clone(), action)?;
+			} else if !entered.contains(&(&input.sensor, &input.actor)) {
+				continue;
 			}
+			lifecycle.events.emit_next(
+				step,
+				emitted,
+				Envelope {
+					source: owner.clone(),
+					target: owner.clone(),
+					signal: input.signal,
+				},
+			)?;
 		}
 	}
 	Ok(())

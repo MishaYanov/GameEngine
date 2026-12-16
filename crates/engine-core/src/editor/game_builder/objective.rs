@@ -206,6 +206,7 @@ impl EditorSession {
 fn tint(base_color_factor: [f32; 4]) -> MaterialOverrideData {
 	MaterialOverrideData {
 		base_color_factor,
+		saturation: None,
 		source_graph: None,
 		pbr: None,
 	}

@@ -129,6 +129,7 @@ fn authored_material_graph_reaches_the_exported_scene_through_normal_editor_comm
 	let mut session = EditorSession::for_project(scene, project.clone()).unwrap();
 	let material = MaterialOverrideData {
 		base_color_factor: [0.25, 0.125, 0.375, 0.75],
+		saturation: Some(0.25),
 		source_graph: Some(Box::new(graph())),
 		pbr: None,
 	};

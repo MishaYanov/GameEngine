@@ -209,6 +209,7 @@ impl EditorSession {
 					})
 					.with_material(Some(MaterialOverrideData {
 						base_color_factor: [0.05, 0.88, 0.42, 1.],
+						saturation: None,
 						source_graph: None,
 						pbr: None,
 					})),

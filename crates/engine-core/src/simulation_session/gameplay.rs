@@ -4,6 +4,7 @@ use crate::{
 	collision::CollisionWorld,
 	components::ComponentId,
 	game_progress::{GameProgress, ProgressAction, ProgressState, ProgressView},
+	material::MaterialFloat,
 	project::{BehaviorSettings, BehaviorSpace, ProjectData, ResolvedBehavior},
 	runtime_lifecycle::RuntimeEntityHandle,
 	scene_catalog::SceneId,
@@ -96,6 +97,13 @@ pub enum SimulationAction {
 		entity: EntityKey,
 		material: Option<MaterialOverrideData>,
 	},
+	/// Override one exposed per-instance float. Zero ticks applies the value immediately.
+	SetMaterialFloat {
+		target: RuntimeEntityHandle,
+		parameter: MaterialFloat,
+		value: f32,
+		duration_ticks: u32,
+	},
 	/// Acknowledge a routed semantic press after the gameplay rule admits it.
 	AcceptAction {
 		actor: EntityKey,
@@ -160,6 +168,17 @@ impl ActionWriter<'_> {
 			component_id,
 			enabled,
 		})
+	}
+
+	pub fn set_material_float(
+		&mut self,
+		target: RuntimeEntityHandle,
+		parameter: MaterialFloat,
+		value: f32,
+		duration_ticks: u32,
+	) -> Result<(), String> {
+		parameter.validate_transition(value, duration_ticks)?;
+		self.push(SimulationAction::SetMaterialFloat { target, parameter, value, duration_ticks })
 	}
 
 	pub fn set_local_possession(

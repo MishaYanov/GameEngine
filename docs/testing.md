@@ -58,6 +58,37 @@ Compare replay hashes within the scope named in each report. The project and ren
 different state projection from the native-component hash. Check the saved source and the staged project
 with the same replay when changing packaging or asset identity.
 
+## Runtime material checks
+
+Use these focused tests for [per-object saturation](authoring-objects.md#animate-saturation-on-one-object).
+The last command requires a Vulkan 1.3 device and the validation layers.
+
+```powershell
+cargo test --locked --offline -p engine-core --test gameplay_events_api materials::
+cargo test --locked --offline -p renderer --lib instance_vertex_stream_layout
+cargo test --locked --offline -p renderer --lib saturation_is_per_instance -- --ignored
+```
+
+The headless report includes `native_components.materials` when runtime overrides exist. Entries are
+ordered by entity key and include generation, sampled saturation, endpoints, start tick and duration.
+The random world identifier is excluded. Count elapsed ticks from the material action, one step after
+the accepted sensor press. A transition from zero to one over 120 ticks reaches `0.5` at offset 60.
+
+To compare a source project with its staged export, set `GAME_ENGINE_EDITOR_E2E_ROOT` to a disposable
+absolute output directory and `GAME_ENGINE_MATERIAL_TEST_BIN` to the folder containing matching
+`compiler` and `engine-headless` binaries. For the desktop case on Windows, also set
+`GAME_ENGINE_EDITOR_E2E_PACKAGE` to the standard packaged Editor folder and
+`GAME_ENGINE_EDITOR_E2E_VULKAN_LAYER_PATH` to the Vulkan screenshot layer directory.
+
+```powershell
+node --test --test-concurrency=1 apps/editor-e2e/runtime-material-qualification.test.mjs
+```
+
+Check each case's skip status. The replay case compares exact simulation observations and checks
+restart. The desktop case samples reference colors in Editor Play and a separately launched exported
+Player with its disposable source moved offline. Pixel samples establish the visible result, while
+the replay establishes the tick at which a particular parameter value is reached.
+
 ## Orbit camera obstruction checks
 
 ```powershell

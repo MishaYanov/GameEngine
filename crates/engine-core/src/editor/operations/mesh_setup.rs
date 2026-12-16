@@ -104,6 +104,7 @@ fn plan(
 		}
 		let mut updated = entity.material.clone().unwrap_or(MaterialOverrideData {
 			base_color_factor: [1.0; 4],
+			saturation: None,
 			source_graph: None,
 			pbr: None,
 		});

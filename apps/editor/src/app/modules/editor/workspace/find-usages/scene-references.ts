@@ -135,7 +135,7 @@ function behaviorReferences(
                 state.on_enter.forEach((action, index) => {
                     const prefix = `State ${state.id}, action ${index + 1}`;
                     if (action.kind === 'emit') add(`${prefix}: Signal target`, action.target.entity, action.target.component);
-                    if (action.kind === 'set_visible' || action.kind === 'set_collision_enabled') {
+                    if ('entity' in action) {
                         add(`${prefix}: Target entity`, action.entity);
                     }
                 });

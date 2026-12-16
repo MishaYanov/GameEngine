@@ -4,12 +4,13 @@ use ash::vk;
 
 use super::RenderObject;
 
-/// Per-instance vertex input. Its layout matches shader locations 3 through 7.
+/// Per-instance vertex input. Static meshes use locations 3–7 and 10.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InstanceData {
 	model: [f32; 16],
 	tint: [f32; 4],
+	saturation: f32,
 }
 
 impl InstanceData {
@@ -21,6 +22,7 @@ impl InstanceData {
 		Self {
 			model: object.transform().model,
 			tint,
+			saturation: object.saturation(),
 		}
 	}
 
@@ -43,6 +45,15 @@ impl InstanceData {
 				offset_of!(Self, tint) as u32
 			},
 		})
+	}
+
+	pub fn saturation_attribute() -> vk::VertexInputAttributeDescription {
+		vk::VertexInputAttributeDescription {
+			location: 10,
+			binding: 1,
+			format: vk::Format::R32_SFLOAT,
+			offset: offset_of!(Self, saturation) as u32,
+		}
 	}
 }
 

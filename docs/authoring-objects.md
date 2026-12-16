@@ -142,6 +142,33 @@ Select a scene mesh and choose **Create Material Graph** in its component settin
 node to **Output** for a solid tint. Use **Multiply** and a scalar **Value** to scale the color.
 Compile and apply the graph, then Save All. The saved RGB is used in Play and export. Adjust opacity
 in the mesh material settings. The graph reports invalid connections before replacing the saved result.
+Applying or detaching a graph preserves the mesh's saturation and PBR settings. The graph swatch shows
+the compiled tint. Inspect the textured surface in the native viewport.
+
+## Animate saturation on one object
+
+To restore color on one of two objects that share a model, place the same textured mesh twice under
+neutral light. Give the objects different names so you can distinguish them in the target picker.
+
+1. On each object, open **Inspector → Mesh Renderer → Edit**. Set **Saturation** to `0` and choose
+   **Apply Component**. A blank field inherits full color (`1`). Use a static mesh without an Animation
+   or Animator component.
+2. Bind a game action such as `interact` to a key. Give the local player an enabled **Player Controller**
+   and a collider. Place a [Sensor collider](scene-editing.md#colliders-and-interaction-settings)
+   where the player can reach it. Check that the two collision filters accept one another.
+3. Add **Native Behavior** and choose **State Machine**. Under **Sensor inputs**, choose the sensor
+   and player as **Actor**, enter `interact` in **Game action ID** and select `activated` as the signal.
+4. Define an initial `idle` state and an `active` state. In `idle`, add a **Signal arrives** transition
+   for `activated` to `active`. Under **On entry** in `active`, add **Set material saturation**.
+   Choose the first mesh as **Target entity**, set **Target saturation** to `1` and enter `2` for
+   **Duration (seconds)**. Apply the component and choose **Save All**.
+5. Start **Play**, enter the sensor and press the bound key. Only the first mesh gains color.
+   **Pause** freezes the transition and **Resume** continues it. **Stop** restores the saved
+   appearance of both objects without adding a gameplay operation to Undo.
+
+The Editor rounds a positive duration to the nearest simulation tick with a minimum of one tick.
+Two seconds at 60 Hz saves 120 ticks. Zero applies the value immediately. For the shading order and
+the effect of colored lights, see [surface saturation](graphics-and-assets.md#surface-saturation).
 
 ## Remove an inherited object from one Prop placement
 

@@ -38,7 +38,7 @@ import {
     defaultCollider,
     replaceColliderShape,
 } from '../collider/collider';
-import {componentDraft, componentFromDraft, type ComponentTarget, selectedModelAsset} from './component-draft';
+import {acceptsSaturation, componentDraft, componentFromDraft, type ComponentTarget, selectedModelAsset} from './component-draft';
 import type {ScriptDescriptor, ScriptField, ScriptReferenceField} from '../../../../core/editor/object-scripts.models';
 import {scriptDraft, servesScriptReference} from './script-component-draft';
 import {MachineEditor} from './machine-editor';
@@ -195,6 +195,9 @@ export class ComponentEditor {
 		return material?.kind === 'mesh_renderer' && !!material.material?.source_graph;
 	});
     protected readonly pbrMaterialsAvailable = computed(() => this.editor?.capabilities?.()?.pbr_materials === true);
+    protected readonly saturationAvailable = computed(() =>
+        acceptsSaturation(this.entities().find(entity => entity.key === this.ownerKey()), this.components()));
+    protected readonly fixedHz = computed(() => this.editor?.snapshot?.()?.project?.fixed_hz ?? null);
     protected readonly lightKinds = LIGHT_KIND_LABELS;
     protected readonly spotAvailable = computed(() =>
         this.editor?.capabilities?.()?.commands?.some(command => command.name === SCENE_LIGHTING_COMMAND) === true);

@@ -352,12 +352,16 @@ function validTerrainTileSettings(value: unknown): value is TerrainTileSettings 
 
 export function validMaterialOverride(value: unknown): value is MaterialOverride {
     return record(value) && vector(value['base_color_factor'], 4, 0, 1) &&
+        (value['saturation'] === undefined || unit(value['saturation'])) &&
         (value['pbr'] == null || validPbrMaterial(value['pbr']));
+}
+
+function unit(value: unknown): value is number {
+    return typeof value === 'number' && value >= 0 && value <= 1;
 }
 
 function validPbrMaterial(value: unknown): boolean {
     if (!record(value) || Object.keys(value).some(key => !['metallic', 'roughness', 'weathering'].includes(key))) return false;
-    const unit = (factor: unknown) => typeof factor === 'number' && factor >= 0 && factor <= 1;
     const layer = value['weathering'];
     return (value['metallic'] == null || unit(value['metallic'])) &&
         (value['roughness'] == null || unit(value['roughness'])) &&

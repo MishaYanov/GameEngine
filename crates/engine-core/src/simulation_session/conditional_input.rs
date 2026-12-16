@@ -86,6 +86,22 @@ impl ConditionalInputs {
 			.map_or(&self.default, |index| &self.layouts[index].map)
 	}
 
+	/// A button may intentionally be available only in a particular movement state.
+	/// Use the same first-matching layout as the fixed step for each possible state.
+	pub(super) fn any_layout_matches(
+		&self,
+		scene: &SceneId,
+		test: impl Fn(&InputActionMap) -> bool,
+	) -> bool {
+		[None, Some(true), Some(false)].into_iter().any(|grounded| {
+			let active = self
+				.layouts
+				.iter()
+				.find(|layout| layout.condition.matches(scene, grounded));
+			test(active.map_or(&self.default, |layout| &layout.map))
+		})
+	}
+
 	pub(super) fn active_id(&self) -> &str {
 		self.selection
 			.active

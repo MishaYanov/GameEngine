@@ -241,6 +241,7 @@ export class MaterialGraphDialog {
                 const nextMaterial: MaterialOverride = {
                     ...material,
                     base_color_factor: [r, g, b, target.material?.base_color_factor[3] ?? 1],
+                    ...(target.material?.saturation !== undefined ? {saturation: target.material.saturation} : {}),
                     ...(target.material?.pbr ? {pbr: target.material.pbr} : {}),
                 };
                 const result = needsApply ? await this.editor.execute(CommandBuilder.material(target.key, nextMaterial),

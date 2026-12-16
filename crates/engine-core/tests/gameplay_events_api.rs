@@ -1,5 +1,7 @@
 #[path = "gameplay_events_api/authored.rs"]
 mod authored;
+#[path = "gameplay_events_api/materials.rs"]
+mod materials;
 #[path = "gameplay_events_api/motion.rs"]
 mod motion;
 mod support;

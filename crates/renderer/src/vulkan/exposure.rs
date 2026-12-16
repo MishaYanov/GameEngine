@@ -10,7 +10,7 @@ use super::{
 };
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 pub(crate) const HDR_COLOR: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 

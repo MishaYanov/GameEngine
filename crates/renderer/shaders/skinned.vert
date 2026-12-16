@@ -22,6 +22,7 @@ layout(location=3) out vec4 outTint;
 #ifndef DIRECTIONAL_SHADOW
 layout(location=4) out vec4 outTangent;
 layout(location=5) out vec2 outNormalUv;
+layout(location=6) flat out float outSaturation;
 #endif
 layout(set=0,binding=0) uniform CameraUniform { mat4 viewProjection; } camera;
 layout(set=2,binding=0,std430) readonly buffer SkinPalette { mat4 joints[]; } skin;
@@ -43,6 +44,7 @@ void main() {
 #ifndef DIRECTIONAL_SHADOW
     outTangent = vec4(0.0);
     outNormalUv = vec2(0.0);
+    outSaturation = 1.0;
 #endif
 #if !defined(EDITOR_VERTEX_MARKERS) && !defined(DIRECTIONAL_SHADOW)
     vec3 normal = vec3(0.0);

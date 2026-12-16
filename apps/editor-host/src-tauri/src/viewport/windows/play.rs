@@ -234,6 +234,7 @@ impl Worker {
 				}
 			}
 			self.dirty |= !outcome.changes.is_empty()
+				|| outcome.materials_changed
 				|| outcome.particles_changed
 				|| outcome.environment_changed
 				|| (flowing && outcome.steps > 0);

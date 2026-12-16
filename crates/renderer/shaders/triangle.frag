@@ -9,6 +9,7 @@ layout(location = 2) in vec3 inWorldPosition;
 layout(location = 3) in vec4 inTint;
 #ifndef FLOWING_WATER
 layout(location = 4) in vec4 inTangent;
+layout(location = 6) flat in float inSaturation;
 #endif
 layout(location = 5) in vec2 inNormalUv;
 
@@ -155,6 +156,14 @@ void main() {
 #ifdef PHYSICALLY_BASED
 #include "metallic-roughness.glsl"
 #endif
+
+// Albedo is linear here. Lighting, emission and atmosphere keep their own colors.
+vec3 saturateAlbedo(vec3 albedo) {
+	if (inSaturation == 1.0) return albedo;
+	float luminance = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+	return mix(vec3(luminance), albedo, inSaturation);
+}
+
 void main() {
 	if ((modelData.flags.x & 64u) != 0u) {
 		float distance = abs(inUv.x) + abs(inUv.y);
@@ -255,7 +264,12 @@ void main() {
 	}
 #ifdef PHYSICALLY_BASED
 	PbrSurface surface = resolvePbrSurface(outColor.rgb, inUv, surfaceDx, surfaceDy);
+	surface.baseColor = saturateAlbedo(surface.baseColor);
 	outColor.rgb = surface.baseColor;
+#else
+	if ((modelData.flags.x & (2u | 4u | 8u | (1u << 30))) == 0u) {
+		outColor.rgb = saturateAlbedo(outColor.rgb);
+	}
 #endif
 	if ((modelData.flags.x & 2u) != 0u) {
 		// The bitmap atlas encodes coverage independently of the foreground tint.

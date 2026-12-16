@@ -34,7 +34,7 @@ changes do not implement two frames in flight.
 | Data               | Layout                                                                                 |
 |--------------------|----------------------------------------------------------------------------------------|
 | Vertex             | 56 bytes with position, UV, normal, tangent and normal-map UV at locations 0, 1, 2, 8, 9 |
-| InstanceData       | 80-byte model matrix+tint, binding1, locations3–7, per-instance input rate             |
+| InstanceData       | 84 bytes at binding 1, matrix and tint at locations 3–7, saturation at location 10 for static color draws |
 | ModelPushConstants | 112 bytes with model, color, flags and emissive data at offsets 0, 64, 80, 96                                                    |
 | Camera             | Descriptor set0/binding0                                                               |
 | Lighting           | Descriptor set0/binding1, up to 16 directional, point or spot lights                   |
@@ -46,6 +46,13 @@ Per-instance tint combines entity and material values. Normals use the inverse t
 fallback for collapsed transforms. See [lighting and shadows](../../graphics-and-assets.md#lights-instancing-and-gpu-metrics)
 for scene configuration. Particle sprites use a dedicated opacity flag. Soft transparency multiplies
 sampled alpha by the particle opacity, while cutout sprites discard samples below their threshold.
+
+The draw plan allocates an instance slot even for a single static mesh draw. `RenderObject::with_saturation`
+supplies one `R32_SFLOAT` at byte offset 80. The vertex shader passes the value to the fragment shader
+at flat location 6. [Surface saturation](../../graphics-and-assets.md#surface-saturation) stays outside
+the batch key, material descriptor and push constants, so two compatible instances can share a draw while
+showing different colors. Skinned and marker vertices supply the neutral value. Shadows and flowing water
+do not consume the saturation attribute.
 
 The skinned vertex shader uses the same model, color and flag offsets. `flags.x` carries
 material and draw bits. `flags.y/z` select the palette base and count. Per-frame palette storage is written

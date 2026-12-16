@@ -108,6 +108,7 @@ impl SceneEditor {
 				session.animations(),
 			);
 			session.commit_region_change(prepared)?;
+			candidate.synchronize_materials(session.play_materials());
 			*scene = candidate;
 			evidence.log();
 			for entity in restarted {

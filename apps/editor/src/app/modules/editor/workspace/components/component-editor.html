@@ -35,6 +35,9 @@
                     @if (component.data.material?.pbr; as pbr) {
                         <p class="binding">{{ pbr.weathering ? 'PBR material with weathering' : 'PBR material' }}</p>
                     }
+                    @if (component.data.material?.saturation !== undefined) {
+                        <p class="binding">Saturation {{ component.data.material?.saturation }}</p>
+                    }
                 }
                 @case ('collider') {
                     <p class="binding">{{ colliderLabels[component.data.collider.kind] }}</p>
@@ -478,6 +481,14 @@
 							</div>
 						}
 					}
+					@if (saturationAvailable()) {
+						<editor-property property="saturation" [defaultValue]="defaults().saturation">
+							<label>Saturation
+								<input [formField]="fields.saturation" inputmode="decimal" placeholder="Inherit (1)"/>
+							</label>
+						</editor-property>
+						<p>Use 0 for grayscale or 1 for full color. Clear to inherit the material.</p>
+					}
 					@if (pbrMaterialsAvailable()) {
 						<editor-pbr-material-fields [fields]="fields.pbr" [masks]="weatheringMaskOptions()" [disabled]="!available()"/>
 					}
@@ -542,6 +553,8 @@
 						<editor-machine-editor
 							[value]="draft().machine"
 							[entities]="entities()"
+							[gameActions]="gameActions()"
+							[fixedHz]="fixedHz()"
                             [disabled]="!available()"
 							(changed)="machineChanged($event)"
 						/>

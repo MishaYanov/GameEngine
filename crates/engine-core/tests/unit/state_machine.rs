@@ -174,6 +174,7 @@ fn remap_changes_typed_references_without_rewriting_state_or_input_ids() {
 		id: "same".into(),
 		sensor: reference("same").entity,
 		actor: reference("actor").entity,
+		action: None,
 		signal: Signal::Activated,
 	});
 	def.states[0].on_enter = vec![
@@ -184,6 +185,12 @@ fn remap_changes_typed_references_without_rewriting_state_or_input_ids() {
 		MachineAction::SetVisible {
 			entity: reference("same").entity,
 			visible: false,
+		},
+		MachineAction::SetMaterialFloat {
+			entity: reference("same").entity,
+			parameter: MaterialFloat::Saturation,
+			value: 1.0,
+			duration_ticks: 120,
 		},
 	];
 	def.remap(&HashMap::from([(

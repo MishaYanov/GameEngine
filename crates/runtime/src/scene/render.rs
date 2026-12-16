@@ -514,12 +514,14 @@ impl Scene {
 				}
 			}
 			let camera_is_base = variant.is_none();
+			let saturation = self.surface_saturation(entry);
 			for part in camera_parts {
 				if visible {
 					stats.draw_calls += 1;
 					stats.triangles += part.mesh().index_count() as usize / 3;
 				}
 				let mut object = RenderObject::new(part.mesh(), part.material(), constants)
+					.with_saturation(saturation)
 					.with_pass_visibility(visible, camera_is_base && shadow_caster)
 					.with_local_shadow_visibility(if camera_is_base { local_mask } else { 0 });
 				if let Some(palette) = instance.animation_palette() {

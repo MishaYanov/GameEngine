@@ -413,6 +413,9 @@ impl Serialize for EntityData {
 #[serde(deny_unknown_fields)]
 pub struct MaterialOverrideData {
 	pub base_color_factor: [f32; 4],
+	/// Linear base-color saturation. An absent override preserves the original color.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub saturation: Option<f32>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub source_graph: Option<Box<crate::material_graph::MaterialGraph>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -420,6 +423,11 @@ pub struct MaterialOverrideData {
 }
 
 impl MaterialOverrideData {
+	pub fn effective_saturation(&self) -> f32 {
+		self.saturation
+			.unwrap_or(crate::material::MaterialFloat::Saturation.default_value())
+	}
+
 	pub fn validate(&self) -> Result<(), String> {
 		if !self
 			.base_color_factor
@@ -427,6 +435,9 @@ impl MaterialOverrideData {
 			.all(|value| (0.0..=1.0).contains(value))
 		{
 			return Err("Material color must be finite and within 0 to 1".into());
+		}
+		if let Some(saturation) = self.saturation {
+			crate::material::MaterialFloat::Saturation.validate(saturation)?;
 		}
 		if let Some(graph) = &self.source_graph {
 			let color = graph

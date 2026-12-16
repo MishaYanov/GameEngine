@@ -22,8 +22,13 @@ fn duplicate_enter_pairs_emit_once_per_route_in_stable_machine_order() {
 		&world,
 		&mut lifecycle,
 		1,
-		&[right.clone(), left.clone(), right, left, exit],
+		SensorSample {
+			events: &[right.clone(), left.clone(), right, left, exit],
+			overlaps: crate::triggers::TriggerTracker::new(&world).view(),
+			controls: None,
+		},
 		&mut emitted,
+		|_, _| panic!("An Enter route must not acknowledge a gameplay action"),
 	)
 	.unwrap();
 	assert_eq!(emitted, 2);

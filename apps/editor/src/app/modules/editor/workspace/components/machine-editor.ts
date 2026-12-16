@@ -25,11 +25,14 @@ import {sceneReferenceOptions} from '../scene-reference-options';
 export class MachineEditor {
 	readonly value = input.required<MachineDefinition>();
 	readonly entities = input<readonly ComponentTarget[]>([]);
+	readonly gameActions = input<readonly string[]>([]);
+	readonly fixedHz = input.required<number | null>();
     readonly disabled = input(false);
 	readonly changed = output<MachineDefinition>();
     protected readonly entityOptions = computed(() => sceneReferenceOptions(this.entities()));
 	protected readonly signals = GAMEPLAY_SIGNALS;
 	protected readonly limits = MACHINE_DESCRIPTOR;
+	protected readonly actionListId = `machine-actions-${crypto.randomUUID()}`;
 	protected initial(initial: string): void {
 		this.changed.emit({ ...this.value(), initial });
 	}

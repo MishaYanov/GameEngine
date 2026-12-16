@@ -1,10 +1,12 @@
-import {Component, computed, input, output} from '@angular/core';
+import {Component, computed, input, output, signal} from '@angular/core';
 import {
 	GAMEPLAY_SIGNALS,
+	MACHINE_DESCRIPTOR,
 	type GameplaySignal,
 	type MachineAction,
 } from '../../../../core/editor/state-machine.models';
-import type { ComponentTarget } from './component-draft';
+import {isMaterialTarget, type ComponentTarget} from './component-draft';
+import {parseF32} from '../../../../core/editor/authoring-number';
 import { MachineReferencePicker } from './machine-reference-picker';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {sceneReferenceOptions} from '../scene-reference-options';
@@ -18,6 +20,7 @@ import {sceneReferenceOptions} from '../scene-reference-options';
 				<option value="emit">Send signal</option>
 				<option value="set_visible">Set visibility</option>
 				<option value="set_collision_enabled">Set collision</option>
+				<option value="set_material_float">Set material saturation</option>
 				<option value="despawn_owner">Despawn owner</option>
 			</select></label
 		>
@@ -38,7 +41,7 @@ import {sceneReferenceOptions} from '../scene-reference-options';
 					}
 				</select></label
 			>
-		} @else if (action.kind === 'set_visible' || action.kind === 'set_collision_enabled') {
+		} @else if (action.kind !== 'despawn_owner') {
 			<editor-search-picker label="Target entity" placeholder="Search entities…"
 				[attr.data-component-reference-field]="referencePrefix() ? referencePrefix() + ': Target entity' : null"
 				[options]="entityOptions()" [value]="action.entity" [clearable]="true"
@@ -54,6 +57,24 @@ import {sceneReferenceOptions} from '../scene-reference-options';
 						"
 					/>Visible</label
 				>
+			} @else if (action.kind === 'set_material_float') {
+				<label>Target saturation
+					<input #amount type="number" min="0" max="1" step="any" inputmode="decimal"
+						[value]="action.value" (input)="setSaturation(amount.valueAsNumber)"/>
+				</label>
+				@if (fixedHz(); as hz) {
+					<label>Duration (seconds)
+						<input #seconds inputmode="decimal" [value]="secondsDraft() ?? action.duration_ticks / hz"
+							(input)="setDuration(seconds.value, hz)" (blur)="secondsDraft.set(null)"/>
+					</label>
+					@if (action.duration_ticks === 0) {
+						<p>Applies immediately.</p>
+					} @else if (action.duration_ticks > 0) {
+						<p>{{ action.duration_ticks }} simulation ticks at {{ hz }} Hz.</p>
+					}
+				} @else {
+					<p>Open a project to edit the duration in seconds.</p>
+				}
 			} @else {
 				<label class="check"
 					><input
@@ -79,10 +100,13 @@ import {sceneReferenceOptions} from '../scene-reference-options';
 export class MachineActionEditor {
 	readonly value = input.required<MachineAction>();
 	readonly entities = input<readonly ComponentTarget[]>([]);
+	readonly fixedHz = input.required<number | null>();
     readonly disabled = input(false);
     readonly referencePrefix = input<string>();
 	readonly changed = output<MachineAction>();
-    protected readonly entityOptions = computed(() => sceneReferenceOptions(this.entities()));
+	protected readonly entityOptions = computed(() => sceneReferenceOptions(
+		this.value().kind === 'set_material_float' ? this.entities().filter(isMaterialTarget) : this.entities()));
+	protected readonly secondsDraft = signal<string | null>(null);
 	protected readonly signals = GAMEPLAY_SIGNALS;
 	protected choose(kind: string): void {
 		switch (kind) {
@@ -94,6 +118,9 @@ export class MachineActionEditor {
 				break;
 			case 'set_collision_enabled':
 				this.changed.emit({ kind, entity: '', enabled: true });
+				break;
+			case 'set_material_float':
+				this.changed.emit({kind, entity: '', parameter: 'saturation', value: 1, duration_ticks: 0});
 				break;
 			case 'despawn_owner':
 				this.changed.emit({ kind });
@@ -107,7 +134,19 @@ export class MachineActionEditor {
 	}
 	protected setEntity(entity: string): void {
 		const action = this.value();
-		if (action.kind === 'set_visible' || action.kind === 'set_collision_enabled')
-			this.changed.emit({ ...action, entity });
+		if ('entity' in action) this.changed.emit({ ...action, entity });
+	}
+	protected setSaturation(value: number): void {
+		const action = this.value();
+		if (action.kind === 'set_material_float') this.changed.emit({...action, value});
+	}
+	protected setDuration(text: string, hz: number): void {
+		const action = this.value();
+		if (action.kind !== 'set_material_float') return;
+		this.secondsDraft.set(text);
+		const seconds = parseF32(text);
+		const ticks = seconds === null || seconds < 0 || seconds > MACHINE_DESCRIPTOR.max_timer_ticks / hz
+			? NaN : seconds === 0 ? 0 : Math.max(1, Math.round(seconds * hz));
+		this.changed.emit({...action, duration_ticks: ticks});
 	}
 }

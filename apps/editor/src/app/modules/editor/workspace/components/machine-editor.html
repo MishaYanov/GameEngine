@@ -17,6 +17,11 @@
 >
 <fieldset>
 	<legend>Sensor inputs</legend>
+	<datalist [id]="actionListId">
+		@for (action of gameActions(); track action) {
+			<option [value]="action"></option>
+		}
+	</datalist>
 	@for (item of value().inputs; track $index; let index = $index) {
 		<fieldset>
 			<legend>Sensor input {{ index + 1 }}</legend>
@@ -35,8 +40,14 @@
                                   [disabled]="disabled()"
                                   [options]="entityOptions()" [value]="item.actor" label="Actor"
                                   placeholder="Search entities…"/>
+			<label>Game action ID
+				<input #gameAction [attr.list]="actionListId" [value]="item.action ?? ''" autocomplete="off"
+					placeholder="On entry" maxlength="32"
+					(input)="sensor(index, {action: gameAction.value || undefined})"/>
+			</label>
+			<p>Leave empty to trigger on entry. Otherwise the local player must press the action inside the sensor.</p>
 			<label
-				>Enter signal<select
+				>Send signal<select
 					#inputSignal
 					[value]="item.signal"
 					(change)="sensorSignal(index, inputSignal.value)"
@@ -73,6 +84,7 @@
 					<editor-machine-action
 						[value]="entry"
 						[entities]="entities()"
+						[fixedHz]="fixedHz()"
                         [disabled]="disabled()"
                         [referencePrefix]="'State ' + item.id + ', action ' + (actionIndex + 1)"
 						(changed)="action(stateIndex, actionIndex, $event)"

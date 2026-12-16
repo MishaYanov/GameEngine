@@ -70,6 +70,32 @@ scene before committing. The [Player transition path](../../apps/game/README.md#
 ordering. The Tauri viewport also stages GPU resources before commit. Headless Play prepares and commits the CPU
 destination. A runtime transition preserves authored data and discards the outgoing simulation world.
 
+## Runtime material transitions
+
+The [State Machine workflow](../../authoring-objects.md#animate-saturation-on-one-object) targets a
+static Mesh Renderer by entity key. Native gameplay can submit the same operation through
+`ActionWriter::set_material_float(target, MaterialFloat::Saturation, value, duration_ticks)`.
+Use a live `RuntimeEntityHandle` from the current simulation. Values must be finite and in `0..=1`,
+and durations must be in `0..=1_000_000` ticks. Hidden static meshes are valid targets. Entities with
+Animation, Animator, Terrain Tile or Water Surface components are ineligible.
+
+`SimulationAction::SetMaterial` preserves the authored saturation during tint edits. A
+`SetMaterialFloat` action stages a separate override. The simulation checks the handle's world and
+generation before accepting the write. Zero duration snaps to the requested value. A positive duration
+interpolates from the value sampled at the action tick. Repeating a timed request for the same target
+value keeps the original deadline. Retargeting starts from the current sample. Pause stops progression,
+and rejection of a tick batch leaves the previous transition intact.
+
+`SimulationSession::materials()` exposes a shared, read-only snapshot of committed overrides by entity
+key. While the same keys animate, the simulation can reuse two snapshots. Keeping old frames alive
+can force a copy on write. `TickOutcome::materials_changed` signals a redraw even when no entity
+document changed. The native viewport and Player use `Scene::synchronize_materials` to replace the
+snapshot. Every visible mesh part
+and level of detail uses the live value, then the authored value, then `1` as the fallback. A despawn
+or region removal retires its entries. Restart and scene replacement start fresh, and Stop clears
+the overlay. [Replay checks](../../testing.md#runtime-material-checks) cover the CPU state separately
+from GPU output.
+
 ## Game progress
 
 `game_progress` is re-exported from engine-core. `GameSession` owns one game-defined progress value for a run, separate

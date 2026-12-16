@@ -123,6 +123,7 @@ impl StoredEntity {
 			}
 			entity.material = Some(MaterialOverrideData {
 				base_color_factor: [red, green, blue, 1.0],
+				saturation: None,
 				source_graph: None,
 				pbr: None,
 			});

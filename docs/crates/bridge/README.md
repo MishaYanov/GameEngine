@@ -18,6 +18,12 @@ Project manifests use schema 1 with shared and inline behavior definitions. The 
 command and snapshot DTOs from engine-core and owns the viewport DTOs. Update the Angular types in
 `apps/editor/src/app/core/editor/editor.models.ts` alongside the Rust contracts.
 
+The Angular client checks the State Machine descriptor, including its action list, against
+`state-machine.models.ts`. Pair a client that supports `set_material_float` with a matching host.
+The scene schema alone cannot tell the client which actions are available. The Inspector submits
+the [authored saturation and machine settings](../../scene-persistence.md#scene-schema-and-persistent-identity)
+through component edits. Native simulation owns the interpolation between those values.
+
 EditorCommandRequest carries expected_revision plus a tagged snake_case EditorCommandDto. A snapshot includes
 revision/scene_revision, document, persistent-key selection, mode/paused/dirty, undo/redo availability, transaction
 label and snapping settings. Expanded snapshots also carry active_scene_id, project, project_dirty and per-scene

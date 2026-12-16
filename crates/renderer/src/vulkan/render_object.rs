@@ -8,6 +8,7 @@ pub struct RenderObject<'a> {
 	mesh: &'a VulkanMesh,
 	material: &'a VulkanMaterial,
 	transform: ModelPushConstants,
+	saturation: f32,
 	palette: Option<&'a [[f32; 16]]>,
 	vertex_markers: bool,
 	index_range: Option<Range<u32>>,
@@ -31,6 +32,19 @@ impl<'a> RenderObject<'a> {
 			*component *= factor;
 		}
 		self
+	}
+	/// Scale the linear albedo chroma of a static mesh without changing the shared material.
+	/// Zero gives grayscale. One (the default) and invalid values preserve the source color.
+	pub fn with_saturation(mut self, saturation: f32) -> Self {
+		self.saturation = if (0.0..=1.0).contains(&saturation) {
+			saturation
+		} else {
+			1.0
+		};
+		self
+	}
+	pub(super) fn saturation(&self) -> f32 {
+		self.saturation
 	}
 	pub fn unlit(mut self) -> Self {
 		self.transform.flags[0] |= 1;
@@ -97,6 +111,7 @@ impl<'a> RenderObject<'a> {
 			mesh,
 			material,
 			transform,
+			saturation: 1.0,
 			palette: None,
 			vertex_markers: false,
 			index_range: None,

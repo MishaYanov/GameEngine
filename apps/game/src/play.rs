@@ -286,6 +286,7 @@ impl GameApp {
 				)?;
 				self.editor.commit_runtime_spawn(prepared)?;
 				let mut scene = scene;
+				scene.synchronize_materials(self.editor.play_materials());
 				if let Some(bank) = self.editor.animations() {
 					scene.synchronize_animation(bank)?;
 				}

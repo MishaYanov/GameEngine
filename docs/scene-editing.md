@@ -64,6 +64,12 @@ cyan blocking outlines. It is editor-only, cached and bounded; errors and omitte
 failing scene rendering. Ordinary boxes use world-axis-aligned bounds. Use Oriented Box for a rotated shape.
 Sensor contacts feed fixed-step Enter/Stay/Exit trigger delivery and native component behavior.
 
+A State Machine sensor input with a blank **Game action ID** sends its signal on Enter. Set an action ID
+to require a fresh press by the locally controlled actor while the pair overlaps. Holding the key before
+entry does not trigger the signal. The actor must have an enabled Player Controller. A sequence blocking
+gameplay input or a pending scene request suppresses this press route. The machine receives an accepted
+signal on the next fixed step. See [animate saturation on one object](authoring-objects.md#animate-saturation-on-one-object).
+
 [Scene rigid bodies and hinges](authoring-objects.md#connect-a-door-to-a-frame-with-a-hinge) opt selected
 scene roots into the fixed-step solver. Dynamic bodies follow the solver. Gameplay can drive the pose of
 a Kinematic body. Fixed bodies provide stationary collision surfaces. All three accept Oriented Box,

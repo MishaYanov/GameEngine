@@ -22,6 +22,26 @@ Each stored object requires a `key`, `name`, `transform`, and `components` array
 use an empty array. Mesh rendering, material overrides, colliders and native behaviors use typed component
 records. Names are labels. Keys provide document identity. Runtime EntityIds and GPU handles stay in memory.
 
+For a static Mesh Renderer, `components[].data.material.saturation` is an optional finite number from
+`0` to `1`. An absent field stays absent on round trip and resolves to `1`. An explicit zero survives
+save and reopen. A State Machine stores its optional sensor `action` and its `set_material_float` entry
+action in the Native Behavior definition. The entry references the target's persistent entity key and
+stores the duration in simulation ticks. Live [material transitions](crates/runtime/README.md#runtime-material-transitions)
+belong to the current simulation and never enter the scene file.
+
+For example, this entry in a state's `on_enter` array restores the color of the mesh whose key is
+`target` over two seconds at 60 Hz.
+
+```json
+{
+  "kind": "set_material_float",
+  "entity": "target",
+  "parameter": "saturation",
+  "value": 1,
+  "duration_ticks": 120
+}
+```
+
 Use `SceneData::to_json` and `SceneData::from_json` for disk round trips. Direct Serde serialization of
 `SceneData` produces the Editor's flat IPC projection. Writing that projection to a scene file can cause
 the loader to reject it even when the schema number matches.

@@ -118,6 +118,7 @@ impl Expedition {
 				Some(MaterialOverrideData {
 					base_color_factor: gold,
 					pbr: None,
+					saturation: None,
 					source_graph: None,
 				})
 			} else {

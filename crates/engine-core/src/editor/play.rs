@@ -273,6 +273,10 @@ impl EditorSession {
 		self.play.as_ref()?.environment()
 	}
 
+	pub fn play_materials(&self) -> Option<Arc<crate::material::MaterialSnapshot>> {
+		self.play.as_ref().map(|play| Arc::clone(play.active().materials()))
+	}
+
 	/// The optional `surface_rain` scene binding names the emitter that drives ripples.
 	pub fn surface_weather(&self) -> SurfaceWeather {
 		let Some(play) = &self.play else {

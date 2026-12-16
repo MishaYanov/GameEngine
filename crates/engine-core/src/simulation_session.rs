@@ -26,6 +26,7 @@ mod control_graph;
 mod environment;
 mod gameplay;
 mod input;
+mod materials;
 mod navigation;
 mod object_scripts;
 mod playtest;
@@ -71,6 +72,9 @@ pub struct TickOutcome {
 	/// A committed particle frame needs presentation without a scene document change.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub particles_changed: bool,
+	/// Instance values changed without modifying the authored document or transforms.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub materials_changed: bool,
 	/// Presentation values changed on a committed fixed step.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub environment_changed: bool,
@@ -116,6 +120,7 @@ pub struct SimulationSession {
 	lifecycle: crate::runtime_lifecycle::RuntimeLifecycle,
 	object_scripts: object_scripts::ObjectScripts,
 	particles: ParticleBank,
+	materials: materials::MaterialState,
 	environment: Option<RuntimeEnvironment>,
 	environment_cues: environment::EnvironmentCueHistory,
 	playtest_sampler: Option<playtest::PlaytestSampler>,
@@ -240,6 +245,7 @@ impl SimulationSession {
 			Arc::make_mut(&mut runtime_document).project_runtime_activation();
 		}
 		let matrix = InteractionMatrix::compile(project.physics_layers.as_ref())?;
+		player_control::validate_machine_actions(&runtime_document, &project, &scene_id, None, None, None)?;
 		if project.physics_layers.is_some() {
 			crate::project::validate_required_physics_contacts(&runtime_document, &matrix)?;
 		}
@@ -345,6 +351,7 @@ impl SimulationSession {
 			lifecycle,
 			object_scripts,
 			particles,
+			materials: Default::default(),
 			environment,
 			environment_cues: Default::default(),
 			playtest_sampler: None,
@@ -394,6 +401,10 @@ impl SimulationSession {
 	}
 	pub fn world(&self) -> &RuntimeWorld {
 		&self.world
+	}
+	/// Sparse, immutable per-instance values from the last committed fixed step.
+	pub fn materials(&self) -> &Arc<crate::material::MaterialSnapshot> {
+		self.materials.snapshot()
 	}
 	pub fn rigid_body_state(&self, entity: &EntityKey) -> Option<crate::dynamic_physics::RigidBodyState> {
 		self.rigid_bodies.as_ref()?.state(entity)
@@ -492,6 +503,9 @@ impl SimulationSession {
 	/// state. The visible world and project remain separate host hash inputs.
 	pub fn native_replay_state(&self) -> serde_json::Value {
 		let mut state = serde_json::json!({"schema_version":1,"lifecycle":self.lifecycle.replay_state(),"characters":self.characters.replay_state(),"animations":self.animations.replay_state()});
+		if let Some(materials) = self.materials.replay_state() {
+			state["materials"] = materials;
+		}
 		if self.possession.generation > 0 {
 			state["local_possession"] = self.possession.replay_state(self.inputs.awaiting_neutral);
 		}
@@ -518,6 +532,7 @@ impl SimulationSession {
 				|| self.playtest_sampler.is_some()
 				|| self.environment.is_some()
 				|| self.particles.needs_tick()
+				|| self.materials.needs_tick()
 				|| self.animations.needs_tick()
 				|| self.characters.needs_tick()
 				|| self.rigid_bodies.as_ref().is_some_and(BoundPhysics::needs_tick)
@@ -562,6 +577,7 @@ impl SimulationSession {
 				|| self.playtest_sampler.is_some()
 				|| self.environment.is_some()
 				|| self.particles.needs_tick()
+				|| self.materials.needs_tick()
 				|| self.animations.needs_tick()
 				|| self.characters.needs_tick()
 				|| self.rigid_bodies.as_ref().is_some_and(BoundPhysics::needs_tick)
@@ -718,6 +734,11 @@ impl SimulationSession {
 		if prepared.entities.iter().any(|entity| !entity.active) {
 			document.project_runtime_activation();
 		}
+		player_control::validate_machine_actions(
+			&document, &self.project, &self.scene_id,
+			self.input_action_map.as_ref(), self.conditional_input.as_ref(),
+			self.control_graph.as_ref(),
+		)?;
 		Ok(document)
 	}
 	pub fn commit_runtime_spawn(
@@ -930,6 +951,7 @@ impl SimulationSession {
 		// batch still stages each intermediate world pose for atomic rollback.
 		let mut staged_particles = (report.steps > 1).then(|| self.particles.clone());
 		let mut particles_changed = false;
+		let mut material_instances = self.materials.stage();
 		let mut retired_scripts = object_scripts::ObjectScripts::default();
 		let input_layout = self
 			.conditional_input
@@ -1034,31 +1056,6 @@ impl SimulationSession {
 				let sequence_gates_input = sequence_was_active
 					|| sequences.needs_tick()
 					|| sequence_events.len() != sequence_event_start;
-				self.actions.clear();
-				let mut gameplay_emissions = crate::state_machine_runtime::plan(
-					&self.world,
-					&mut lifecycle,
-					self.tick + u64::from(steps) + 1,
-					&trigger_events[event_start..],
-					&mut gameplay_deliveries,
-					&mut audio_onsets,
-					&mut ActionWriter {
-						actions: &mut self.actions,
-					},
-				)?;
-				crate::native_behavior_runtime::plan(
-					&self.world,
-					triggers.view(),
-					&mut lifecycle,
-					&mut ActionWriter {
-						actions: &mut self.actions,
-					},
-				)?;
-				for handle in lifecycle.due(self.tick + u64::from(steps) + 1) {
-					if !self.actions.iter().any(|action| matches!(action, SimulationAction::Despawn { handle: existing } if existing == &handle)) {
-						ActionWriter { actions: &mut self.actions }.push(SimulationAction::Despawn { handle })?;
-					}
-				}
 				let mut camera_delta = camera_input.take_for_step();
 				if self.begin_input_layout_step(&characters, &lifecycle)? {
 					camera_delta.yaw_delta = 0.0;
@@ -1080,6 +1077,35 @@ impl SimulationSession {
 						.map(|(graph, _)| self.inputs.with_control_output(graph.intent))
 				};
 				let step_input = routed.as_ref().unwrap_or(&self.inputs);
+				self.actions.clear();
+				let mut gameplay_emissions = crate::state_machine_runtime::plan(
+					&self.world,
+					&mut lifecycle,
+					tick,
+					crate::state_machine_runtime::SensorSample {
+						events: &trigger_events[event_start..],
+						overlaps: triggers.view(),
+						controls: (!sequence_gates_input && !scene_request_pending).then_some(step_input),
+					},
+					&mut gameplay_deliveries,
+					&mut audio_onsets,
+					&mut ActionWriter {
+						actions: &mut self.actions,
+					},
+				)?;
+				crate::native_behavior_runtime::plan(
+					&self.world,
+					triggers.view(),
+					&mut lifecycle,
+					&mut ActionWriter {
+						actions: &mut self.actions,
+					},
+				)?;
+				for handle in lifecycle.due(self.tick + u64::from(steps) + 1) {
+					if !self.actions.iter().any(|action| matches!(action, SimulationAction::Despawn { handle: existing } if existing == &handle)) {
+						ActionWriter { actions: &mut self.actions }.push(SimulationAction::Despawn { handle })?;
+					}
+				}
 				if let Some((route, _)) = &controls {
 					camera_delta.yaw_delta = f64::from(route.intent.look.delta[0]);
 					camera_delta.pitch_delta = f64::from(route.intent.look.delta[1]);
@@ -1354,6 +1380,7 @@ impl SimulationSession {
 							self.collisions =
 								CollisionWorld::with_matrix(&self.world, self.collisions.matrix())?;
 							lifecycle.removed(&keys)?;
+							material_instances.remove(&keys);
 							object_scripts.prune(&lifecycle, &mut retired_scripts);
 							characters.prune(&self.world);
 							lifecycle.prune_states(&self.world);
@@ -1401,6 +1428,15 @@ impl SimulationSession {
 								camera_changed,
 								..WorldChange::default()
 							});
+							continue;
+						}
+						SimulationAction::SetMaterialFloat { target, parameter, value, duration_ticks } => {
+							lifecycle.validate_handle(&target)?;
+							let index = self.world.entity_index(&target.key)
+								.ok_or("Runtime material target is missing")?;
+							material_instances.set(
+								&self.world.data().entities[index], target, parameter, value, duration_ticks, tick,
+							)?;
 							continue;
 						}
 						SimulationAction::ExcludeParticlesInBox {
@@ -1554,6 +1590,7 @@ impl SimulationSession {
 						| SimulationAction::ApplyRigidBodyImpulse { .. }
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
+						| SimulationAction::SetMaterialFloat { .. }
 						| SimulationAction::ExcludeParticlesInBox { .. }
 						| SimulationAction::EmitParticleBurst { .. }
 						| SimulationAction::SetAnimatorBool { .. }
@@ -1592,6 +1629,7 @@ impl SimulationSession {
 						| SimulationAction::ApplyRigidBodyImpulse { .. }
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
+						| SimulationAction::SetMaterialFloat { .. }
 						| SimulationAction::ExcludeParticlesInBox { .. }
 						| SimulationAction::EmitParticleBurst { .. }
 						| SimulationAction::SetAnimatorBool { .. }
@@ -2006,6 +2044,7 @@ impl SimulationSession {
 			self.regions.requested = requested;
 		}
 		outcome.tick = self.tick;
+		outcome.materials_changed = self.materials.commit(material_instances, self.tick);
 		outcome.steps = steps;
 		outcome.pending_steps = pending_steps;
 		if let Some((effective, (phase, values))) = self.environment.as_mut().zip(environment_values) {

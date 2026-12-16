@@ -159,6 +159,44 @@ describe('PBR material Inspector', () => {
         expect(editor.intents).toMatchObject([{kind: 'replace', component: {data: {material}}}]);
     });
 
+    it('validates saturation independently of tint and preserves the PBR override', async () => {
+        const material: MaterialOverride = {base_color_factor: [1, 1, 1, 1], pbr: {roughness: 0.4}};
+        const editor = await setup(material, true);
+        const saturation = editor.field('Saturation')!;
+        expect(saturation.value).toBe('');
+        for (const invalid of ['NaN', '-0.1', '1.00001', '1e999']) {
+            await editor.set(saturation, invalid);
+            expect(editor.apply.disabled).toBe(true);
+            expect(editor.host.querySelector('[role="status"].error')?.textContent).toContain('Saturation');
+        }
+        await editor.set(saturation, '0');
+        expect(editor.field('Override material color')?.checked).toBe(false);
+        editor.apply.click();
+        expect(editor.intents).toMatchObject([{kind: 'replace', component: {data: {material: {...material, saturation: 0}}}}]);
+    });
+
+    it('clears a saturation-only override without leaving an implicit tint', async () => {
+        const editor = await setup({base_color_factor: [1, 1, 1, 1], saturation: 0}, true);
+        expect(editor.field('Saturation')?.value).toBe('0');
+        expect(editor.field('Override material color')?.checked).toBe(false);
+        editor.host.querySelector<HTMLButtonElement>('[aria-label="Reset saturation"]')!.click();
+        await editor.fixture.whenStable();
+        editor.apply.click();
+        expect(editor.intents).toMatchObject([{kind: 'replace', component: {data: {material: null}}}]);
+    });
+
+    it('validates saturation in native component projections and hides it on animated meshes', async () => {
+        const record = (saturation: unknown) => ({id: 'mesh', schema_version: 1, enabled: true, data: {
+            kind: 'mesh_renderer', model_path: 'models/stone.glb', material: {base_color_factor: [1, 1, 1, 1], saturation},
+        }});
+        for (const value of [0, 0.5, 1, undefined]) expect(validComponentRecord(record(value))).toBe(true);
+        for (const value of [null, Infinity, NaN, 1.1, -1, '1']) expect(validComponentRecord(record(value))).toBe(false);
+        const editor = await setup(null, true);
+        editor.fixture.componentRef.setInput('entities', [{key: 'stone', name: 'Stone', animator: {enabled: false}}]);
+        await editor.fixture.whenStable();
+        expect(editor.field('Saturation')).toBeNull();
+    });
+
     it('authors an inherited PBR material using a catalog PNG mask and zero-valued factors', async () => {
         const editor = await setup(null, true);
         await editor.toggle('PBR material');

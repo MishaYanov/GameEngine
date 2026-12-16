@@ -4,6 +4,7 @@ import type {ComponentRecord} from '../../../../core/editor/editor-components';
 // particle surface vertices and terrain samples, which can contain millions of numbers.
 export function matchesComponentProperty(component: ComponentRecord, label: string, query: string): boolean {
     const terms = [label, component.data.kind, component.enabled ? 'enabled' : 'disabled'];
+    if (component.data.kind === 'mesh_renderer') terms.push('material saturation');
     function collect(value: unknown, depth: number): void {
         if (depth > 6 || !value || typeof value !== 'object' || Array.isArray(value)) return;
         for (const [key, child] of Object.entries(value)) {

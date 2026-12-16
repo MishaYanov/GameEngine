@@ -1,3 +1,5 @@
+import {validGameActionId} from '../game-input/game-input.models';
+
 /** Authored tables only. Live queues and current states remain native runtime data. */
 export const GAMEPLAY_SIGNALS = [
 	'activated',
@@ -23,7 +25,7 @@ export interface MachineDescriptor {
 export const MACHINE_DESCRIPTOR: MachineDescriptor = {
 	definition_version: 1,
 	signals: GAMEPLAY_SIGNALS,
-	action_kinds: ['emit', 'set_visible', 'set_collision_enabled', 'despawn_owner'],
+	action_kinds: ['emit', 'set_visible', 'set_collision_enabled', 'despawn_owner', 'set_material_float'],
 	max_states: 32,
 	max_inputs: 8,
 	max_transitions: 128,
@@ -55,6 +57,13 @@ export type MachineAction =
 	| { readonly kind: 'emit'; readonly target: ComponentReference; readonly signal: GameplaySignal }
 	| { readonly kind: 'set_visible'; readonly entity: string; readonly visible: boolean }
 	| { readonly kind: 'set_collision_enabled'; readonly entity: string; readonly enabled: boolean }
+	| {
+			readonly kind: 'set_material_float';
+			readonly entity: string;
+			readonly parameter: 'saturation';
+			readonly value: number;
+			readonly duration_ticks: number;
+	  }
 	| { readonly kind: 'despawn_owner' };
 export interface MachineTransition {
 	readonly when: MachineTrigger;
@@ -69,6 +78,7 @@ export interface SensorInput {
 	readonly id: string;
 	readonly sensor: string;
 	readonly actor: string;
+	readonly action?: string;
 	readonly signal: GameplaySignal;
 }
 export interface MachineDefinition {
@@ -109,6 +119,13 @@ function action(value: unknown): value is MachineAction {
 			return entity(value['entity']) && typeof value['visible'] === 'boolean';
 		case 'set_collision_enabled':
 			return entity(value['entity']) && typeof value['enabled'] === 'boolean';
+		case 'set_material_float': {
+			const amount = value['value'], ticks = value['duration_ticks'];
+			return entity(value['entity']) && value['parameter'] === 'saturation' &&
+				typeof amount === 'number' && amount >= 0 && amount <= 1 &&
+				typeof ticks === 'number' && Number.isSafeInteger(ticks) &&
+				ticks >= 0 && ticks <= MACHINE_DESCRIPTOR.max_timer_ticks;
+		}
 		case 'despawn_owner':
 			return true;
 		default:
@@ -151,10 +168,15 @@ export function machineError(value: unknown): string | null {
 			ids.has(state['id']) ||
 			!Array.isArray(state['on_enter']) ||
 			state['on_enter'].length > 8 ||
-			!state['on_enter'].every(action) ||
 			!Array.isArray(state['transitions'])
 		)
 			return 'Use unique state IDs (1–64 letters, digits, _ or -) and up to 8 valid entry actions per state.';
+		for (const entry of state['on_enter'] as unknown[]) {
+			if (action(entry)) continue;
+			if (object(entry) && entry['kind'] === 'set_material_float')
+				return `Choose a target mesh, a saturation from 0 to 1 and a duration from 0 to ${MACHINE_DESCRIPTOR.max_timer_ticks} ticks.`;
+			return `Finish the entry actions in ${state['id']}.`;
+		}
 		ids.add(state['id']);
 		const seen: MachineTrigger[] = [];
 		for (const item of state['transitions'] as unknown[]) {
@@ -197,6 +219,8 @@ export function machineError(value: unknown): string | null {
 			!signal(input['signal'])
 		)
 			return 'Sensor inputs need unique IDs, distinct actor/sensor entities, and a signal.';
+		if (input['action'] !== undefined && !validGameActionId(input['action']))
+			return 'Enter a valid Game action ID or leave it empty to trigger on entry.';
 		inputIds.add(input['id']);
 	}
 	if (new TextEncoder().encode(JSON.stringify(value)).length > 65536)

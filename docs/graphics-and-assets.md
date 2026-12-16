@@ -18,7 +18,8 @@ automatic file hot reload.
 
 The 56-byte `Vertex` at binding 0 contains position, UV, normal, tangent and normal-map UV. Byte
 offsets are 0, 12, 20, 32 and 48 at locations 0, 1, 2, 8 and 9 respectively. `InstanceData` adds an
-80-byte matrix and tint record at binding 1, locations 3–7. The 112-byte `ModelPushConstants`
+84-byte record at binding 1. Its matrix and tint occupy locations 3–7. Static color draws read
+saturation at location 10, byte offset 80. The 112-byte `ModelPushConstants`
 contains the model matrix at offset 0, base color at 64, flags at 80 and emissive RGB plus normal-map
 scale at 96. Check these offsets in `crates/renderer/tests/unit/vulkan/push_constants.rs`.
 
@@ -107,6 +108,21 @@ not be described as full dynamic glTF support, every material extension, or unre
 Positions/indices, normals, UV and image validation remain part of mesh import. Imported normals are finite/nonzero and
 normalized; missing normals use area-weighted generation. Source images support decoded RGB8/RGBA8 and preserve imported
 row order. Material overrides are stored per entity and share the original textures.
+
+### Surface saturation
+
+The static mesh shader mixes the linear base color with its luminance. At `0`, each RGB channel receives
+`0.2126 × R + 0.7152 × G + 0.0722 × B`. At `1`, the base color passes through unchanged. Intermediate
+values interpolate between the two. Tint alone multiplies the texture channels and can leave color visible.
+
+The operation follows texture sampling, tint and any PBR weathering blend. It precedes lighting, fog
+and exposure. Colored lights and emission can still color a gray surface. Opacity, shadow coverage,
+normal maps and HUD colors stay independent. To compare the result at `0.5`, use a second mesh with
+that authored value under the same lighting. The displayed RGB values can differ from an average of
+the endpoint screenshots because of tone mapping and display encoding.
+
+Use [a state machine](authoring-objects.md#animate-saturation-on-one-object) to animate a single object
+without editing the shared model or duplicating its textures.
 
 ### Physically based materials
 

@@ -728,6 +728,9 @@ impl VulkanGraphicsPipeline {
 			]);
 		} else if !marker && !water {
 			vertex_attribute_descriptions.extend(InstanceData::attribute_descriptions());
+			if !shadow {
+				vertex_attribute_descriptions.push(InstanceData::saturation_attribute());
+			}
 		}
 
 		let vertex_input = vk::PipelineVertexInputStateCreateInfo::default()

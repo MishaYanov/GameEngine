@@ -244,6 +244,9 @@ impl SceneEditor {
 	pub fn animations(&self) -> Option<&engine_core::animation::AnimationBank> {
 		self.session.as_ref().and_then(EditorSession::animations)
 	}
+	pub fn play_materials(&self) -> Option<Arc<engine_core::material::MaterialSnapshot>> {
+		self.session.as_ref().and_then(EditorSession::play_materials)
+	}
 	pub fn needs_tick(&self) -> bool {
 		self.session.as_ref().is_some_and(EditorSession::needs_tick)
 	}
@@ -312,6 +315,7 @@ impl SceneEditor {
 		self.play_input_target = MovementTarget::default();
 		let session = self.session.as_ref().expect("initialized session");
 		scene.synchronize(&session.render_document())?;
+		scene.synchronize_materials(session.play_materials());
 		if let Some(bank) = session.animations() {
 			scene.synchronize_animation(bank)?;
 		}
@@ -327,6 +331,7 @@ impl SceneEditor {
 			.expect("initialized session")
 			.authored_document();
 		scene.synchronize_retained(&document, &self.resources, None)?;
+		scene.synchronize_materials(None);
 		scene.restore_authored_animation();
 		self.refresh_selection(scene);
 		Ok(())
@@ -449,6 +454,7 @@ impl SceneEditor {
 				);
 			}
 		}
+		scene.synchronize_materials(session.play_materials());
 		if let Some(bank) = session.animations() {
 			scene.synchronize_animation(bank)?;
 		}

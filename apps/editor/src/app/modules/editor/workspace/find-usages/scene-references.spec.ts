@@ -30,6 +30,21 @@ const machine: NativeBehaviorSpec = {
 };
 
 describe('collectSceneReferences', () => {
+    it('links each material action to the mesh picker and identifies a deleted target', () => {
+        const controller = entity('Controller', {native_behaviors: [{id: 'logic', enabled: true, behavior: {
+            kind: 'state_machine', definition: {schema_version: 1, initial: 'ready', inputs: [], states: [{
+                id: 'ready', transitions: [], on_enter: [
+                    {kind: 'set_material_float', entity: 'missing', parameter: 'saturation', value: 1, duration_ticks: 60},
+                ],
+            }]},
+        }}]});
+        const references = collectSceneReferences(documentWith(entity('Player'), controller));
+        expect(references.find(reference => reference.targetKey === 'missing')).toMatchObject({
+            field: 'State ready, action 1: Target entity', issue: 'missing-entity',
+            location: {kind: 'entity', key: 'Controller', componentId: 'logic'},
+        });
+    });
+
     it('finds distinct typed references and component failures across the active scene', () => {
         const player = entity('Player', {
             component_ids: {collider: 'gone-machine'},

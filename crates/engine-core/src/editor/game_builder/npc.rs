@@ -358,6 +358,7 @@ fn create_follower(
 				})
 				.with_material(Some(MaterialOverrideData {
 					base_color_factor: color,
+					saturation: None,
 					source_graph: None,
 					pbr: None,
 				})),

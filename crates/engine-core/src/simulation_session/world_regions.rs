@@ -471,6 +471,7 @@ impl SimulationSession {
 			available.extend(prepared.visible.into_iter().flatten());
 		}
 		self.triggers.remove_pairs_for(&removed_keys);
+		self.materials.remove(&removed_keys, self.tick);
 		self.world = prepared.world;
 		self.collisions = prepared.collisions;
 		self.lifecycle = prepared.lifecycle;

@@ -102,6 +102,13 @@ fn cloning_scene_isolates_transforms_but_reuses_model_resources_and_bindings() {
 	source.set_binding("role", id).unwrap();
 	let mut clone = source.clone();
 	assert_eq!(saved(&source), saved(&clone));
+	let key = clone.key(id).unwrap().clone();
+	clone.synchronize_materials(Some(Arc::new([(key, 0.25)].into())));
+	assert_eq!(source.material_saturation(id), Some(1.0));
+	assert_eq!(clone.material_saturation(id), Some(0.25));
+	assert_eq!(saved(&source), saved(&clone));
+	clone.synchronize_materials(None);
+	assert_eq!(clone.material_saturation(id), Some(1.0));
 	clone.get_mut(id).unwrap().transform_mut().position[0] = 2.0;
 	assert_eq!(source.get(id).unwrap().transform().position[0], 0.0);
 	assert!(std::ptr::eq(

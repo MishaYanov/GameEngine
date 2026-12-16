@@ -89,6 +89,7 @@ fn opaque_mesh_factors_and_world_positions_are_canonical_and_ignore_motion() {
 	a.transform.position = [1.0, 2.0, 0.0];
 	a.material = Some(MaterialOverrideData {
 		base_color_factor: [0.5, 0.5, 1.0, 1.0],
+		saturation: None,
 		source_graph: None,
 		pbr: None,
 	});

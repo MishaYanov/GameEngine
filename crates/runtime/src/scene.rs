@@ -179,12 +179,35 @@ pub struct Scene {
 	key_ids: HashMap<EntityKey, EntityId>,
 	world_cache: RefCell<Option<Vec<glam::Mat4>>>,
 	presentation_matrices: Arc<BTreeMap<EntityKey, glam::Mat4>>,
+	material_overrides: Option<Arc<engine_core::material::MaterialSnapshot>>,
 	authored_children: Option<Vec<Vec<usize>>>,
 	animation_root: Option<std::path::PathBuf>,
 	prepared_mesh_visibility: Option<engine_core::visibility::VisibilitySettings>,
 }
 
 impl Scene {
+	/// Replace the entire committed Play overlay. It never enters scene serialization.
+	pub fn synchronize_materials(
+		&mut self,
+		snapshot: Option<Arc<engine_core::material::MaterialSnapshot>>,
+	) {
+		self.material_overrides = snapshot.filter(|values| !values.is_empty());
+	}
+
+	fn surface_saturation(&self, entry: &SceneEntry) -> f32 {
+		self.material_overrides
+			.as_ref()
+			.and_then(|values| values.get(entry.key.as_ref()?))
+			.copied()
+			.or_else(|| entry.material.as_ref()?.saturation)
+			.unwrap_or(engine_core::material::MaterialFloat::Saturation.default_value())
+	}
+
+	/// Effective value used for all visible parts of this mesh, including LODs.
+	pub fn material_saturation(&self, id: EntityId) -> Option<f32> {
+		Some(self.surface_saturation(&self.entries[*self.id_indices.get(&id)?]))
+	}
+
 	pub fn set_animation_root(&mut self, root: std::path::PathBuf) {
 		self.animation_root = Some(root);
 	}

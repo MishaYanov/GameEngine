@@ -48,6 +48,7 @@ impl Cast<'_> {
 				.with_parent(parent.cloned())
 				.with_material(Some(MaterialOverrideData {
 					base_color_factor: [color[0], color[1], color[2], 1.],
+					saturation: None,
 					source_graph: None,
 					pbr: None,
 				})),

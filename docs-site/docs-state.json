@@ -1,27 +1,28 @@
 {
-  "last_checked_commit": "01ee38f325b24944da20dad54ae457fa83fbd7c4",
+  "last_checked_commit": "7cf6bd5c80b8bef647bdf6d8b2fecd032a2036bd",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "01ee38f325b24944da20dad54ae457fa83fbd7c4",
+  "last_documentation_update_commit": "9dd756e8d74eca8ed8cc0ca8d467a4250acf68c4",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared e24ab8454120b690ba76e3263b92023c9e258c59 through 01ee38f325b24944da20dad54ae457fa83fbd7c4 and inspected staged, unstaged and untracked changes. The ten previous pending guides are in 01ee38f. The follow-up edits below remain in the working tree.",
-  "documentation_scope": "Engine Developer review of the v1 formats. Clarify disk serialization and Editor projections, scene light handling, single-path manifest rejection, Prop schemas and focused regression checks.",
+  "baseline_note": "Compared 01ee38f through 7cf6bd5 and inspected the index, unstaged edits and untracked files. The seven previous pending guide edits landed in 9dd756e. The paths below describe the runtime material changes in the working tree at inspection.",
+  "documentation_scope": "Engine Developer guides for per-object saturation, input actions during sensor overlap, Inspector controls, fixed-step transitions, runtime snapshots, the Vulkan instance layout and replay and native checks.",
   "pending_documentation_changes": [
     "update docs/authoring-objects.md",
     "update docs/crates/bridge/README.md",
+    "update docs/crates/renderer/README.md",
     "update docs/crates/runtime/README.md",
     "update docs/graphics-and-assets.md",
-    "update docs/main.md",
+    "update docs/scene-editing.md",
     "update docs/scene-persistence.md",
     "update docs/testing.md"
   ],
   "verification": [
     "npm.cmd test --prefix docs-site rebuilt and link-checked 30 pages. All eight checks passed, including diagrams, anchors, search and the empty Game App Developer space.",
-    "Verified four new terms in the generated search index and checked that four obsolete claims were removed.",
-    "The two authored format fixture checks passed. Verified the documented Rust test target paths and checked the input and feedback desktop module syntax.",
-    "Checked all ten bundled help sources against the 64 KiB limit. Authoring objects, graphics and assets, and scene persistence changed."
+    "Checked the generated search index for the saturation control, action, replay field and 84-byte record. Both obsolete 80-byte layout descriptions are absent.",
+    "cargo test --locked --offline -p authoring-agent --test corpus approved_help_manifest_indexes_real_repository_guides passed. All ten approved help sources fit the 64 KiB limit. The largest is 47,456 bytes.",
+    "Checked the guide examples against the working-tree Inspector, core validation and simulation, Vulkan draw path, headless report and native qualification sources."
   ],
   "verification_limits": [
-    "No publication, browser rendering, desktop execution or installed help update was performed by the documentation review. See project-status/tasks/authored-formats-v1.md for integration results."
+    "Documentation checks cover the local static site and help sources. They do not establish native rendering, exported Player behavior, installed help contents or site publication. See project-status/tasks/runtime-materials.md for integration results."
   ],
   "world_design_engine": {
     "baseline": "4c87fa9ef8030f01c4520c92b900ef839b4b8e5b",

@@ -342,6 +342,9 @@ impl EntityData {
 		records
 	}
 	pub fn validate_components(&self) -> Result<(), String> {
+		if self.material.as_ref().is_some_and(|material| material.saturation.is_some()) {
+			crate::material::MaterialFloat::Saturation.validate_target(self)?;
+		}
 		if self.material.as_ref().is_some_and(|material| material.pbr.is_some())
 			&& (!self.has_mesh_component() || self.animation.is_some() || self.animator.is_some())
 		{

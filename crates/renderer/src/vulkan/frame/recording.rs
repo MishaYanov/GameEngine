@@ -801,6 +801,9 @@ fn front_winding(reflected: bool, screen_space: bool) -> vk::FrontFace {
 }
 
 #[cfg(test)]
+mod saturation;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::vulkan::CameraUniform;

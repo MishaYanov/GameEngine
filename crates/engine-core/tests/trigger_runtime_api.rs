@@ -198,6 +198,7 @@ impl GameModule for Actions {
 					entity: key("sensor"),
 					material: Some(MaterialOverrideData {
 						base_color_factor: [0.0, 1.0, 0.0, 1.0],
+						saturation: None,
 						source_graph: None,
 						pbr: None,
 					}),
@@ -353,6 +354,43 @@ fn sensor_sampling_charges_filtered_solid_candidates_and_rejects_without_partial
 }
 
 #[test]
+fn runtime_tint_changes_and_resets_preserve_authored_saturation_and_pbr() {
+	let (_, mut data) = fixture();
+	let authored = MaterialOverrideData {
+		base_color_factor: [0.75; 4],
+		saturation: Some(0.25),
+		source_graph: None,
+		pbr: Some(Default::default()),
+	};
+	Arc::make_mut(&mut data).entities[0].material = Some(authored.clone());
+	let mut world = RuntimeWorld::new(data.clone()).unwrap();
+	let actor = key("actor");
+	for requested in [1.0, f32::NAN] {
+		let invalid = MaterialOverrideData {
+			saturation: Some(requested),
+			..authored.clone()
+		};
+		assert!(world.set_material(&actor, Some(invalid)).is_err());
+		assert_eq!(world.document(), data);
+	}
+	let tint = MaterialOverrideData {
+		base_color_factor: [0.1, 0.9, 0.25, 1.0],
+		saturation: None,
+		source_graph: None,
+		pbr: None,
+	};
+	for change in [Some(tint), None] {
+		let expected = change.as_ref().map_or([1.0; 4], |m| m.base_color_factor);
+		world.set_material(&actor, change).unwrap();
+		let effective = world.data().entities[0].material.as_ref().unwrap();
+		assert_eq!(effective.saturation, authored.saturation);
+		assert_eq!(effective.pbr, authored.pbr);
+		assert_eq!(effective.base_color_factor, expected);
+	}
+	assert_eq!(data.entities[0].material.as_ref(), Some(&authored));
+}
+
+#[test]
 fn runtime_material_validation_is_atomic_and_visibility_does_not_disable_collision() {
 	let (_, data) = fixture();
 	let mut world = RuntimeWorld::new(data.clone()).unwrap();
@@ -363,6 +401,7 @@ fn runtime_material_validation_is_atomic_and_visibility_does_not_disable_collisi
 				&key("actor"),
 				Some(MaterialOverrideData {
 					base_color_factor: [f32::NAN, 0.0, 0.0, 1.0],
+					saturation: None,
 					source_graph: None,
 					pbr: None,
 				})

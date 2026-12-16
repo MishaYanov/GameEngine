@@ -241,7 +241,7 @@ fn metered_log_luminance(
 }
 
 #[cfg(test)]
-fn tone_map(rgb: [f32; 3], ev: f32) -> [f32; 3] {
+pub(super) fn tone_map(rgb: [f32; 3], ev: f32) -> [f32; 3] {
 	let ev = if ev.is_finite() {
 		ev.clamp(-8.0, 8.0)
 	} else {

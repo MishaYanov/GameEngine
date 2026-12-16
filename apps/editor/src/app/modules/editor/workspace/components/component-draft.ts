@@ -12,7 +12,7 @@ import {
 	validInteractionReach,
 } from '../../../../core/editor/editor-components';
 import {validGameActionId} from '../../../../core/game-input/game-input.models';
-import type {Collider, ModelAsset, Vec3, Vec4} from '../../../../core/editor/editor.models';
+import type {Collider, ModelAsset, SceneEntity, Vec3, Vec4} from '../../../../core/editor/editor.models';
 import {parseF32} from '../../../../core/editor/authoring-number';
 import {
 	DEFAULT_PARTICLE_EMITTER,
@@ -51,7 +51,7 @@ import {pbrMaterialDraft, pbrMaterialFromDraft, type PbrMaterialDraft} from './p
 import type {LightKind} from '../../../../core/editor/lighting.models';
 import {spotConeDraft, type SpotConeDraft, spotConeValues} from './spot-cone-draft';
 
-export interface ComponentTarget {
+export interface ComponentTarget extends Partial<Pick<SceneEntity, 'model_path' | 'animation' | 'animator' | 'terrain_tile' | 'water_surface'>> {
 	readonly key: string;
 	readonly name: string;
 	readonly collider?: Collider | null;
@@ -60,6 +60,22 @@ export interface ComponentTarget {
 	readonly component_views?: readonly ComponentRecord[];
 	readonly components?: readonly ComponentRecord[];
 }
+
+/** The native static-mesh contract includes hidden meshes and excludes disabled animation attachments too. */
+export function acceptsSaturation(target: ComponentTarget | undefined, components: readonly ComponentRecord[] = []): boolean {
+	if (target?.animation || target?.animator || target?.terrain_tile || target?.water_surface) return false;
+	const records = target?.component_views ?? target?.components ?? components;
+	return !records.some(({data}) => data.kind === 'animation' || data.kind === 'animator' ||
+		data.kind === 'terrain_tile' || data.kind === 'water_surface');
+}
+
+export function isMaterialTarget(target: ComponentTarget): boolean {
+	const records = target.component_views ?? target.components;
+	const hasMesh = records ? records.some(({data}) => data.kind === 'mesh_renderer')
+		: !!target.model_path && target.model_path !== '__no_mesh__';
+	return hasMesh && acceptsSaturation(target);
+}
+
 export interface ComponentDraft {
 	id: string;
 	kind: ComponentData['kind'];
@@ -69,6 +85,7 @@ export interface ComponentDraft {
 	mesh_index: string;
 	mesh_id: string;
 	tint: boolean;
+	saturation: string;
 	color: { r: string; g: string; b: string; a: string };
 	pbr: PbrMaterialDraft;
     behavior_kind: NativeBehaviorSpec['kind'];
@@ -137,6 +154,7 @@ export function componentDraft(
 		mesh_index: '',
 		mesh_id: '',
 		tint: false,
+		saturation: '',
 		color: { r: '1', g: '1', b: '1', a: '1' },
 		pbr: pbrMaterialDraft(),
 		behavior_kind: 'key_door',
@@ -184,7 +202,8 @@ export function componentDraft(
 		draft.mesh_id = value.data.mesh_id ?? '';
 		const material = value.data.material;
 		const color = material?.base_color_factor ?? [1, 1, 1, 1];
-		draft.tint = !!material && (!material.pbr || color.some(channel => channel !== 1));
+		draft.tint = !!material && ((!material.pbr && material.saturation === undefined) || color.some(channel => channel !== 1));
+		draft.saturation = material?.saturation === undefined ? '' : String(material.saturation);
 		draft.pbr = pbrMaterialDraft(material?.pbr);
 		draft.color = {
 			r: String(color[0]),
@@ -439,6 +458,7 @@ export function componentFromDraft(
 		const sourceMaterial = original?.data.kind === 'mesh_renderer' && original.data.material?.source_graph
 			? original.data.material : null;
 		const pbr = pbrMaterialFromDraft(draft.pbr);
+		const saturation = draft.saturation.trim() ? finite(draft.saturation, 'Saturation', 0, 1) : undefined;
 		const color: Vec4 = sourceMaterial
 			? [sourceMaterial.base_color_factor[0], sourceMaterial.base_color_factor[1],
 				sourceMaterial.base_color_factor[2], finite(draft.color.a, 'Material A', 0, 1)]
@@ -465,8 +485,9 @@ export function componentFromDraft(
 				? uint(draft.mesh_index, 'Mesh index', 0, 1_000_000)
 				: null),
 			...(draft.mesh_id ? {mesh_id: draft.mesh_id} : {}),
-			material: sourceMaterial || draft.tint || pbr ? {
+			material: sourceMaterial || draft.tint || pbr || saturation !== undefined ? {
 				base_color_factor: color,
+				...(saturation !== undefined ? {saturation} : {}),
 				...(sourceMaterial ? {source_graph: sourceMaterial.source_graph} : {}),
 				...(pbr ? {pbr} : {}),
 			} : null,
@@ -521,8 +542,10 @@ export function componentFromDraft(
 		}
 		for (const state of draft.machine.states)
 			for (const action of state.on_enter) {
-				if (action.kind === 'set_visible' || action.kind === 'set_collision_enabled')
-					reference(action.entity, 'action target');
+				if ('entity' in action) reference(action.entity, 'action target');
+				if (action.kind === 'set_material_float' &&
+					!targets.some(target => target.key === action.entity && isMaterialTarget(target)))
+					throw new Error('Choose a static mesh for the saturation action.');
 			}
 		for (const target of machineReferences(draft.machine))
 			reference(target.entity, 'component target');
