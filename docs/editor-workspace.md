@@ -19,12 +19,24 @@ to revise the draft or **Apply Changes** to commit the reviewed setup as one edi
 
 | Module | Decision to make |
 | --- | --- |
-| Input Maps | Keep the project movement keys, choose another keyboard layout, or select an Input Actions asset. Check the jump binding too. |
+| Input Maps | Choose project bindings or an Input Actions asset. Use **Add New Action** to open the chosen map and add a named action. |
+| Spawning | Review the start coordinates and any missing player or map steps together. Use **Back to Game Builder** from Terrain or World Builder to return to setup. |
 | Map | Choose a preset, paint a **Sketch grid**, or capture static geometry. **Copy sketch to World Builder** turns the grid into a drawing for further changes. |
 | NPC follower | Choose **Walk to destination**, **Follow player** or **Patrol between points**. For a patrol, set the wait at each end. **Pause near player** uses distance even through walls. Set it to zero to ignore proximity. |
 | Key & door | Place a reachable key and the gate it opens. Check the route in Play. |
 | Supply pickup | Place the pack on solid ground. Walk through it to collect it. |
 | Movement animation | Choose an active character with Animation, a Character Controller and named clips. Map **Idle**, **Walk** and **Air** to the intended clips. |
+
+Check movement and jump keys in **Input Maps**. After adding a project action in **Controls**,
+choose **Apply Bindings**, close the dialog and choose **Save All**. For an Input Actions asset,
+choose **Save Input Actions**. The new action goes in the base map and existing conditional
+overrides stay in their layouts.
+
+Deleting a generated Guide in the Hierarchy also removes its follower link. **Undo** restores both.
+To rebuild a missing Guide, key or gate later, review and apply **NPC follower** or **Key & door** again.
+Game Builder reuses a renamed rule on the pickup when it still connects the same player, pickup
+and gate. If several rules match or their references conflict, review the pickup's **Native Behavior**
+in the Inspector before trying again.
 
 Use **Blueprints → Save as new** to keep the selected steps for reuse. **Capture selection** can use
 eligible static scene objects as a layout. Export a saved `.gameblueprint.json` and import it from
@@ -394,6 +406,18 @@ Use **Inspector** for the selected Scene object or Prop. Create **Plane**, **Cub
 **Objects** or **Hierarchy → Create**. Add supported object features with **Add Component**. Open the specialist
 pane on its existing component card. Use **Game** for scene information and lighting, and **Project** for physics
 layers and input layouts.
+
+Ordinary decimal fields show two decimal places. Viewing a value preserves its precision.
+Typing `2.34567` into **Position X** previews and commits `2.35` without rounding the other axes.
+Hold **Shift** while dragging an axis for finer adjustments. Nonzero values smaller than `0.005`
+in magnitude use scientific notation so they remain visible.
+
+In a [State Machine entry action](authoring-objects.md#animate-saturation-on-one-object), changing
+**Material parameter** resets the target to the new parameter's default. Switching from
+**Emission intensity** to **Dissolve** starts at `0.00`, even if you were still typing the previous value.
+
+Choose **Dismiss error** to close a command error. If the Inspector could not cancel an edit,
+choose **Discard edit** to retry cancellation before editing another field.
 
 Switch the right drawer to **Agent** to ask about the current selection. **Pin** keeps that exact object while you
 inspect another object. Expand **Question options** and choose a component under **Ask about**. Project

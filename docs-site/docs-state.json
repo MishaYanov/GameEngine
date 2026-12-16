@@ -1,26 +1,26 @@
 {
-  "last_checked_commit": "fcf83b5b698d40bc2ad5a675e6ae101b7fc59e31",
-  "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "fcf83b5b698d40bc2ad5a675e6ae101b7fc59e31",
+  "last_checked_commit": "ca8ff96535537fb0154cf059ece4eb3ff6119c87",
+  "last_checked_date": "2026-12-17",
+  "last_documentation_update_commit": "ca8ff96535537fb0154cf059ece4eb3ff6119c87",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared fb183824 through fcf83b5b and inspected the index, unstaged edits and untracked files. The five previous pending guide edits landed in fcf83b5b. The paths below cover only the isolated M10 shader graph sources.",
-  "documentation_scope": "Engine Developer guidance for visual shader graphs, reusable subgraphs, mesh color graph migration, shared compilation, limits and export.",
+  "baseline_note": "Compared fcf83b5b through ca8ff965 and inspected the index, unstaged edits and untracked files. The six previous pending guides landed in 2bcb1693. This inspection includes the concurrent authoring work integrated in d348b28b and ca8ff965.",
+  "documentation_scope": "Engine Developer workspace guidance for Game Builder, input actions, decimal edits, material parameters and command recovery.",
   "pending_documentation_changes": [
-    "update docs/authoring-objects.md",
-    "update docs/compiler/README.md",
-    "update docs/crates/bridge/README.md",
-    "update docs/crates/runtime/README.md",
-    "update docs/graphics-and-assets.md",
-    "update docs/testing.md"
+    "update docs/editor-workspace.md"
   ],
   "verification": [
-    "Compared examples with the isolated M10 graph editor, compiler, migration, preview and export fixtures.",
-    "The verification agent reported six graph API tests, three shared effect tests, two cache tests, 118 renderer tests including reuse of a warm 1,000-instance batch, eight compiler tests and four staged replay cases.",
-    "Strict Angular compilation and 1285 tests passed. The Windows portable build passed 17 native checks, including shader graph authoring, subgraph reopen, invalid draft recovery, existing PBR workflows and export with the project source offline.",
-    "Built and link-checked 30 pages across both spaces. All eight site tests and five help corpus checks passed."
+    "Checked the documented controls and labels against the Angular editor and the Key & Door recovery behavior against Engine Core regression tests.",
+    "The portable Windows Editor passed Input Maps save and reopen, Game Builder objective creation and export, and numeric preview and commit checks.",
+    "Built and link-checked 30 pages across both spaces. All eight site tests, five help corpus tests and three lexical search tests passed. Game App Developer remains empty."
   ],
+  "authoring_refresh": {
+    "inspected_commit": "94978861e5805981a3bc7f2d5d5272d2f7a525e8",
+    "inspected_date": "2026-12-16",
+    "scope": "Initial workspace guide review for Input Maps, Spawning and Guide deletion, integrated in the December 17 checkpoint.",
+    "verification": "Inspected Git history, index and working tree, including untracked authoring changes. The static build generated and link-checked 30 pages. Additional test suites were excluded by request."
+  },
   "verification_limits": [
-    "Documentation checks cover the local static site and help sources. They do not establish native rendering, exported Player behavior, installed help contents or site publication. See project-status/tasks/runtime-materials.md for integration results."
+    "Checked the local site and help sources. No site publication, installer verification or installed help update was performed. See project-status/tasks/game-builder.md for the desktop checks."
   ],
   "world_design_engine": {
     "baseline": "4c87fa9ef8030f01c4520c92b900ef839b4b8e5b",

@@ -1,5 +1,21 @@
 # Windows Editor release
 
+## Local alpha refresh · 2026-12-16
+
+Installed the rebuilt 0.2.0 portable Editor and Player in `D:\Builds\Game Engine\Editor`.
+The build used the local working tree including the alpha authoring fixes, with `94978861`
+as HEAD during the successful build. It also includes materials and environment work in that
+tree. GitHub's `v0.2.0-alpha` prerelease still identifies the earlier public build.
+
+The offline portable build passed. The installation matched its package by size and SHA-256,
+including the refreshed Engine Developer workspace help. Before and after inventories agreed on
+paths, sizes, hashes and last-write times for all 78 Castle and Crossroads files.
+Rebuilt and link-checked the 30-page documentation site. No application launches or
+additional test suites were part of this update.
+
+- Editor SHA-256 `C6B721AA588FD1B74255E64E629B4C9CD19756C84CE1B2932C4B545935ABCD71`
+- Player SHA-256 `8D4A221D2BF3BBAEA8CD799D92726702038D8A38CB08BC803E39810FB4E192FC`
+
 ## Rusty Crate 0.2.0 Alpha · 2026-12-16
 
 Retained locally at `D:\Builds\Game Engine\Rusty Crate 0.2.0 Alpha`. Rusty Crate is a provisional
