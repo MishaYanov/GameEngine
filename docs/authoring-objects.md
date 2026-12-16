@@ -232,6 +232,22 @@ engine_script_sdk::export_script!(RestoreColor);
 The script can target only its own static mesh through this command. Use a State Machine for another
 entity or a [Timeline](editor-workspace.md#reuse-a-timeline) for a cue with a scene-specific role.
 
+## Resize a solid surface during Play
+
+1. Start with an active static mesh at the root of the Hierarchy. Align a solid **Box** collider
+   with its base, enable collision, set rotation to zero and keep all scale components positive.
+2. In a State Machine state's **On entry** list, choose **Set surface height**. Select the mesh
+   under **Target entity** and enter `2` for **Surface height (world units)**. Apply and save.
+3. Enter that state during Play. The collider becomes two world units tall. Its lower face stays
+   fixed and the mesh resizes with it. Check the new top with the player or a navigation follower.
+
+The allowed total height is `0.001` to `10000`. Sensors, bound rigid bodies and objects with
+character or player controllers are ineligible. Keep dependent colliders, controllers, terrain
+and water out of the object's subtree. If the surface supports navigation, check the
+[floor and clearance requirements](crates/runtime/README.md#surface-height-changes).
+For a visual wave that leaves the collider in place, use
+[Displacement](graphics-and-assets.md#vertex-displacement).
+
 ## Remove an inherited object from one Prop placement
 
 Select an inherited leaf in a linked placement and choose **Remove Object from This Instance** under

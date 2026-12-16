@@ -284,6 +284,42 @@ impl RuntimeWorld {
 		}
 		Ok(result)
 	}
+	/// Set a solid's total height without moving its lower face. The scene keeps
+	/// its existing navigation graph unless an affected walkable floor moves.
+	pub fn set_surface_height(
+		&mut self,
+		key: &EntityKey,
+		height: f32,
+	) -> Result<WorldChange, String> {
+		let index = self.entity_index(key).ok_or("Surface target is missing")?;
+		let entity = &self.document.entities[index];
+		let next = crate::surface_deformation::resized(entity, height)?;
+		if entity.transform == next {
+			return Ok(WorldChange::default());
+		}
+		if self.has_children(index)
+			&& self.subtree_indices(index)?.into_iter().skip(1).any(|child| {
+				let entity = &self.document.entities[child];
+				entity.collider.is_some()
+					|| entity.character_controller.is_some()
+					|| entity.terrain_tile.is_some()
+					|| entity.water_surface.is_some()
+			})
+		{
+			return Err("Surface height cannot move a dependent collider or controller".into());
+		}
+		let navigation = match &self.document.navigation {
+			Some(nav) => crate::surface_deformation::updated_navigation(nav, entity, &next)?,
+			None => None,
+		};
+		let mut change = self.set_transform(key, next)?;
+		if let Some(navigation) = navigation {
+			Arc::make_mut(&mut self.document).navigation = Some(navigation);
+			change.navigation_changed = true;
+		}
+		Ok(change)
+	}
+
 	/// Stage the affected subtree before committing, preserving atomic failure.
 	pub fn set_transform(
 		&mut self,

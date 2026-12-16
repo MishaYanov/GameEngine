@@ -6,6 +6,7 @@ import {
 	type MachineAction,
 } from '../../../../core/editor/state-machine.models';
 import {isMaterialTarget, type ComponentTarget} from './component-draft';
+import {surfaceHeightTargets} from './surface-height-targets';
 import {parseF32} from '../../../../core/editor/authoring-number';
 import {MATERIAL_FLOATS, materialFloat} from '../../../../core/editor/material-float.models';
 import { MachineReferencePicker } from './machine-reference-picker';
@@ -23,6 +24,7 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 				<option value="set_visible">Set visibility</option>
 				<option value="set_collision_enabled">Set collision</option>
 				<option value="set_material_float">Set material parameter</option>
+				<option value="set_surface_height">Set surface height</option>
 				<option value="set_environment_scale">Set environment speed</option>
 				<option value="despawn_owner">Despawn owner</option>
 			</select></label
@@ -63,6 +65,13 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 						"
 					/>Visible</label
 				>
+			} @else if (action.kind === 'set_surface_height') {
+				<label>Surface height (world units)
+					<input #height type="number" min="0.001" max="10000" step="any" inputmode="decimal"
+						[value]="action.height" (input)="setHeight(height.valueAsNumber)"/>
+				</label>
+				<p>Set the total height from 0.001 to 10000. The mesh and box collider resize together from the base.</p>
+				<p>Use an active, unrotated root mesh with positive scale, a solid box and no controller or rigid body.</p>
 			} @else if (action.kind === 'set_material_float') {
 				<label>Material parameter
 					<select #channel [value]="action.parameter" (change)="setParameter(channel.value)">
@@ -77,6 +86,9 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 							[value]="action.value" (input)="setMaterialValue(amount.valueAsNumber)"/>
 					</label>
 					<p>Range 0–{{ selected.max }}. Default {{ selected.neutral }}.</p>
+					@if (selected.name === 'displacement') {
+						<p>Vertical movement in world units. The collider stays in place.</p>
+					}
 				}
 				@if (fixedHz(); as hz) {
 					<label>Duration (seconds)
@@ -125,8 +137,14 @@ export class MachineActionEditor {
 		const action = this.value();
 		return action.kind === 'set_material_float' ? materialFloat(action.parameter) : undefined;
 	});
-	protected readonly entityOptions = computed(() => sceneReferenceOptions(
-		this.value().kind === 'set_material_float' ? this.entities().filter(isMaterialTarget) : this.entities()));
+	protected readonly entityOptions = computed(() => {
+		const entities = this.entities();
+		switch (this.value().kind) {
+			case 'set_material_float': return sceneReferenceOptions(entities.filter(isMaterialTarget));
+			case 'set_surface_height': return sceneReferenceOptions(surfaceHeightTargets(entities));
+			default: return sceneReferenceOptions(entities);
+		}
+	});
 	protected readonly secondsDraft = signal<string | null>(null);
 	protected readonly signals = GAMEPLAY_SIGNALS;
 	protected choose(kind: string): void {
@@ -146,6 +164,9 @@ export class MachineActionEditor {
 			case 'set_environment_scale':
 				this.changed.emit({kind, scale_milli: 1000});
 				break;
+			case 'set_surface_height':
+				this.changed.emit({kind, entity: '', height: 1});
+				break;
 			case 'despawn_owner':
 				this.changed.emit({ kind });
 				break;
@@ -159,6 +180,10 @@ export class MachineActionEditor {
 	protected setEntity(entity: string): void {
 		const action = this.value();
 		if ('entity' in action) this.changed.emit({ ...action, entity });
+	}
+	protected setHeight(height: number): void {
+		const action = this.value();
+		if (action.kind === 'set_surface_height') this.changed.emit({...action, height});
 	}
 	protected setParameter(name: string): void {
 		const action = this.value();

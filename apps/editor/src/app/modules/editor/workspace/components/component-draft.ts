@@ -12,7 +12,7 @@ import {
 	validInteractionReach,
 } from '../../../../core/editor/editor-components';
 import {validGameActionId} from '../../../../core/game-input/game-input.models';
-import type {Collider, ModelAsset, Vec3, Vec4} from '../../../../core/editor/editor.models';
+import type {Collider, ModelAsset, SceneEntity, Vec3, Vec4} from '../../../../core/editor/editor.models';
 import {parseF32} from '../../../../core/editor/authoring-number';
 import {
 	DEFAULT_PARTICLE_EMITTER,
@@ -50,16 +50,19 @@ import {scriptDraft, type ScriptDraft, scriptSettings} from './script-component-
 import {pbrMaterialDraft, pbrMaterialFromDraft, type PbrMaterialDraft} from './pbr-material-draft';
 import {bindingDraft, bindingFromDraft, type BindingDraft} from '../materials/material-draft';
 import {isMaterialTarget, type MaterialTarget} from '../materials/material-target';
+import {surfaceHeightTargets} from './surface-height-targets';
 import type {LightKind} from '../../../../core/editor/lighting.models';
 import {spotConeDraft, type SpotConeDraft, spotConeValues} from './spot-cone-draft';
 
 export {acceptsSaturation, isMaterialTarget} from '../materials/material-target';
 
-export interface ComponentTarget extends MaterialTarget {
+export interface ComponentTarget extends MaterialTarget, Partial<Pick<SceneEntity,
+	'transform' | 'active' | 'character_controller' | 'player_controller'>> {
 	readonly key: string;
 	readonly name: string;
 	readonly collider?: Collider | null;
 	readonly collision_enabled?: boolean;
+	readonly boundRigidBody?: boolean;
     readonly parent?: string | null;
 }
 
@@ -537,9 +540,15 @@ export function componentFromDraft(
 			reference(input.actor, 'sensor actor');
 			reference(input.sensor, 'sensor');
 		}
+		let surfaces: Set<string> | undefined;
 		for (const state of draft.machine.states)
 			for (const action of state.on_enter) {
 				if ('entity' in action) reference(action.entity, 'action target');
+				if (action.kind === 'set_surface_height') {
+					surfaces ??= new Set(surfaceHeightTargets(targets).map(target => target.key));
+					if (!surfaces.has(action.entity))
+						throw new Error('Choose an active, unrotated root mesh with a solid box collider and no controller or rigid body.');
+				}
 				if (action.kind === 'set_material_float' &&
 					!targets.some(target => target.key === action.entity && isMaterialTarget(target)))
 					throw new Error('Choose a static mesh for the material action.');

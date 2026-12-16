@@ -17,6 +17,8 @@ pub struct SurfaceControls {
 	pub dissolve: f32,
 	/// Fraction of opacity removed in 0..=1. Blended surfaces cast no shadows.
 	pub transparency: f32,
+	/// Vertical wave amplitude in 0..=2 world units, applied as A * sin(world X) * cos(world Z).
+	pub displacement: f32,
 }
 
 impl Default for SurfaceControls {
@@ -27,6 +29,7 @@ impl Default for SurfaceControls {
 			emission_intensity: 1.0,
 			dissolve: 0.0,
 			transparency: 0.0,
+			displacement: 0.0,
 		}
 	}
 }
@@ -42,6 +45,7 @@ impl SurfaceControls {
 			emission_intensity: bounded(self.emission_intensity, 16.0, 1.0),
 			dissolve: bounded(self.dissolve, 1.0, 0.0),
 			transparency: bounded(self.transparency, 1.0, 0.0),
+			displacement: bounded(self.displacement, 2.0, 0.0),
 		}
 	}
 }
@@ -255,6 +259,7 @@ mod tests {
 			emission_intensity: 16.0,
 			dissolve: 1.0,
 			transparency: 1.0,
+			displacement: 2.0,
 		};
 		assert_eq!(limits.validated(), limits);
 		for invalid in [f32::NAN, f32::INFINITY, -0.01, 16.01] {
@@ -264,10 +269,13 @@ mod tests {
 				emission_intensity: invalid,
 				dissolve: invalid,
 				transparency: invalid,
+				displacement: invalid,
 			};
 			assert_eq!(values.validated(), SurfaceControls::default());
 		}
 		let mixed = SurfaceControls { normal_strength: 2.01, ..limits }.validated();
 		assert_eq!(mixed, SurfaceControls { normal_strength: 1.0, ..limits });
+		let invalid = SurfaceControls { displacement: 2.01, ..limits }.validated();
+		assert_eq!(invalid, SurfaceControls { displacement: 0.0, ..limits });
 	}
 }

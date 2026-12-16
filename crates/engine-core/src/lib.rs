@@ -52,6 +52,7 @@ pub mod simulation;
 pub mod simulation_session;
 pub mod state_machine;
 mod state_machine_runtime;
+pub mod surface_deformation;
 pub mod terrain;
 pub mod water;
 pub mod time;

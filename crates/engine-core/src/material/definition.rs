@@ -348,6 +348,7 @@ mod tests {
 			(MaterialFloat::EmissionIntensity, 1., 16.),
 			(MaterialFloat::Dissolve, 0., 1.),
 			(MaterialFloat::Transparency, 0., 1.),
+			(MaterialFloat::Displacement, 0., 2.),
 		] {
 			let id = parameter.name();
 			assert_eq!(serde_json::to_value(parameter).unwrap(), id);

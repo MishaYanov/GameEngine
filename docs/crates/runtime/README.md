@@ -106,6 +106,19 @@ or region removal retires its entries. Restart and scene replacement start fresh
 the overlay. [Replay checks](../../testing.md#runtime-material-checks) cover the CPU state separately
 from GPU output.
 
+## Surface height changes
+
+Call `ActionWriter::set_surface_height(target, height)` with a live `RuntimeEntityHandle` for an
+[eligible solid](../../authoring-objects.md#resize-a-solid-surface-during-play). The action sets
+the total box height in world units on the action tick. It adjusts Y scale and position together,
+preserving the lower face even when the box has an offset. Collision and trigger queries update
+with the transform.
+
+An affected navigation cell must fit entirely within the box footprint, have a flat floor at the
+old top and leave the new top below its ceiling. The runtime rebuilds affected navigation and
+invalidates follower routes. Incompatible cells, exceeded work budgets or a later failure in the
+same tick batch leave the committed transform and navigation unchanged.
+
 ## Environment time
 
 Call `ActionWriter::set_environment_scale(500)` for half speed. State Machine actions and Timeline

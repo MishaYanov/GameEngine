@@ -6,6 +6,7 @@ export const MATERIAL_FLOATS = [
     {name: 'emission_intensity', label: 'Emission intensity', max: 16, neutral: 1},
     {name: 'dissolve', label: 'Dissolve', max: 1, neutral: 0},
     {name: 'transparency', label: 'Transparency', max: 1, neutral: 0},
+    {name: 'displacement', label: 'Displacement', max: 2, neutral: 0},
 ] as const;
 
 export type MaterialFloat = typeof MATERIAL_FLOATS[number]['name'];

@@ -112,7 +112,7 @@ describe('Mesh Renderer material assets', () => {
     it('adds surface controls at neutral defaults and validates their local overrides independently', async () => {
         const {click, set, button, intents, save} = await setup({asset_id: id});
         await click('Edit shared material');
-        for (const name of ['texture contribution', 'normal strength', 'emission intensity', 'dissolve', 'transparency']) {
+        for (const name of ['texture contribution', 'normal strength', 'emission intensity', 'dissolve', 'transparency', 'displacement']) {
             await click('Add ' + name);
             expect(button('Add ' + name).disabled).toBe(true);
         }
@@ -122,6 +122,7 @@ describe('Mesh Renderer material assets', () => {
         const definition = {...STANDARD_SURFACE, parameters: {...STANDARD_SURFACE.parameters,
             texture_contribution: {type: 'float', value: 1}, normal_strength: {type: 'float', value: 1},
             emission_intensity: {type: 'float', value: 1}, dissolve: {type: 'float', value: 0}, transparency: {type: 'float', value: 0},
+            displacement: {type: 'float', value: 0},
         }} as const;
         save.mockResolvedValueOnce({...stone, definition});
         await click('Save material');
@@ -130,9 +131,13 @@ describe('Mesh Renderer material assets', () => {
         await set('input[aria-label="emission_intensity Value"]', '17');
         expect(button('Apply Component').disabled).toBe(true);
         await set('input[aria-label="emission_intensity Value"]', '16');
+        await click('Override displacement');
+        await set('input[aria-label="displacement Value"]', '2.1');
+        expect(button('Apply Component').disabled).toBe(true);
+        await set('input[aria-label="displacement Value"]', '1.5');
         await click('Apply Component');
         expect(intents).toMatchObject([{component: {data: {material: {binding: {asset_id: id, overrides: {
-            emission_intensity: {type: 'float', value: 16},
+            emission_intensity: {type: 'float', value: 16}, displacement: {type: 'float', value: 1.5},
         }}}}}}]);
         expect(save).toHaveBeenCalledTimes(1);
     });

@@ -40,7 +40,7 @@ The separate `components[].data.material.saturation` is an optional finite numbe
 An absent field stays absent on round trip and inherits the resolved binding or `1`. An explicit zero
 survives save and reopen and takes precedence over the binding. A State Machine stores its optional
 sensor `action` and its `set_material_float` entry action in the Native Behavior definition.
-The `parameter` field uses one of the six [surface parameter IDs](graphics-and-assets.md#surface-parameters).
+The `parameter` field uses one of the seven [surface parameter IDs](graphics-and-assets.md#surface-parameters).
 The entry references the target's persistent entity key and
 stores the duration in simulation ticks. Live [material transitions](crates/runtime/README.md#runtime-material-transitions)
 belong to the current simulation and never enter the scene file.
@@ -57,6 +57,11 @@ For example, this entry in a state's `on_enter` array restores the color of the 
   "duration_ticks": 120
 }
 ```
+
+The entry `{"kind":"set_surface_height","entity":"floor","height":2.0}` stores an immediate
+[solid height change](authoring-objects.md#resize-a-solid-surface-during-play). Its `height`
+is the total box height in world units. The runtime transform and rebuilt navigation remain
+local to Play.
 
 Use `SceneData::to_json` and `SceneData::from_json` for disk round trips. Direct Serde serialization of
 `SceneData` produces the Editor's flat IPC projection. Writing that projection to a scene file can cause

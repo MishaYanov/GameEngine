@@ -346,6 +346,7 @@ describe('Scene Flow', () => {
                 {at_ms: 0, action: {kind: 'set_material_float', role: 'wall', parameter: 'texture_contribution', value: 0.3, duration_ms: 150}},
                 {at_ms: 150, action: {kind: 'set_material_float', role: 'wall', parameter: 'normal_strength', value: 2, duration_ms: 300}},
                 {at_ms: 450, action: {kind: 'set_material_float', role: 'wall', parameter: 'transparency', value: 0.5, duration_ms: 0}},
+                {at_ms: 700, action: {kind: 'set_material_float', role: 'wall', parameter: 'displacement', value: 2, duration_ms: 200}},
             ]}],
             instances: [],
         };

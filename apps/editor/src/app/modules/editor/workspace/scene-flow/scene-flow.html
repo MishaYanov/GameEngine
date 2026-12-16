@@ -217,6 +217,9 @@
                                                 <label>{{ channel.label }} (0–{{ channel.max }})
                                                     <input [formField]="cueFields.materialValue" inputmode="decimal">
                                                 </label>
+                                                @if (channel.name === 'displacement') {
+                                                    <p class="wide">Vertical movement in world units. The collider stays in place.</p>
+                                                }
                                             }
                                             <label>Fade duration (ms)
                                                 <input [formField]="cueFields.materialDuration" type="number">

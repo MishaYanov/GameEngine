@@ -1472,6 +1472,38 @@ impl SimulationSession {
 							environment_clock.set_scale(scale_milli)?;
 							continue;
 						}
+						SimulationAction::SetSurfaceHeight { target, height } => {
+							lifecycle.validate_handle(&target)?;
+							if rigid_bodies.as_ref().is_some_and(|physics| physics.state(&target.key).is_some()) {
+								return Err("A bound rigid body cannot change its surface height".into());
+							}
+							let data = self.world.data();
+							let nav_work = data.navigation.as_ref()
+								.map_or(0, crate::surface_deformation::navigation_work);
+							structural_work = structural_work
+								.saturating_add(data.entities.len())
+								.saturating_add(nav_work);
+							if structural_work > Self::MAX_STRUCTURAL_WORK_PER_TICK {
+								return Err("Runtime structural work budget exceeded".into());
+							}
+							structural_before
+								.get_or_insert_with(|| restore_entities(&self.world, &mut before));
+							let change = self.world.set_surface_height(&target.key, height)?;
+							if self.world.matrix_updates().saturating_sub(initial_matrix_updates)
+								> Self::MAX_MATRIX_UPDATES_PER_TICK
+							{
+								return Err("Surface height matrix update budget exceeded".into());
+							}
+							if !change.is_empty() {
+								self.collisions.synchronize(&self.world, &change)?;
+								if change.navigation_changed && let Some(followers) = &mut navigation_followers {
+									followers.invalidate_routes(tick);
+								}
+								triggers.invalidate();
+								changes.merge(change);
+							}
+							continue;
+						}
 						SimulationAction::SetMaterialFloat { target, parameter, value, duration_ticks } => {
 							lifecycle.validate_handle(&target)?;
 							let index = self.world.entity_index(&target.key)
@@ -1633,6 +1665,7 @@ impl SimulationSession {
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
 						| SimulationAction::SetEnvironmentScale { .. }
+						| SimulationAction::SetSurfaceHeight { .. }
 						| SimulationAction::SetMaterialFloat { .. }
 						| SimulationAction::ExcludeParticlesInBox { .. }
 						| SimulationAction::EmitParticleBurst { .. }
@@ -1673,6 +1706,7 @@ impl SimulationSession {
 						| SimulationAction::Reparent { .. }
 						| SimulationAction::SetParticleEmitterEnabled { .. }
 						| SimulationAction::SetEnvironmentScale { .. }
+						| SimulationAction::SetSurfaceHeight { .. }
 						| SimulationAction::SetMaterialFloat { .. }
 						| SimulationAction::ExcludeParticlesInBox { .. }
 						| SimulationAction::EmitParticleBurst { .. }

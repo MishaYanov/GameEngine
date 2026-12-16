@@ -1,5 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#include "surface-displacement.glsl"
 #ifdef EDITOR_VERTEX_MARKERS
 #include "editor-vertex-marker.glsl"
 #endif
@@ -11,7 +12,7 @@ layout(location=10) in vec4 instanceSurface;
 layout(location=2) in vec3 inNormal;
 layout(location=8) in vec4 inTangent;
 layout(location=9) in vec2 inNormalUv;
-layout(location=11) in vec3 instanceShading;
+layout(location=11) in vec4 instanceShading;
 #include "normal-map.glsl"
 #endif
 #endif
@@ -41,6 +42,9 @@ layout(set = 0, binding = 2, std140) uniform ShadowUniform {
 
 layout(push_constant,std430) uniform ModelPushConstants {
     mat4 model; vec4 baseColorFactor; uvec4 flags;
+#ifdef EDITOR_VERTEX_MARKERS
+    vec4 markerParameters;
+#endif
 } modelData;
 void main() {
     vec4 p = vec4(0);
@@ -55,7 +59,8 @@ void main() {
     outSurface = vec4(1.0, instanceSurface.yzw);
 #endif
 #if !defined(EDITOR_VERTEX_MARKERS) && !defined(DIRECTIONAL_SHADOW)
-    outShading = instanceShading;
+    outSurface.w = instanceShading.w;
+    outShading = instanceShading.xyz;
     vec3 normal = vec3(0.0);
     vec3 dominantNormal = inNormal;
     vec3 tangent = vec3(0.0);
@@ -83,6 +88,11 @@ void main() {
     }
     vec4 world = modelData.model * p;
 #ifdef EDITOR_VERTEX_MARKERS
+    displaceSurface(world, modelData.markerParameters.x);
+#else
+    vec2 slope = displaceSurface(world, instanceSurface.w);
+#endif
+#ifdef EDITOR_VERTEX_MARKERS
     gl_Position = editorVertexMarker(camera.viewProjection * world, modelData.flags.w, outUv);
     outNormal = vec3(0.0);
 #elif defined(DIRECTIONAL_SHADOW)
@@ -109,6 +119,7 @@ void main() {
         outTangent = modelTangent(linear, determinant(linear), vec4(tangent, inTangent.w));
         outNormalUv = inNormalUv;
     }
+    if (instanceSurface.w > 0.0) displaceFrame(slope, outNormal, outTangent);
 #endif
     outWorldPosition = world.xyz;
     outTint = modelData.baseColorFactor;

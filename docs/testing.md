@@ -81,10 +81,13 @@ an unrelated working directory with the disposable source unavailable.
 
 Use these focused tests for [surface parameters](graphics-and-assets.md#surface-parameters).
 The last two commands require a Vulkan 1.3 device and the validation layers. They check independent
-instance values, dissolve and shadow coverage, transparency ordering and emission before bloom.
+instance values, displacement, dissolve and shadow coverage, transparency ordering and emission
+before bloom. The `surfaces::` cases cover [solid height changes](crates/runtime/README.md#surface-height-changes),
+including collision, navigation, rollback and displaced bounds.
 
 ```powershell
 cargo test --locked --offline -p engine-core --test gameplay_events_api materials::
+cargo test --locked --offline -p engine-core --test gameplay_events_api surfaces::
 cargo test --locked --offline -p renderer --lib instance_vertex_stream_layout
 cargo test --locked --offline -p renderer --lib saturation_is_per_instance -- --ignored
 cargo test --locked --offline -p renderer --lib surface_controls_match_shadow -- --ignored

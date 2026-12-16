@@ -28,7 +28,7 @@ describe('shared material drafts', () => {
 
     it('reserves the standard surface scalar names in definitions and overrides', () => {
         for (const [name, max] of Object.entries({saturation: 1, texture_contribution: 1, normal_strength: 2,
-            emission_intensity: 16, dissolve: 1, transparency: 1})) {
+            emission_intensity: 16, dissolve: 1, transparency: 1, displacement: 2})) {
             for (const value of [0, max]) {
                 const parameters = {[name]: {type: 'float' as const, value}};
                 expect(parametersFromDraft(parameterDrafts(parameters))).toEqual(parameters);

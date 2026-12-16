@@ -390,6 +390,7 @@ impl Scene {
 			{
 				continue;
 			}
+			let (saturation, controls) = self.surface_controls(entry);
 			let bounds = (frustum.is_some()
 				|| shadow.is_some()
 				|| local_shadows.iter().any(Option::is_some))
@@ -399,7 +400,8 @@ impl Scene {
 					.or_else(|| instance.model().bounds())
 			})
 			.flatten()
-			.and_then(|bounds| bounds.transformed(matrix).ok());
+			.and_then(|bounds| bounds.transformed(matrix).ok())
+			.and_then(|bounds| bounds.with_vertical_displacement(controls.displacement).ok());
 			let camera_visible = frustum
 				.zip(bounds)
 				.is_none_or(|(view, bounds)| view.intersects(bounds));
@@ -519,7 +521,6 @@ impl Scene {
 				}
 			}
 			let camera_is_base = variant.is_none();
-			let (saturation, controls) = self.surface_controls(entry);
 			for part in camera_parts {
 				if visible {
 					stats.draw_calls += 1;

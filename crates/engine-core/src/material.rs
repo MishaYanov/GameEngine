@@ -25,6 +25,8 @@ pub struct MaterialOverrides {
 	pub dissolve: Option<f32>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub transparency: Option<f32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub displacement: Option<f32>,
 }
 
 impl MaterialOverrides {
@@ -48,6 +50,7 @@ impl MaterialOverrides {
 			MaterialFloat::EmissionIntensity => self.emission_intensity,
 			MaterialFloat::Dissolve => self.dissolve,
 			MaterialFloat::Transparency => self.transparency,
+			MaterialFloat::Displacement => self.displacement,
 		}
 	}
 
@@ -59,6 +62,7 @@ impl MaterialOverrides {
 			MaterialFloat::EmissionIntensity => &mut self.emission_intensity,
 			MaterialFloat::Dissolve => &mut self.dissolve,
 			MaterialFloat::Transparency => &mut self.transparency,
+			MaterialFloat::Displacement => &mut self.displacement,
 		};
 		*slot = Some(value);
 	}
@@ -74,19 +78,22 @@ pub enum MaterialFloat {
 	EmissionIntensity,
 	Dissolve,
 	Transparency,
+	/// Maximum vertical excursion in world units. Rendering only.
+	Displacement,
 }
 
 impl MaterialFloat {
 	/// Keep authored and scripted transitions within the same fixed-step budget.
 	pub const MAX_DURATION_TICKS: u32 = 1_000_000;
 
-	pub const ALL: [Self; 6] = [
+	pub const ALL: [Self; 7] = [
 		Self::Saturation,
 		Self::TextureContribution,
 		Self::NormalStrength,
 		Self::EmissionIntensity,
 		Self::Dissolve,
 		Self::Transparency,
+		Self::Displacement,
 	];
 
 	pub const fn name(self) -> &'static str {
@@ -97,6 +104,7 @@ impl MaterialFloat {
 			Self::EmissionIntensity => "emission_intensity",
 			Self::Dissolve => "dissolve",
 			Self::Transparency => "transparency",
+			Self::Displacement => "displacement",
 		}
 	}
 
@@ -107,13 +115,13 @@ impl MaterialFloat {
 			| Self::TextureContribution
 			| Self::NormalStrength
 			| Self::EmissionIntensity => 1.0,
-			Self::Dissolve | Self::Transparency => 0.0,
+			Self::Dissolve | Self::Transparency | Self::Displacement => 0.0,
 		}
 	}
 
 	pub fn validate(self, value: f32) -> Result<(), String> {
 		let maximum = match self {
-			Self::NormalStrength => 2.0,
+			Self::NormalStrength | Self::Displacement => 2.0,
 			Self::EmissionIntensity => 16.0,
 			Self::Saturation | Self::TextureContribution | Self::Dissolve | Self::Transparency => {
 				1.0

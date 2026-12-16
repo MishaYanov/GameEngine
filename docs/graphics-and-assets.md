@@ -149,11 +149,24 @@ can animate each independently on a static mesh. An omitted channel starts at it
 | `emission_intensity` | 0–16 | 1 | Multiplies existing emission. Bright highlights can feed HDR bloom. |
 | `dissolve` | 0–1 | 0 | Removes coverage using a repeating 128 × 128 pattern in mesh UVs. The shadow pass uses the same pattern. |
 | `transparency` | 0–1 | 0 | Scales opacity by one minus the value. At 1 the surface is invisible. |
+| `displacement` | 0–2 | 0 | Sets the maximum vertical vertex offset in world units. |
 
 Positive transparency moves the surface into the back-to-front blend pass and excludes it from
 shadow casting. The renderer sorts by mesh center, so intersecting transparent meshes can show
 ordering artifacts. For a gradual cutout with matching shadow holes, leave transparency at zero
 and increase dissolve. Meshes with constant UVs sample a single dissolve cell.
+
+### Vertex displacement
+
+Choose **Add displacement** when editing a shared material. Try `0.5` on a subdivided mesh.
+The vertex shader adds `displacement × sin(world X) × cos(world Z)` to world Y. The pattern
+stays fixed in world space. A coarse mesh can miss peaks because only existing vertices move.
+Animate the amplitude with **Set material parameter** in a State Machine or Timeline.
+
+Normals and tangents follow the slope. The shadow pass uses the displaced vertices, and the
+renderer expands world bounds vertically by the amplitude in both directions. Collision and
+navigation keep their original shape. See [solid surface height](authoring-objects.md#resize-a-solid-surface-during-play)
+for a change that affects gameplay.
 
 ### Surface saturation
 

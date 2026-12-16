@@ -1,6 +1,7 @@
 #version 450
 
 #extension GL_GOOGLE_include_directive : require
+#include "surface-displacement.glsl"
 #ifdef EDITOR_VERTEX_MARKERS
 #include "editor-vertex-marker.glsl"
 #endif
@@ -13,7 +14,7 @@ layout(location = 10) in vec4 instanceSurface;
 layout(location = 2) in vec3 inNormal;
 layout(location = 8) in vec4 inTangent;
 layout(location = 9) in vec2 inNormalUv;
-layout(location = 11) in vec3 instanceShading;
+layout(location = 11) in vec4 instanceShading;
 #include "normal-map.glsl"
 #endif
 layout(location = 3) in vec4 instanceColumn0;
@@ -52,6 +53,9 @@ uniform ModelPushConstants {
 	mat4 model;
 	vec4 baseColorFactor;
 	uvec4 flags;
+#ifdef EDITOR_VERTEX_MARKERS
+	vec4 markerParameters;
+#endif
 } modelData;
 
 void main() {
@@ -62,8 +66,9 @@ void main() {
 #ifdef EDITOR_VERTEX_MARKERS
 	outSurface = vec4(1.0, 0.0, 0.0, 0.0);
 	outShading = vec3(1.0);
-	vec4 vertex = camera.viewProjection * modelData.model * vec4(inPosition, 1.0);
-	gl_Position = editorVertexMarker(vertex, modelData.flags.w, outUv);
+	vec4 world = modelData.model * vec4(inPosition, 1.0);
+	displaceSurface(world, modelData.markerParameters.x);
+	gl_Position = editorVertexMarker(camera.viewProjection * world, modelData.flags.w, outUv);
 	outNormal = vec3(0.0);
 	outWorldPosition = vec3(0.0);
 	outTint = modelData.baseColorFactor;
@@ -75,7 +80,8 @@ void main() {
 	// The draw plan fills an instance slot even for unbatched draws.
 	outSurface = instanceSurface;
 	#ifndef DIRECTIONAL_SHADOW
-	outShading = instanceShading;
+	outSurface.w = instanceShading.w;
+	outShading = instanceShading.xyz;
 	if ((modelData.flags.x & 2u) != 0u) {
 		gl_Position = model * vec4(inPosition, 1.0);
 		outNormal = inNormal; // Overlay vertex color.
@@ -85,6 +91,7 @@ void main() {
 	}
 	#endif
 	vec4 world = model * vec4(inPosition, 1.0);
+	vec2 slope = displaceSurface(world, instanceSurface.w);
 	outUv = inUv;
 #ifdef DIRECTIONAL_SHADOW
 	if ((modelData.flags.x & (1u << 14)) != 0u) {
@@ -110,6 +117,7 @@ void main() {
 		outTangent = modelTangent(linear, determinantValue, inTangent);
 		outNormalUv = inNormalUv;
 	}
+	if (instanceSurface.w > 0.0) displaceFrame(slope, outNormal, outTangent);
 #endif
 #endif
 }

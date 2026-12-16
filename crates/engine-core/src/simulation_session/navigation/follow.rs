@@ -90,6 +90,12 @@ impl NavigationFollowers {
 		serde_json::json!({"followers": self.states, "closed_gates": gates, "next_search": self.next_search})
 	}
 
+	pub(in crate::simulation_session) fn invalidate_routes(&mut self, tick: u64) {
+		for follower in &mut self.states {
+			follower.invalidate(Status::Waiting, tick);
+		}
+	}
+
 	pub(in crate::simulation_session) fn step(
 		&mut self,
 		step: NavigationFollowerStep<'_>,
@@ -101,9 +107,7 @@ impl NavigationFollowers {
 		let closed = super::closed_gates(step.world, navigation);
 		if closed != *self.closed {
 			self.closed = Arc::new(closed);
-			for follower in &mut self.states {
-				follower.invalidate(Status::Waiting, step.tick);
-			}
+			self.invalidate_routes(step.tick);
 		}
 		let followers = &navigation.source().followers;
 		let mut searched = false;

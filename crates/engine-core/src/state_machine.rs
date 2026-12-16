@@ -87,6 +87,10 @@ pub enum MachineAction {
 	SetEnvironmentScale {
 		scale_milli: u16,
 	},
+	SetSurfaceHeight {
+		entity: EntityKey,
+		height: f32,
+	},
 	DespawnOwner,
 }
 
@@ -120,6 +124,7 @@ pub fn descriptor() -> MachineDescriptor {
 			"despawn_owner",
 			"set_material_float",
 			"set_environment_scale",
+			"set_surface_height",
 		]
 		.into_iter()
 		.map(str::to_owned)
@@ -212,6 +217,9 @@ impl MachineDef {
 					MachineAction::SetEnvironmentScale { scale_milli } => {
 						EnvironmentClock::validate_scale(*scale_milli)?;
 					}
+					MachineAction::SetSurfaceHeight { height, .. } => {
+						crate::surface_deformation::validate_height(*height)?;
+					}
 					_ => {}
 				}
 			}
@@ -282,6 +290,7 @@ impl MachineDef {
 					MachineAction::Emit { target, .. } => refs.push(&target.entity),
 					MachineAction::SetVisible { entity, .. }
 					| MachineAction::SetMaterialFloat { entity, .. }
+					| MachineAction::SetSurfaceHeight { entity, .. }
 					| MachineAction::SetCollisionEnabled { entity, .. } => refs.push(entity),
 					MachineAction::DespawnOwner | MachineAction::SetEnvironmentScale { .. } => {}
 				}
@@ -314,6 +323,7 @@ impl MachineDef {
 					MachineAction::Emit { target, .. } => replace(&mut target.entity),
 					MachineAction::SetVisible { entity, .. }
 					| MachineAction::SetMaterialFloat { entity, .. }
+					| MachineAction::SetSurfaceHeight { entity, .. }
 					| MachineAction::SetCollisionEnabled { entity, .. } => replace(entity),
 					MachineAction::DespawnOwner | MachineAction::SetEnvironmentScale { .. } => {}
 				}

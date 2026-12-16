@@ -332,7 +332,7 @@ discarding and restarting preparation at the threshold. The activation still con
 4. Choose **Apply Scene Flow** and **Save All**. In Play, trigger the instance and check that its cameras, clips,
    audio, material changes and subtitles resolve as expected.
 
-Choose **Set material parameter** under **Cue type**. Select one of the six
+Choose **Set material parameter** under **Cue type**. Select one of the seven
 [surface parameters](graphics-and-assets.md#surface-parameters) under **Material parameter**.
 For a color transition, select **Saturation**. Set **Role ID** to
 `surface` and bind it to an active static mesh in each scene instance. A cue at `500` ms with
@@ -340,6 +340,10 @@ For a color transition, select **Saturation**. Set **Role ID** to
 by 2,500 ms. The Timeline must run at least that long. A zero-duration cue changes the value
 immediately. Skipping past an unfired cue leaves it unapplied. The [runtime](crates/runtime/README.md#runtime-material-transitions)
 uses simulation ticks for the fade, rounding the absolute end time up to a fixed step.
+
+For a visual wave, select **Displacement** and fade to `0.5` world units on a subdivided mesh.
+Collision stays at its original height. Use a [State Machine height action](authoring-objects.md#resize-a-solid-surface-during-play)
+when a solid platform and its collider need to resize together.
 
 To hold environmental motion for two seconds, add **Set environment speed** at `500` ms with
 **Environment speed (0–1)** set to `0`. Add a second cue at `2500` ms set to `1`. The Timeline

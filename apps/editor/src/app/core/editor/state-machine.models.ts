@@ -27,7 +27,8 @@ export interface MachineDescriptor {
 export const MACHINE_DESCRIPTOR: MachineDescriptor = {
 	definition_version: 1,
 	signals: GAMEPLAY_SIGNALS,
-	action_kinds: ['emit', 'set_visible', 'set_collision_enabled', 'despawn_owner', 'set_material_float', 'set_environment_scale'],
+	action_kinds: ['emit', 'set_visible', 'set_collision_enabled', 'despawn_owner', 'set_material_float',
+		'set_environment_scale', 'set_surface_height'],
 	max_states: 32,
 	max_inputs: 8,
 	max_transitions: 128,
@@ -57,6 +58,7 @@ export type MachineTrigger =
 	| { readonly kind: 'after_ticks'; readonly ticks: number };
 export type MachineAction =
 	| EnvironmentScaleAction
+	| { readonly kind: 'set_surface_height'; readonly entity: string; readonly height: number }
 	| { readonly kind: 'emit'; readonly target: ComponentReference; readonly signal: GameplaySignal }
 	| { readonly kind: 'set_visible'; readonly entity: string; readonly visible: boolean }
 	| { readonly kind: 'set_collision_enabled'; readonly entity: string; readonly enabled: boolean }
@@ -124,6 +126,11 @@ function action(value: unknown): value is MachineAction {
 			return entity(value['entity']) && typeof value['enabled'] === 'boolean';
 		case 'set_environment_scale':
 			return Object.keys(value).length === 2 && validEnvironmentScale(value['scale_milli']);
+		case 'set_surface_height': {
+			const height = value['height'];
+			return Object.keys(value).length === 3 && entity(value['entity']) &&
+				typeof height === 'number' && height >= 0.001 && height <= 10_000;
+		}
 		case 'set_material_float': {
 			const amount = value['value'], ticks = value['duration_ticks'];
 			return entity(value['entity']) && validMaterialFloat(value['parameter'], amount) &&
@@ -178,6 +185,8 @@ export function machineError(value: unknown): string | null {
 		for (const entry of state['on_enter'] as unknown[]) {
 			if (action(entry)) continue;
 			if (object(entry) && entry['kind'] === 'set_environment_scale') return ENVIRONMENT_SPEED_ERROR;
+			if (object(entry) && entry['kind'] === 'set_surface_height')
+				return 'Choose a solid box mesh and a surface height from 0.001 to 10000 world units.';
 			if (object(entry) && entry['kind'] === 'set_material_float') {
 				const channel = materialFloat(entry['parameter']);
 				if (!channel) return 'Choose a supported material parameter.';

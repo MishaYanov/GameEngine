@@ -230,6 +230,7 @@ impl Scene {
 				.unwrap_or(base.emission_intensity),
 			dissolve: live.dissolve.or(shared.dissolve).unwrap_or(base.dissolve),
 			transparency: live.transparency.or(shared.transparency).unwrap_or(base.transparency),
+			displacement: live.displacement.or(shared.displacement).unwrap_or(base.displacement),
 		};
 		(saturation, controls)
 	}

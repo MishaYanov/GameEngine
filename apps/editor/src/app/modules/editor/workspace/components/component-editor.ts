@@ -135,6 +135,16 @@ export class ComponentEditor {
 	readonly scriptSlots = input<readonly string[]>([]);
     readonly scriptBindings = input<Readonly<Record<string, string>>>({});
 	readonly entities = input<readonly ComponentTarget[]>([]);
+	protected readonly machineTargets = computed(() => {
+		const targets = this.entities();
+		const snapshot = this.editor?.snapshot?.();
+		// A Prop or prefab may reuse a key from the active scene.
+		if (!snapshot || targets !== snapshot.document?.entities) return targets;
+		const bodies = snapshot.project.rigid_body_scenes?.find(scene => scene.scene_id === snapshot.active_scene_id)?.bodies;
+		if (!bodies?.length) return targets;
+		const bound = new Set(bodies.map(body => body.entity));
+		return targets.map(target => bound.has(target.key) ? {...target, boundRigidBody: true} : target);
+	});
 	readonly models = input<readonly ModelAsset[]>([]);
     readonly gameActions = input<readonly string[]>([]);
     readonly interactablePinned = input(false);
@@ -317,7 +327,8 @@ export class ComponentEditor {
 				value: componentFromDraft(
 					this.draft(),
 					this.collider(),
-					this.draft().kind === 'camera' ? this.cameraTargets() : this.entities(),
+					draft.kind === 'camera' ? this.cameraTargets() :
+						draft.kind === 'native_behavior' ? this.machineTargets() : this.entities(),
 					this.models(),
 					this.original(),
 					this.scriptTypes(),

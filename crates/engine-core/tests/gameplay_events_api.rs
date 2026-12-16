@@ -6,6 +6,8 @@ mod environment;
 mod materials;
 #[path = "gameplay_events_api/motion.rs"]
 mod motion;
+#[path = "gameplay_events_api/surfaces.rs"]
+mod surfaces;
 mod support;
 use engine_core::{
 	SceneData,

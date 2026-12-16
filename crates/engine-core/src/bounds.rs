@@ -25,6 +25,20 @@ impl Bounds3 {
 		Ok(bounds)
 	}
 
+	/// Expand a world-space box by a bounded, vertical vertex displacement.
+	pub fn with_vertical_displacement(self, amplitude: f32) -> Result<Self, String> {
+		if amplitude == 0.0 {
+			return Ok(self);
+		}
+		if amplitude < 0.0 {
+			return Err("A displacement bound cannot be negative".into());
+		}
+		let Self { mut min, mut max } = self;
+		min[1] -= amplitude;
+		max[1] += amplitude;
+		Self::new(min, max)
+	}
+
 	pub fn min(&self) -> [f32; 3] {
 		self.min
 	}

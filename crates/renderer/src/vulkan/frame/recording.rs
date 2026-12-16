@@ -714,6 +714,9 @@ impl VulkanFrame {
 						MeshPass::VertexMarkers => {
 							push_constants.flags[0] |= VERTEX_MARKER_COLOR;
 							push_constants.flags[3] = viewport_width | (viewport_height << 16);
+							// Markers instance the mesh vertices. Their unused emissive lane
+							// carries the object's displacement instead of an instance stream.
+							push_constants.emissive_factor[0] = object.surface_controls().displacement;
 						}
 						MeshPass::Surface
 						| MeshPass::PbrSurface
@@ -947,6 +950,7 @@ mod tests {
 					RenderObject::new(&mesh, &material, ModelPushConstants::identity())
 						.with_surface_controls(crate::vulkan::SurfaceControls {
 							dissolve: 0.5,
+							displacement: 0.25,
 							..Default::default()
 						})
 						.with_pass_visibility(false, false)

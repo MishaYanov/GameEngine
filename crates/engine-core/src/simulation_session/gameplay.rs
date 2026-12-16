@@ -108,6 +108,11 @@ pub enum SimulationAction {
 	SetEnvironmentScale {
 		scale_milli: u16,
 	},
+	/// Resize a root static mesh and its solid box, keeping the bottom fixed.
+	SetSurfaceHeight {
+		target: RuntimeEntityHandle,
+		height: f32,
+	},
 	/// Acknowledge a routed semantic press after the gameplay rule admits it.
 	AcceptAction {
 		actor: EntityKey,
@@ -189,6 +194,17 @@ impl ActionWriter<'_> {
 	pub fn set_environment_scale(&mut self, scale_milli: u16) -> Result<(), String> {
 		EnvironmentClock::validate_scale(scale_milli)?;
 		self.push(SimulationAction::SetEnvironmentScale { scale_milli })
+	}
+
+	/// Set the total height in world units. The runtime checks target ownership
+	/// and rebakes affected walkable floors before publishing the transform.
+	pub fn set_surface_height(
+		&mut self,
+		target: RuntimeEntityHandle,
+		height: f32,
+	) -> Result<(), String> {
+		crate::surface_deformation::validate_height(height)?;
+		self.push(SimulationAction::SetSurfaceHeight { target, height })
 	}
 
 	pub fn set_local_possession(

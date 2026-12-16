@@ -567,7 +567,7 @@
 					@if (draft().behavior_kind === 'state_machine') {
 						<editor-machine-editor
 							[value]="draft().machine"
-							[entities]="entities()"
+							[entities]="machineTargets()"
 							[gameActions]="gameActions()"
 							[fixedHz]="fixedHz()"
                             [disabled]="!available()"

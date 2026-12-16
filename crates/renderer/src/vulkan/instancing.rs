@@ -10,8 +10,9 @@ use super::RenderObject;
 pub(crate) struct InstanceData {
 	model: [f32; 16],
 	tint: [f32; 4],
+	// Keep both shadow controls in location 10. Shadows never fetch location 11.
 	surface: [f32; 4],
-	shading: [f32; 3],
+	shading: [f32; 4],
 }
 
 impl InstanceData {
@@ -28,12 +29,13 @@ impl InstanceData {
 				object.saturation(),
 				object.restoration_weight(),
 				controls.dissolve,
-				controls.transparency,
+				controls.displacement,
 			],
 			shading: [
 				controls.texture_contribution,
 				controls.normal_strength,
 				controls.emission_intensity,
+				controls.transparency,
 			],
 		}
 	}
@@ -72,7 +74,7 @@ impl InstanceData {
 		vk::VertexInputAttributeDescription {
 			location: 11,
 			binding: 1,
-			format: vk::Format::R32G32B32_SFLOAT,
+			format: vk::Format::R32G32B32A32_SFLOAT,
 			offset: offset_of!(Self, shading) as u32,
 		}
 	}

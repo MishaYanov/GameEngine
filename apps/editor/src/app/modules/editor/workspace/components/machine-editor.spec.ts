@@ -56,6 +56,7 @@ describe('state-machine authoring', () => {
 		expect(validMachineDescriptor(MACHINE_DESCRIPTOR)).toBe(true);
 		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_material_float');
 		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_environment_scale');
+		expect(MACHINE_DESCRIPTOR.action_kinds).toContain('set_surface_height');
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, action_kinds: MACHINE_DESCRIPTOR.action_kinds.slice(0, -1)})).toBe(false);
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, max_states: 64})).toBe(false);
 		expect(validMachineDescriptor({...MACHINE_DESCRIPTOR, signals: ['invented']})).toBe(false);
@@ -82,12 +83,78 @@ describe('state-machine authoring', () => {
 			id: 'ready', transitions: [], on_enter: [{kind: 'set_material_float', parameter, entity: 'wall', value, duration_ticks: 12}],
 		}]});
 		for (const [name, max] of Object.entries({saturation: 1, texture_contribution: 1, normal_strength: 2,
-			emission_intensity: 16, dissolve: 1, transparency: 1})) {
+			emission_intensity: 16, dissolve: 1, transparency: 1, displacement: 2})) {
 			expect(machineError(machine(name, 0))).toBeNull();
 			expect(machineError(machine(name, max))).toBeNull();
 			for (const invalid of [-0.1, max + 0.1, Infinity, '1']) expect(machineError(machine(name, invalid))).not.toBeNull();
 		}
 		expect(machineError(machine('saturation_mask', 1))).toContain('supported material parameter');
+	});
+	it('requires finite total height in world units and a named entity', () => {
+		const machine = (height: unknown, entity = 'floor') => ({...defaultMachine(), states: [{
+			id: 'ready', transitions: [], on_enter: [{kind: 'set_surface_height', entity, height}],
+		}]});
+		for (const value of [0.001, 1, 10000]) expect(machineError(machine(value))).toBeNull();
+		for (const value of [-1, 0, 0.0009, 10001, Infinity, NaN, '3', null])
+			expect(machineError(machine(value))).toContain('surface height');
+		expect(machineError(machine(1, ''))).toContain('surface height');
+	});
+	it('offers only unrotated root solids and rechecks the surface before applying', async () => {
+		const transform = {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]} as const;
+		const floor = {key: 'floor', name: 'Floor', transform, collider: box, model_path: 'floor.glb'};
+		const entities = [
+			floor, {...floor, key: 'body'}, {...floor, key: 'inactive', active: false},
+			{...floor, key: 'offset', transform: {...transform, rotation: [0, 0.1, 0]}},
+			{...floor, key: 'inverted', transform: {...transform, scale: [-1, 1, 1]}},
+			{...floor, key: 'sensor', collider: {...box, interaction: {sensor: true, layers: 1, mask: 1}}},
+			{...floor, key: 'no-collision', collision_enabled: false},
+			{...floor, key: 'group'}, {...floor, key: 'dependent', parent: 'group'},
+			{...floor, key: 'controlled', character_controller: {enabled: false}},
+		];
+		TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {
+			snapshot: () => ({active_scene_id: 'hall', document: {entities},
+				project: {rigid_body_scenes: [{scene_id: 'hall', bodies: [{entity: 'body'}]}]}}),
+		}}]});
+		const fixture = TestBed.createComponent(ComponentEditor);
+		const root: HTMLElement = fixture.nativeElement;
+		const intents: ComponentEditIntent[] = [];
+		fixture.componentInstance.actionRequested.subscribe(intent => intents.push(intent));
+		fixture.componentRef.setInput('components', [{id: 'logic', schema_version: 1, enabled: true,
+			data: {kind: 'native_behavior', behavior: {kind: 'state_machine', definition: defaultMachine()}}}]);
+		fixture.componentRef.setInput('types', types);
+		fixture.componentRef.setInput('editable', true);
+		fixture.componentRef.setInput('ownerKey', 'floor');
+		fixture.componentRef.setInput('entities', entities);
+		await fixture.whenStable();
+		root.querySelector<HTMLButtonElement>('[aria-label="Edit State Machine"]')!.click();
+		await fixture.whenStable();
+		button(root, 'Add entry action').click();
+		await fixture.whenStable();
+		change(root, 'Entry action', 'set_surface_height');
+		await fixture.whenStable();
+		const apply = button(root, 'Apply Component');
+		expect(apply.disabled).toBe(true);
+		root.querySelector<HTMLInputElement>('editor-machine-action input[role="combobox"]')!.click();
+		await fixture.whenStable();
+		const options = root.querySelectorAll<HTMLElement>('editor-machine-action [role="option"]');
+		expect(options).toHaveLength(1);
+		options[0].click();
+		await fixture.whenStable();
+		change(root, 'Surface height (world units)', '0');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		change(root, 'Surface height (world units)', '0.001');
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(false);
+		fixture.componentRef.setInput('entities', [{...floor, parent: 'group'}]);
+		await fixture.whenStable();
+		expect(apply.disabled).toBe(true);
+		fixture.componentRef.setInput('entities', entities);
+		await fixture.whenStable();
+		apply.click();
+		expect(intents).toMatchObject([{kind: 'replace', component: {data: {behavior: {definition: {
+			states: [{on_enter: [{kind: 'set_surface_height', entity: 'floor', height: 0.001}]}],
+		}}}}}]);
 	});
 	it('requires an integer environment scale in thousandths with no target', () => {
 		const machine = (scale_milli: unknown, extra = {}) => ({...defaultMachine(), states: [{

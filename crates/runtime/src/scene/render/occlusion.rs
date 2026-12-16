@@ -196,7 +196,7 @@ fn ordinary_static_mesh(scene: &Scene, entry: &SceneEntry) -> bool {
 fn opaque_model(scene: &Scene, entry: &SceneEntry) -> bool {
 	// Coverage changes every tick without changing the spatial index.
 	let (_, controls) = scene.surface_controls(entry);
-	if controls.dissolve > 0.0 || controls.transparency > 0.0 {
+	if controls.dissolve > 0.0 || controls.transparency > 0.0 || controls.displacement > 0.0 {
 		return false;
 	}
 	entry

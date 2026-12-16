@@ -11,6 +11,7 @@ use crate::vulkan::{
 		ExposureTarget, HDR_COLOR,
 		tests::{CONTENT, DISPLAY, EXTENT, Readback, begin_color, with_validation},
 	},
+	mesh::SkinInfluence,
 	pbr_material::PbrMaterialLayout,
 	upload,
 };
@@ -69,6 +70,12 @@ fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() 
 		};
 		let vertices = [vertex(-1., -1.), vertex(1., -1.), vertex(-1., 1.), vertex(1., 1.)];
 		let mesh = VulkanMesh::new(instance, device, &vertices, &[0, 2, 1, 1, 2, 3]).unwrap();
+		let influence = SkinInfluence { joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] };
+		let skinned = VulkanMesh::new_skinned(
+			instance, device, &vertices, &[0, 2, 1, 1, 2, 3], &[influence; 4],
+		).unwrap();
+		let upward = vertices.map(|vertex| vertex.with_normal([0.0, 1.0, 0.0]));
+		let slope_mesh = VulkanMesh::new(instance, device, &upward, &[0, 2, 1, 1, 2, 3]).unwrap();
 		let target = ExposureTarget::new(
 			instance, device, EXTENT, DISPLAY, vk::Format::UNDEFINED, false,
 		).unwrap();
@@ -95,6 +102,10 @@ fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() 
 				device.raw(), camera.descriptor_set_layout(), layout.raw(), Some(pbr_layout.raw()), objects,
 			).unwrap();
 			frame.prepare_instances(device, objects, &uniform).unwrap();
+			if objects.iter().any(|object| object.skin_palette().is_some()) {
+				frame.palettes.get_or_insert_with(|| skinning::PaletteStorage::new(device).unwrap())
+					.prepare(objects).unwrap();
+			}
 			let instances = frame.instances.as_ref().unwrap();
 			if !instances.transparent_order.is_empty() {
 				let sort_storage = instances.transparent_order.as_ptr();
@@ -173,6 +184,56 @@ fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() 
 				assert_eq!(visible, 35);
 			} else {
 				assert!((1..35).contains(&visible));
+			}
+		}
+		// At world X=4/7 and Z=0.75 the wave moves a small quad up by two samples.
+		// Reaching X through a skin joint must produce the same camera and shadow coverage.
+		let joint = glam::Mat4::from_translation(glam::Vec3::X * (32.0 / 7.0));
+		let palette = [joint.to_cols_array()];
+		for (geometry, skin, x) in [
+			(&mesh, None, 4.0 / 7.0),
+			(&skinned, Some(palette.as_slice()), 0.0),
+		] {
+			for (displacement, row) in [(0.0, 2), (1.7, 4)] {
+				let caster = || {
+					let transform = ModelPushConstants::from_3d(
+						[x, -0.5, 0.75], [0.0; 3], [0.125, 0.125, 1.0],
+					);
+					let object = RenderObject::new(geometry, &material, transform)
+						.with_surface_controls(SurfaceControls { displacement, ..Default::default() });
+					match skin {
+						Some(joints) => object.with_skin_palette(joints),
+						None => object,
+					}
+				};
+				let (direct, _) = draw(&[caster()], &ambient, neutral);
+				let (receiver, count) = draw(&[
+					caster().with_pass_visibility(false, true),
+					RenderObject::new(&mesh, &material, full(0.25)).with_pass_visibility(true, false),
+				], &directional, neutral);
+				assert_eq!(count, 1);
+				for y in 2..7 {
+					assert_eq!(pixel(&direct, 8, y)[0] > 100, y == row);
+					assert_eq!(pixel(&receiver, 8, y)[0] < 100, y == row);
+				}
+			}
+		}
+		// The analytic inverse transpose tilts a +Y normal toward -X, and
+		// the tangent-space +X sample should follow the slope toward +Y.
+		for (source, direction) in [(&material, [1., 0., 0.]), (&mapped, [0., -1., 0.])] {
+			let mut light = LightingUniform::from_lights(&[Light::Directional {
+				direction, color: [1.0; 3], intensity: 1.0,
+			}]).unwrap();
+			light.set_ambient([0.0; 3]).unwrap();
+			for displacement in [0.0, 1.7] {
+				let transform = ModelPushConstants::from_3d(
+					[0.0, 1.0 / 6.0, 0.5], [0.0; 3], [0.125, 0.125, 1.0],
+				);
+				let object = RenderObject::new(&slope_mesh, source, transform)
+					.with_pass_visibility(true, false)
+					.with_surface_controls(SurfaceControls { displacement, ..Default::default() });
+				let (pixels, _) = draw(&[object], &light, neutral);
+				assert_eq!(pixel(&pixels, 6, 4)[0] > 100, displacement > 0.0);
 			}
 		}
 		for strength in [0.0, 1.0] {

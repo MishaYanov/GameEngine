@@ -162,6 +162,12 @@ pub(crate) fn plan(
 				MachineAction::SetEnvironmentScale { scale_milli } => {
 					output.set_environment_scale(scale_milli)?;
 				}
+				MachineAction::SetSurfaceHeight { entity, height } => {
+					let target = lifecycle
+						.handle(&entity)
+						.ok_or("Machine surface target is missing")?;
+					output.set_surface_height(target, height)?;
+				}
 				MachineAction::DespawnOwner => output.push(SimulationAction::Despawn {
 					handle: owner.owner.clone(),
 				})?,

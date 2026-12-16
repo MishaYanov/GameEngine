@@ -12,6 +12,9 @@ import {materialFloat} from '../../../../core/editor/material-float.models';
         @let row = parameter();
         @if (channel(); as scalar) {
             <p>{{ scalar.label }} · 0–{{ scalar.max }} · Default {{ scalar.neutral }}</p>
+            @if (scalar.name === 'displacement') {
+                <p>Vertical movement in world units. The collider stays in place.</p>
+            }
         }
         @if (mask(); as preset) { <p>{{ preset.hint }}</p> }
         @switch (row.type) {

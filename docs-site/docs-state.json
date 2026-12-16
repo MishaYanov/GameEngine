@@ -1,10 +1,10 @@
 {
-  "last_checked_commit": "d9ba64bbcfc3e2ab1eb50ef5548874647670744e",
+  "last_checked_commit": "e9073870f31a646c724f09887e78c56c19a0f113",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "d9ba64bbcfc3e2ab1eb50ef5548874647670744e",
+  "last_documentation_update_commit": "e9073870f31a646c724f09887e78c56c19a0f113",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared b3cc0e75 through d9ba64bb and inspected the index, unstaged edits and untracked files. The four previous pending guide edits landed in d9ba64bb. The paths below cover only the isolated M06 surface control sources.",
-  "documentation_scope": "Engine Developer guidance for six standard material parameters, independent transitions, saved actions, rendering and replay.",
+  "baseline_note": "Compared d9ba64bb through e9073870 and inspected the index, unstaged edits and untracked files. The six previous pending guide edits landed in e9073870. The paths below cover only the isolated M07 displacement and surface height sources.",
+  "documentation_scope": "Engine Developer guidance for visual vertex displacement and solid height changes, including authoring, collision, navigation, rollback and verification.",
   "pending_documentation_changes": [
     "update docs/authoring-objects.md",
     "update docs/crates/runtime/README.md",
@@ -14,9 +14,8 @@
     "update docs/testing.md"
   ],
   "verification": [
-    "Compared examples with the isolated M06 material schema, Inspector, State Machine, Timeline, renderer and replay sources.",
-    "The verification agent reported 111 renderer tests including GPU checks, 23 SPIR-V modules, 18 core tests, 36 action and sequence tests, one Wasm test, 41 Angular tests, 242 runtime tests and a production bundle. Texture contribution passed source and staged replay and the packaged Play and exported Player comparison.",
-    "The release benchmark measured 11.5 microseconds at p95 over 1,000 commits of 1,000 animated floats with the previous snapshot retained.",
+    "Compared examples with the isolated M07 material schema, Inspector, State Machine, Timeline, vertex shader, simulation and navigation sources.",
+    "The verification agent reported 112 renderer tests including GPU checks, 23 SPIR-V modules, 82 core tests including rollback and navigation, 246 runtime tests, 43 Angular tests and strict checks. M07 had no separate package qualification.",
     "Built and link-checked 30 pages across both spaces. All eight site tests and five help corpus checks passed."
   ],
   "verification_limits": [

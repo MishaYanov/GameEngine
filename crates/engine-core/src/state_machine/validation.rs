@@ -87,6 +87,11 @@ impl MachineDef {
 			for action in &state.on_enter {
 				match action {
 					MachineAction::Emit { target, .. } => endpoint(target)?,
+					MachineAction::SetSurfaceHeight { entity: key, height }
+						if !slots.contains(key) =>
+					{
+						crate::surface_deformation::resized(entity(key)?, *height)?;
+					}
 					MachineAction::SetMaterialFloat {
 						entity: key,
 						parameter,

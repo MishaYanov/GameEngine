@@ -51,7 +51,12 @@ pub(super) fn build(
 				.get_or_insert_with(|| Mat4::from_cols_array(&camera.view_projection).row(2));
 			transparent_order.push(TransparentOrder {
 				object: index,
-				depth: sort_depth(plane, object.transform().model, center),
+				depth: sort_depth(
+					plane,
+					object.transform().model,
+					center,
+					object.surface_controls().displacement,
+				),
 			});
 		}
 	}
@@ -127,10 +132,14 @@ fn append_layer(objects: &[RenderObject<'_>], order: &mut Vec<usize>, target: Dr
 	);
 }
 
-fn sort_depth(clip_depth_plane: Vec4, model: [f32; 16], center: [f32; 3]) -> f32 {
+fn sort_depth(clip_depth_plane: Vec4, model: [f32; 16], center: [f32; 3], displacement: f32) -> f32 {
 	// Clip Z before perspective division is monotonic in camera-space depth
 	// for both supported projections, independent of the surface's lateral offset.
-	let world = Mat4::from_cols_array(&model) * Vec3::from_array(center).extend(1.0);
+	let mut world = Mat4::from_cols_array(&model) * Vec3::from_array(center).extend(1.0);
+	if displacement > 0.0 {
+		// Keep the transparent mesh's representative point on the displaced surface.
+		world.y += displacement * world.x.sin() * world.z.cos();
+	}
 	let depth = clip_depth_plane.dot(world);
 	if !depth.is_finite() {
 		f32::NEG_INFINITY
@@ -198,6 +207,24 @@ mod tests {
 	use crate::vulkan::ModelPushConstants;
 
 	#[test]
+	fn displacement_uses_world_coordinates_after_scaling_and_stays_within_amplitude() {
+		let model = ModelPushConstants::from_3d(
+			[std::f32::consts::FRAC_PI_2, 2.0, 0.0],
+			[0.0; 3],
+			[3.0, 4.0, 2.0],
+		);
+		let height = |x, z, amplitude| sort_depth(Vec4::Y, model.model, [x, 0.5, z], amplitude);
+		assert_eq!(height(0.0, 0.0, 0.0), 4.0);
+		assert_eq!(height(0.0, 0.0, 2.0), 6.0);
+		assert_eq!(height(0.0, std::f32::consts::FRAC_PI_2, 2.0), 2.0);
+		for x in -10..=10 {
+			for z in -10..=10 {
+				assert!((3.25..=4.75).contains(&height(x as f32, z as f32, 0.75)));
+			}
+		}
+	}
+
+	#[test]
 	fn water_draws_far_to_near_in_both_projections_with_source_order_ties() {
 		let eye = [0.0; 3];
 		let toward = [0.0, 0.0, -1.0];
@@ -210,7 +237,7 @@ mod tests {
 				.map(|position| {
 					let model = ModelPushConstants::from_3d(position, [0.0; 3], [1.0; 3]);
 					let center = [0.0, 0.0, -0.5];
-					sort_depth(clip_plane, model.model, center)
+					sort_depth(clip_plane, model.model, center, 0.0)
 				})
 				.into_iter()
 				.enumerate()

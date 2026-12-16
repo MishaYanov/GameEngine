@@ -113,6 +113,21 @@ Intersecting transparent triangles can still be out of order.
   snapshot measured 11.3 microseconds median and 11.5 at p95. The 108-byte instance
   record shares its draw across differing values. Vulkan tests check warm resource reuse.
 
-## M07 · In progress
+## M07 · Verified locally
 
-Validate visual displacement bounds and physical surface movement. M08 through M10 remain open.
+Vertical visual displacement uses one world-space wave across static and skinned
+geometry and shadow passes. It adjusts normals, expands conservative world bounds,
+and exempts moving geometry from static occlusion. The instance stride is 112 bytes.
+The separate set_surface_height action anchors a solid box's lower face, adjusts the
+mesh transform and collider together and rebakes compatible flat navigation cells.
+Unsupported physics or navigation combinations fail before committing changes.
+
+- 112 renderer checks including native GPU passes, 23 SPIR-V modules, 82 core tests
+  including the animated displacement replay, collision walk, navigation and rollback,
+  246 runtime cases, strict Angular compilation and 43 authoring tests passed.
+- Eight site tests and five corpus checks passed across 30 documentation pages.
+  No separate M07 package was built. Native export is covered again at gate C.
+
+## M08 · In progress
+
+Integrate light actions, reflections and export. M09 and M10 remain open.
