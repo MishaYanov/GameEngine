@@ -1,3 +1,4 @@
+import {DecimalField, DecimalValidation} from '../../../../shared/decimal-input';
 import {Component, computed, DestroyRef, inject, input, linkedSignal, signal, untracked} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
 import {parseF32} from '../../../../core/editor/authoring-number';
@@ -178,7 +179,7 @@ function sameHinge(a: RigidBodyHinge, b: RigidBodyHinge): boolean {
 
 @Component({
     selector: 'editor-scene-hinge-inspector',
-    imports: [EditorSearchPicker, FormField],
+    imports: [DecimalField, DecimalValidation, EditorSearchPicker, FormField],
     templateUrl: './scene-hinge-inspector.html',
     styleUrl: './scene-hinge-inspector.scss',
 })

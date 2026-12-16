@@ -124,7 +124,21 @@ describe('World Builder workspace', () => {
         state = fixture.debugElement.injector.get(WorldSession);
         actions = fixture.debugElement.injector.get(WorldActions);
         root = fixture.nativeElement;
-        await vi.waitFor(() => expect(root.textContent).toContain('Generate World'));
+        // The toolbar renders from status before the starter libraries and assets have finished loading.
+        await vi.waitFor(() => expect(button('Generate World')?.disabled).toBe(false));
+    });
+
+    it('returns to Game Builder before terrain is applied without discarding or applying a drawing draft', async () => {
+        const requestSetup = vi.fn();
+        fixture.componentInstance.gameRequested.subscribe(requestSetup);
+        state.change({seed: 421});
+        await fixture.whenStable();
+        expect(button('Back to Game Builder').disabled).toBe(false);
+        await click('Back to Game Builder');
+        expect(requestSetup).toHaveBeenCalledWith(null);
+        expect(state.recipe().seed).toBe(421);
+        expect(state.history().dirty()).toBe(true);
+        expect(request).not.toHaveBeenCalledWith('apply', expect.anything());
     });
 
     it('opens Crossroads and edits a curved river with a single undo', async () => {

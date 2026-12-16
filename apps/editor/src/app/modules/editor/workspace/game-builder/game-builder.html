@@ -148,7 +148,19 @@
                     @if (expanded() === step) {
                         <div class="settings">
                             <editor-builder-step [step]="step" [draft]="draft()" [canOpen]="canOpen()" (changed)="change($event, step)"
+                                  [inputActionsAvailable]="inputActionsAvailable()" (inputRequested)="openInputMap($event)"
                                   (captureRequested)="capture()" (toolRequested)="toolRequested.emit($event)"/>
+                            @if (step === 'spawn') {
+                                @if (!state.map) {
+                                    <p>Set up Spawning includes a floor from Map. You can also create terrain first.</p>
+                                }
+                                <div class="actions">
+                                    @if (canOpen()('terrain')) {
+                                        <button type="button" (click)="toolRequested.emit('terrain')">Terrain tools</button>
+                                    }
+                                    <button type="button" [disabled]="!canOpen()('world-map')" (click)="worldRequested.emit({})">World Builder</button>
+                                </div>
+                            }
                             @if (step === 'map') {
                                 <button type="button" [disabled]="!canOpen()('world-map')" (click)="worldRequested.emit({})">World Builder</button>
                                 @if (draft().preset === 'sketch') {

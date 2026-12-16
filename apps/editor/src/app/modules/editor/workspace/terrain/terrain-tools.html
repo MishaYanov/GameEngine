@@ -1,9 +1,13 @@
 @if (supported()) {
     <div class="terrain-bar">
         <div class="terrain-header">
-            <button type="button" aria-label="Terrain" title="Terrain" (click)="toggle()" [disabled]="blocked() || pending() !== null || !!stroke()"
+            <button #terrainTrigger type="button" aria-label="Terrain" title="Terrain" (click)="toggle()" [disabled]="blocked() || pending() !== null || !!stroke()"
                     [attr.aria-expanded]="open()" [attr.aria-controls]="open() ? 'scene-terrain-tools' : null"><editor-icon name="terrain"/><span>Terrain</span></button>
         </div>
+        @if (open()) {
+            <button type="button" [disabled]="blocked() || pending() !== null || !!stroke()"
+                    (click)="gameSetupRequested.emit(null)">Back to Game Builder</button>
+        }
         @if (open() && stroke(); as active) {
             <div class="terrain-stroke-controls">
                 <p role="status">
@@ -49,7 +53,7 @@
                 </div>
             }
             <div class="terrain-forms">
-                <fieldset [disabled]="!canConfigure()">
+                <fieldset [decimalValid]="!invalidTile()" [disabled]="!canConfigure()">
                     <legend>Create Tile</legend>
                     <label>Layout
                         <select [formField]="createFields.mode">
@@ -109,11 +113,14 @@
                     </label>
                     @if (invalidTile()) { <p class="terrain-error">Check coordinates, sample counts, spacing, unique layers and slope (0–89°).</p> }
                     <button type="button" (click)="create()" [disabled]="!canCreate()">Create Terrain Tile</button>
+                    @if (tileStart(); as start) {
+                        <button type="button" (click)="gameSetupRequested.emit(start)">Set up player at tile center</button>
+                    }
                     <p>Press F in the Scene view to frame the newly selected tile.</p>
                 </fieldset>
                 @if (tile()) {
                     <div>
-                        <fieldset [disabled]="!canConfigure()">
+                        <fieldset [decimalValid]="!invalidBrush()" [disabled]="!canConfigure()">
                             <legend>Sculpt and Paint</legend>
                             <label>Terrain tile
                                 <select #tileSelect [value]="tile()?.key ?? ''" (change)="selectTile(tileSelect.value)">

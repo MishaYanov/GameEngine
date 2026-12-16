@@ -43,7 +43,7 @@ describe('ColliderInspector', () => {
         await fixture.whenStable();
         expect(cancelled).toBe(1);
         expect(committed).toBe(0);
-        expect(radius().value).toBe('0.5');
+        expect(radius().value).toBe('0.50');
     });
 
     it('rejects underflow and nonpositive sizes and commits a corrected decimal with Enter', async () => {
@@ -72,7 +72,7 @@ describe('ColliderInspector', () => {
             await fixture.whenStable();
             expect(field.ownerDocument.activeElement).toBe(field);
             expect(field.value).toBe(shown);
-            expect(field.title).toBe(raw);
+            expect(field.title).toBe(shown);
         }
     });
 
@@ -103,7 +103,7 @@ describe('ColliderInspector', () => {
         await fixture.whenStable();
         expect(select.value).toBe('oriented_box');
         const extent = fixture.nativeElement.querySelector('[aria-label="Collider Half extents Y"]');
-        expect(extent.value).toBe('2');
+        expect(extent.value).toBe('2.00');
     });
 
     it('adds, rotates, and removes compound parts through complete authoring edits', async () => {
@@ -136,7 +136,7 @@ describe('ColliderInspector', () => {
         fixture.componentRef.setInput('contextKey', '2:main:player');
         fixture.componentRef.setInput('collider', {...sphere, radius: 3});
         await fixture.whenStable();
-        expect(radius().value).toBe('3');
+        expect(radius().value).toBe('3.00');
         expect(radius().getAttribute('aria-invalid')).toBeNull();
         fixture.componentRef.setInput('editable', false);
         await fixture.whenStable();

@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {afterNextRender, Component, computed, ElementRef, inject, Injector, signal} from '@angular/core';
 import {
     type ControlActionKind, type ControlActionSample, type ControlButton, type ControlGraph, type ControlNode, type ControlNodeData, type ControlNodeKind,
@@ -13,7 +14,7 @@ import {ControlGraphOutputView} from './control-graph-output';
 
 @Component({
     selector: 'editor-control-graph-workspace',
-    imports: [EditorGraph, ControlGraphOutputView],
+    imports: [DecimalInput, EditorGraph, ControlGraphOutputView],
     templateUrl: './control-graph-workspace.html',
     styleUrl: './control-graph-workspace.scss',
     host: {'(keydown)': 'shortcut($event)'},

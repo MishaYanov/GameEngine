@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {
     afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, linkedSignal, output,
     signal, untracked, viewChild,
@@ -28,7 +29,7 @@ function adjacentMoments<T extends {readonly at: number}>(
 
 @Component({
     selector: 'editor-clip-timeline',
-    imports: [EditorDialog, EditorSearchPicker],
+    imports: [DecimalInput, EditorDialog, EditorSearchPicker],
     providers: [TimelineEditService],
     templateUrl: './timeline.html',
     styleUrl: './timeline.scss',

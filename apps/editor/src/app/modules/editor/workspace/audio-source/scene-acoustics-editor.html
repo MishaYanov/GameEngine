@@ -1,5 +1,5 @@
 @if (supported()) {
-    <fieldset [disabled]="!canEdit()">
+    <fieldset [decimalValid]="!validation()" [disabled]="!canEdit()">
         <legend>Scene Acoustics</legend>
         <p>Acoustic zones apply reverb to spatial effects. Where zones overlap, higher priority wins. Ties use zone ID order.</p>
         <div class="zone-selection">

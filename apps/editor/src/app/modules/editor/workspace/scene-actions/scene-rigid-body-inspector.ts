@@ -1,3 +1,4 @@
+import {DecimalField, DecimalValidation} from '../../../../shared/decimal-input';
 import {Component, computed, DestroyRef, inject, input, linkedSignal, signal, untracked} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
 import {parseF32} from '../../../../core/editor/authoring-number';
@@ -90,14 +91,14 @@ function updatePhysics(
 
 @Component({
     selector: 'editor-scene-rigid-body-inspector',
-    imports: [FormField],
+    imports: [DecimalField, DecimalValidation, FormField],
     template: `
         @if (supported()) {
             <details class="rigid-bodies">
                 <summary>Rigid Bodies</summary>
                 @if (entity(); as selected) {
                     <p>{{ selected.name || selected.key }}</p>
-                    <fieldset [disabled]="!editable() || pending()">
+                    <fieldset [decimalValid]="!problem()" [disabled]="!editable() || pending()">
                         <legend>{{ currentBody() ? 'Rigid body settings' : 'Add a rigid body' }}</legend>
                         <label>Body type
                             <select [formField]="fields.body_type">

@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {
     afterNextRender,
     Component,
@@ -56,7 +57,7 @@ type KeyField = 'fromPosition' | 'toPosition' | 'fromRotation' | 'toRotation';
 
 @Component({
     selector: 'editor-authored-clip-editor',
-    imports: [ClipTimeline, EditorDialog, EditorSearchPicker],
+    imports: [DecimalInput, ClipTimeline, EditorDialog, EditorSearchPicker],
     templateUrl: './authored-clip-editor.html',
     styleUrl: './animation-workspace.scss',
 })

@@ -1,5 +1,5 @@
 @if (supported()) {
-    <details>
+    <details [decimalValid]="!problem()">
         <summary>Hinges</summary>
         <fieldset [disabled]="pending()">
             <label>Scene hinge

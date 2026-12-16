@@ -116,6 +116,6 @@ test('Particle Designer recovers from an invalid sprite and saves settings acros
 
     await withEditor('particle-workflow-reopen', async ({view}) => {
         await openEmitter(view, source.manifest);
-        assert.equal(await view.evaluate(`document.querySelector('${dialog} ${rateField}').value`), '73');
+        assert.equal(await view.evaluate(`document.querySelector('${dialog} ${rateField}').value`), '73.00');
     }, {openSample: false});
 });

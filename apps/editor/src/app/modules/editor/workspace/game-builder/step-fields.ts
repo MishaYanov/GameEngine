@@ -1,5 +1,6 @@
 import {Component, computed, inject, input, output} from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {DEFAULT_GAME_INPUT, GAME_KEYS, MOVEMENT_AXES, type MovementAxis} from '../../../../core/game-input/game-input.models';
 import {presets, type BuilderDraft, type BuilderTool, type Point, type Preset, type Step} from './game-builder.models';
 import {resizeGrid, SketchGrid} from './sketch-grid';
@@ -13,7 +14,7 @@ const fields: Partial<Record<Step, Field[]>> = {
     ],
     camera: [
         ['fov_degrees', 'Field of view (°)', 1], ['eye_height', 'Eye height (m)', .01],
-        ['smoothing', 'Step smoothing (s)', .01], ['bob', 'Head bob (m)', .005],
+        ['smoothing', 'Step smoothing (s)', .01], ['bob', 'Head bob (m)', .01],
     ],
     spawn: [['yaw_degrees', 'Facing (°)', 5]],
     npc: [['npc_speed', 'Walk speed (m/s)', .1],['npc_arrival','Stopping distance (m)',.05]],
@@ -21,7 +22,7 @@ const fields: Partial<Record<Step, Field[]>> = {
 
 @Component({
     selector: 'editor-builder-step',
-    imports: [SketchGrid],
+    imports: [DecimalInput, SketchGrid],
     templateUrl: './step-fields.html',
     styleUrls: ['./builder-fields.scss', './step-fields.scss'],
 })
@@ -29,6 +30,8 @@ export class StepFields {
     readonly draft = input.required<BuilderDraft>();
     readonly step = input.required<Step>();
     readonly canOpen = input<(tool: BuilderTool) => boolean>(() => true);
+    readonly inputActionsAvailable = input(false);
+    readonly inputRequested = output<'add' | 'edit'>();
     readonly changed = output<Partial<BuilderDraft>>();
     readonly toolRequested = output<BuilderTool>();
     readonly captureRequested = output<void>();
@@ -57,6 +60,8 @@ export class StepFields {
     }
     protected readonly movement = computed(() => this.draft().movement ?? DEFAULT_GAME_INPUT.movement);
     protected readonly inputs = computed(() => this.editor.catalogueFiles().filter(item => item.kind === 'input_actions' && item.asset_id));
+    protected readonly canEditInput = computed(() => this.canOpen()('input') && (!this.draft().input_asset ||
+        this.inputActionsAvailable() && this.inputs().some(file => file.asset_id === this.draft().input_asset)));
     protected readonly numeric = computed<Field[]>(() => {
         if (this.step() === 'camera' && this.externalCamera()) {
             const result: Field[] = [['camera_distance','Camera distance (m)',.5],
@@ -86,18 +91,13 @@ export class StepFields {
         this.changed.emit({preset, grid: preset === 'sketch' && !grid.length ? resizeGrid([], 10, 10) : grid});
     }
 
-    protected setNumber(key: Numeric, field: HTMLInputElement): void {
-        if (Number.isFinite(field.valueAsNumber)) this.changed.emit({[key]: field.valueAsNumber});
-        else field.value = String(this.draft()[key]);
+    protected setNumber(key: Numeric, value: number): void {
+        this.changed.emit({[key]: value});
     }
 
-    protected position(key: 'origin' | 'spawn' | keyof typeof this.positions, axis: number, field: HTMLInputElement): void {
+    protected position(key: 'origin' | 'spawn' | keyof typeof this.positions, axis: number, value: number): void {
         const point: Point = [...this.draft()[key]];
-        if (!Number.isFinite(field.valueAsNumber)) {
-            field.value = String(point[axis]);
-            return;
-        }
-        point[axis] = field.valueAsNumber;
+        point[axis] = value;
         this.changed.emit({[key]: point});
     }
 

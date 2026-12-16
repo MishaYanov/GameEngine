@@ -1,6 +1,7 @@
 import {Component, computed, inject, input, output, signal} from '@angular/core';
 import {CommandBuilder, type SceneEntity, type Transform} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
+import {formatDecimalInput, roundDecimalInput} from '../../../../core/editor/authoring-number';
 import {SceneEditingService} from '../scene-editing.service';
 import {WorkspaceDraftReview} from '../workspace-draft-review';
 
@@ -44,7 +45,7 @@ import {WorkspaceDraftReview} from '../workspace-draft-review';
                                                 value.value = display(
                                                     field,
                                                     entity.transform[field][i]
-                                                ).toString();
+                                                );
                                                 value.blur();
                                                 $event.stopPropagation()
                                             "
@@ -201,8 +202,8 @@ export class LockedInspectors {
         if (rows.length >= 128) rows.push(['More properties', 'Open the full Inspector']);
         return rows;
     }
-    protected display(field: keyof Transform, value: number): number {
-        return Number((field === 'rotation' ? (value * 180) / Math.PI : value).toPrecision(8));
+    protected display(field: keyof Transform, value: number): string {
+        return formatDecimalInput(field === 'rotation' ? (value * 180) / Math.PI : value);
     }
 
     protected async change(
@@ -211,15 +212,15 @@ export class LockedInspectors {
         index: number,
         input: HTMLInputElement,
     ): Promise<void> {
-        const value = input.valueAsNumber;
+        const value = roundDecimalInput(input.valueAsNumber);
         const original = this.display(field, entity.transform[field][index]);
-        input.value = String(original);
+        input.value = original;
         this.error.set('');
         if (!Number.isFinite(value)) {
             this.error.set('Enter a finite number.');
             return;
         }
-        if (this.blocked() || value === original) return;
+        if (this.blocked() || value === Number(original)) return;
         const target = this.drafts.capture();
         try {
             await this.drafts.run(target, async () => {

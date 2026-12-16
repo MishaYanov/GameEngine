@@ -166,7 +166,7 @@
 					>Preview time (seconds)<input
 						#seconds
 						inputmode="decimal"
-						[value]="time()"
+						[editorDecimal]="time()"
 						(input)="time.set(seconds.value)"
 				/></label>
 				<button type="button" [disabled]="pending()" (click)="sample()">Show Pose</button>

@@ -630,6 +630,11 @@ describe('Animation workspace', () => {
             .find(item => item.textContent?.trim() === 'Clip name')?.querySelector('input') as HTMLInputElement;
         name.value = 'Lever Turn';
         name.dispatchEvent(new Event('input'));
+        for (const axis of ['Y', 'W']) {
+            const field = root.querySelector<HTMLInputElement>(`input[aria-label="Start rotation quaternion ${axis}"]`)!;
+            field.value = String(Math.SQRT1_2);
+            field.dispatchEvent(new Event('input'));
+        }
         const end = root.querySelector<HTMLInputElement>('input[aria-label="End position X"]')!;
         end.value = '4';
         end.dispatchEvent(new Event('input'));
@@ -665,6 +670,8 @@ describe('Animation workspace', () => {
         expect(root.querySelectorAll('.key-track .ruler-key')).toHaveLength(4);
         await pickAnimationOption(fixture, 'Track', 'Rotation · Lever');
         expect(trackInput.value).toBe('Rotation · Lever');
+        const rotation = root.querySelectorAll<HTMLInputElement>('.timeline .toolbar input[step="any"]');
+        expect(rotation[1].valueAsNumber).toBe(Math.SQRT1_2);
         expect(root.querySelector('input[aria-label="End position X"]')).toBeNull();
         expect(root.textContent).not.toContain('New clip object');
         expect(saveAuthoredClip).toHaveBeenCalledTimes(1);
@@ -672,7 +679,9 @@ describe('Animation workspace', () => {
         button('Clip Settings…').click();
         await fixture.whenStable();
         const savedEnd = root.querySelector<HTMLInputElement>('input[aria-label="End position X"]')!;
-        expect(savedEnd.value).toBe('4');
+        expect(savedEnd.value).toBe('4.00');
+        expect(root.querySelector<HTMLInputElement>('input[aria-label="Start rotation quaternion Y"]')!.valueAsNumber)
+            .toBe(Math.SQRT1_2);
         savedEnd.value = '8';
         savedEnd.dispatchEvent(new Event('input'));
         button('Save Clip').click();

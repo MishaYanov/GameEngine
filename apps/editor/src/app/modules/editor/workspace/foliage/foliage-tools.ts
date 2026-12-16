@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, effect, inject, input, output, signal, untracked} from '@angular/core';
 import type {SceneId, Vec3} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
@@ -27,6 +28,7 @@ const DEFAULT_BRUSH: BrushSettings = {
 
 @Component({
     selector: 'editor-foliage-tools',
+    imports: [DecimalInput],
     templateUrl: './foliage-tools.html',
     styleUrl: './foliage-tools.scss',
 })

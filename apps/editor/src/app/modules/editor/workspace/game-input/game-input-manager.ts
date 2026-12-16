@@ -1,4 +1,4 @@
-import {Component, computed, effect, inject, input, signal, viewChild} from '@angular/core';
+import {afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, signal, viewChild, viewChildren} from '@angular/core';
 import {applyEach, form, FormField, maxLength} from '@angular/forms/signals';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {
@@ -17,7 +17,14 @@ import {
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import {SceneEditingService} from '../scene-editing.service';
 import {InputActionsCatalog} from './input-actions-catalog.service';
-import {InputActionsEditor} from './input-actions-editor';
+import {InputActionsEditor, type InputAssetRequest} from './input-actions-editor';
+
+export interface InputMapRequest {
+    readonly assetId: string | null;
+    readonly workspaceGeneration: number;
+    readonly addAction?: boolean;
+    readonly reservedKeys?: readonly string[];
+}
 
 interface ActionDraft {
     row: number;
@@ -43,7 +50,9 @@ export class GameInputManager {
     readonly opening = input(false);
     protected readonly open = signal(false);
     protected readonly showingAssets = signal(false);
-    protected readonly preferredAsset = signal<string | null>(null);
+    protected readonly preferredAsset = signal<InputAssetRequest | null>(null);
+    private readonly injector = inject(Injector);
+    private readonly actionNames = viewChildren<ElementRef<HTMLInputElement>>('actionName');
     protected readonly inputActions = inject(InputActionsCatalog, {optional: true});
     protected readonly pending = signal(false);
     protected readonly message = signal<string | null>(null);
@@ -110,9 +119,11 @@ export class GameInputManager {
         return this.available() && this.inputActions?.supported() === true;
     }
 
-    show(assetId?: string): boolean {
+    show(request?: InputMapRequest): boolean {
         const snapshot = this.editor.snapshot();
-        if (!snapshot || this.open() || !this.available() || (assetId && !this.canOpenInputActionsAsset())) return false;
+        if (!snapshot || this.open() || !this.available() ||
+            request && (request.workspaceGeneration !== this.editor.workspaceGeneration() ||
+                request.assetId !== null && !this.canOpenInputActionsAsset())) return false;
         const profile = snapshot.project.input_profile ?? DEFAULT_GAME_INPUT;
         this.projectGeneration = this.editor.workspaceGeneration();
         this.savedProfile.set(this.profileSignature(profile));
@@ -136,10 +147,12 @@ export class GameInputManager {
             ?? snapshot.document?.entities.find(entity =>
                 entity.player_controller?.enabled && entity.player_controller.settings.local)?.player_controller;
         const input = this.inputActions?.supported() ? controller?.settings.input : undefined;
-        const preferred = assetId ?? (input?.kind === 'asset' ? input.asset_id : null);
-        this.preferredAsset.set(preferred);
+        // The Builder can explicitly choose project bindings even when the selected player uses an asset.
+        const preferred = request ? request.assetId : input?.kind === 'asset' ? input.asset_id : null;
+        this.preferredAsset.set(preferred === null ? null : {id: preferred, addAction: !!request?.addAction});
         this.showingAssets.set(preferred !== null);
         this.open.set(true);
+        if (preferred === null && request?.addAction) this.addAction(request.reservedKeys);
         return true;
     }
 
@@ -184,12 +197,18 @@ export class GameInputManager {
         this.closeReview.set(false);
     }
 
-    protected addAction(): void {
-        if (this.draft().actions.length >= MAX_GAME_ACTIONS || this.pending()) return;
+    protected addAction(reserved: readonly string[] = []): void {
+        if (this.pending() || this.draft().actions.length >= MAX_GAME_ACTIONS) return;
+        const used = new Set([...reserved, ...Object.values(this.draft().movement), ...this.draft().actions.map(action => action.key)]);
+        const key = !used.has('space') ? 'space' : GAME_KEYS.find(item => !used.has(item.key))?.key ?? '';
+        this.message.set(null);
         this.draft.update(draft => ({
             ...draft,
-            actions: [...draft.actions, {row: this.nextRow++, id: '', key: 'space', mouseButton: '', parameter: ''}],
+            actions: [...draft.actions, {row: this.nextRow++, id: '', key, mouseButton: '', parameter: ''}],
         }));
+        afterNextRender(() => {
+            if (this.open() && !this.showingAssets()) this.actionNames().at(-1)?.nativeElement.focus();
+        }, {injector: this.injector});
     }
 
     protected removeAction(row: number): void {

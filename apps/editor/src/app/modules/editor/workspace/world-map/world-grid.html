@@ -9,10 +9,15 @@
     <section aria-label="World grid dimensions" class="grid-form">
         <div class="form-fields">
             @for (field of fields; track field.id) {
-                <label>{{ field.label }} <input #value (input)="change(field.id, value.valueAsNumber)"
-                                                [disabled]="pending() !== null" [step]="field.step"
-                                                [value]="number(field.id)"
-                                                type="number"/></label>
+                <label>{{ field.label }}
+                    @if (field.step === '1') {
+                        <input #value type="number" step="1" [value]="number(field.id)"
+                            [disabled]="pending() !== null" (input)="change(field.id, value.valueAsNumber)"/>
+                    } @else {
+                        <input type="number" step="any" [editorDecimal]="number(field.id)"
+                            [disabled]="pending() !== null" (decimalInput)="change(field.id, $event)"/>
+                    }
+                </label>
             }
         </div>
         <div class="grid-actions">

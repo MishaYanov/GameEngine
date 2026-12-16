@@ -50,8 +50,13 @@
                     @for (value of form[item.field]; track $index) {
                         <label>
                             {{ axes[$index] }}
-                            <input #axis type="number" step="any" [attr.aria-label]="item.label + ' ' + axes[$index]"
-                                   [value]="value" (input)="updateKey(item.field, $index, axis.value)"/>
+                            @if (item.field === 'fromRotation' || item.field === 'toRotation') {
+                                <input #axis type="number" step="any" [attr.aria-label]="item.label + ' ' + axes[$index]"
+                                       [value]="value" (input)="updateKey(item.field, $index, axis.value)"/>
+                            } @else {
+                                <input #axis type="number" step="any" [attr.aria-label]="item.label + ' ' + axes[$index]"
+                                       [editorDecimal]="value" (input)="updateKey(item.field, $index, axis.value)"/>
+                            }
                         </label>
                     }
                 </div>

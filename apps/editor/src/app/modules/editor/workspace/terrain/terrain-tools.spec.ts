@@ -99,6 +99,33 @@ describe('native terrain authoring panel', () => {
         }, 2));
     });
 
+    it('offers the new flat tile center for player setup and drops it when the terrain changes', async () => {
+        const panel = await setup();
+        const request = vi.fn();
+        panel.fixture.componentInstance.gameSetupRequested.subscribe(request);
+        panel.fixture.componentInstance.show();
+        await panel.fixture.whenStable();
+        expect(panel.button('Set up player at tile center')).toBeUndefined();
+        await panel.change('Columns', '9');
+        await panel.change('Rows', '11');
+        await panel.change('Spacing', '1.1');
+        panel.editor.document.set({entities: [{...tile, transform: {...tile.transform, position: [7, 3, -20]}}]});
+        panel.button('Create Terrain Tile')!.click();
+        await vi.waitFor(() => expect(panel.button('Set up player at tile center')).toBeDefined());
+        panel.button('Set up player at tile center')!.click();
+        expect(request).toHaveBeenCalledWith([7 + 4 * 141 / 128, 3, -20 + 5 * 141 / 128]);
+        panel.editor.document.set({entities: []});
+        await panel.fixture.whenStable();
+        expect(panel.button('Set up player at tile center')).toBeUndefined();
+        panel.state.set({workspace_generation: 18, terrain_brush: incomingStroke});
+        await panel.fixture.whenStable();
+        expect(panel.button('Back to Game Builder')?.disabled).toBe(true);
+        panel.state.set({workspace_generation: 18});
+        await panel.fixture.whenStable();
+        panel.button('Back to Game Builder')!.click();
+        expect(request).toHaveBeenLastCalledWith(null);
+    });
+
     it('fits terrain to the open cell away from world origin and scopes tint to its tile', async () => {
         const panel = await setup();
         panel.editor.document.set({entities: []});

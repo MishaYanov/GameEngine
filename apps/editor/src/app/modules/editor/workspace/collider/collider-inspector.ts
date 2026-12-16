@@ -1,5 +1,5 @@
 import {Component, computed, effect, inject, input, output, signal} from '@angular/core';
-import {formatInspectorNumber} from '../../../../core/editor/authoring-number';
+import {formatDecimalInput, roundDecimalInput} from '../../../../core/editor/authoring-number';
 import {MAX_COLLIDER_PARTS} from '../../../../core/editor/editor-components';
 import type {Collider, ColliderPart, CompoundCollider, MeshCollider} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
@@ -140,7 +140,7 @@ export class ColliderInspector {
         const active = this.active();
         if (active?.key === field.key) return active.raw;
         const precise = this.preciseValue(field);
-        return precise === null ? '' : formatInspectorNumber(precise);
+        return precise === null ? '' : formatDecimalInput(precise);
     }
 
     protected preciseValue(field: NumberField): number | null {
@@ -294,6 +294,7 @@ export class ColliderInspector {
             this.draftInvalid.emit();
             return;
         }
+        value = roundDecimalInput(value);
         const collider = this.collider();
         if (field.partIndex !== undefined) {
             if (collider?.kind !== 'compound') return;

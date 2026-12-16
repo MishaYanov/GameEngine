@@ -1,5 +1,7 @@
 <header class="row">
     <button type="button" (click)="closed.emit()" [disabled]="actions.busy() && !actions.generating()" title="Return to World Map">‹ Map</button>
+    <button type="button" (click)="gameRequested.emit(null)" [disabled]="actions.busy() && !actions.generating()"
+            title="Keep this drawing draft and return to Game Builder">Back to Game Builder</button>
     <strong>World Builder</strong><span aria-hidden="true" class="muted">/</span>
     <span class="muted grow">{{sceneTitle()}}</span>
     @if (state.draft() && state.status()) {
@@ -90,6 +92,12 @@
             <fieldset [disabled]="actions.busy() || (state.page() !== 'Review' && locked())">
                 @switch (state.page()) {
                     @case ('World') {
+                        @if (status.current) {
+                            <section>
+                                <button type="button" (click)="configureGame()">Set up player in Game Builder</button>
+                                <p>Use the start point from the applied world. Preview and apply any new drawings first.</p>
+                            </section>
+                        }
                         <section>
                             <h3>Start a draft</h3>
                             <div class="row">
@@ -114,20 +122,16 @@
                             <label>Seed<input #seed type="number" min="0" max="4294967295" [value]="world.seed" (change)="state.change({seed: +seed.value})"/></label>
                             <div class="range">
                                 @for (key of boundLabels; track key; let i = $index) {
-                                    <label>{{key}}<input #bound type="number" [value]="world.bounds[i]" (change)="changeBound(i, +bound.value)"/></label>
+                                    <label>{{key}}<input type="number" [editorDecimal]="world.bounds[i]" (decimalChange)="changeBound(i, $event)"/></label>
                                 }
                             </div>
-                            <label>Grid (m)<input type="number" #grid min=".01" step=".5" [value]="world.grid" (change)="state.change({grid: +grid.value})"/></label>
+                            <label>Grid (m)<input type="number" min=".01" step=".5" [editorDecimal]="world.grid" (decimalChange)="state.change({grid: $event})"/></label>
                             <label><input type="checkbox" #terrain [checked]="world.terrain" (change)="state.change({terrain: terrain.checked})"/>Generate terrain</label>
                             @if (world.terrain) {
-                                <label>Tile size (m)<input #size type="number" min=".1" [value]="world.tile_size" (change)="state.change({tile_size: +size.value})"/></label>
+                                <label>Tile size (m)<input type="number" min=".1" [editorDecimal]="world.tile_size" (decimalChange)="state.change({tile_size: $event})"/></label>
                                 <label>Erosion passes<input #erosion type="number" min="0" max="128" [value]="world.erosion" (change)="state.change({erosion: +erosion.value})"/></label>
                                 <p>Fit whole tiles in the bounds. Grid spacing must divide each tile evenly.</p>
                             }
-                        </section>
-                        <section>
-                            <button type="button" (click)="configureGame()" [disabled]="!status.current">Set up player in Game Builder</button>
-                            <p>Apply your world before setting up gameplay. Save a blueprint to reuse this draft.</p>
                         </section>
                     }
                     @case ('Inspector') { <editor-world-inspector/> }

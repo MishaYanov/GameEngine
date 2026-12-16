@@ -1,6 +1,7 @@
+import {DecimalField, DecimalValidation} from '../../../../shared/decimal-input';
 import {ActionError} from '../../components/action-error/action-error';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
-import {Component, computed, DestroyRef, effect, inject, input, linkedSignal, output, signal, untracked} from '@angular/core';
+import {Component, computed, DestroyRef, effect, ElementRef, inject, input, linkedSignal, output, signal, untracked, viewChild} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
 import {formatInspectorNumber, parseF32} from '../../../../core/editor/authoring-number';
 import {CommandBuilder, type SceneId} from '../../../../core/editor/editor.models';
@@ -10,14 +11,20 @@ import type {TerrainBrush, TerrainBrushOperation, TerrainTileDraft, TerrainTileE
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {linearColorFromHex, linearColorToHex} from '../scene-actions/linear-color-field';
 import {SceneEditingService} from '../scene-editing.service';
+import type {Point} from '../game-builder/game-builder.models';
 
 const layerFields = ['layer1', 'layer2', 'layer3', 'layer4'] as const;
 type TileLayout = 'flat' | 'cell' | 'neighbor';
 
 // The host stores horizontal origin and sample spacing in multiples of 1/128 m.
+const placementUnits = 128;
+function halfSpan(samples: number, spacing: number): number {
+    return (samples - 1) * Math.round(spacing * placementUnits) / (2 * placementUnits);
+}
+
 // Choose the densest exact fit so independently created cells meet at the boundary.
 function fitTerrainAxis(min: number, max: number): {samples: number; spacing: number} | null {
-    const units = 128;
+    const units = placementUnits;
     const span = (max - min) * units;
     if (Math.abs(min) > 100_000 || Math.abs(max) > 100_000 || !Number.isInteger(min * units) ||
         !Number.isInteger(max * units) || span < 16 || span > units * 16 * 128) return null;
@@ -37,7 +44,7 @@ function numberInRange(draft: string, min: number, max: number): number | null {
 
 @Component({
     selector: 'editor-terrain-tools',
-    imports: [ActionError, FormField, EditorIcon],
+    imports: [ActionError, DecimalField, DecimalValidation, FormField, EditorIcon],
     host: {'[class.expanded-tool]': 'supported() && open()'},
     templateUrl: './terrain-tools.html',
     styleUrl: './terrain-tools.scss',
@@ -46,7 +53,9 @@ export class TerrainTools {
     readonly blocked = input(false);
     readonly targetCell = input<SceneId | null>(null);
     readonly worldTerrainRequested = output<SceneId>();
+    readonly gameSetupRequested = output<Point | null>();
     readonly saveRequested = output<void>();
+    private readonly trigger = viewChild<ElementRef<HTMLButtonElement>>('terrainTrigger');
     private readonly editor = inject(EditorService);
     private readonly editing = inject(SceneEditingService);
     private readonly viewport = inject(ViewportEditorService);
@@ -97,6 +106,17 @@ export class TerrainTools {
     protected readonly tile = computed(() => this.tiles().find(tile => tile.key === this.tileChoice()) ??
         (this.region() ? this.tiles().find(tile => tile.key === this.tileAtCellOrigin()?.key) : this.tiles()[0]));
     private readonly tileAsset = computed(() => this.tile()?.terrain_tile?.settings.asset_id);
+    // A newly created flat tile has known bounds. Never reuse its dimensions after
+    // changing tiles, editing the height field, or switching projects or scenes.
+    private readonly flatTileOffset = linkedSignal({
+        source: () => [this.targetScope(), this.tile()?.key, this.tileAsset()].join(':'),
+        computation: (): [number, number] | null => null,
+    });
+    protected readonly tileStart = computed<Point | null>(() => {
+        const offset = this.flatTileOffset();
+        const origin = this.tile()?.transform.position;
+        return offset && origin ? [origin[0] + offset[0], origin[1], origin[2] + offset[1]] : null;
+    });
     protected readonly paintLayers = computed(() => {
         const id = this.tileAsset();
         if (!id) return [];
@@ -198,6 +218,16 @@ export class TerrainTools {
         });
     }
 
+    show(): void {
+        if (!this.supported() || this.blocked() || this.pending() || this.stroke()) return;
+        this.open.set(true);
+        this.trigger()?.nativeElement.focus();
+    }
+
+    close(): void {
+        if (!this.pending() && !this.stroke()) this.open.set(false);
+    }
+
     protected toggle(): void {
         if (!this.pending() && !this.stroke()) this.open.update(open => !open);
     }
@@ -225,6 +255,10 @@ export class TerrainTools {
                 expected_generation: scope.nativeGeneration, expected_revision: scope.revision}, generation);
             if (!this.current(`${generation}:${sceneId}`)) return;
             this.tileChoice.set(snapshot.selection[0] ?? '');
+            this.flatTileOffset.set(!draft.neighbor && this.tile()?.key === snapshot.selection[0] ? [
+                halfSpan(draft.columns, draft.cell_size[0]),
+                halfSpan(draft.rows, draft.cell_size[1]),
+            ] : null);
             if (fittingCell) this.createSettings.update(settings => ({...settings, mode: 'flat'}));
         });
     }

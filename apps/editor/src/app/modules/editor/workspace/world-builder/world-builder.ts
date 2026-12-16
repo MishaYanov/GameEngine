@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {ActionError} from '../../components/action-error/action-error';
 import {Component, computed, effect, inject, input, output, signal, untracked} from '@angular/core';
 import {type BuilderDraft} from '../game-builder/game-builder.models';
@@ -13,7 +14,7 @@ import {type WorldStarter, type Bounds, type Drawing, type Layer, tools, title, 
 @Component({
     selector: 'editor-world-builder',
     providers: [WorldSession, WorldActions],
-    imports: [ActionError, DrawingCanvas, WorldInspector, WorldBuckets, WorldLibrary, WorldReviewPanel],
+    imports: [ActionError, DecimalInput, DrawingCanvas, WorldInspector, WorldBuckets, WorldLibrary, WorldReviewPanel],
     templateUrl: './world-builder.html',
     styleUrls: ['./world-controls.scss', './world-builder.scss'],
     host: {'data-editor-shortcut-scope': 'workspace', '(keydown)': 'key($event)'},
@@ -24,7 +25,7 @@ export class WorldBuilder {
     readonly starter = input<WorldStarter>();
     readonly closed = output<void>();
     readonly playRequested = output<void>();
-    readonly gameRequested = output<BuilderDraft['spawn']>();
+    readonly gameRequested = output<BuilderDraft['spawn'] | null>();
     protected readonly state = inject(WorldSession);
     protected readonly actions = inject(WorldActions);
     readonly viewing = this.actions.viewing;

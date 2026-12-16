@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, inject} from '@angular/core';
 import {WorldSession} from './world-session';
 import {WorldRange} from './world-range';
@@ -8,7 +9,7 @@ import {WorldActions} from './world-actions';
 
 @Component({
     selector: 'editor-world-inspector',
-    imports: [WorldRange],
+    imports: [DecimalInput, WorldRange],
     templateUrl: './world-inspector.html',
     styleUrl: './world-controls.scss',
 })

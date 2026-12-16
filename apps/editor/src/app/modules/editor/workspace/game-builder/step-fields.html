@@ -55,7 +55,8 @@
             </label>
         }
         <div class="actions">
-            <button type="button" [disabled]="!canOpen()('input')" (click)="toolRequested.emit('input')">Mouse & gamepad…</button>
+            <button type="button" [disabled]="!canEditInput()" (click)="inputRequested.emit('add')">Add New Action</button>
+            <button type="button" [disabled]="!canEditInput()" (click)="inputRequested.emit('edit')">Mouse & gamepad…</button>
             <button type="button" [disabled]="!canOpen()('controls-graph')" (click)="toolRequested.emit('controls-graph')">Controls Graph</button>
         </div>
     }
@@ -69,10 +70,10 @@
             <option value="patrol" [selected]="!!config.npc_patrol">Patrol between points</option>
         </select></label>
         @if (config.npc_patrol; as patrol) {
-            <label>Wait at each end (s)<input type="number" #wait min="0" max="60" step=".1" [value]="patrol.wait_seconds"
-                (change)="changed.emit({npc_patrol:{wait_seconds:+wait.value,pause_distance:patrol.pause_distance}})"/></label>
-            <label>Pause near player (m)<input type="number" #distance min="0" max="50" step=".1" [value]="patrol.pause_distance"
-                (change)="changed.emit({npc_patrol:{wait_seconds:patrol.wait_seconds,pause_distance:+distance.value}})"/></label>
+            <label>Wait at each end (s)<input type="number" min="0" max="60" step=".1" [editorDecimal]="patrol.wait_seconds"
+                (decimalChange)="changed.emit({npc_patrol:{wait_seconds:$event,pause_distance:patrol.pause_distance}})"/></label>
+            <label>Pause near player (m)<input type="number" min="0" max="50" step=".1" [editorDecimal]="patrol.pause_distance"
+                (decimalChange)="changed.emit({npc_patrol:{wait_seconds:patrol.wait_seconds,pause_distance:$event}})"/></label>
             <p>Set distance to zero to ignore the player. Proximity uses distance through walls.</p>
         }
         <p>Use the current navigation bake or generate one from map floors. The NPC starts at the first painted NPC marker when present.</p>
@@ -135,7 +136,7 @@
             <legend>{{positions[point]}} (m)</legend>
             <div class="axes">
                 @for (axis of axes; track axis; let i = $index) {
-                    <label>{{axis}} <input type="number" #coord step=".1" [value]="config[point][i]" (change)="position(point, i, coord)"/></label>
+                    <label>{{axis}} <input type="number" step=".1" [editorDecimal]="config[point][i]" (decimalChange)="position(point, i, $event)"/></label>
                 }
             </div>
         </fieldset>
@@ -143,7 +144,7 @@
 }
 @for (field of numeric(); track field[0]) {
     <label>{{ field[1] }}
-        <input #number type="number" [step]="field[2]" [value]="config[field[0]]" (change)="setNumber(field[0], number)"/>
+        <input type="number" [step]="field[2]" [editorDecimal]="config[field[0]]" (decimalChange)="setNumber(field[0], $event)"/>
     </label>
 }
 @if (step() === 'map' || step() === 'spawn') {
@@ -152,7 +153,7 @@
         <legend>{{step() === 'map' ? 'Map origin (m)' : 'Ground position (m)'}}</legend>
         <div class="axes">
             @for (axis of axes; track axis; let i = $index) {
-                <label>{{axis}} <input type="number" #coord step=".1" [value]="config[key][i]" (change)="position(key, i, coord)"/></label>
+                <label>{{axis}} <input type="number" step=".1" [editorDecimal]="config[key][i]" (decimalChange)="position(key, i, $event)"/></label>
             }
         </div>
     </fieldset>

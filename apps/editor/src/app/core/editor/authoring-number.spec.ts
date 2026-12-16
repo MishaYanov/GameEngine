@@ -1,4 +1,18 @@
-import {MAX_AUTHORING_NUMBER_LENGTH, parseF32} from './authoring-number';
+import {formatDecimalInput, MAX_AUTHORING_NUMBER_LENGTH, parseF32, roundDecimalInput} from './authoring-number';
+
+describe('decimal inputs', () => {
+    it('pads hundredths, rounds decimal ties consistently and suppresses negative zero', () => {
+        expect([0, -0, 1, -1.2, 1.005, -1.005].map(formatDecimalInput))
+            .toEqual(['0.00', '0.00', '1.00', '-1.20', '1.01', '-1.01']);
+        expect([1.005, -1.005, 2.343].map(roundDecimalInput)).toEqual([1.01, -1.01, 2.34]);
+    });
+
+    it('keeps fine values visible and large coordinates distinct', () => {
+        expect(formatDecimalInput(-0.00002)).toBe('-2.00e-5');
+        expect(roundDecimalInput(0.001)).toBe(0.001);
+        expect(formatDecimalInput(100000012.34)).toBe('100000012.34');
+    });
+});
 
 describe('parseF32', () => {
     it('accepts signed, decimal and scientific notation without prematurely rounding', () => {

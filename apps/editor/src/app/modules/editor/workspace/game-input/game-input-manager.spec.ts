@@ -177,9 +177,21 @@ describe('Game Input Manager', () => {
         expect(document.activeElement).toBe(opener);
     });
 
+    it('rejects a stale Builder request or unavailable map without adding to project bindings', async () => {
+        const {fixture, root, execute} = await setup();
+        const manager = fixture.componentInstance;
+        expect(manager.canLeaveProject()).toBe(true);
+        await fixture.whenStable();
+        expect(manager.show({assetId: null, workspaceGeneration: 0, addAction: true})).toBe(false);
+        expect(manager.show({assetId: 'unavailable', workspaceGeneration: 1, addAction: true})).toBe(false);
+        await fixture.whenStable();
+        expect(root.querySelector('dialog[open]')).toBeNull();
+        expect(execute).not.toHaveBeenCalled();
+    });
+
     it('offers a close review before discarding unsaved controls', async () => {
         const {fixture, root, button, execute, opener} = await setup();
-        button('Add Action').click();
+        button('Add New Action').click();
         await fixture.whenStable();
         const dialog = root.querySelector<HTMLDialogElement>('dialog[open]')!;
         expect(fixture.componentInstance.canLeaveProject()).toBe(false);
@@ -201,7 +213,7 @@ describe('Game Input Manager', () => {
 
     it('previews the physical key through its game action and animation parameter and applies it to the project', async () => {
         const {fixture, root, button, execute} = await setup();
-        button('Add Action').click();
+        button('Add New Action').click();
         await fixture.whenStable();
         const [name, parameter] = root.querySelectorAll<HTMLInputElement>('.action-row input');
         name.value = 'jump';
@@ -297,7 +309,7 @@ describe('Game Input Manager', () => {
 
     it('closes the draft when a different project becomes active', async () => {
         const {fixture, root, button, execute, workspaceGeneration} = await setup();
-        button('Add Action').click();
+        button('Add New Action').click();
         await fixture.whenStable();
         workspaceGeneration.update(generation => generation + 1);
         await fixture.whenStable();
@@ -410,7 +422,7 @@ describe('Game Input Manager', () => {
 
     it('has accessible controls for movement and a named action', async () => {
         const {fixture, root, button} = await setup();
-        button('Add Action').click();
+        button('Add New Action').click();
         await fixture.whenStable();
         const report = await axe.run(root, {rules: {'color-contrast': {enabled: false}}});
         expect(report.violations.map(violation => violation.id)).toEqual([]);

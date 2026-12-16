@@ -238,7 +238,9 @@ describe('game camera settings', () => {
     it('moves preview controls out of the modal, samples the frozen camera and returns to the same draft', async () => {
         const panel = await setup();
         await panel.change('Mode', 'orbit');
+        panel.field('Initial distance').focus();
         await panel.change('Initial distance', '7');
+        panel.field('Initial distance').blur();
         panel.button('Preview Orbit').click();
         await panel.fixture.whenStable();
         expect(panel.root.querySelector('dialog[open]')).toBeNull();
@@ -254,7 +256,7 @@ describe('game camera settings', () => {
         panel.button('Back to settings').click();
         await panel.fixture.whenStable();
         expect(panel.previewApi.close).toHaveBeenCalledWith('test-token');
-        expect(panel.field('Initial distance').value).toBe('7');
+        expect(panel.field('Initial distance').value).toBe('7.00');
         expect(panel.execute).not.toHaveBeenCalled();
         panel.button('Apply Game Camera').click();
         panel.button('Apply Game Camera').click();

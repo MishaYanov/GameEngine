@@ -84,7 +84,7 @@ export class WorldMap {
     readonly playFromHereRequested = output<WorldPlayPoint>();
     readonly configureRequested = output<void>();
     readonly builderPlayRequested = output<void>();
-    readonly gameSetupRequested = output<Point>();
+    readonly gameSetupRequested = output<Point | null>();
     protected readonly builder = linkedSignal(() => {
         this.playing();
         this.activeSceneId();

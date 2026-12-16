@@ -1,10 +1,11 @@
+import {DecimalField} from '../../../../shared/decimal-input';
 import {Component, input} from '@angular/core';
 import {type FieldTree, FormField} from '@angular/forms/signals';
 import type {ExposureDraft} from './exposure-draft';
 
 @Component({
     selector: 'editor-scene-exposure-fields',
-    imports: [FormField],
+    imports: [DecimalField, FormField],
     template: `
         @let exposure = fields();
         @let mode = exposure.mode().value();

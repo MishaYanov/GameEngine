@@ -430,7 +430,7 @@ describe('Particle Designer', () => {
         await p.fixture.whenStable();
         expect(await p.session.openSelected(entity.key)).toBe(true);
         await p.fixture.whenStable();
-        expect(radiusField()?.value).toBe('16.5');
+        expect(radiusField()?.value).toBe('16.50');
         const reopenedShape = [...p.root.querySelectorAll('select')].find(select =>
             [...select.options].some(option => option.value === 'disc'))!;
         expect(reopenedShape.value).toBe('disc');

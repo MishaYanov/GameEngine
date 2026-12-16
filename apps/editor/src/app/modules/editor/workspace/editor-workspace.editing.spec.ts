@@ -15,6 +15,7 @@ import type {
     EditorCommandRequest,
     EditorSnapshot,
     ModelAsset,
+    ProjectAssetFile,
     ProjectData,
     SceneDocument,
     Vec3,
@@ -25,11 +26,12 @@ import type {ComponentRecord} from '../../../core/editor/editor-components';
 import type {SceneIssue} from '../../../core/editor/scene-verification.models';
 import type {CharacterControllerSettings} from '../../../core/editor/character-controller.models';
 import type {PlayerControllerSettings} from '../../../core/editor/player-controller.models';
-import type {
-    InputActionMap,
-    InputActionsAsset,
-    InputActionsCapture,
-    InputActionsDocument
+import {
+    type InputActionMap,
+    type InputActionsAsset,
+    type InputActionsCapture,
+    type InputActionsDocument,
+    starterInputActions,
 } from '../../../core/game-input/input-actions.models';
 import type {
     AnimatorAsset,
@@ -216,7 +218,7 @@ describe('Workspace live editing flow', () => {
     let viewportStateListener: ((event: TauriEvent<ViewportEditorState>) => void) | undefined;
     let viewportMenuListener: ((event: TauriEvent<unknown>) => void) | undefined;
     let restartReply: (() => Promise<ViewportEditorState>) | undefined;
-    let assets: readonly ModelAsset[];
+    let assets: readonly (ModelAsset | ProjectAssetFile)[];
     let linkedStatus: LinkedPrefabStatus | null;
     let openPropSource: (revision: number, path: string) => Promise<PrefabSourceDraft>;
     let propDraft: PrefabSourceDraft | null;
@@ -228,6 +230,7 @@ describe('Workspace live editing flow', () => {
     let savePropFailure: string | null;
     let nestedPropFailure: string | null;
     let inputActionsSupported: boolean;
+    let terrainSupported: boolean;
     let inputActions: Map<string, InputActionsDocument>;
     let animatorSupported: boolean;
     let animators: Map<string, AnimatorDocument>;
@@ -277,6 +280,7 @@ describe('Workspace live editing flow', () => {
         savePropFailure = null;
         nestedPropFailure = null;
         inputActionsSupported = false;
+        terrainSupported = false;
         inputActions = new Map();
         animatorSupported = false;
         animators = new Map();
@@ -311,6 +315,8 @@ describe('Workspace live editing flow', () => {
                     {type_id: 'engine.camera', kind: 'camera', label: 'Camera', description: 'Authored camera', max_per_object: 1},
                     {type_id: 'engine.player_controller', kind: 'player_controller', label: 'Player Controller', description: 'Local input', max_per_object: 1},
                     {type_id: 'engine.character_controller', kind: 'character_controller', label: 'Character Controller', description: 'Physics motor', max_per_object: 1},
+                    ...(terrainSupported ? [{type_id: 'engine.terrain_tile', kind: 'terrain_tile', label: 'Terrain Tile',
+                        description: 'Terrain collision', max_per_object: 1}] : []),
                     ...(animatorSupported ? [{type_id: 'engine.animator', kind: 'animator', label: 'Animator',
                         description: 'Graph playback', max_per_object: 1}] : []),
                 ],
@@ -346,9 +352,20 @@ describe('Workspace live editing flow', () => {
             if (operation === 'editor_authoring_scope') {
                 return {workspace_generation: authoringGeneration, revision: nativeState.revision};
             }
+            if (operation === 'editor_create_terrain_tile') {
+                const settings = {asset_id: '11111111-1111-4111-8111-111111111111', max_walkable_slope_degrees: 45};
+                const tile = {id: 'ground', enabled: true, settings};
+                const view: ComponentRecord = {id: tile.id, enabled: true, schema_version: 1, data: {kind: 'terrain_tile', settings}};
+                const ground = {...initialSnapshot().document.entities[0], key: 'ground', name: 'Ground', model_path: '',
+                    renderable: false, terrain_tile: tile, component_views: [view]};
+                nativeState = {...nativeState, selection: [ground.key], revision: nativeState.revision + 1, dirty: true,
+                    document: {...nativeState.document, entities: [...nativeState.document.entities, ground]}};
+                return structuredClone(nativeState);
+            }
             if (operation === 'editor_game_builder') {
                 if ((args as {request: {action: string}}).request.action === 'blueprints') return [];
-                return {player: false, camera: false, input: false, spawn: false, map: false, lighting: true, npc: false, objective: false,
+                const map = nativeState.document.entities.some(entity => !!entity.terrain_tile);
+                return {player: false, camera: false, input: false, spawn: false, map, lighting: true, npc: false, objective: false,
                     player_key: null, allow_proposals: false, pending: null, current: defaultDraft()};
             }
             if (operation === 'editor_world_builder') {
@@ -917,7 +934,7 @@ describe('Workspace live editing flow', () => {
         }));
         root.querySelector<HTMLButtonElement>('button[aria-label="Edit Camera"]')!.click();
         await fixture.whenStable();
-        expect(field('Vertical height (scene units)').value).toBe('16');
+        expect(field('Vertical height (scene units)').value).toBe('16.00');
         button('Discard Component Draft').click();
         action('Undo').click();
         await vi.waitFor(() => expect(camera()?.camera?.settings.lens.projection).toBeUndefined());
@@ -1275,6 +1292,101 @@ describe('Workspace live editing flow', () => {
         await vi.waitFor(() => expect(localPlayer()).toBe('player-1'));
     });
 
+    async function openBuilderInputMaps() {
+        await fixture.debugElement.injector.get(ViewportEditorService).start();
+        const root: HTMLElement = fixture.nativeElement;
+        root.querySelector<HTMLButtonElement>('.drawer-mode-switch [aria-label="Game Builder"]')!.click();
+        const builder = () => root.querySelector<HTMLElement>('editor-game-builder')!;
+        const trigger = await vi.waitFor(() => {
+            const button = [...root.querySelectorAll<HTMLButtonElement>('editor-game-builder button[aria-expanded]')]
+                .find(item => item.textContent?.trim().startsWith('Input Maps'));
+            expect(button?.matches(':disabled')).toBe(false);
+            return button!;
+        });
+        trigger.click();
+        await fixture.whenStable();
+        const click = async (parent: ParentNode, label: string) => {
+            const button = [...parent.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.trim() === label)!;
+            expect(button.matches(':disabled')).toBe(false);
+            button.click();
+            await fixture.whenStable();
+        };
+        return {root, builder: builder(), click};
+    }
+
+    it('adds a project action from Input Maps and keeps both bindings after Save All and reopen', async () => {
+        const {root, builder, click} = await openBuilderInputMaps();
+        await click(builder, 'Add New Action');
+        const controls = root.querySelector<HTMLElement>('editor-game-input dialog[open]')!;
+        const row = controls.querySelector<HTMLElement>('.action-row')!;
+        const name = row.querySelector('input')!;
+        expect(document.activeElement).toBe(name);
+        const [key, mouse] = row.querySelectorAll('select');
+        expect(['a', 'w', 's', 'd', 'space']).not.toContain(key.value);
+        await change(name, 'dash');
+        key.value = 'q';
+        key.dispatchEvent(new Event('input'));
+        mouse.value = 'right';
+        mouse.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        expect(commands.some(command => command.type === 'set_project')).toBe(false);
+        await click(controls, 'Apply Bindings');
+        controls.querySelector<HTMLButtonElement>('button[aria-label="Close Controls"]')!.click();
+        await fixture.whenStable();
+        action('Save All').click();
+        await fixture.whenStable();
+        await editor.openProject('fixture/project.json');
+        expect(editor.snapshot()?.project.input_profile).toMatchObject({
+            actions: [{id: 'dash', key: 'q'}], mouse_actions: [{id: 'dash', button: 'right'}],
+        });
+    });
+
+    it('adds an action to the asset chosen in Input Maps and preserves conditional overrides when reopened', async () => {
+        const path = 'maps/player.input-actions.json';
+        const layouts = [{id: 'land', label: 'Land', when: {kind: 'character_grounded' as const, value: true},
+            overrides: [{action_id: 'attack', bindings: [{kind: 'key' as const, key: 'b'}]}]}];
+        inputActionsSupported = true;
+        inputActions.set(controlsAssetId, {
+            asset: {id: controlsAssetId, path, kind: 'input_actions', revision: 1, fingerprint: '1'.repeat(64), bytes: 1024},
+            map: {...starterInputActions(), layouts},
+        });
+        assets = [{name: 'Player', path, kind: 'input_actions', asset_id: controlsAssetId}];
+        await editor.loadCapabilities();
+        await editor.assets(true);
+        const {root, builder, click} = await openBuilderInputMaps();
+        const source = builder.querySelector<HTMLSelectElement>('editor-builder-step select')!;
+        source.value = controlsAssetId;
+        source.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        await click(builder, 'Add New Action');
+        const panel = root.querySelector<HTMLElement>('editor-input-actions-editor:not([hidden])')!;
+        const added = () => panel.querySelector<HTMLElement>('[data-action-id="action_5"]')!;
+        await vi.waitFor(() => expect(added()).toBeTruthy());
+        const [id, name] = added().querySelectorAll('input');
+        expect(document.activeElement).toBe(id);
+        await change(id, 'dash');
+        await change(name, 'Dash');
+        const dash = panel.querySelector<HTMLElement>('[data-action-id="dash"]')!;
+        await click(dash, 'Add Binding');
+        const key = dash.querySelector<HTMLSelectElement>('editor-input-actions-key-field select')!;
+        expect(['a', 'w', 's', 'd', 'space', 'b', 'f']).not.toContain(key.value);
+        await click(panel, 'Land');
+        expect(dash.textContent).toContain('Inherited');
+        await click(panel, 'Add New Action');
+        const next = panel.querySelector<HTMLElement>('[data-action-id="action_6"]')!;
+        expect(next.querySelector('input')).toBeTruthy();
+        await click(next, 'Remove Action');
+        await click(panel, 'Save Input Actions');
+        await vi.waitFor(() => expect(inputActions.get(controlsAssetId)?.asset.revision).toBe(2));
+        const saved = inputActions.get(controlsAssetId)!.map;
+        expect(saved.actions.at(-1)).toEqual({id: 'dash', label: 'Dash', value: 'button', bindings: [{kind: 'key', key: key.value}]});
+        expect(saved.layouts).toEqual(layouts);
+        expect(editor.snapshot()?.project.input_profile).toBeUndefined();
+        await click(panel, 'Open Asset');
+        expect(panel.querySelector('[data-action-id="dash"]')?.textContent).toContain('Dash');
+        expect(panel.querySelectorAll('[data-action-id]')).toHaveLength(5);
+    });
+
     it('edits typed Input Actions, monitors deliberate key input, and assigns the same asset ID after a move', async () => {
         inputActionsSupported = true;
         await editor.loadCapabilities();
@@ -1334,7 +1446,7 @@ describe('Workspace live editing flow', () => {
         valueType.value = 'button';
         valueType.dispatchEvent(new Event('change', {bubbles: true}));
         await fixture.whenStable();
-        button('Add Input Action', panel).click();
+        button('Add New Action', panel).click();
         await fixture.whenStable();
         const custom = panel.querySelector<HTMLElement>('[data-action-id="action_5"]')!;
         button('Add Binding', custom).click();
@@ -1393,6 +1505,7 @@ describe('Workspace live editing flow', () => {
         await fixture.whenStable();
         const controls = root.querySelector('editor-input-actions-editor:not([hidden])')!;
         expect(button('Open Asset', controls)).toBeDefined();
+        await vi.waitFor(() => expect(field('Layout preset', controls)).toBeDefined());
         const preset = field('Layout preset', controls).querySelector('select')!;
         preset.value = 'airborne';
         button('Add Layout', controls).click();
@@ -1740,7 +1853,7 @@ describe('Workspace live editing flow', () => {
 
         workspace.openControls();
         await fixture.whenStable();
-        await click('editor-game-input', 'Add Action');
+        await click('editor-game-input', 'Add New Action');
         expect(await workspace.reviewProjectNavigation()).toBe(false);
         await fixture.whenStable();
         await click('editor-game-input', 'Discard and Close');
@@ -1893,13 +2006,13 @@ describe('Workspace live editing flow', () => {
         input('Collider Offset X').blur();
         await editing.commit();
         await fixture.whenStable();
-        expect(input('Collider Offset X').value).toBe('1.1');
+        expect(input('Collider Offset X').value).toBe('1.10');
         action('Undo').click();
         await fixture.whenStable();
-        expect(input('Collider Offset X').value).toBe('0');
+        expect(input('Collider Offset X').value).toBe('0.00');
         action('Redo').click();
         await fixture.whenStable();
-        expect(input('Collider Offset X').value).toBe('1.1');
+        expect(input('Collider Offset X').value).toBe('1.10');
         await choose('sphere');
         expect(editor.document()!.entities[0].collider).toEqual({kind: 'sphere', radius: 0.5, offset: [1.1, 0, 0]});
         await choose('none');
@@ -1923,7 +2036,7 @@ describe('Workspace live editing flow', () => {
         await editing.commit();
         await fixture.whenStable();
         expect(editor.document()!.entities[0].collider).toEqual({kind: 'sphere', radius: 0.5, offset: [0, 0, 0]});
-        expect(input('Collider Radius').value).toBe('0.5');
+        expect(input('Collider Radius').value).toBe('0.50');
         expect(commands.filter(command => command.type === 'commit_transaction')).toHaveLength(0);
         expect(commands.filter(command => command.type === 'cancel_transaction')).toHaveLength(1);
         expect(fixture.nativeElement.querySelector('.edit-error')).toBeNull();
@@ -2039,6 +2152,35 @@ describe('Workspace live editing flow', () => {
         expect(input('Position X').matches(':disabled')).toBe(false);
         expect(input('Position X').valueAsNumber).toBe(3);
         expect(fixture.nativeElement.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Scene');
+    });
+
+    it('returns from terrain creation to the same Game Builder and uses the new tile without adding a room', async () => {
+        terrainSupported = true;
+        await editor.loadCapabilities();
+        await fixture.debugElement.injector.get(ViewportEditorService).start();
+        const root: HTMLElement = fixture.nativeElement;
+        const click = async (label: string) => {
+            const find = () => [...root.querySelectorAll<HTMLButtonElement>(
+                'editor-game-builder button:enabled, editor-terrain-tools button:enabled',
+            )].find(button => button.textContent?.trim() === label);
+            await vi.waitFor(() => expect(find()).toBeDefined());
+            find()!.click();
+            await fixture.whenStable();
+        };
+        root.querySelector<HTMLButtonElement>('.drawer-mode-switch [aria-label="Game Builder"]')!.click();
+        await click('Modules');
+        await click('Spawning');
+        const builder = root.querySelector('editor-game-builder');
+        await click('Terrain tools');
+        await click('Create Terrain Tile');
+        await click('Set up player at tile center');
+        const spawn = () => [...root.querySelectorAll<HTMLInputElement>('editor-builder-step .axes input')]
+            .map(field => field.valueAsNumber);
+        await vi.waitFor(() => expect(spawn()).toEqual([8, 0, 8]));
+        expect(root.querySelector('#scene-terrain-tools')).toBeNull();
+        expect(root.querySelector('editor-game-builder')).toBe(builder);
+        expect(root.querySelector<HTMLInputElement>('[aria-label="Include Map"]')?.checked).toBe(false);
+        expect(editor.selection()).toEqual(['ground']);
     });
 
     it('opens World Builder from a blank map and hands off the ground point after Game Builder becomes ready', async () => {
@@ -2678,9 +2820,9 @@ describe('Workspace live editing flow', () => {
         const previewOpens = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'editor_prop_preview_open').length;
         const leaseCount = previewOpens();
         button('Undo Prop').click();
-        await vi.waitFor(() => expect(position().value).toBe('0'));
+        await vi.waitFor(() => expect(position().value).toBe('0.00'));
         button('Redo Prop').click();
-        await vi.waitFor(() => expect(position().value).toBe('3'));
+        await vi.waitFor(() => expect(position().value).toBe('3.00'));
         expect(editor.dirty()).toBe(false);
         expect(commands).toEqual([]);
         expect(previewOpens()).toBe(leaseCount);
@@ -2720,11 +2862,11 @@ describe('Workspace live editing flow', () => {
         };
         const position = () => root.querySelector<HTMLInputElement>('input[aria-label="Prop local position X"]')?.value;
         await publish({...moved, draft_id: 'other-draft'});
-        expect(position()).toBe('0');
+        expect(position()).toBe('0.00');
         await publish(moved);
-        expect(position()).toBe('5');
+        expect(position()).toBe('5.00');
         await publish(draft);
-        expect(position()).toBe('5');
+        expect(position()).toBe('5.00');
         expect(editor.dirty()).toBe(false);
     });
 

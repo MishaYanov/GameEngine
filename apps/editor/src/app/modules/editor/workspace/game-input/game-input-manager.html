@@ -44,10 +44,14 @@
 
     <fieldset [disabled]="pending()">
         <legend>Game actions</legend>
+        <button (click)="addAction()" [disabled]="draft().actions.length >= actionLimit" type="button">Add New Action</button>
+        @if (draft().actions.length >= actionLimit) {
+            <p role="status">This project has reached the limit of {{actionLimit}} actions.</p>
+        }
         @for (action of draft().actions; track action.row; let index = $index) {
             <div [attr.aria-label]="'Action ' + (index + 1)" class="action-row" role="group">
                 <label>Action name
-                    <input [formField]="fields.actions[index].id" autocomplete="off" placeholder="jump"/>
+                    <input #actionName [formField]="fields.actions[index].id" autocomplete="off" placeholder="jump"/>
                 </label>
                 <label>Key
                     <select [formField]="fields.actions[index].key">
@@ -77,8 +81,6 @@
         } @empty {
             <p>Add a named action such as <code>jump</code> or <code>interact</code>.</p>
         }
-        <button (click)="addAction()" [disabled]="draft().actions.length >= actionLimit" type="button">Add Action
-        </button>
     </fieldset>
 
     <section (blur)="clearPreview()" (keydown)="previewKey($event, true)" (keyup)="previewKey($event, false)"

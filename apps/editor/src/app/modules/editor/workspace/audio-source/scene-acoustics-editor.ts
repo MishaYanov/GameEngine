@@ -1,3 +1,4 @@
+import {DecimalField, DecimalValidation} from '../../../../shared/decimal-input';
 import {afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, linkedSignal, signal, viewChild} from '@angular/core';
 import {form, FormField, readonly as readOnlyField} from '@angular/forms/signals';
 import {EditorService} from '../../../../core/editor/editor.service';
@@ -9,7 +10,7 @@ const EMPTY_ZONES: readonly AcousticZone[] = [];
 
 @Component({
     selector: 'editor-scene-acoustics-editor',
-    imports: [FormField],
+    imports: [DecimalField, DecimalValidation, FormField],
     templateUrl: './scene-acoustics-editor.html',
     styles: `
         :host { display: block; margin-block-start: .75rem; }

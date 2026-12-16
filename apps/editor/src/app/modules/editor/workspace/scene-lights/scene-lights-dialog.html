@@ -33,7 +33,7 @@
                         <legend>{{ field === 'position' ? 'Position' : 'Direction' }}</legend>
                         @for (axis of axes; track axis) {
                             <label>{{ vectorNames[axis] }}
-                                <input #value (input)="updateVector(field, axis, value.value)" [maxLength]="maxNumberLength" [value]="light[field][axis]"
+                                <input #value (input)="updateVector(field, axis, value.value)" [maxLength]="maxNumberLength" [editorDecimal]="light[field][axis]"
                                        inputmode="decimal" type="text">
                             </label>
                         }
@@ -43,20 +43,20 @@
                     <legend>Color (linear RGB)</legend>
                     @for (axis of axes; track axis) {
                         <label>{{ colorNames[axis] }}
-                            <input #value (input)="updateVector('color', axis, value.value)" [maxLength]="maxNumberLength" [value]="light.color[axis]"
+                            <input #value (input)="updateVector('color', axis, value.value)" [maxLength]="maxNumberLength" [editorDecimal]="light.color[axis]"
                                    inputmode="decimal"
                                    type="text">
                         </label>
                     }
                 </fieldset>
                 <label>Intensity
-                    <input #intensity (input)="updateScalar('intensity', intensity.value)" [maxLength]="maxNumberLength" [value]="light.intensity"
+                    <input #intensity (input)="updateScalar('intensity', intensity.value)" [maxLength]="maxNumberLength" [editorDecimal]="light.intensity"
                            inputmode="decimal"
                            type="text">
                 </label>
                 @if (light.kind !== 'directional') {
                     <label>Range
-                        <input #range (input)="updateScalar('range', range.value)" [maxLength]="maxNumberLength" [value]="light.range"
+                        <input #range (input)="updateScalar('range', range.value)" [maxLength]="maxNumberLength" [editorDecimal]="light.range"
                                inputmode="decimal" type="text">
                     </label>
                 }
@@ -65,11 +65,11 @@
                         <legend>Spotlight cone</legend>
                         <label>Inner half-angle (degrees)
                             <input #inner (input)="updateSpot('innerDegrees', inner.value)" [maxLength]="maxNumberLength"
-                                   [value]="light.spot.innerDegrees" inputmode="decimal" type="text"/>
+                                   [editorDecimal]="light.spot.innerDegrees" inputmode="decimal" type="text"/>
                         </label>
                         <label>Outer half-angle (degrees)
                             <input #outer (input)="updateSpot('outerDegrees', outer.value)" [maxLength]="maxNumberLength"
-                                   [value]="light.spot.outerDegrees" inputmode="decimal" type="text"/>
+                                   [editorDecimal]="light.spot.outerDegrees" inputmode="decimal" type="text"/>
                         </label>
                     </fieldset>
                 }

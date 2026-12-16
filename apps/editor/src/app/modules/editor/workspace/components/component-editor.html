@@ -187,7 +187,7 @@
 		<p class="error" role="alert">{{ message }}</p>
 	}
 	@if (open()) {
-        <fieldset #draftForm tabindex="-1" [disabled]="!available()"
+        <fieldset [decimalValid]="!!candidate().value" #draftForm tabindex="-1" [disabled]="!available()"
                   [attr.data-reference-component]="original()?.id" class="component-form">
             <legend>{{ draftTitle() }}</legend>
             @if (pending()) {
@@ -250,7 +250,7 @@
                     @for (field of particleFields; track field.key) {
                         <editor-property [property]="'particle.' + field.key" [defaultValue]="defaults().particle[field.key]">
                             <label>{{ field.label }}
-                                <input [attr.inputmode]="field.key === 'seed' ? 'numeric' : 'decimal'" [formField]="fields.particle[field.key]"
+                                <input [decimalField]="field.key !== 'seed'" [formField]="fields.particle[field.key]"
                                        type="text"/>
                             </label>
                         </editor-property>

@@ -1,3 +1,4 @@
+import {DecimalField} from '../../../../shared/decimal-input';
 import {Component, input} from '@angular/core';
 import {type FieldTree, FormField} from '@angular/forms/signals';
 import {LinearColorField} from './linear-color-field';
@@ -5,7 +6,7 @@ import type {VolumetricFogDraft} from './volumetric-fog-draft';
 
 @Component({
     selector: 'editor-volumetric-fog-fields',
-    imports: [FormField, LinearColorField],
+    imports: [DecimalField, FormField, LinearColorField],
     templateUrl: './volumetric-fog-fields.html',
     styles: [`
         :host {display: grid; gap: var(--space-2)}

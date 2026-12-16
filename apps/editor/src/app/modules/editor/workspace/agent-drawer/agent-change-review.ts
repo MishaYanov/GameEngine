@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {
     Component,
     computed,
@@ -47,6 +48,7 @@ interface ApplyReceipt {
 
 @Component({
     selector: 'editor-agent-change-review',
+    imports: [DecimalInput],
     templateUrl: './agent-change-review.html',
     styleUrl: './agent-change-review.scss',
 })

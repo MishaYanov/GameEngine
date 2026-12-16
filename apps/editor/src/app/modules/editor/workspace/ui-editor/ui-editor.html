@@ -163,11 +163,11 @@
                                 <span>{{ field.name }}</span>
                                 @for (axis of axes; track axis) {
                                     <label>{{ axis === 0 ? 'X' : 'Y' }}
-                                        <input #number type="number" [min]="field.min" [max]="field.max" [step]="field.step"
+                                        <input type="number" [min]="field.min" [max]="field.max" [step]="field.step"
                                                [attr.aria-label]="field.name + (axis === 0 ? ' X' : ' Y')"
-                                               [value]="(field.key === 'offset' ? liveOffset() : widget[field.key] ?? widget.anchor)[axis]"
+                                               [editorDecimal]="(field.key === 'offset' ? liveOffset() : widget[field.key] ?? widget.anchor)[axis]"
                                                [readOnly]="dragging()"
-                                               (change)="changeLayout(widget, field.key, axis, number.valueAsNumber)">
+                                               (decimalChange)="changeLayout(widget, field.key, axis, $event)">
                                     </label>
                                 }
                             </div>
@@ -197,8 +197,8 @@
                             <input #tint type="color" [value]="colorInput(widget)" (change)="changeTint(widget, tint.value)">
                         </label>
                         <label>Opacity
-                            <input #opacity type="number" min="0" max="1" step="0.05" [value]="widget.color[3]"
-                                   (change)="changeOpacity(widget, opacity.valueAsNumber)">
+                            <input type="number" min="0" max="1" step="0.05" [editorDecimal]="widget.color[3]"
+                                   (decimalChange)="changeOpacity(widget, $event)">
                         </label>
                         @if (widget.kind === 'label' || widget.kind === 'button') {
                             <label>Text
@@ -239,8 +239,8 @@
                             </label>
                         } @else if (widget.kind === 'progress_bar') {
                             <label>Fill (0 to 1)
-                                <input #fill type="number" min="0" max="1" step=".05" [value]="widget.value ?? 0"
-                                       (change)="changeValue(widget, fill.valueAsNumber)">
+                                <input type="number" min="0" max="1" step=".05" [editorDecimal]="widget.value ?? 0"
+                                       (decimalChange)="changeValue(widget, $event)">
                             </label>
                         }
                         @if (widget.kind === 'button') {

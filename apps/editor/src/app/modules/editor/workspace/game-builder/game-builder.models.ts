@@ -171,7 +171,7 @@ export function remapAsset(draft: BuilderDraft, dependency: Dependency, asset: M
     })};
 }
 
-export type BuilderTool = 'input' | 'lighting' | 'camera' | 'physics' | 'scene' | 'flow' | 'assets' |
+export type BuilderTool = 'input' | 'lighting' | 'camera' | 'physics' | 'scene' | 'flow' | 'assets' | 'terrain' |
     'inspector' | 'ui-workspace' | 'play' | 'validate' | 'animation-workspace' | 'animation-controller' |
     'audio-workspace' | 'behavior-workspace' | 'controls-graph' | 'world-map' | 'create_sky' | 'create_audio_source' |
     'browse_models' | 'browse_props';

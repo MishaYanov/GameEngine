@@ -1,6 +1,6 @@
 <details>
     <summary>Environment Profiles</summary>
-    <fieldset [disabled]="!available()">
+    <fieldset [decimalValid]="!candidate().error" [disabled]="!available()">
         <legend>Environment profile</legend>
         <div class="actions">
             <label>Profile

@@ -24,7 +24,7 @@
             headroom from higher selected surfaces, solid Boxes, and world-aligned Oriented Boxes.</p>
         <label for="navigation-clearance">Clearance above selected floors (m)</label>
         <input id="navigation-clearance" #clearanceInput type="number" min="0.05" max="32" step="0.05"
-               [value]="clearance()" (input)="clearance.set(clearanceInput.value)">
+               [editorDecimal]="clearance()" (input)="clearance.set(clearanceInput.value)">
         <div class="navigation-actions">
             <button type="button" (click)="deriveFloorCells()" [disabled]="!floorSelection() || floorSelection() > 256">Add Selected Floors</button>
             <button type="button" (click)="deriveFloorCells(true)" [disabled]="!floorSelection() || floorSelection() > 256">Replace Draft Cells from Collision</button>

@@ -1,8 +1,9 @@
-import {Component, computed, effect, inject, input, signal, untracked} from '@angular/core';
+import {afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, signal, untracked, viewChild} from '@angular/core';
 import {EditorService, type InputActionsScope} from '../../../../core/editor/editor.service';
 import {DEFAULT_GAME_INPUT, MOVEMENT_AXES, type MovementAxis} from '../../../../core/game-input/game-input.models';
 import {
-    ACTION_BINDINGS, ACTION_VALUES, type ConditionalInputLayout, effectiveLayoutActions, FACE_BUTTONS, firstMatchingLayout, INPUT_ACTIONS_SUFFIX,
+    ACTION_BINDINGS, ACTION_VALUES, bindingControls, type ConditionalInputLayout, effectiveLayoutActions, FACE_BUTTONS, firstMatchingLayout,
+    INPUT_ACTION_KEYS, INPUT_ACTIONS_SUFFIX,
     type InputActionBinding, type InputActionMap, type InputActionsAsset, type InputActionValue, type InputLayoutCondition,
     layoutMatches, MAX_ACTION_BINDINGS, MAX_CONDITIONAL_INPUT_LAYOUTS, MAX_INPUT_ACTIONS, type NamedInputAction, starterInputActions,
     validInputActionsPath, validateInputActions,
@@ -12,6 +13,11 @@ import {SceneEditingService} from '../scene-editing.service';
 import {InputActionsCatalog} from './input-actions-catalog.service';
 import {InputActionsKeyField} from './input-actions-key-field';
 import {InputActionsMonitor} from './input-actions-monitor';
+
+export interface InputAssetRequest {
+    readonly id: string;
+    readonly addAction: boolean;
+}
 
 const DEFAULT_PATH = 'controls.input-actions.json';
 type LayoutPreset = 'land' | 'airborne' | 'world_scene';
@@ -29,7 +35,9 @@ const PRESETS: readonly {id: LayoutPreset; label: string}[] = [
 })
 export class InputActionsEditor {
     readonly active = input(false);
-    readonly preferredAsset = input<string | null>(null);
+    readonly preferredAsset = input<InputAssetRequest | null>(null);
+    private readonly injector = inject(Injector);
+    private readonly actionId = viewChild<ElementRef<HTMLInputElement>>('id');
     private readonly editor = inject(EditorService);
     private readonly editing = inject(SceneEditingService, {optional: true});
     protected readonly catalog = inject(InputActionsCatalog);
@@ -79,7 +87,7 @@ export class InputActionsEditor {
     })));
     protected readonly testSceneOptions = computed(() => [{id: '', label: 'Unavailable'}, ...this.sceneOptions()]);
     private generation = '';
-    private autoOpened = false;
+    private openedRequest: InputAssetRequest | null = null;
     private nextLayout = 1;
     protected readonly invalid = computed(() => {
         const map = this.draft();
@@ -113,18 +121,13 @@ export class InputActionsEditor {
             });
         });
         effect(() => {
-            if (!this.active()) {
-                this.autoOpened = false;
-                return;
-            }
-            const id = this.preferredAsset();
-            if (this.autoOpened || !id || !this.available() ||
-                !this.catalog.assets().some(asset => asset.id === id)) return;
-            this.autoOpened = true;
-            if (this.dirty() || this.source()?.id === id) return;
+            const request = this.preferredAsset();
+            if (!request || request === this.openedRequest || !this.available() || this.catalog.pending() || this.dirty()) return;
+            this.openedRequest = request;
             untracked(() => {
-                this.selectedId.set(id);
-                void this.openSelected();
+                this.reset();
+                this.selectedId.set(request.id);
+                void this.openSelected(request.addAction);
             });
         });
     }
@@ -145,14 +148,15 @@ export class InputActionsEditor {
         if (this.available() && (!id || this.sceneIds().has(id))) this.testScene.set(id);
     }
 
-    protected async openSelected(): Promise<void> {
+    protected async openSelected(addAction = false): Promise<void> {
         const id = this.selectedId();
-        if (!this.available() || this.dirty() || !this.catalog.assets().some(asset => asset.id === id)) return;
+        if (!this.available() || this.dirty() || !id) return;
         await this.run(false, async (scope, current) => {
             const loaded = await this.editor.openInputActions(id, scope);
             if (!current()) return;
             if (loaded.asset.id !== id) throw new Error('The editor opened a different Input Actions asset.');
             this.accept(loaded.asset, loaded.map, scope);
+            if (addAction) this.appendAction(loaded.map);
         });
     }
 
@@ -228,14 +232,27 @@ export class InputActionsEditor {
 
     protected addAction(): void {
         const draft = this.draft();
-        if (!this.available() || !draft || this.selectedLayout() || draft.actions.length >= MAX_INPUT_ACTIONS) return;
+        if (this.available() && draft) this.appendAction(draft);
+    }
+
+    private appendAction(draft: InputActionMap): void {
+        if (draft.actions.length >= MAX_INPUT_ACTIONS) return;
         const used = new Set(draft.actions.map(action => action.id));
         let suffix = draft.actions.length + 1;
         while (used.has('action_' + suffix)) suffix++;
         this.draft.set({...draft, actions: [...draft.actions, {
             id: 'action_' + suffix, label: 'Action ' + suffix, value: 'button', bindings: [],
         }]});
+        this.pickedLayout.set(null);
         this.expandedAction.set(draft.actions.length);
+        this.message.set(null);
+        afterNextRender(() => {
+            const id = this.actionId()?.nativeElement;
+            if (id && this.active()) {
+                id.focus();
+                id.select();
+            }
+        }, {injector: this.injector});
     }
 
     protected removeAction(index: number): void {
@@ -418,9 +435,12 @@ export class InputActionsEditor {
     }
 
     private defaultBinding(kind: InputActionBinding['kind']): InputActionBinding {
+        // Default bindings are inherited alongside each conditional layout's existing overrides.
+        const overrides = this.selectedLayout() ? [] : this.layouts().flatMap(layout => layout.overrides);
+        const used = new Set([...this.editingActions(), ...overrides].flatMap(action => action.bindings.flatMap(bindingControls)));
         switch (kind) {
-            case 'key': return {kind, key: 'space'};
-            case 'gamepad_button': return {kind, button: 'a'};
+            case 'key': return {kind, key: INPUT_ACTION_KEYS.find(item => !used.has('key:' + item.key))?.key ?? 'space'};
+            case 'gamepad_button': return {kind, button: FACE_BUTTONS.find(button => !used.has('pad:' + button)) ?? 'a'};
             case 'keyboard_vector': return {kind, keys: {...DEFAULT_GAME_INPUT.movement}};
             case 'keyboard_look': return {kind, keys: {negative_x: 'arrow_left', positive_x: 'arrow_right',
                 negative_y: 'arrow_down', positive_y: 'arrow_up'}};

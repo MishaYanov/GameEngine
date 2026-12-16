@@ -1,3 +1,4 @@
+import {DecimalField, DecimalValidation} from '../../../../shared/decimal-input';
 import {ComponentProperty} from './component-property';
 import {InspectorClipboard} from './inspector-clipboard';
 import {
@@ -87,7 +88,7 @@ let nextComponentEditorId = 0;
 
 @Component({
 	selector: 'editor-component-editor',
-    imports: [FormField, ColliderInspector, MachineEditor, AnimationEditor, EditorSearchPicker, CameraRigFields,
+    imports: [DecimalField, DecimalValidation, FormField, ColliderInspector, MachineEditor, AnimationEditor, EditorSearchPicker, CameraRigFields,
         AudioSourceInspector, AudioMarkerFields, SkyPanoramaPicker, EditorParticleSpritePicker, ParticleCollisionFields, ParticleInspectorPreview,
         PbrMaterialFields, MaterialBindingFields, EditorIcon, ComponentProperty],
 	templateUrl: './component-editor.html',

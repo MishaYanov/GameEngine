@@ -1,10 +1,11 @@
+import {DecimalField} from '../../../../shared/decimal-input';
 import {Component, input} from '@angular/core';
 import {type FieldTree, FormField} from '@angular/forms/signals';
 import {probeAxes, type ProbeGridDraft} from './probe-grid-draft';
 
 @Component({
     selector: 'editor-probe-grid-fields',
-    imports: [FormField],
+    imports: [DecimalField, FormField],
     template: `
         @let form = fields();
         <fieldset>

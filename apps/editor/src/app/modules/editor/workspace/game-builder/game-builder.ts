@@ -4,6 +4,7 @@ import {
     output, signal, untracked, viewChild,
 } from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
+import type {InputMapRequest} from '../game-input/game-input-manager';
 import type {WorldStarter} from '../world-builder/world-builder.models';
 import type {EditorSnapshot} from '../../../../core/editor/editor.models';
 import {BlueprintLibrary} from './blueprint-library';
@@ -35,7 +36,7 @@ export class GameBuilder {
     readonly canOpen = input<(tool: BuilderTool) => boolean>(() => true);
     readonly toolRequested = output<BuilderTool>();
     readonly inputActionsAvailable = input(false);
-    readonly inputActionsRequested = output<{assetId: string; workspaceGeneration: number}>();
+    readonly inputActionsRequested = output<InputMapRequest>();
     readonly worldRequested = output<{sketch?: BuilderDraft; proposal?: boolean; starter?: WorldStarter}>();
     readonly plannedDraft = input<BuilderDraft | 'animation' | null>(null);
     readonly planConsumed = output<void>();
@@ -170,7 +171,7 @@ export class GameBuilder {
                 this.page.set('Setup');
                 const selected: Step[] = steps.filter(step => step !== 'map' && (!status[step] || step === 'spawn'));
                 const draft = this.draft();
-                for (const step of ['npc', 'objective', 'supplies'] as const) {
+                for (const step of ['npc', 'objective', 'supplies', 'animation'] as const) {
                     if (draft.steps.includes(step) && !status[step]) selected.push(step);
                 }
                 this.change({...placeOnWorld(draft, spawn), steps: selected});
@@ -210,7 +211,15 @@ export class GameBuilder {
         try {
             const status = await this.editor.gameBuilder<Status>('status', {});
             if (!current()) return;
-            if (!this.status()) this.reset(status);
+            const previous = this.status();
+            if (!previous) this.reset(status);
+            else if (!this.busy() && !previous.map && status.map && this.draft().steps.includes('map') &&
+                this.draft().steps.includes('spawn') && !this.draft().replace_map) {
+                // Terrain may have been created in a different panel while Setup stayed mounted.
+                // Keep the edited layout available, but don't build a room on top of the new ground.
+                this.toggle('map', false);
+                this.notice.set('Ground is available. Spawning will use it. Include Map again to add a layout.');
+            }
             this.status.set(status);
             this.refreshedScope.set(scope);
             if (explicit) {
@@ -250,11 +259,12 @@ export class GameBuilder {
         const selected = new Set(this.draft().steps);
         if (include) selected.add(step);
         else selected.delete(step);
-        this.change({steps: this.allSteps.filter(key => selected.has(key))});
+        this.change({steps: this.allSteps.filter(key => selected.has(key))}, include ? step : undefined);
     }
 
     protected configure(step: Step): void {
         if (!this.allSteps.includes(step)) return;
+        if (step === 'spawn') return this.configureModule(step);
         this.expanded.set(step);
         this.change({steps: [step]});
         this.navigate('Setup');
@@ -295,7 +305,9 @@ export class GameBuilder {
         // respect manual selections and any other steps already in the review.
         const status = this.status();
         let message = '';
-        if (step === 'npc' && status && this.npcUsesPlayer(next) && !this.npcUsesPlayer(previous)) {
+        const enablingSpawn = step === 'spawn' && !previous.steps.includes('spawn');
+        const enablingCompanion = step === 'npc' && this.npcUsesPlayer(next) && !this.npcUsesPlayer(previous);
+        if (step && status && (enablingSpawn || enablingCompanion)) {
             const needed = this.moduleSteps(step, status, next);
             const added = this.allSteps.filter(item => needed.has(item) && !next.steps.includes(item));
             if (added.length) {
@@ -307,6 +319,16 @@ export class GameBuilder {
         this.preview.set(null);
         this.notice.set(message);
         this.error.set('');
+    }
+
+    protected openInputMap(mode: 'add' | 'edit'): void {
+        const {input_asset, movement, jump_key} = this.draft();
+        this.inputActionsRequested.emit({
+            assetId: input_asset,
+            workspaceGeneration: this.editor.workspaceGeneration(),
+            addAction: mode === 'add',
+            reservedKeys: [jump_key, ...(movement ? Object.values(movement) : [])],
+        });
     }
 
     protected capture(): void {
@@ -360,7 +382,14 @@ export class GameBuilder {
         this.review(recipe(this.draft(), missing));
     }
 
-    protected single(step: Step): void { this.review(recipe(this.draft(), [step])); }
+    protected single(step: Step): void {
+        const status = this.status();
+        if (!status) return;
+        const draft = this.draft();
+        if (step !== 'spawn') return this.review(recipe(draft, [step]));
+        const selected = this.moduleSteps(step, status, draft);
+        this.review(recipe(draft, this.allSteps.filter(item => selected.has(item))));
+    }
 
     protected review(draft = recipe(this.draft()), proposalId?: string): void {
         const request = proposalId ? {draft, proposal_id: proposalId} : {draft};

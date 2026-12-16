@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, effect, inject, signal, untracked} from '@angular/core';
 import {ContextActionBuilder} from '../../../../shared/actions/context-action';
 import {ContextMenuBuilder, type ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
@@ -42,7 +43,7 @@ const LAYOUT_FIELDS: readonly {key: LayoutField; name: string; min: number; max:
 
 @Component({
     selector: 'editor-ui-workspace',
-    imports: [EditorContextMenuTrigger, EditorSearchPicker],
+    imports: [DecimalInput, EditorContextMenuTrigger, EditorSearchPicker],
     templateUrl: './ui-editor.html',
     styleUrl: './ui-editor.scss',
     host: {'(keydown)': 'workspaceKey($event)'},

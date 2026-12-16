@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, effect, inject, input, signal} from '@angular/core';
 import {MAX_AUTHORING_NUMBER_LENGTH, parseF32} from '../../../../core/editor/authoring-number';
 import {
@@ -61,7 +62,7 @@ function valid(light: Light): boolean {
 
 @Component({
     selector: 'editor-scene-lights',
-    imports: [EditorDialog, EditorSearchPicker],
+    imports: [DecimalInput, EditorDialog, EditorSearchPicker],
     templateUrl: './scene-lights-dialog.html',
     styleUrl: './scene-lights-dialog.scss',
 })

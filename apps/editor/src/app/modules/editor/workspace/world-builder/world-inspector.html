@@ -15,7 +15,7 @@
             </select>
         </label>
         @for (axis of axes; track axis; let i = $index) {
-            <label>{{axis}} (m)<input #pos type="number" step=".1" [value]="(pin?.position ?? item.position)[i]" (change)="pinAxis(i,+pos.value)"/></label>
+            <label>{{axis}} (m)<input type="number" step=".1" [editorDecimal]="(pin?.position ?? item.position)[i]" (decimalChange)="pinAxis(i,$event)"/></label>
         }
         <div class="row">
             @if (pin) {
@@ -83,10 +83,10 @@
                     <option value="bridge" [disabled]="d.points.length !== 2">Short bridge</option>
                 </select></label>
                 @if (d.road === 'river') {
-                    <label>River depth (m)<input #riverDepth type="number" min=".2" max="4" step=".1" [value]="d.height"
-                        (change)="bound('height',+riverDepth.value)"/></label>
-                    <label>Flow (m/s)<input #flow type="number" min="0" max="30" step=".1" [value]="d.flow ?? 1.2"
-                        (change)="bound('flow',+flow.value)"/></label>
+                    <label>River depth (m)<input type="number" min=".2" max="4" step=".1" [editorDecimal]="d.height"
+                        (decimalChange)="bound('height',$event)"/></label>
+                    <label>Flow (m/s)<input type="number" min="0" max="30" step=".1" [editorDecimal]="d.flow ?? 1.2"
+                        (decimalChange)="bound('flow',$event)"/></label>
                     <p>Water follows the zero level. The path material lines the bed. Use at least {{world.grid * 2}} m width.</p>
                 } @else if (d.road === 'bridge') {
                     <p>Use two points on level banks, 2–24 m apart. Deck width is 2–8 m.</p>
@@ -100,8 +100,8 @@
             </select></label>
             @if (d.kind === 'area') {
                 @if (['ground','trees','grass','rocks'].includes(state.fill()?.kind ?? '')) {
-                    <label>Biome transition (m)<input #transition type="number" min="0" max="128" step=".5"
-                        [value]="d.transition ?? 0" (change)="bound('transition',+transition.value)"/></label>
+                    <label>Biome transition (m)<input type="number" min="0" max="128" step=".5"
+                        [editorDecimal]="d.transition ?? 0" (decimalChange)="bound('transition',$event)"/></label>
                     <p>Fade the ground material or thin vegetation and rocks near edges and holes. Zero uses the original coverage.</p>
                 }
                 <label>Border<select #border [value]="d.border" (change)="state.patchDrawing({border:border.value})">
@@ -157,8 +157,8 @@
     <details open>
         <summary>Generation rules</summary>
         @for (field of fields(); track field.key) {
-            <label>{{field.label}}<input #num type="number" step="any" [min]="field.min" [max]="field.max"
-                    [value]="d[field.key]" (change)="bound(field.key,+num.value)"/></label>
+            <label>{{field.label}}<input type="number" step="any" [min]="field.min" [max]="field.max"
+                    [editorDecimal]="d[field.key]" (decimalChange)="bound(field.key,$event)"/></label>
         }
         @if (d.kind !== 'erase') {
             <editor-world-range label="Slope °" [values]="d.slope" [min]="0" [max]="90" (changed)="state.patchDrawing({slope:$event})"/>
@@ -181,16 +181,16 @@
                 <button type="button" (click)="removePoint(d,p)" [disabled]="d.points.length <= (d.kind === 'area' ? 3 : d.kind === 'line' ? 2 : 1)">Remove</button>
             </div>
             <div class="range">
-                <label>X {{i+1}}<input #x type="number" step="any" [value]="p.x" (change)="state.patchPoint(p.id,{x:+x.value})"/></label>
-                <label>Z {{i+1}}<input #z type="number" step="any" [value]="p.z" (change)="state.patchPoint(p.id,{z:+z.value})"/></label>
+                <label>X {{i+1}}<input type="number" step="any" [editorDecimal]="p.x" (decimalChange)="state.patchPoint(p.id,{x:$event})"/></label>
+                <label>Z {{i+1}}<input type="number" step="any" [editorDecimal]="p.z" (decimalChange)="state.patchPoint(p.id,{z:$event})"/></label>
             </div>
         }
         @for (loop of d.holes; track $index; let index = $index) {
             <button type="button" (click)="removeHole(d,index)">Remove hole {{index+1}}</button>
             @for (p of loop; track p.id) {
                 <div class="range">
-                    <label>X<input #x type="number" step="any" [value]="p.x" (change)="state.patchPoint(p.id,{x:+x.value},index)"/></label>
-                    <label>Z<input #z type="number" step="any" [value]="p.z" (change)="state.patchPoint(p.id,{z:+z.value},index)"/></label>
+                    <label>X<input type="number" step="any" [editorDecimal]="p.x" (decimalChange)="state.patchPoint(p.id,{x:$event},index)"/></label>
+                    <label>Z<input type="number" step="any" [editorDecimal]="p.z" (decimalChange)="state.patchPoint(p.id,{z:$event},index)"/></label>
                 </div>
             }
         }

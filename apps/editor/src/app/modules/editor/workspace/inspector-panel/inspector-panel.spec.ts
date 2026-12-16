@@ -88,9 +88,9 @@ describe('InspectorPanel', () => {
         expect(identity.querySelector('input')).not.toBeNull();
         expect(identity.compareDocumentPosition(transform) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(transform.querySelector('h3')?.textContent?.trim()).toBe('Transform');
-        expect(input('Position X').value).toBe('1');
-        expect(input('Rotation Y (degrees)').value).toBe('90');
-        expect(input('Scale Z').value).toBe('1');
+        expect(input('Position X').value).toBe('1.00');
+        expect(input('Rotation Y (degrees)').value).toBe('90.00');
+        expect(input('Scale Z').value).toBe('1.00');
     });
 
     it('filters transform rows and restores all rows on Escape', async () => {
@@ -156,7 +156,7 @@ describe('InspectorPanel', () => {
             expect(x.ownerDocument.activeElement).toBe(x);
         }
         expect(x.value).toBe('5.65');
-        expect(values).toEqual([3.54321, 5.65432]);
+        expect(values).toEqual([3.54, 5.65]);
         expect(input('Position Y').title).toBe(String(Math.PI));
     });
 
@@ -181,11 +181,11 @@ describe('InspectorPanel', () => {
         field.value = '2.3456';
         field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
         await fixture.whenStable();
-        expect(modified).toEqual([{field: 'position', axis: 0, value: 2.3456}]);
+        expect(modified).toEqual([{field: 'position', axis: 0, value: 2.35}]);
         expect(field.readOnly).toBe(true);
         expect(field.ownerDocument.activeElement).toBe(field);
 
-        fixture.componentRef.setInput('batchSelection', selected(2.3456));
+        fixture.componentRef.setInput('batchSelection', selected(2.35));
         fixture.componentRef.setInput('editable', true);
         await fixture.whenStable();
         expect(field.readOnly).toBe(false);
@@ -266,7 +266,7 @@ describe('InspectorPanel', () => {
         expect(original.getAttribute('aria-invalid')).toBe('true');
         await select({...entity, key: 'other', transform: {...entity.transform, position: [7, 8, 9]}});
         expect(input('Position X')).not.toBe(original);
-        expect(input('Position X').value).toBe('7');
+        expect(input('Position X').value).toBe('7.00');
         expect(input('Position X').getAttribute('aria-invalid')).toBeNull();
     });
 
@@ -279,7 +279,7 @@ describe('InspectorPanel', () => {
         fixture.componentRef.setInput('contextKey', 'second-scene');
         await fixture.whenStable();
         expect(input('Position X')).not.toBe(original);
-        expect(input('Position X').value).toBe('1');
+        expect(input('Position X').value).toBe('1.00');
     });
 
     it('passes invalid empty names to the edit owner and exposes cancellation even without selection', async () => {

@@ -177,7 +177,7 @@ describe('PBR material Inspector', () => {
 
     it('clears a saturation-only override without leaving an implicit tint', async () => {
         const editor = await setup({base_color_factor: [1, 1, 1, 1], saturation: 0}, true);
-        expect(editor.field('Saturation')?.value).toBe('0');
+        expect(editor.field('Saturation')?.value).toBe('0.00');
         expect(editor.field('Override material color')?.checked).toBe(false);
         editor.host.querySelector<HTMLButtonElement>('[aria-label="Reset saturation"]')!.click();
         await editor.fixture.whenStable();
@@ -232,7 +232,7 @@ describe('PBR material Inspector', () => {
 
     it('restores the untinted legacy material when PBR-only settings are disabled', async () => {
         const editor = await setup({base_color_factor: [1, 1, 1, 1], pbr: {roughness: 0}}, true);
-        expect(editor.field('Roughness')?.value).toBe('0');
+        expect(editor.field('Roughness')?.value).toBe('0.00');
         expect(editor.field('Override material color')?.checked).toBe(false);
         await editor.toggle('PBR material');
         editor.apply.click();
@@ -303,13 +303,13 @@ describe('Interactable Inspector', () => {
         panel.button('Copy value').click();
         row.querySelector<HTMLButtonElement>('.reset')!.click();
         await panel.fixture.whenStable();
-        expect(panel.field('Reach').value).toBe('1');
+        expect(panel.field('Reach').value).toBe('1.00');
         expect(document.activeElement).toBe(panel.field('Reach'));
         expect(panel.button('Apply Component').disabled).toBe(false);
         expect(row.querySelector('.reset')).toBeNull();
         panel.button('Paste value').click();
         await panel.fixture.whenStable();
-        expect(panel.field('Reach').value).toBe('3.5');
+        expect(panel.field('Reach').value).toBe('3.50');
         expect(panel.button('Apply Component').disabled).toBe(true);
         expect(panel.intents).toEqual([]);
     });
@@ -354,7 +354,7 @@ describe('Interactable Inspector', () => {
         key(input, 'ArrowDown');
         key(input, 'Enter');
         await panel.fixture.whenStable();
-        expect(panel.field('Reach').value).toBe('1');
+        expect(panel.field('Reach').value).toBe('1.00');
         expect(panel.intents).toEqual([]);
     });
 

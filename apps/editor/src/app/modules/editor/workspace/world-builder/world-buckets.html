@@ -45,7 +45,7 @@
                     <button type="button" [attr.aria-pressed]="replace() === item.id" (click)="replace.set(replace() === item.id ? '' : item.id)">Replace source</button>
                     <button type="button" (click)="removeEntry(item)">Remove entry</button>
                 </div>
-                <label>Weight<input type="number" #weight min=".000001" step="any" [value]="item.weight" (change)="update(item,{weight:+weight.value})"/></label>
+                <label>Weight<input type="number" min=".000001" step="any" [editorDecimal]="item.weight" (decimalChange)="update(item,{weight:$event})"/></label>
                 @if (source?.meshes?.length) {
                     <label>Mesh<select #mesh [value]="item.mesh" (change)="update(item, {mesh: mesh.value})">
                         @for (slot of source?.meshes; track slot.id) {
@@ -56,8 +56,8 @@
                 @if (!isTexture()) {
                     @if (isBuilding(item.asset)) {
                         <div class="range">
-                            <label>Width (m)<input #width type="number" [min]="item.floors === 2 ? 6 : 4" max="16" step=".25" [value]="item.length" (change)="update(item,{length:+width.value})"/></label>
-                            <label>Depth (m)<input #depth type="number" [min]="item.floors === 2 ? 8 : 4" max="16" step=".25" [value]="item.depth ?? 4" (change)="update(item,{depth:+depth.value})"/></label>
+                            <label>Width (m)<input type="number" [min]="item.floors === 2 ? 6 : 4" max="16" step=".25" [editorDecimal]="item.length" (decimalChange)="update(item,{length:$event})"/></label>
+                            <label>Depth (m)<input type="number" [min]="item.floors === 2 ? 8 : 4" max="16" step=".25" [editorDecimal]="item.depth ?? 4" (decimalChange)="update(item,{depth:$event})"/></label>
                         </div>
                         <label>Floors<select #levels [value]="item.floors ?? 1" (change)="floors(item,+levels.value)">
                             <option value="1">One</option>
@@ -67,7 +67,7 @@
                     }
                     <editor-world-range label="Scale" [min]="isBuilding(item.asset) ? .9 : .001" [max]="isBuilding(item.asset) ? 2 : 100" [values]="item.scale" (changed)="update(item,{scale:$event})"/>
                     <editor-world-range label="Yaw °" [values]="item.yaw" (changed)="update(item,{yaw:$event})"/>
-                    <label>Radius (m)<input type="number" min="0" step=".1" #radius [value]="item.radius" (change)="update(item,{radius:+radius.value})"/></label>
+                    <label>Radius (m)<input type="number" min="0" step=".1" [editorDecimal]="item.radius" (decimalChange)="update(item,{radius:$event})"/></label>
                 }
                 @if (b.kind === 'walls') {
                     <label>Module<select #role [value]="item.role" (change)="update(item,{role:role.value})">
@@ -75,7 +75,7 @@
                             <option [selected]="item.role === key" [value]="key">{{title(key)}}</option>
                         }
                     </select></label>
-                    <label>Length (m)<input #length type="number" min=".05" step=".1" [value]="item.length" (change)="update(item,{length:+length.value})"/></label>
+                    <label>Length (m)<input type="number" min=".05" step=".1" [editorDecimal]="item.length" (decimalChange)="update(item,{length:$event})"/></label>
                 }
             </details>
         }

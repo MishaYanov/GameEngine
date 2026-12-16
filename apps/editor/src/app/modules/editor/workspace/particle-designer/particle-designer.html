@@ -32,7 +32,7 @@
                     <p role="status">Loading the selected sprite…</p>
                 }
             </section>
-            <fieldset [disabled]="session.pending()">
+            <fieldset [decimalValid]="!!session.candidate()" [disabled]="session.pending()">
                 <legend>Emitter settings</legend>
                 <label>
                     Preset
@@ -149,7 +149,7 @@
                     <label>
                         {{ field.label }}
                         <input [attr.aria-describedby]="error ? 'particle-error-' + field.key : null" [attr.aria-invalid]="error ? 'true' : null"
-                               [formField]="fields[field.key]" [inputMode]="field.key === 'seed' ? 'numeric' : 'decimal'"
+                               [formField]="fields[field.key]" [decimalField]="field.key !== 'seed'"
                                type="text">
                         @if (error) {
                             <small [id]="'particle-error-' + field.key">{{ error }}</small>
@@ -181,7 +181,7 @@
                                 <legend>{{ first ? 'Birth' : last ? 'End of life' : 'Key ' + (index + 1) }}</legend>
                                 @for (field of lifetimeFields; track field.key) {
                                     <label>{{ field.label }}
-                                        <input #value type="text" inputmode="decimal" [value]="key[field.key]"
+                                        <input #value type="text" inputmode="decimal" [editorDecimal]="key[field.key]"
                                                [readOnly]="field.key === 'time' && (first || last)"
                                                (input)="changeLifetimeKey(index, field.key, value.value)">
                                     </label>

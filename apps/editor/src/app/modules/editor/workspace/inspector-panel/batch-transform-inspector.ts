@@ -1,5 +1,5 @@
 import {Component, computed, input, output, signal} from '@angular/core';
-import {formatInspectorNumber, MAX_AUTHORING_NUMBER_LENGTH} from '../../../../core/editor/authoring-number';
+import {formatDecimalInput, MAX_AUTHORING_NUMBER_LENGTH, roundDecimalInput} from '../../../../core/editor/authoring-number';
 import {numericExpression} from '../../../../shared/components/vector3-field/numeric-expression';
 import type {SceneEntity} from '../../../../core/editor/editor.models';
 import type {TransformField, TransformFieldEdit} from '../scene-editing.service';
@@ -35,7 +35,7 @@ export class BatchTransformInspector {
                     property.key === 'rotation' ? value * DEGREES_PER_RADIAN : value;
                 return {
                     index, label: AXES[index], mixed, precise,
-                    display: precise === null ? '' : formatInspectorNumber(precise)
+                    display: precise === null ? '' : formatDecimalInput(precise)
                 };
             }),
         }));
@@ -46,7 +46,7 @@ export class BatchTransformInspector {
         this.reset(element, display);
         if (!text || text === display || !this.editable()) return;
         const parsed = numericExpression(text);
-        const value = parsed === null ? null : field === 'rotation' ? parsed / DEGREES_PER_RADIAN : parsed;
+        const value = parsed === null ? null : roundDecimalInput(parsed) / (field === 'rotation' ? DEGREES_PER_RADIAN : 1);
         if (value === null || !Number.isFinite(Math.fround(value)) || value !== 0 && Math.fround(value) === 0) {
             this.error.set('Enter a number that fits the selected transform axis.');
             return;

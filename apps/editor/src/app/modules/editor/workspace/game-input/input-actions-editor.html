@@ -9,7 +9,7 @@
         </button>
         <button type="button" (click)="create()" [disabled]="!available() || dirty()">New Asset</button>
     </div>
-    @if (catalog.pending()) {
+    @if (catalog.pending() || pending() && !draft()) {
         <p role="status">Loading Input Actions…</p>
     }
     @if (catalog.error(); as error) {
@@ -73,7 +73,12 @@
         </fieldset>
         <fieldset [disabled]="!available()" class="fields">
             <legend>Actions</legend>
+            <button type="button" (click)="addAction()" [disabled]="map.actions.length >= maxActions">Add New Action</button>
+            @if (map.actions.length >= maxActions) {
+                <p role="status">This map has reached the limit of {{maxActions}} actions.</p>
+            }
             @if (selectedLayout(); as layout) {
+                <p>New actions start in Default and are inherited by this layout.</p>
                 <label>Layout name
                     <input #label [value]="layout.label" maxlength="96" (input)="renameLayout(label.value)" autocomplete="off"/>
                 </label>
@@ -157,9 +162,6 @@
                     }
                 </article>
             }
-            @if (!selectedLayout()) {
-                <button type="button" (click)="addAction()" [disabled]="map.actions.length >= maxActions">Add Input Action</button>
-            }
         </fieldset>
         </div>
         @if (layouts().length) {
@@ -187,7 +189,7 @@
             </fieldset>
         }
         <editor-input-actions-monitor [map]="testMap() ?? map" [active]="active() && !pending()"/>
-    } @else {
+    } @else if (!pending() && !catalog.pending()) {
         <p>Open an existing asset or create one with Move, Look, Jump, and Attack.</p>
     }
     @if (invalid(); as error) {

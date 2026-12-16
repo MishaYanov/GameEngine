@@ -9,6 +9,7 @@ import {isMaterialTarget, machineLightTarget, type ComponentTarget} from './comp
 import {surfaceHeightTargets} from './surface-height-targets';
 import {parseF32} from '../../../../core/editor/authoring-number';
 import {MATERIAL_FLOATS, materialFloat} from '../../../../core/editor/material-float.models';
+import {DecimalInput} from '../../../../shared/decimal-input';
 import { MachineReferencePicker } from './machine-reference-picker';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {sceneReferenceOptions} from '../scene-reference-options';
@@ -16,7 +17,7 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 
 @Component({
 	selector: 'editor-machine-action',
-    imports: [MachineReferencePicker, EditorSearchPicker, EnvironmentSpeedField],
+    imports: [DecimalInput, MachineReferencePicker, EditorSearchPicker, EnvironmentSpeedField],
 	template: `
 		<label
 			>Entry action<select #kind [value]="value().kind" (change)="choose(kind.value)">
@@ -96,10 +97,13 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 					</select>
 				</label>
 				@if (parameter(); as selected) {
-					<label>Target {{ selected.label.toLowerCase() }}
-						<input #amount type="number" min="0" [attr.max]="selected.max" step="any" inputmode="decimal"
-							[value]="action.value" (input)="setMaterialValue(amount.valueAsNumber)"/>
-					</label>
+					<!-- A pending decimal draft belongs to just one parameter, even before blur. -->
+					@for (target of [selected]; track target.name) {
+						<label>Target {{ target.label.toLowerCase() }}
+							<input type="number" min="0" [attr.max]="target.max" step="any" inputmode="decimal"
+								[editorDecimal]="action.value" (decimalInput)="setMaterialValue($event)"/>
+						</label>
+					}
 					<p>Range 0–{{ selected.max }}. Default {{ selected.neutral }}.</p>
 					@if (selected.name === 'displacement') {
 						<p>Vertical movement in world units. The collider stays in place.</p>
@@ -107,7 +111,7 @@ import {EnvironmentSpeedField} from '../environment-profiles/environment-speed-f
 				}
 				@if (fixedHz(); as hz) {
 					<label>Duration (seconds)
-						<input #seconds inputmode="decimal" [value]="secondsDraft() ?? action.duration_ticks / hz"
+						<input #seconds inputmode="decimal" [editorDecimal]="secondsDraft() ?? action.duration_ticks / hz"
 							(input)="setDuration(seconds.value, hz)" (blur)="secondsDraft.set(null)"/>
 					</label>
 					@if (action.duration_ticks === 0) {

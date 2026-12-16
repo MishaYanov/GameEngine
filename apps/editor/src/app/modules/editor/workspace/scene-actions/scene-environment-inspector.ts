@@ -1,3 +1,4 @@
+import {DecimalField, DecimalValidation} from '../../../../shared/decimal-input';
 import {Component, computed, DestroyRef, effect, ElementRef, inject, input, linkedSignal, signal, untracked, viewChild} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
 import type {EditorCommand} from '../../../../core/editor/editor.models';
@@ -33,7 +34,7 @@ const DEFAULT_FOG = {
 
 @Component({
     selector: 'editor-scene-environment-inspector',
-    imports: [FormField, EditorSearchPicker, SceneExposureFields, SceneProbeBaker, VolumetricFogFields, LinearColorField, SceneAcousticsEditor],
+    imports: [DecimalField, DecimalValidation, FormField, EditorSearchPicker, SceneExposureFields, SceneProbeBaker, VolumetricFogFields, LinearColorField, SceneAcousticsEditor],
     templateUrl: './scene-environment-inspector.html',
     styleUrl: './scene-environment-inspector.scss',
 })

@@ -1,3 +1,4 @@
+import {DecimalField} from '../../../../shared/decimal-input';
 import {Component, input} from '@angular/core';
 import {type FieldTree, FormField} from '@angular/forms/signals';
 import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
@@ -5,7 +6,7 @@ import type {PbrMaterialDraft} from './pbr-material-draft';
 
 @Component({
     selector: 'editor-pbr-material-fields',
-    imports: [FormField, EditorSearchPicker],
+    imports: [DecimalField, FormField, EditorSearchPicker],
     templateUrl: './pbr-material-fields.html',
     styleUrl: './pbr-material-fields.scss',
 })

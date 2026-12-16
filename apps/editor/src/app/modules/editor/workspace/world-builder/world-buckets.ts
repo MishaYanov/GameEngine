@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, inject, linkedSignal, signal} from '@angular/core';
 import type {ModelMesh} from '../../../../core/editor/editor.models';
 import {AssetThumbnail, AssetThumbnails} from '../assets-panel/asset-thumbnail';
@@ -24,7 +25,7 @@ interface Choice {
 
 @Component({
     selector: 'editor-world-buckets',
-    imports: [AssetThumbnail, WorldRange, StarterThumb],
+    imports: [DecimalInput, AssetThumbnail, WorldRange, StarterThumb],
     providers: [AssetThumbnails],
     templateUrl: './world-buckets.html',
     styleUrls: ['./world-controls.scss', './world-buckets.scss'],

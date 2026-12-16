@@ -148,6 +148,7 @@
         @if (workspaceView.activeViewKind() === 'scene-viewport' && !editorService.playing() && !selectedCameraPreview.active() && !previewingCamera() && !componentPaneActive()) {
             <aside class="landscape-tools" aria-label="World authoring">
                 <editor-terrain-tools [blocked]="workspaceActionBlocked()" [targetCell]="terrainTargetCell()"
+                                      (gameSetupRequested)="setupWorldPlayer($event)"
                                       (worldTerrainRequested)="editWorldTerrain($event)" (saveRequested)="dispatchEditorAction('document.save-all')"/>
                 <editor-water-tools [blocked]="workspaceActionBlocked()"/>
                 <editor-biome-tools [blocked]="workspaceActionBlocked()"/>

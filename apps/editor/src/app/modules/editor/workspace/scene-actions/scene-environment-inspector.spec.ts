@@ -90,10 +90,11 @@ describe('Scene Environment', () => {
         swatch.value = '#8080ff';
         swatch.dispatchEvent(new Event('input'));
         fixture.detectChanges();
-        expect(Number(field('Ambient red')?.value)).toBeCloseTo(0.21586, 5);
-        expect(field('Ambient blue')?.value).toBe('1');
+        expect(field('Ambient red')?.value).toBe('0.22');
+        expect(Number(field('Ambient red')?.title)).toBeCloseTo(0.21586, 5);
+        expect(field('Ambient blue')?.value).toBe('1.00');
         for (const channel of ['red', 'green', 'blue']) enter('Ambient ' + channel, '0.25');
-        expect(field('Sky Exposure')?.value).toBe('0');
+        expect(field('Sky Exposure')?.value).toBe('0.00');
         enter('Sky Exposure', '9');
         expect(button?.disabled).toBe(true);
         expect(root.textContent).toContain('Sky exposure must be between');
@@ -289,8 +290,12 @@ describe('Scene Environment', () => {
         const fogMode = control<HTMLSelectElement>('Fog mode', 'select')!;
         const exposure = control<HTMLSelectElement>('Exposure mode', 'select')!;
         expect(fogMode.value).toBe('analytic');
-        const savedDensity = String(analytic.density);
-        expect(control('Density', 'input')?.value).toBe(savedDensity);
+        const density = control('Density', 'input')!;
+        expect(density.value).toBe('0.04');
+        expect(density.title).toBe(String(analytic.density));
+        density.focus();
+        density.blur();
+        expect(button('Apply Fog').disabled).toBe(true);
         await enter(fogMode, 'volumetric');
         await enter(exposure, 'manual');
         expect(button('Apply Volumetric Fog').disabled).toBe(true);
@@ -327,8 +332,14 @@ describe('Scene Environment', () => {
         await fixture.whenStable();
         expect(execute).toHaveBeenLastCalledWith({type: 'set_scene_volumetric_fog', fog: null}, 5, 10);
         expect(environment().fog).toBe(analytic);
-        expect(control('Density', 'input')?.value).toBe(savedDensity);
+        expect(control('Density', 'input')?.value).toBe('0.04');
         expect(root.ownerDocument.activeElement).toBe(fogMode);
+        await enter(control('Base height (m)', 'input'), '-2');
+        button('Apply Fog').click();
+        await fixture.whenStable();
+        expect(execute).toHaveBeenLastCalledWith({
+            type: 'set_scene_fog', fog: expect.objectContaining({density: 0.035, base_height: -2}),
+        }, 5, 11);
     });
 
     it('validates omitted and inactive profiles while rejecting invalid native fog fields', () => {

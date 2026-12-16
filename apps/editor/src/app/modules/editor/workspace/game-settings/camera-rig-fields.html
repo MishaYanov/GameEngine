@@ -46,7 +46,7 @@
         </fieldset>
         @for (field of orbitNumbers; track field.key) {
             <label>{{ field.label }}
-                <input [attr.inputmode]="field.key === 'obstructionMask' ? 'numeric' : 'decimal'"
+                <input [decimalField]="field.key !== 'obstructionMask'"
                        [formField]="fields().orbit[field.key]" type="text"/>
             </label>
         }

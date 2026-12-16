@@ -217,7 +217,7 @@ export function readInputActionsDocument(value: unknown): InputActionsDocument {
     return {asset: readInputActionsAsset(value['asset']), map: value['map']};
 }
 
-function bindingControls(binding: InputActionBinding): readonly string[] {
+export function bindingControls(binding: InputActionBinding): readonly string[] {
     if (binding.kind === 'key') return [`key:${binding.key}`];
     if (binding.kind === 'gamepad_button') return [`pad:${binding.button}`];
     if ('keys' in binding) return MOVEMENT_AXES.map(({field}) => `key:${binding.keys[field]}`);

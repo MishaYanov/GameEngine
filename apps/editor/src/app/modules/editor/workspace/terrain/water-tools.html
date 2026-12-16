@@ -63,7 +63,7 @@
                                     @for (field of pointFields; track field) {
                                         @if (settings().kind === 'river' || field === 'x' || field === 'z') {
                                             <label>{{ field[0].toUpperCase() + field.slice(1) }}
-                                                <input #value [value]="point[field]" (input)="changePoint(point.id, field, value.value)"
+                                                <input #value [editorDecimal]="point[field]" (input)="changePoint(point.id, field, value.value)"
                                                        [attr.aria-label]="'Point ' + (index + 1) + ' ' + field[0].toUpperCase() + field.slice(1)"
                                                        inputmode="decimal"/>
                                             </label>

@@ -1,3 +1,4 @@
+import {DecimalField, DecimalInput, DecimalValidation} from '../../../../shared/decimal-input';
 import {afterNextRender, afterRenderEffect, Component, computed, DestroyRef, DOCUMENT, effect, ElementRef, inject, Injector, signal, viewChild} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
@@ -21,7 +22,7 @@ import {ParticleCollisionFields} from './particle-collision-fields';
 
 @Component({
     selector: 'editor-particle-designer',
-    imports: [EditorDialog, FormField, ParticlePreviewCanvas, EditorParticleSpritePicker, ParticleCollisionFields],
+    imports: [DecimalField, DecimalValidation, DecimalInput, EditorDialog, FormField, ParticlePreviewCanvas, EditorParticleSpritePicker, ParticleCollisionFields],
     templateUrl: './particle-designer.html',
     styleUrl: './particle-designer.scss',
     host: {'(keydown)': 'saveShortcut($event)'},

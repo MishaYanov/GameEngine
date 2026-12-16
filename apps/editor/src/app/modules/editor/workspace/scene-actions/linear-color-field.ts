@@ -1,3 +1,4 @@
+import {DecimalField} from '../../../../shared/decimal-input';
 import {Component, computed, input} from '@angular/core';
 import {type FieldTree, FormField} from '@angular/forms/signals';
 import {skyColorChannels, type SkyColorDraft} from '../components/sky-component-draft';
@@ -26,7 +27,7 @@ export function linearColorFromHex(hex: string): Vec3 | null {
 
 @Component({
     selector: 'editor-linear-color-field',
-    imports: [FormField],
+    imports: [DecimalField, FormField],
     template: `
         <div class="channels" role="group" [attr.aria-label]="label() + ' (linear RGB)'">
             <label class="swatch">Color

@@ -105,16 +105,16 @@
                                     (change)="setButtonSample(sample.action, 'released', released.checked)"> Released</label>
                             } @else {
                                 <label>{{ sample.kind === 'delta2' ? 'Delta X' : 'X' }}
-                                    <input #x type="number" [value]="sample.value[0]" (change)="setVectorSample(sample.action, sample.kind, 'value', 0, x.valueAsNumber || 0)">
+                                    <input type="number" [editorDecimal]="sample.value[0]" (decimalChange)="setVectorSample(sample.action, sample.kind, 'value', 0, $event)">
                                 </label>
                                 <label>{{ sample.kind === 'delta2' ? 'Delta Y' : 'Y' }}
-                                    <input #y type="number" [value]="sample.value[1]" (change)="setVectorSample(sample.action, sample.kind, 'value', 1, y.valueAsNumber || 0)">
+                                    <input type="number" [editorDecimal]="sample.value[1]" (decimalChange)="setVectorSample(sample.action, sample.kind, 'value', 1, $event)">
                                 </label>
                                 @if (sample.kind === 'delta2') {
-                                    <label>Rate X <input #rateX type="number" [value]="sample.rate?.[0] ?? 0"
-                                        (change)="setVectorSample(sample.action, sample.kind, 'rate', 0, rateX.valueAsNumber || 0)"></label>
-                                    <label>Rate Y <input #rateY type="number" [value]="sample.rate?.[1] ?? 0"
-                                        (change)="setVectorSample(sample.action, sample.kind, 'rate', 1, rateY.valueAsNumber || 0)"></label>
+                                    <label>Rate X <input type="number" [editorDecimal]="sample.rate?.[0] ?? 0"
+                                        (decimalChange)="setVectorSample(sample.action, sample.kind, 'rate', 0, $event)"></label>
+                                    <label>Rate Y <input type="number" [editorDecimal]="sample.rate?.[1] ?? 0"
+                                        (decimalChange)="setVectorSample(sample.action, sample.kind, 'rate', 1, $event)"></label>
                                 }
                             }
                         </fieldset>

@@ -24,12 +24,12 @@
     <fieldset [disabled]="!editable() || pending() !== null">
         <label>Name <input #title (input)="name(title.value)" [value]="draft().name" maxlength="128"/></label>
         <div class="trail-widths">
-            <label>Width (m) <input #width (input)="numbers('width_metres', width.valueAsNumber)"
-                                    [value]="draft().width_metres" min="0.1" step="any"
+            <label>Width (m) <input (decimalInput)="numbers('width_metres', $event)"
+                                    [editorDecimal]="draft().width_metres" min="0.1" step="any"
                                     type="number"/></label>
-            <label>Foliage clearance (m) <input #clearanceInput
-                                                (input)="numbers('foliage_clearance_metres', clearanceInput.valueAsNumber)"
-                                                [value]="draft().foliage_clearance_metres" min="0"
+            <label>Foliage clearance (m) <input
+                                                (decimalInput)="numbers('foliage_clearance_metres', $event)"
+                                                [editorDecimal]="draft().foliage_clearance_metres" min="0"
                                                 step="any"
                                                 type="number"/></label>
         </div>
@@ -52,12 +52,12 @@
             @for (point of draft().points; track $index; let index = $index) {
                 <li>
                     <span class="point-number">{{ index + 1 }}</span>
-                    <label>X <input #x (input)="coordinate(index, 0, x.valueAsNumber)"
-                                    [attr.aria-label]="'Point ' + (index + 1) + ' X'" [value]="point[0]"
+                    <label>X <input (decimalInput)="coordinate(index, 0, $event)"
+                                    [attr.aria-label]="'Point ' + (index + 1) + ' X'" [editorDecimal]="point[0]"
                                     step="any"
                                     type="number"/></label>
-                    <label>Z <input #z (input)="coordinate(index, 2, z.valueAsNumber)"
-                                    [attr.aria-label]="'Point ' + (index + 1) + ' Z'" [value]="point[2]"
+                    <label>Z <input (decimalInput)="coordinate(index, 2, $event)"
+                                    [attr.aria-label]="'Point ' + (index + 1) + ' Z'" [editorDecimal]="point[2]"
                                     step="any"
                                     type="number"/></label>
                     <button (click)="remove(index)" [attr.aria-label]="'Remove point ' + (index + 1)" type="button">

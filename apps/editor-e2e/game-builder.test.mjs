@@ -51,6 +51,35 @@ async function verifySavedLights(project, daylight) {
     assert.equal(added.components.find(c => c.data.kind === 'light').data.settings.kind, 'directional');
 }
 
+test('Input Maps adds a project action that survives Save All and reopen',
+    {skip: !enabled, timeout: 90_000}, () => withEditor('game-builder-input', async ({view, root}) => {
+        await view.resize(1440, 900);
+        await view.fill('#project-name', 'Controls');
+        await view.fill('#destination', root);
+        await view.click('app-project-setup button[type=submit]');
+        await view.waitFor(snapshot + '.then(s => s.project.name === "Controls")', 'blank controls project');
+        await view.click('button[aria-label="Game Builder"]');
+        await view.click(panel + ' input[aria-label="Include Input Maps"] + button');
+        await view.click(panel + ' button:enabled', {label: 'Add New Action'});
+
+        const controls = 'editor-game-input dialog[open]';
+        const row = controls + ' .action-row:last-of-type';
+        await view.fill(row + ' input[placeholder="jump"]', 'dash');
+        const key = await view.evaluate(`document.querySelector('${row} select').value`);
+        assert.ok(key && !['w', 'a', 's', 'd', 'space'].includes(key), 'keep movement and jump available');
+        await view.click(controls + ' button:enabled', {label: 'Apply Bindings'});
+        await view.waitFor(snapshot + '.then(s => s.project_dirty && s.project.input_profile.actions.some(a => a.id === "dash"))',
+            'applied project action');
+        await view.click(controls + ' button[aria-label="Close Controls"]');
+        await view.click('workspace-toolbar button[aria-label="Save All"]');
+        const saved = await view.waitFor(snapshot + '.then(s => !s.project_dirty && !s.dirty && s)', 'saved bindings');
+        const reopened = await view.invoke('editor_open_project', {
+            manifestPath: join(root, 'Controls', 'project.json'), expectedRevision: saved.revision, discardUnsaved: false,
+        });
+        const matches = reopened.project.input_profile.actions.filter(action => action.id === 'dash');
+        assert.deepEqual(matches.map(action => action.key), [key]);
+    }, {openSample: false}));
+
 test('Painted layout, NPC and objective can be reviewed and committed as one edit',
     {skip: !enabled, timeout: 100_000}, () => withEditor('game-builder-sketch', async ({view, root}) => {
         await view.resize(1440, 900);

@@ -1,3 +1,4 @@
+import {DecimalField, DecimalValidation} from '../../../../shared/decimal-input';
 import {Component, computed, DestroyRef, inject, input, linkedSignal, signal} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
 import type {SceneEntity, SceneId} from '../../../../core/editor/editor.models';
@@ -16,7 +17,7 @@ const noProfiles: readonly EnvironmentProfile[] = [];
 
 @Component({
     selector: 'editor-environment-profiles',
-    imports: [FormField, EditorSearchPicker],
+    imports: [DecimalField, DecimalValidation, FormField, EditorSearchPicker],
     templateUrl: './environment-profiles.html',
     styleUrl: './environment-profiles.scss',
 })

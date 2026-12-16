@@ -108,7 +108,11 @@
             <div class="toolbar">
                 @for (value of values(); track $index) {
                     <label>{{ axes[$index] }} value
-                        <input #field type="number" step="any" [value]="value" (input)="updateValue($index, field.value)"/>
+                        @if (tracks()[track()].track.kind === 'local_rotation') {
+                            <input #field type="number" step="any" [value]="value" (input)="updateValue($index, field.value)"/>
+                        } @else {
+                            <input #field type="number" step="any" [editorDecimal]="value" (input)="updateValue($index, field.value)"/>
+                        }
                     </label>
                 }
                 <button type="button" [disabled]="timeline.busy()" (click)="setValue()">Apply Key Value</button>

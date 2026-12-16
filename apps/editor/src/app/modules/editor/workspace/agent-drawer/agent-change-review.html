@@ -83,7 +83,7 @@
                 </fieldset>
                 <label for="agent-clear-distance">Distance from trail centerline (m)</label>
                 <input #distance (input)="setTrailDistance(distance.value)" [disabled]="pending() || !scope()"
-                       [value]="trailDistance()" id="agent-clear-distance" max="64"
+                       [editorDecimal]="trailDistance()" id="agent-clear-distance" max="64"
                        min="0.05" step="any"
                        type="number">
                 <label for="agent-keep-assets">Find foliage assets to keep</label>

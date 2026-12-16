@@ -1,3 +1,4 @@
+import {DecimalField} from '../../../../shared/decimal-input';
 import {Component, computed, DestroyRef, inject, input, linkedSignal, signal} from '@angular/core';
 import {applyEach, form, FormField, maxLength} from '@angular/forms/signals';
 import {validCatalogAssetId} from '../../../../core/editor/asset-identity.models';
@@ -20,7 +21,7 @@ interface MeshOption extends SearchPickerOption {
 
 @Component({
     selector: 'editor-mesh-visibility',
-    imports: [EditorSearchPicker, FormField],
+    imports: [DecimalField, EditorSearchPicker, FormField],
     templateUrl: './mesh-visibility.html',
     styleUrl: './mesh-visibility.scss',
 })

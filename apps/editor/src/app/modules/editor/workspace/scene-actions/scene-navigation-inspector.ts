@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, DestroyRef, inject, input, linkedSignal, signal} from '@angular/core';
 import {form, FormField, maxLength} from '@angular/forms/signals';
 import {EditorService} from '../../../../core/editor/editor.service';
@@ -14,7 +15,7 @@ const startingDraft: SceneNavigation = {
 
 @Component({
     selector: 'editor-scene-navigation-inspector',
-    imports: [FormField],
+    imports: [DecimalInput, FormField],
     templateUrl: './scene-navigation-inspector.html',
     styleUrl: './scene-navigation-inspector.scss',
 })

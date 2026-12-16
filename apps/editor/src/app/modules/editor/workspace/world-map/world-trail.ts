@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {
     Component,
     computed,
@@ -24,7 +25,7 @@ const MAX_TRAIL_POINTS = 128;
 
 @Component({
     selector: 'editor-world-trail',
-    imports: [EditorIcon],
+    imports: [DecimalInput, EditorIcon],
     templateUrl: './world-trail.html',
     styleUrl: './world-trail.scss',
 })

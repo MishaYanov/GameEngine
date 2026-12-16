@@ -1,4 +1,4 @@
-<fieldset [disabled]="!editable() || busy()">
+<fieldset [decimalValid]="!candidate().error" [disabled]="!editable() || busy()">
     <legend>Scene Environment</legend>
     <editor-linear-color-field label="Ambient" [fields]="fields.ambient"/>
     <label>Sky Exposure (EV)<input inputmode="decimal" [formField]="fields.exposure"/></label>
@@ -8,7 +8,7 @@
     }
 </fieldset>
 @if (lightingSupported()) {
-    <fieldset [disabled]="!editable() || busy()">
+    <fieldset [decimalValid]="!lightingCandidate().error" [disabled]="!editable() || busy()">
         <legend>Scene Lighting</legend>
         <editor-search-picker label="Local shadow caster" placeholder="Find a Point or Spot Light…"
                               [options]="localShadowOptions()" [value]="lightingFields.localShadow().value() || null"
@@ -52,7 +52,7 @@
     </fieldset>
 }
 @if (fogSupported() || volumetricFogSupported()) {
-    <fieldset [disabled]="!editable() || busy()">
+    <fieldset [decimalValid]="volumetricFields.mode().value() === 'volumetric' ? !volumetricCandidate().error : !fogCandidate().error" [disabled]="!editable() || busy()">
         <legend>Atmospheric Fog</legend>
         @if (volumetricFogSupported()) {
             <label>Fog mode

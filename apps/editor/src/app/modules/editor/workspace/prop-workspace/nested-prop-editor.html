@@ -10,7 +10,7 @@
             <fieldset>
                 <legend>Local position</legend>
                 @for (axis of axes; track axis; let index = $index) {
-                    <label>{{ axis }} <input #coordinate inputmode="decimal" [value]="position()[index]"
+                    <label>{{ axis }} <input #coordinate inputmode="decimal" [editorDecimal]="position()[index]"
                         (input)="setPosition(index, coordinate.value)"/></label>
                 }
             </fieldset>

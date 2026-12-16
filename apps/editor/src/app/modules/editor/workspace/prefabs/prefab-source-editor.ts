@@ -1,3 +1,4 @@
+import {DecimalField} from '../../../../shared/decimal-input';
 import {
 	Component,
 	computed,
@@ -29,7 +30,7 @@ import {
 
 @Component({
 	selector: 'editor-prefab-source-editor',
-	imports: [EditorDialog, FormField, ComponentEditor],
+	imports: [DecimalField, EditorDialog, FormField, ComponentEditor],
 	templateUrl: './prefab-source-editor.html',
 	styleUrls: ['../game-settings/settings.scss', './prefab-source-editor.scss'],
 })

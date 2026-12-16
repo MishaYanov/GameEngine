@@ -1,3 +1,4 @@
+import {DecimalField, DecimalInput, DecimalValidation} from '../../../../shared/decimal-input';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import {Component, computed, DestroyRef, effect, inject, input, linkedSignal, signal, untracked} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
@@ -20,7 +21,7 @@ interface BiomeReview {
 
 @Component({
     selector: 'editor-biome-tools',
-    imports: [FormField, EditorIcon],
+    imports: [DecimalField, DecimalValidation, DecimalInput, FormField, EditorIcon],
     host: {'[class.expanded-tool]': 'supported() && open()'},
     templateUrl: './biome-tools.html',
     styleUrls: ['./terrain-tools.scss', './biome-tools.scss'],

@@ -304,7 +304,7 @@ describe('state-machine authoring', () => {
 		expect(options).toHaveLength(1);
 		options[0].click();
 		await fixture.whenStable();
-		expect(field(root, 'Duration (seconds)').value).toBe('0');
+		expect(field(root, 'Duration (seconds)').value).toBe('0.00');
 		expect(apply.disabled).toBe(false);
 		change(root, 'Duration (seconds)', '-0.01');
 		await fixture.whenStable();
@@ -319,13 +319,22 @@ describe('state-machine authoring', () => {
 		change(root, 'Target emission intensity', '16');
 		await fixture.whenStable();
 		expect(apply.disabled).toBe(false);
+		// Switching channels must discard the pending input even without a change or blur.
 		change(root, 'Material parameter', 'dissolve');
 		await fixture.whenStable();
-		expect(Number(field(root, 'Target dissolve').value)).toBe(0);
+		expect(field(root, 'Target dissolve').value).toBe('0.00');
 		change(root, 'Material parameter', 'saturation');
 		await fixture.whenStable();
-		change(root, 'Target saturation', '0.75');
+		const saturation = field(root, 'Target saturation');
+		expect(saturation.value).toBe('1.00');
+		saturation.focus();
+		change(root, 'Target saturation', '0.746');
 		await fixture.whenStable();
+		expect(saturation.value).toBe('0.746');
+		saturation.dispatchEvent(new Event('change', {bubbles: true}));
+		saturation.blur();
+		await fixture.whenStable();
+		expect(saturation.value).toBe('0.75');
 		expect(root.textContent).toContain('100 simulation ticks at 50 Hz');
 		fixture.componentRef.setInput('entities', objects.map(object => ({...object, model_path: '__no_mesh__'})));
 		await fixture.whenStable();

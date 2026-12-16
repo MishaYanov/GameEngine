@@ -5,7 +5,7 @@
     </div>
     @if (open()) {
         <section id="scene-biome-tools" aria-label="Biome tools">
-            <fieldset [disabled]="!configurable()">
+            <fieldset [decimalValid]="canSave()" [disabled]="!configurable()">
                 <legend>Biome Rule</legend>
                 <label>Rule revision
                     <select #revision (change)="chooseRevision(revision)">
@@ -37,8 +37,8 @@
                     <label>Maximum scale <input [formField]="ruleFields.scaleMax" inputmode="decimal"/></label>
                     <label>Minimum yaw <input [formField]="ruleFields.yawMin" inputmode="decimal"/></label>
                     <label>Maximum yaw <input [formField]="ruleFields.yawMax" inputmode="decimal"/></label>
-                    <label>Minimum elevation <input #low [value]="ruleSettings().elevationMin === '-1000000' ? '' : ruleSettings().elevationMin" placeholder="Default (−1,000 km)" inputmode="decimal" (input)="ruleFields.elevationMin().value.set(low.value || '-1000000')"/></label>
-                    <label>Maximum elevation <input #high [value]="ruleSettings().elevationMax === '1000000' ? '' : ruleSettings().elevationMax" placeholder="Default (+1,000 km)" inputmode="decimal" (input)="ruleFields.elevationMax().value.set(high.value || '1000000')"/></label>
+                    <label>Minimum elevation <input #low [editorDecimal]="ruleSettings().elevationMin === '-1000000' ? '' : ruleSettings().elevationMin" placeholder="Default (−1,000 km)" inputmode="decimal" (input)="ruleFields.elevationMin().value.set(low.value || '-1000000')"/></label>
+                    <label>Maximum elevation <input #high [editorDecimal]="ruleSettings().elevationMax === '1000000' ? '' : ruleSettings().elevationMax" placeholder="Default (+1,000 km)" inputmode="decimal" (input)="ruleFields.elevationMax().value.set(high.value || '1000000')"/></label>
                     <label>Minimum slope <input [formField]="ruleFields.slopeMin" inputmode="decimal"/></label>
                     <label>Maximum slope <input [formField]="ruleFields.slopeMax" inputmode="decimal"/></label>
                 </div>
@@ -59,7 +59,7 @@
                                     @for (item of meshes(); track item.choice) { <option [value]="item.choice">{{ item.label }}</option> }
                                 </select>
                             </label>
-                            <label>Weight <input #weight [value]="entry.weight" inputmode="decimal"
+                            <label>Weight <input #weight [editorDecimal]="entry.weight" inputmode="decimal"
                                                  [attr.aria-label]="'Palette weight ' + (index + 1)"
                                                  (input)="changeMesh(entry.id, 'weight', weight.value)"/></label>
                             <button type="button" (click)="removeMesh(entry.id)"
@@ -75,7 +75,7 @@
             @if (activeCell()) {
                 <p>Open the persistent world to regenerate its biome.</p>
             } @else {
-                <fieldset [disabled]="!configurable()">
+                <fieldset [decimalValid]="canPreview()" [disabled]="!configurable()">
                     <legend>Generation Area</legend>
                     <label>Target
                         <select #target [value]="targetMode()" (change)="changeTarget(target.value)">
@@ -124,7 +124,7 @@
                                     <div class="terrain-grid">
                                         @for (field of exclusionInputs; track field.key) {
                                             <label>{{ field.label }}
-                                                <input #coordinate [value]="area[field.key]" inputmode="decimal"
+                                                <input #coordinate [editorDecimal]="area[field.key]" inputmode="decimal"
                                                        [attr.aria-label]="'Exclusion ' + (index + 1) + ' ' + field.label"
                                                        (input)="changeExclusion(area.id, field.key, coordinate.value)"/>
                                             </label>

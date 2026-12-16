@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, inject, input, linkedSignal, output, signal} from '@angular/core';
 import type {SceneId, Vec2} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
@@ -11,7 +12,7 @@ const DEFAULT_CELL_SIZE = 500;
 
 @Component({
     selector: 'editor-world-grid',
-    imports: [EditorIcon],
+    imports: [DecimalInput, EditorIcon],
     templateUrl: './world-grid.html',
     styleUrl: './world-grid.scss',
 })

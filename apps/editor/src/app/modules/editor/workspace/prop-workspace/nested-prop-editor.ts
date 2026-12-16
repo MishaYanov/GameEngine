@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, input, output, signal} from '@angular/core';
 import {parseF32} from '../../../../core/editor/authoring-number';
 import type {EntityKey, ModelAsset} from '../../../../core/editor/editor.models';
@@ -9,7 +10,7 @@ type SlotChoice = SearchPickerOption & { readonly target: NestedPropBinding };
 
 @Component({
     selector: 'editor-nested-prop-editor',
-    imports: [EditorSearchPicker],
+    imports: [DecimalInput, EditorSearchPicker],
     templateUrl: './nested-prop-editor.html',
     styles: `
         form, label {display: grid; gap: var(--space-1);}

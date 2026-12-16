@@ -294,13 +294,13 @@ test('Inspector numeric edits keep focus across native preview and commit', desk
                 JSON.stringify(cube) + ').transform.position[0] - ' + value + ') < 0.000001';
 
             await view.click(positionX);
-            const typeNumber = async value => {
+            const typeNumber = async (value, preview) => {
                     await view.key('a', controls);
                     await view.type(String(value));
                     assert.equal(await view.evaluate(field + '?.value'), String(value),
                         'typed value must reach the Inspector input');
-                    await view.waitFor(predicate('scene', backendValue(value) + ' && !!scene.transaction'),
-                        'the numeric preview at ' + value);
+                    await view.waitFor(predicate('scene', backendValue(preview) + ' && !!scene.transaction'),
+                        'the numeric preview at ' + preview);
                     assert.equal(await view.evaluate('document.activeElement === ' + field), true,
                         'the preview must retain keyboard focus');
             };
@@ -313,11 +313,11 @@ test('Inspector numeric edits keep focus across native preview and commit', desk
                         'Enter must leave focus in the numeric control');
             };
 
-            await typeNumber(2.3);
-            await typeNumber(2.34567);
-            await commitNumber(2.34567, '2.35');
-            await typeNumber(4.56789);
-            await commitNumber(4.56789, '4.57');
+            await typeNumber(2.3, 2.3);
+            await typeNumber(2.34567, 2.35);
+            await commitNumber(2.35, '2.35');
+            await typeNumber(4.56789, 4.57);
+            await commitNumber(4.57, '4.57');
             await view.capture(join(root, 'inspector-numeric.png'));
     }));
 

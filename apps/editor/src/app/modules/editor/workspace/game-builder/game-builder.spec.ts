@@ -121,6 +121,51 @@ describe('Game Builder panel', () => {
         expect(root.textContent).toContain('Save All');
     });
 
+    it('reviews a first spawn with a player and floor, then uses existing ground without a second map', async () => {
+        const setup = async () => {
+            root.querySelector<HTMLButtonElement>('[aria-label="Review Spawning"]')!.click();
+            await fixture.whenStable();
+        };
+        await setup();
+        expect(call).toHaveBeenCalledWith('preview', {draft: expect.objectContaining({steps: ['player', 'spawn', 'map']})});
+        expect(call).not.toHaveBeenCalledWith('apply', expect.anything());
+        await click('Cancel');
+        await click('Modules');
+        await click('Spawning');
+        const input = root.querySelector<HTMLInputElement>('editor-builder-step .axes input')!;
+        input.value = '3.5';
+        input.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+
+        fixture.componentRef.setInput('active', false);
+        fixture.detectChanges();
+        status = {...status, map: true};
+        revision.set(2);
+        fixture.componentRef.setInput('active', true);
+        await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('[aria-label="Include Map"]')!.checked).toBe(false));
+        await click('Review changes (2)');
+        expect(call).toHaveBeenCalledWith('preview', {draft: expect.objectContaining({
+            steps: ['player', 'spawn'], spawn: [3.5, 0, 0],
+        })});
+        status = {...status, player: true};
+        await click('Validate');
+        await setup();
+        expect(call).toHaveBeenCalledWith('preview', {draft: expect.objectContaining({steps: ['spawn']})});
+    });
+
+    it('includes spawn dependencies once and respects later manual choices', async () => {
+        await click('None');
+        const include = (label: string) => root.querySelector<HTMLInputElement>(`[aria-label="Include ${label}"]`)!;
+        include('Spawning').click();
+        await fixture.whenStable();
+        expect(include('Player').checked).toBe(true);
+        expect(include('Map').checked).toBe(true);
+        include('Map').click();
+        await fixture.whenStable();
+        expect(include('Map').checked).toBe(false);
+        expect(include('Spawning').checked).toBe(true);
+    });
+
     it('drops an in-flight preview after the drawer is hidden', async () => {
         let finish!: (value: unknown) => void;
         call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

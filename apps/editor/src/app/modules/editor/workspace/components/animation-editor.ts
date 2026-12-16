@@ -1,3 +1,4 @@
+import {DecimalInput} from '../../../../shared/decimal-input';
 import {
 	Component,
 	DestroyRef,
@@ -24,6 +25,7 @@ type ClipSlot = 'clip_index' | 'idle' | 'walk' | 'air';
 
 @Component({
 	selector: 'editor-animation-editor',
+	imports: [DecimalInput],
 	templateUrl: './animation-editor.html',
 	styleUrl: './machine-editor.scss',
 })

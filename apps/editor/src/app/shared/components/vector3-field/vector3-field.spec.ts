@@ -38,7 +38,7 @@ describe('Vector3Field', () => {
         expect(changed).toEqual([]);
         field.dispatchEvent(new FocusEvent('blur'));
         await fixture.whenStable();
-        expect(field.value).toBe('1');
+        expect(field.value).toBe('1.00');
         expect(field.getAttribute('aria-invalid')).toBeNull();
         expect(committed).toBe(1);
     });
@@ -71,7 +71,7 @@ describe('Vector3Field', () => {
         field.dispatchEvent(escape);
         field.dispatchEvent(new FocusEvent('blur'));
         expect(escape.defaultPrevented).toBe(true);
-        expect(field.value).toBe('1');
+        expect(field.value).toBe('1.00');
         expect(cancelled).toBe(1);
         expect(committed).toBe(0);
     });
@@ -92,7 +92,7 @@ describe('Vector3Field', () => {
         await fixture.whenStable();
         expect(changes).toEqual([10]);
         expect(field.type).toBe('number');
-        expect(field.value).toBe('10');
+        expect(field.value).toBe('10.00');
     });
 
     it('groups an axis drag into one commit, supports precision and cancels on capture loss', () => {
@@ -122,26 +122,26 @@ describe('Vector3Field', () => {
     it('reflects authoritative changes when no field is being edited', async () => {
         fixture.componentRef.setInput('value', [9, 8, 7]);
         await fixture.whenStable();
-        expect(x().value).toBe('9');
+        expect(x().value).toBe('9.00');
     });
 
-    it('shows at most two decimals and submits only explicit edits at full precision', async () => {
+    it('shows hundredths and rounds only explicitly edited axes', async () => {
         const value = 180.00000265910896;
         const edited = -179.123456789;
         fixture.componentRef.setInput('compactNumbers', true);
         fixture.componentRef.setInput('value', [value, -3.123456789e-17, 6.012345e20]);
         await fixture.whenStable();
         const field = x();
-        expect(field.value).toBe('180');
+        expect(field.value).toBe('180.00');
         expect(field.title).toBe(String(value));
         const display = [...(fixture.nativeElement as HTMLElement).querySelectorAll('input')].map(input => input.value);
-        expect(display).toEqual(['180', '-3.12e-17', '6.01e20']);
+        expect(display).toEqual(['180.00', '-3.12e-17', '6.01e+20']);
 
         const values: Vector3Change[] = [];
         fixture.componentInstance.valueChanged.subscribe(change => values.push(change));
         field.focus();
         await fixture.whenStable();
-        expect(field.value).toBe('180');
+        expect(field.value).toBe('180.00');
         field.blur();
         await fixture.whenStable();
         expect(values).toEqual([]);
@@ -151,14 +151,14 @@ describe('Vector3Field', () => {
 
         field.value = String(edited);
         field.dispatchEvent(new Event('input'));
-        fixture.componentRef.setInput('value', [edited, -3.123456789e-17, 6.012345e20]);
+        fixture.componentRef.setInput('value', [-179.12, -3.123456789e-17, 6.012345e20]);
         await fixture.whenStable();
-        expect(values).toEqual([{axis: 0, value: edited}]);
+        expect(values).toEqual([{axis: 0, value: -179.12}]);
         expect(field.value).toBe(String(edited));
         field.blur();
         await fixture.whenStable();
         expect(field.value).toBe('-179.12');
-        expect(field.title).toBe(String(edited));
+        expect(field.title).toBe('-179.12');
     });
 
     it('keeps the focused number read-only during a temporary edit lock', async () => {
@@ -202,7 +202,7 @@ describe('Vector3Field', () => {
             expect(field.value).toBe(shown);
         }
         field.blur();
-        expect(changes).toEqual([{axis: 0, value: 2.3456}, {axis: 0, value: -6.7852}]);
+        expect(changes).toEqual([{axis: 0, value: 2.35}, {axis: 0, value: -6.79}]);
         expect(committed).toHaveBeenCalledTimes(2);
     });
 
@@ -227,7 +227,7 @@ describe('Vector3Field', () => {
         await fixture.whenStable();
         expect(toggle.getAttribute('aria-pressed')).toBe('true');
         expect(changes).toEqual([true]);
-        expect(x().value).toBe('1');
+        expect(x().value).toBe('1.00');
 
         fixture.componentRef.setInput('disabled', true);
         await fixture.whenStable();

@@ -1,5 +1,5 @@
 import {Component, input, model, output, signal} from '@angular/core';
-import {formatInspectorNumber} from '../../../core/editor/authoring-number';
+import {formatDecimalInput, roundDecimalInput} from '../../../core/editor/authoring-number';
 import {EditorIcon} from '../../icons/editor-icon';
 import {numericExpression} from './numeric-expression';
 
@@ -33,7 +33,7 @@ export class Vector3Field {
     readonly label = input.required<string>();
     readonly value = input.required<Vector3Value>();
     readonly unit = input('');
-    readonly compactNumbers = input(false);
+    readonly compactNumbers = input(true);
     readonly disabled = input(false);
     readonly lockable = input(false);
     readonly lockHint = input('');
@@ -99,7 +99,7 @@ export class Vector3Field {
                 const direction = event.key === 'ArrowUp' ? 1 : -1;
                 const step = this.increment() * (event.shiftKey ? 0.1 : event.ctrlKey ? 10 : 1);
                 const value = numericExpression(input.value) ?? this.value()[axis];
-                this.setNumber(input, axis, value + direction * step);
+                this.setNumber(input, axis, value + direction * step, event.shiftKey);
                 return;
             }
             if (input.type === 'number' && (event.key === '=' || event.key === '(' ||
@@ -145,7 +145,8 @@ export class Vector3Field {
         drag.value += (event.clientX - drag.x) * step * (event.shiftKey ? 0.1 : 1);
         drag.x = event.clientX;
         const snap = step * 10;
-        this.setNumber(drag.input, drag.axis, event.ctrlKey ? Math.round(drag.value / snap) * snap : drag.value);
+        this.setNumber(drag.input, drag.axis, event.ctrlKey ? Math.round(drag.value / snap) * snap : drag.value,
+            event.shiftKey);
     }
 
     protected endDrag(event: PointerEvent, commit: boolean): void {
@@ -181,19 +182,19 @@ export class Vector3Field {
         this.change(input, axis);
     }
 
-    private setNumber(input: HTMLInputElement, axis: Vector3Axis, value: number): void {
+    private setNumber(input: HTMLInputElement, axis: Vector3Axis, value: number, precise: boolean): void {
         if (!Number.isFinite(value)) return;
         this.expressionAxis.set(null);
         input.type = 'number';
-        input.value = String(Number(value.toPrecision(14)));
-        this.change(input, axis);
+        input.value = precise || !this.compactNumbers() ? String(Number(value.toPrecision(14))) : formatDecimalInput(value);
+        this.change(input, axis, precise);
     }
 
     private restingValue(axis: Vector3Axis): string {
-        return this.compactNumbers() ? formatInspectorNumber(this.value()[axis]) : this.preciseValue(axis);
+        return this.compactNumbers() ? formatDecimalInput(this.value()[axis]) : this.preciseValue(axis);
     }
 
-    protected change(input: HTMLInputElement, axis: Vector3Axis): void {
+    protected change(input: HTMLInputElement, axis: Vector3Axis, precise = false): void {
         if (this.disabled()) return;
         this.beginAxis(axis);
         this.draft.set(input.value);
@@ -203,7 +204,7 @@ export class Vector3Field {
             return;
         }
         this.invalidAxis.set(null);
-        this.valueChanged.emit({axis, value});
+        this.valueChanged.emit({axis, value: precise || !this.compactNumbers() ? value : roundDecimalInput(value)});
     }
 
     protected finish(input: HTMLInputElement, axis: Vector3Axis): void {

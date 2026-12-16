@@ -102,7 +102,7 @@ import {ViewportToolbar} from './viewport-toolbar/viewport-toolbar';
 import {TerrainTools} from './terrain/terrain-tools';
 import {WaterTools} from './terrain/water-tools';
 import {BiomeTools} from './terrain/biome-tools';
-import {GameInputManager} from './game-input/game-input-manager';
+import {GameInputManager, type InputMapRequest} from './game-input/game-input-manager';
 import {InputActionsCatalog} from './game-input/input-actions-catalog.service';
 import {CameraSettings} from './game-settings/camera-settings';
 import {PhysicsLayersDialog} from './physics-layers/physics-layers-dialog';
@@ -415,6 +415,7 @@ export class EditorWorkspace {
     protected readonly worldPlayError = signal<string | null>(null);
     protected readonly startingWorldPlay = signal(false);
     private readonly worldMap = viewChild(WorldMap);
+    private readonly terrainTools = viewChild(TerrainTools);
     protected readonly worldPreview = computed(() => this.worldMap()?.showingPreview() === true);
     protected readonly worldBuilding = computed(() => this.worldMap()?.building() === true);
     protected readonly worldSpawn = linkedSignal({source: this.sceneContext, computation: (): Point | null => null});
@@ -758,7 +759,7 @@ export class EditorWorkspace {
         this.document.getElementById('editor-workspace-docks')?.hidePopover?.();
         if (!this.sceneInspectorVisible() && !await this.requestWorkspaceView('scene-viewport')) return;
         this.builderOpened.set(true);
-        await this.requestRightDrawer('builder');
+        if (await this.requestRightDrawer('builder')) this.terrainTools()?.close();
     }
 
     protected async followPlan(request: PlanRequest): Promise<void> {
@@ -784,7 +785,7 @@ export class EditorWorkspace {
         else afterNextRender(open, {injector: this.injector});
     }
 
-    protected async setupWorldPlayer(spawn: Point): Promise<void> {
+    protected async setupWorldPlayer(spawn: Point | null): Promise<void> {
         const context = this.sceneContext();
         await this.openGameBuilder();
         if (this.rightDrawerMode() === 'builder' && this.sceneContext() === context) this.worldSpawn.set(spawn);
@@ -794,6 +795,7 @@ export class EditorWorkspace {
         if (this.rightDrawerSwitchDisabled()) return false;
         switch (tool) {
             case 'input': return this.canOpenControls();
+            case 'terrain': return this.worldTerrainAvailable() && !!this.terrainTools() && !this.viewportEditor.state()?.terrain_brush;
             case 'lighting': case 'camera': case 'physics': case 'scene': case 'flow': return this.sceneEditing.ready();
             case 'play': return this.canRunPaletteCommand('game.play');
             case 'ui-workspace': return this.canOpenUiEditor();
@@ -810,6 +812,7 @@ export class EditorWorkspace {
         if (!this.canOpenBuilderTool(tool)) return;
         switch (tool) {
             case 'input': this.openControls(); break;
+            case 'terrain': this.terrainTools()?.show(); break;
             case 'lighting': this.openLightingSettings(); break;
             case 'camera': this.cameraSettings()?.show(); break;
             case 'physics': this.openPhysicsLayers(); break;
@@ -852,9 +855,8 @@ export class EditorWorkspace {
         return !this.workspaceActionBlocked() && this.gameInput()?.canOpenInputActionsAsset() === true;
     }
 
-    protected openInputActionsAsset(request: { readonly assetId: string; readonly workspaceGeneration: number }): void {
-        if (this.canOpenInputActionsAsset() && request.workspaceGeneration === this.editorService.workspaceGeneration() &&
-            !this.document.querySelector('dialog[open]')) this.gameInput()?.show(request.assetId);
+    protected openInputActionsAsset(request: InputMapRequest): void {
+        if (!this.workspaceActionBlocked() && !this.document.querySelector('dialog[open]')) this.gameInput()?.show(request);
     }
 
     canOpenUiEditor(): boolean {

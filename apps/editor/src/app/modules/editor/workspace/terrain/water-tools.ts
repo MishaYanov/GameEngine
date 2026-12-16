@@ -1,3 +1,4 @@
+import {DecimalField, DecimalInput} from '../../../../shared/decimal-input';
 import {EditorIcon} from '../../../../shared/icons/editor-icon';
 import {Component, computed, DestroyRef, effect, inject, input, linkedSignal, signal, untracked} from '@angular/core';
 import {form, FormField} from '@angular/forms/signals';
@@ -19,7 +20,7 @@ function startingPoints(): readonly WaterPointDraft[] {
 
 @Component({
     selector: 'editor-water-tools',
-    imports: [FormField, EditorIcon],
+    imports: [DecimalField, DecimalInput, FormField, EditorIcon],
     host: {'[class.expanded-tool]': 'supported() && open()'},
     templateUrl: './water-tools.html',
     styleUrls: ['./terrain-tools.scss', './water-tools.scss'],
