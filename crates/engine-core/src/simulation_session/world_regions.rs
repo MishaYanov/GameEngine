@@ -33,6 +33,7 @@ pub struct PreparedRegionChange {
 	scene_id: SceneId,
 	document: Arc<SceneData>,
 	world: RuntimeWorld,
+	materials: crate::material::definition::MaterialLibrary,
 	collisions: CollisionWorld,
 	lifecycle: RuntimeLifecycle,
 	animation: Option<PreparedRegionAnimation>,
@@ -472,6 +473,7 @@ impl SimulationSession {
 		}
 		self.triggers.remove_pairs_for(&removed_keys);
 		self.materials.remove(&removed_keys, self.tick);
+		self.materials.library = prepared.materials;
 		self.world = prepared.world;
 		self.collisions = prepared.collisions;
 		self.lifecycle = prepared.lifecycle;
@@ -651,7 +653,10 @@ impl SimulationSession {
 			&removed,
 			incoming_bindings,
 		)?;
+		let materials = self.materials.resolver.as_ref()
+			.map(|resolve| resolve(world.data())).transpose()?.unwrap_or_default();
 		Ok(PreparedRegionChange {
+			materials,
 			source: self.world.document(),
 			world_id: self.lifecycle.world_id().to_owned(),
 			topology_revision: self.lifecycle.topology_revision,

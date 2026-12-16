@@ -1,0 +1,40 @@
+<fieldset [disabled]="disabled() || pending()">
+    <legend>Shared material</legend>
+    <editor-search-picker label="Material asset" placeholder="Use the imported material"
+        [options]="options()" [value]="binding().assetId || null" [resultLimit]="80" [clearable]="true"
+        [disabled]="disabled() || pending()" (picked)="choose($event)"/>
+    <div class="actions">
+        <button type="button" aria-haspopup="dialog" (click)="begin('create')">New material</button>
+        @if (selected()) {
+            <button type="button" aria-haspopup="dialog" (click)="begin('edit')">Edit shared material</button>
+            <button type="button" aria-haspopup="dialog" (click)="begin('duplicate')">Duplicate material</button>
+        }
+        <button type="button" (click)="refresh()">Reload materials</button>
+    </div>
+    @if (!edit()) {
+        @if (error(); as message) { <p role="alert" class="error">{{ message }}</p> }
+        @if (notice(); as message) { <p role="status">{{ message }}</p> }
+    }
+    @if (selected()) {
+        <p>Overrides affect only this mesh. The material base color multiplies the mesh tint.</p>
+        @if (localSaturation()) { <p>Clear the mesh Saturation field to use the shared value or its override.</p> }
+        @if (binding().overrides.length) {
+            <button type="button" (click)="reset()">Reset all overrides</button>
+        }
+        @for (row of rows(); track row.name) {
+            <fieldset>
+                <legend>{{ row.name }} · {{ row.type }}</legend>
+                @if (row.override; as local) {
+                    <editor-material-value-fields [parameter]="local" [textures]="textures()"
+                        [disabled]="disabled() || pending()" (changed)="override($event)"/>
+                    <button type="button" (click)="reset(row.name)">Reset {{ row.name }}</button>
+                } @else {
+                    <p>Inherited {{ row.values.join(', ') }}</p>
+                    <button type="button" (click)="override(row)">Override {{ row.name }}</button>
+                }
+            </fieldset>
+        }
+    }
+</fieldset>
+<editor-material-definition-dialog [edit]="edit()" [textures]="textures()" [pending]="pending()"
+    [error]="error()" (dismissed)="dismiss()" (save)="save($event)"/>

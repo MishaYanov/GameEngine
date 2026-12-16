@@ -64,18 +64,19 @@ function isPlaceable(asset: AssetEntry): asset is PlaceableAsset {
 const ASSET_ICONS: Readonly<Record<AssetEntry['kind'], EditorIconName>> = {
     scene: 'layers', model: 'cube', prefab: 'layers', audio_clip: 'audio', game_audio: 'audio',
     animation_clip: 'play', animator_graph: 'graph', controls_graph: 'graph', input_actions: 'graph',
-    sky_panorama: 'image', texture: 'image', rust_script: 'script', ui_document: 'layers',
+    sky_panorama: 'image', texture: 'image', rust_script: 'script', ui_document: 'layers', material: 'layers',
     water_recipe: 'object', terrain_tile: 'terrain', terrain_drainage: 'graph', biome_rule: 'layers', probe_grid: 'graph',
 };
 
 const ASSET_LABELS: Readonly<Record<AssetEntry['kind'], string>> = {
     scene: 'Scene', model: 'Model', prefab: 'Prop', audio_clip: 'Audio Clip', game_audio: 'Game Audio',
-    animation_clip: 'Animation Clip', animator_graph: 'Animator', controls_graph: 'Controls Graph',
+    animation_clip: 'Animation Clip', animator_graph: 'Animator', controls_graph: 'Controls Graph', material: 'Material',
     input_actions: 'Input Actions', sky_panorama: 'Sky Panorama', texture: 'Texture', rust_script: 'Rust Script', ui_document: 'UI Document',
     water_recipe: 'Water Recipe', terrain_tile: 'Terrain Tile', terrain_drainage: 'Terrain Drainage', biome_rule: 'Biome Rule', probe_grid: 'Probe Grid',
 };
 
 const FILE_GUIDANCE: Partial<Record<AssetEntry['kind'], string>> = {
+    material: 'Assign and edit shared materials in the Mesh Renderer Inspector.',
     game_audio: 'Used by game audio settings.',
     sky_panorama: 'Choose this panorama in a Sky component.',
     water_recipe: 'Edit the water surface in Water and Watershed.',
@@ -96,6 +97,7 @@ const ASSET_FILTERS = [
     {value: 'input_actions', label: 'Input Actions'},
     {value: 'sky_panorama', label: 'Sky Panoramas'},
     {value: 'texture', label: 'Textures'},
+    {value: 'material', label: 'Materials'},
     {value: 'rust_script', label: 'Rust Scripts'},
     {value: 'ui_document', label: 'UI Documents'},
     {value: 'game_audio', label: 'Game Audio'},

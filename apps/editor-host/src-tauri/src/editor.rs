@@ -228,6 +228,7 @@ impl EditorWorkspace {
 			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(
 				asset_root.clone(),
 			))
+			.material_resolver(material_resolver(&asset_root))
 			.input_actions_resolver(input_actions_resolver(&asset_root))
 			.control_graph_resolver(control_graph_resolver(&asset_root))
 			.animator_resolver(animator_resolver(&asset_root))
@@ -283,6 +284,7 @@ impl EditorWorkspace {
 			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(
 				asset_root.clone(),
 			))
+			.material_resolver(material_resolver(&asset_root))
 			.input_actions_resolver(input_actions_resolver(&asset_root))
 			.control_graph_resolver(control_graph_resolver(&asset_root))
 			.animator_resolver(animator_resolver(&asset_root))
@@ -700,6 +702,11 @@ fn animator_resolver(root: &Path) -> runtime::animation::AnimatorResolver {
 	Arc::new(move |project, scene_id, scene| {
 		bridge::animator_graph::prepare_scene(&root, project, scene_id, scene)
 	})
+}
+
+fn material_resolver(root: &Path) -> runtime::simulation_session::MaterialResolver {
+	let root = root.to_path_buf();
+	Arc::new(move |scene| bridge::material_asset::prepare_scene(&root, scene))
 }
 
 fn input_actions_resolver(root: &Path) -> runtime::simulation_session::InputActionsResolver {

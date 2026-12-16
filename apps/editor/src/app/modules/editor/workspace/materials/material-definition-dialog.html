@@ -1,0 +1,58 @@
+<editor-dialog [title]="existing() ? 'Edit shared material' : 'New material'" preferenceKey="material-definition"
+    [open]="edit() !== null" [config]="dialogConfig" [renderFields]="false" [closeBlocked]="pending() || dirty()"
+    (openChange)="!$event && dismissed.emit()" (closeAttempted)="review(true)">
+    @if (edit()) {
+        @if (confirming()) {
+            <p role="status">Discard the unsaved material changes?</p>
+            <div class="actions">
+                <button #keep type="button" (click)="review(false)">Keep editing</button>
+                <button type="button" (click)="dismissed.emit()">Discard changes</button>
+            </div>
+        }
+        <section #content class="rows" [hidden]="confirming()" tabindex="-1">
+            @if (existing(); as asset) {
+                <p><strong>{{ asset.path }}</strong></p>
+                <p>Saving updates every mesh that uses this material. Scene Undo only affects the mesh assignment and overrides.</p>
+            } @else {
+                <label>Material path (use an existing folder)
+                    <input #destination name="materialPath" [value]="path()" (input)="path.set(destination.value)" [disabled]="pending()"/>
+                </label>
+            }
+            <p>The standard surface uses base_color and saturation. Other parameters are stored for custom effects.</p>
+            @for (row of rows(); track $index; let i = $index) {
+                <fieldset [disabled]="pending()">
+                    <legend>Parameter {{ i + 1 }}</legend>
+                    <div class="values">
+                        <label>Parameter ID
+                            <input #name name="parameter" [value]="row.name" maxlength="32" (input)="rename(i, name.value)"/>
+                        </label>
+                        <label>Type
+                            <select #kind [value]="row.type" (change)="changeType(i, kind.value)">
+                                @for (item of types; track item[0]) {
+                                    <option [value]="item[0]" [selected]="item[0] === row.type">{{ item[1] }}</option>
+                                }
+                            </select>
+                        </label>
+                        <button type="button" [attr.aria-label]="'Remove parameter ' + (i + 1)" (click)="remove(i)">Remove</button>
+                    </div>
+                    <editor-material-value-fields [parameter]="row" [textures]="textures()" [disabled]="pending()"
+                        (changed)="replace(i, $event)"/>
+                </fieldset>
+            }
+            <div class="actions">
+                <button type="button" [disabled]="pending() || rows().length >= maxParameters" (click)="add()">Add parameter</button>
+                <p>{{ rows().length }} of {{ maxParameters }}</p>
+            </div>
+            @if (candidate().problem; as message) { <p role="status" class="error">{{ message }}</p> }
+            @if (error(); as message) { <p role="alert" class="error">{{ message }}</p> }
+        </section>
+    }
+    <ng-container dialog-actions>
+        @if (existing() && !confirming()) {
+            <button type="button" [disabled]="pending()" (click)="saveCopy()">Save as copy…</button>
+        }
+        <button type="button" [disabled]="pending() || confirming() || !candidate().definition" (click)="submit()">
+            {{ pending() ? 'Saving…' : 'Save material' }}
+        </button>
+    </ng-container>
+</editor-dialog>

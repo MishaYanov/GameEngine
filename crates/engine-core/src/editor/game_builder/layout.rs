@@ -280,6 +280,7 @@ fn block(name: &str, position: [f32; 3], scale: [f32; 3], color: [f32; 4]) -> Ca
 		},
 		material: Some(MaterialOverrideData {
 			base_color_factor: color,
+			binding: None,
 			saturation: None,
 			source_graph: None,
 			pbr: None,

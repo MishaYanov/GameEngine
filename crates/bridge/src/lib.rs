@@ -9,6 +9,7 @@ pub mod editor;
 pub mod engine;
 pub mod feedback_audio;
 pub mod input_actions;
+pub mod material_asset;
 pub mod normal_tangents;
 pub mod particle_sprite;
 pub mod pbr_material;

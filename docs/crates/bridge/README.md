@@ -9,6 +9,11 @@ per-scene immutable bindings. Editor, player, headless and compiler consume the 
 decoded for the animated material subset; uploading them remains a runtime/renderer responsibility. See the
 [GLB asset contract](../../graphics-and-assets.md#gltf-and-glb-static-import).
 
+`material_asset::prepare_scene` reads each shared definition once per scene preparation, checks each
+binding and verifies textures named by the defaults or local overrides. A scene without bindings
+requires no material catalog. `material_asset::read_definition` returns the checked bytes alongside
+the typed definition so [export](../../compiler/README.md) can stage the exact input it validated.
+
 ## Editor protocol
 
 `bridge::editor` adds typed command requests, snapshots, capabilities, transforms, snapping, prefab/collision and
@@ -23,6 +28,11 @@ The Angular client checks the State Machine descriptor, including its action lis
 The scene schema alone cannot tell the client which actions are available. The Inspector submits
 the [authored saturation and machine settings](../../scene-persistence.md#scene-schema-and-persistent-identity)
 through component edits. Native simulation owns the interpolation between those values.
+
+The native Editor's `editor_list_materials`, `editor_load_material` and `editor_save_material` commands
+check the workspace generation and revision. Creating a definition uses a new path. Editing one
+requires its asset ID and expected fingerprint. Saving during Play or an open scene transaction
+is rejected. Reload a stale definition before retrying.
 
 EditorCommandRequest carries expected_revision plus a tagged snake_case EditorCommandDto. A snapshot includes
 revision/scene_revision, document, persistent-key selection, mode/paused/dirty, undo/redo availability, transaction

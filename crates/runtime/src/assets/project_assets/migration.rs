@@ -103,7 +103,7 @@ pub(super) fn migrate_catalog_with_budget(
 		let prefab = engine_core::editor::PrefabData::from_json(
 			std::str::from_utf8(&bytes).map_err(|e| e.to_string())?,
 		)?;
-		let dependencies = prefab_dependencies(&catalog, &prefab)?;
+		let dependencies = prefab_dependencies(&asset_root, &catalog, &prefab)?;
 		catalog.replace(PersistentAsset {
 			id: AssetId::generate(),
 			path: relative,

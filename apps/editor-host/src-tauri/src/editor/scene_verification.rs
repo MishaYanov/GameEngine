@@ -1,6 +1,6 @@
 //! Validate a revision of retained authored scenes through the native Play path.
 use super::{
-	animation_resolver, animator_resolver, control_graph_resolver, input_actions_resolver,
+	animation_resolver, animator_resolver, control_graph_resolver, input_actions_resolver, material_resolver,
 	project_gameplay, EditorWorkspace, ScriptSource,
 };
 use compiler::{inspect_scene_dependencies, DependencyProblem, DependencySeverity};
@@ -262,6 +262,7 @@ impl SceneVerificationInput {
 					.and_then(|mut game| {
 						game.set_animation_resolver(Arc::clone(&resolver))?;
 						game.set_animator_resolver(animator_resolver(&self.asset_root))?;
+						game.set_material_resolver(material_resolver(&self.asset_root))?;
 						game.set_input_actions_resolver(input_actions_resolver(&self.asset_root))?;
 						game.set_control_graph_resolver(control_graph_resolver(&self.asset_root))?;
 						game.active().require_animation_ready()?;

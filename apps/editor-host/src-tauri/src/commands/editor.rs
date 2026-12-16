@@ -66,6 +66,8 @@ mod animator;
 pub use animator::*;
 mod controls_graph;
 pub use controls_graph::*;
+mod material_asset;
+pub use material_asset::*;
 mod ui_document;
 pub use ui_document::*;
 mod authored_clip;
@@ -231,6 +233,7 @@ fn capabilities(demo_project: bool) -> EditorCapabilitiesDto {
 		additive_scene_authoring: cfg!(target_os = "windows"),
 		biome_authoring: true,
 		pbr_materials: true,
+		material_assets: true,
 		probe_grid_baking: true,
 		environment_profiles: true,
 		playtest_traces: cfg!(target_os = "windows"),
@@ -406,6 +409,7 @@ impl ModelAssetDto {
 				runtime::asset_catalog::AssetKind::AnimatorGraph => "animator_graph",
 				runtime::asset_catalog::AssetKind::AnimationClip => "animation_clip",
 				runtime::asset_catalog::AssetKind::ControlsGraph => "controls_graph",
+				runtime::asset_catalog::AssetKind::Material => "material",
 				runtime::asset_catalog::AssetKind::UiDocument => "ui_document",
 				runtime::asset_catalog::AssetKind::InputActions => "input_actions",
 				runtime::asset_catalog::AssetKind::Texture => "texture",

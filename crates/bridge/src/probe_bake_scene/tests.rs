@@ -89,6 +89,7 @@ fn opaque_mesh_factors_and_world_positions_are_canonical_and_ignore_motion() {
 	a.transform.position = [1.0, 2.0, 0.0];
 	a.material = Some(MaterialOverrideData {
 		base_color_factor: [0.5, 0.5, 1.0, 1.0],
+		binding: None,
 		saturation: None,
 		source_graph: None,
 		pbr: None,
@@ -148,6 +149,74 @@ fn record(id: AssetId, path: &str, kind: AssetKind, bytes: &[u8]) -> PersistentA
 		meshes: Vec::new(),
 		dependencies: Vec::new(),
 	}
+}
+
+#[test]
+fn probes_pin_shared_color_and_resolve_saturation_per_owner() {
+	use engine_core::material::definition::{MaterialBinding, MaterialDefinition, MaterialValue};
+	let fixture = Fixture::new();
+	write_model(&fixture.0, [[0.5, 1.0, 1.0, 1.0]; 3]);
+	let id = AssetId::generate();
+	let path = "paint.material.json";
+	let set_color = |red| {
+		let mut definition = MaterialDefinition::default();
+		definition.parameters.insert(
+			"base_color".into(),
+			MaterialValue::Color([red, 0.0, 0.0, 1.0]),
+		);
+		definition
+			.parameters
+			.insert("saturation".into(), MaterialValue::Float(0.0));
+		let bytes = definition.to_json().unwrap().into_bytes();
+		fs::write(fixture.0.join(path), &bytes).unwrap();
+		let mut catalog = AssetCatalog::default();
+		catalog
+			.replace(record(id.clone(), path, AssetKind::Material, &bytes))
+			.unwrap();
+		(catalog, bytes)
+	};
+	let owner = |name, saturation| {
+		entity(name, "scene.gltf").with_material(Some(MaterialOverrideData {
+			base_color_factor: [0.5, 1.0, 1.0, 1.0],
+			binding: Some(MaterialBinding {
+				asset_id: id.clone(),
+				overrides: Default::default(),
+			}),
+			saturation,
+			source_graph: None,
+			pbr: None,
+		}))
+	};
+	let scene = scene(vec![owner("gray", None), owner("red", Some(1.0))]);
+	let (catalog, expected) = set_color(0.5);
+	let mut receipts = 0;
+	let prepared = prepare_with_model_check(
+		&fixture.0,
+		&scene,
+		&catalog,
+		&HashSet::new(),
+		|| false,
+		|relative, bytes| {
+			if relative == Path::new(path) {
+				assert_eq!(bytes, expected);
+				receipts += 1;
+			}
+			Ok(())
+		},
+	)
+	.unwrap();
+	assert_eq!(receipts, 1);
+	let data = prepared.as_scene();
+	assert_eq!(data.triangles[0].albedo, [0.2126 * 0.125; 3]);
+	assert_eq!(data.triangles[1].albedo, [0.125, 0.0, 0.0]);
+	let initial = probe_bake_fingerprint(layout(), &data, || false).unwrap();
+	let (revised, _) = set_color(1.0);
+	assert!(prepare(&fixture.0, &scene, &catalog, &HashSet::new(), || false).is_err());
+	let changed = prepare(&fixture.0, &scene, &revised, &HashSet::new(), || false).unwrap();
+	assert_ne!(
+		probe_bake_fingerprint(layout(), &changed.as_scene(), || false).unwrap(),
+		initial
+	);
 }
 
 #[test]

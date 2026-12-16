@@ -184,6 +184,7 @@
                                         <select [formField]="cueFields.kind">
                                             <option value="camera_cut">Camera cut</option>
                                             <option value="play_clip">Imported actor clip</option>
+                                            <option value="set_material_float">Material saturation</option>
                                             <option value="audio">Audio source</option>
                                             <option value="subtitle">Subtitle</option>
                                         </select>
@@ -197,6 +198,14 @@
                                         <label>Role ID <input [formField]="cueFields.role"></label>
                                         @if (cue.kind === 'play_clip') {
                                             <label>Clip index <input [formField]="cueFields.clip" type="number"></label>
+                                        } @else if (cue.kind === 'set_material_float') {
+                                            <label>Saturation (0–1)
+                                                <input [formField]="cueFields.saturation" inputmode="decimal">
+                                            </label>
+                                            <label>Fade duration (ms)
+                                                <input [formField]="cueFields.materialDuration" type="number">
+                                            </label>
+                                            <p class="wide">Bind this role to an active static mesh. Use zero duration for an instant change.</p>
                                         }
                                     }
                                     <button type="button" (click)="removeCue(index)">Remove Cue {{ index + 1 }}</button>

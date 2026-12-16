@@ -413,6 +413,9 @@ impl Serialize for EntityData {
 #[serde(deny_unknown_fields)]
 pub struct MaterialOverrideData {
 	pub base_color_factor: [f32; 4],
+	/// Reusable parameter defaults and any instance-local overrides.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub binding: Option<crate::material::definition::MaterialBinding>,
 	/// Linear base-color saturation. An absent override preserves the original color.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub saturation: Option<f32>,
@@ -435,6 +438,9 @@ impl MaterialOverrideData {
 			.all(|value| (0.0..=1.0).contains(value))
 		{
 			return Err("Material color must be finite and within 0 to 1".into());
+		}
+		if let Some(binding) = &self.binding {
+			binding.validate()?;
 		}
 		if let Some(saturation) = self.saturation {
 			crate::material::MaterialFloat::Saturation.validate(saturation)?;

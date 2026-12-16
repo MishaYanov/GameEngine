@@ -79,6 +79,7 @@ pub struct EditorSession {
 	terrain_collider_resolver: Option<TerrainColliderResolver>,
 	animation_resolver: Option<crate::animation::AnimationResolver>,
 	animator_resolver: Option<crate::animation::AnimatorResolver>,
+	material_resolver: Option<crate::simulation_session::MaterialResolver>,
 	input_actions_resolver: Option<crate::simulation_session::InputActionsResolver>,
 	control_graph_resolver: Option<crate::simulation_session::ControlGraphResolver>,
 	saved: Arc<SceneData>,
@@ -127,6 +128,7 @@ impl EditorSession {
 			terrain_collider_resolver: None,
 			animation_resolver: None,
 			animator_resolver: None,
+			material_resolver: None,
 			input_actions_resolver: None,
 			control_graph_resolver: None,
 			saved: Arc::clone(&data),
@@ -250,6 +252,14 @@ impl EditorSession {
 		Ok(())
 	}
 
+	pub fn set_material_resolver(
+		&mut self,
+		resolver: crate::simulation_session::MaterialResolver,
+	) -> Result<(), String> {
+		self.require_edit()?;
+		self.material_resolver = Some(resolver);
+		Ok(())
+	}
 	pub fn set_input_actions_resolver(
 		&mut self,
 		resolver: crate::simulation_session::InputActionsResolver,

@@ -35,6 +35,9 @@
                     @if (component.data.material?.pbr; as pbr) {
                         <p class="binding">{{ pbr.weathering ? 'PBR material with weathering' : 'PBR material' }}</p>
                     }
+                    @if (component.data.material?.binding) {
+                        <p class="binding">Shared material</p>
+                    }
                     @if (component.data.material?.saturation !== undefined) {
                         <p class="binding">Saturation {{ component.data.material?.saturation }}</p>
                     }
@@ -458,6 +461,11 @@
                             </label>
                         </editor-property>
                     }
+					@if (materialAssetsAvailable() && saturationAvailable()) {
+						<editor-material-binding-fields [binding]="draft().materialBinding" [contextKey]="contextKey()"
+							[disabled]="!available()" [localSaturation]="!!draft().saturation.trim()"
+							(changed)="materialChanged($event)"/>
+					}
 					@if (draftUsesMaterialGraph()) {
 						<p>Material Graph controls RGB.</p>
 						<editor-property property="color.a" [defaultValue]="defaults().color.a">

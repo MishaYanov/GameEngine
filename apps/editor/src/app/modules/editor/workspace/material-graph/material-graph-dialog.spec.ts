@@ -105,14 +105,16 @@ describe('Material Graph dialog', () => {
         const source = emptyGraph('shader');
         const pbr = {metallic: 0, weathering: {mask_asset_id: '11111111-1111-4111-8111-111111111111',
             base_color_linear: [0.2, 0.4, 0.6] as const, metallic: 1, roughness: 0.9, strength: 0.5}};
-        const {click, execute} = await setup({base_color_factor: [0.25, 0.5, 0.75, 0.5], saturation: 0, source_graph: source, pbr});
+        const binding = {asset_id: '33333333-3333-4333-8333-333333333333',
+            overrides: {saturation: {type: 'float', value: 0.5}}} as const;
+        const {click, execute} = await setup({base_color_factor: [0.25, 0.5, 0.75, 0.5], saturation: 0, binding, source_graph: source, pbr});
         vi.mocked(invoke).mockResolvedValueOnce({source_graph: source, base_color_factor: [0.2, 0.4, 0.6, 1]});
         await click(detach ? 'Detach graph' : 'Apply to Mesh');
 
         if (detach) expect(invoke).not.toHaveBeenCalled();
         expect(execute).toHaveBeenCalledExactlyOnceWith({type: 'set_material', key: 'cube', material: detach
-            ? {base_color_factor: [0.25, 0.5, 0.75, 0.5], saturation: 0, pbr}
-            : {base_color_factor: [0.2, 0.4, 0.6, 0.5], saturation: 0, source_graph: source, pbr},
+            ? {base_color_factor: [0.25, 0.5, 0.75, 0.5], saturation: 0, binding, pbr}
+            : {base_color_factor: [0.2, 0.4, 0.6, 0.5], saturation: 0, binding, source_graph: source, pbr},
         }, 2, 8);
     });
 

@@ -132,6 +132,7 @@ fn terrain_tint_is_an_opaque_scene_material_that_roundtrips() {
 	let mut terrain = tile();
 	let material = MaterialOverrideData {
 		base_color_factor: [0.25, 0.5, 0.75, 1.0],
+		binding: None,
 		saturation: None,
 		source_graph: None,
 		pbr: None,
@@ -142,6 +143,13 @@ fn terrain_tint_is_an_opaque_scene_material_that_roundtrips() {
 	assert_eq!(saved["entities"][0]["terrain_tint"], json!([0.25, 0.5, 0.75]));
 	let mut reopened = SceneData::from_json(&disk).unwrap();
 	assert_eq!(reopened.entities[0].material.as_ref(), Some(&material));
+	reopened.entities[0].material.as_mut().unwrap().binding =
+		Some(engine_core::material::definition::MaterialBinding {
+			asset_id: AssetId::generate(),
+			overrides: Default::default(),
+		});
+	assert!(reopened.to_json().unwrap_err().contains("binding"));
+	reopened.entities[0].material.as_mut().unwrap().binding = None;
 	reopened.entities[0].material.as_mut().unwrap().saturation = Some(0.0);
 	assert!(reopened.to_json().unwrap_err().contains("saturation"));
 	for (channel, invalid) in [(3, 0.5), (0, -0.1), (1, f32::NAN)] {

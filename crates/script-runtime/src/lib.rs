@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 pub use engine_script_sdk::ObjectTransform;
 use engine_script_sdk::{
 	ABI_VERSION, EXCLUDE_PARTICLES_IN_BOX_COMMAND, MAX_COMMANDS, MAX_PACKET_BYTES, MAX_STATE_BYTES,
-	PacketReader, PacketWriter, SET_LOCAL_POSITION_COMMAND,
+	PacketReader, PacketWriter, SET_LOCAL_POSITION_COMMAND, SET_SATURATION_COMMAND,
 };
 use wasmi::{
 	Caller, Config, Engine, Extern, Instance, Linker, Module, Store, StoreLimits,
@@ -55,6 +55,10 @@ pub struct ScriptContext<'a> {
 #[derive(Debug, PartialEq)]
 pub enum ScriptCommand {
 	SetLocalYaw(f32),
+	SetSaturation {
+		value: f32,
+		duration_ticks: u32,
+	},
 	SetAnimatorBool {
 		parameter: String,
 		value: bool,
@@ -323,6 +327,10 @@ fn response(state: &mut ScriptState, output: &[u8]) -> Result<Vec<ScriptCommand>
 			7 => ScriptCommand::SetWidgetText(output.text(512)?.to_owned()),
 			8 => ScriptCommand::SetWidgetVisible(output.boolean()?),
 			9 => ScriptCommand::ActivateWidgetAction,
+			SET_SATURATION_COMMAND => ScriptCommand::SetSaturation {
+				value: output.float()?,
+				duration_ticks: output.integer()?,
+			},
 			_ => return Err("Unknown script command".into()),
 		});
 	}
@@ -341,6 +349,35 @@ fn message(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn saturation_packets_preserve_ticks_and_reject_invalid_payloads_atomically() {
+		let mut state = ScriptState(vec![7]);
+		for value in [f32::NAN, 0.25] {
+			let mut packet = PacketWriter::default();
+			packet.byte(0);
+			packet.bytes(&[42]);
+			packet.integer(1);
+			packet.byte(SET_SATURATION_COMMAND);
+			packet.float(value);
+			assert!(response(&mut state, &packet.0).is_err());
+			assert_eq!(state.0, [7]);
+			packet.integer(1_000_000);
+			if value.is_nan() {
+				assert!(response(&mut state, &packet.0).is_err());
+				assert_eq!(state.0, [7]);
+			} else {
+				assert_eq!(
+					response(&mut state, &packet.0).unwrap(),
+					[ScriptCommand::SetSaturation {
+						value,
+						duration_ticks: 1_000_000
+					}]
+				);
+				assert_eq!(state.0, [42]);
+			}
+		}
+	}
 
 	#[test]
 	fn local_position_command_decodes_all_three_axes() {

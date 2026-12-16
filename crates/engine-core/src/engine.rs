@@ -69,6 +69,7 @@ pub struct EngineBuilder {
 	terrain_collider_resolver: Option<crate::world::TerrainColliderResolver>,
 	animation_resolver: Option<crate::animation::AnimationResolver>,
 	animator_resolver: Option<crate::animation::AnimatorResolver>,
+	material_resolver: Option<crate::simulation_session::MaterialResolver>,
 	input_actions_resolver: Option<crate::simulation_session::InputActionsResolver>,
 	control_graph_resolver: Option<crate::simulation_session::ControlGraphResolver>,
 	asset_limits: AssetRegistryLimits,
@@ -83,6 +84,7 @@ impl EngineBuilder {
 			terrain_collider_resolver: None,
 			animation_resolver: None,
 			animator_resolver: None,
+			material_resolver: None,
 			input_actions_resolver: None,
 			control_graph_resolver: None,
 			asset_limits: AssetRegistryLimits::default(),
@@ -112,6 +114,13 @@ impl EngineBuilder {
 	}
 	pub fn asset_limits(mut self, limits: AssetRegistryLimits) -> Self {
 		self.asset_limits = limits;
+		self
+	}
+	pub fn material_resolver(
+		mut self,
+		resolver: crate::simulation_session::MaterialResolver,
+	) -> Self {
+		self.material_resolver = Some(resolver);
 		self
 	}
 	pub fn input_actions_resolver(
@@ -164,6 +173,11 @@ impl EngineBuilder {
 			session
 				.set_terrain_collider_resolver(resolver)
 				.map_err(invalid("terrain_collider_resolver"))?;
+		}
+		if let Some(resolver) = self.material_resolver {
+			session
+				.set_material_resolver(resolver)
+				.map_err(invalid("material_resolver"))?;
 		}
 		if let Some(resolver) = self.input_actions_resolver {
 			session

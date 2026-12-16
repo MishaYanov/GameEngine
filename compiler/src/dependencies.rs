@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod animation_clip;
 mod catalog;
+mod material_asset;
 mod model;
 mod pins;
 mod prefab;
@@ -47,6 +48,7 @@ struct Closure<'a> {
 	pbr_meshes: HashSet<(PathBuf, usize, bool)>,
 	pbr_images: HashSet<(PathBuf, usize)>,
 	animations: HashMap<AssetId, Arc<engine_core::animation::AnimationAsset>>,
+	materials: engine_core::material::definition::MaterialLibrary,
 	verified_png_textures: HashMap<AssetId, [u32; 2]>,
 	biome_rule_requirements: HashMap<AssetId, (AssetId, bool)>,
 	animation_bytes: usize,
@@ -85,6 +87,7 @@ impl<'a> Closure<'a> {
 			pbr_meshes: HashSet::new(),
 			pbr_images: HashSet::new(),
 			animations: HashMap::new(),
+			materials: BTreeMap::new(),
 			verified_png_textures: HashMap::new(),
 			biome_rule_requirements: HashMap::new(),
 			animation_bytes: 0,
@@ -363,6 +366,9 @@ impl<'a> Closure<'a> {
 	}
 
 	fn entity(&mut self, entity: &EntityData) -> Result<(), String> {
+		if let Some(binding) = entity.material.as_ref().and_then(|material| material.binding.as_ref()) {
+			self.record_material_binding(binding)?;
+		}
 		if let Some(tile) = &entity.terrain_tile {
 			self.record_expected(&tile.settings.asset_id, AssetKind::TerrainTile)?;
 		}

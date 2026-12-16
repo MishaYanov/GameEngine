@@ -188,6 +188,10 @@ impl Instance {
 					half_extents,
 				} => output.exclude_particles_in_box(center, half_extents)?,
 				ScriptCommand::SetLocalYaw(value) => output.set_local_yaw(value)?,
+				ScriptCommand::SetSaturation {
+					value,
+					duration_ticks,
+				} => output.set_saturation(value, duration_ticks)?,
 				ScriptCommand::SetAnimatorBool { parameter, value } => {
 					output.set_animator_bool(parameter, value)?
 				}
@@ -362,5 +366,104 @@ engine_script_sdk::export_script!(Behavior);
 		assert!(!error.contains("Rust script compilation failed"), "{error}");
 		assert!(error.starts_with("scripts/behavior.rs: "), "{error}");
 		assert!(check_draft(&draft(path, VALID_SCRIPT), VALID_SCRIPT).unwrap() > 0);
+	}
+
+	#[test]
+	#[ignore = "requires the wasm32-unknown-unknown Rust standard library"]
+	fn wasm_saturation_reaches_only_its_owner_and_rejects_invalid_transitions() {
+		use engine_core::{
+			EntityKey, SceneData,
+			components::{ComponentId, ScriptComponent},
+			project::ProjectData,
+			scene_catalog::SceneId,
+			scene_data::{CURRENT_SCHEMA_VERSION, EntityData},
+			simulation_session::{
+				ConfiguredBehaviorFactory, GameModule, GameModuleFactory, SimulationSession,
+			},
+		};
+
+		struct Factory(ProjectScriptRegistration);
+		impl GameModuleFactory for Factory {
+			fn project_scripts(&self) -> Result<Vec<ProjectScriptRegistration>, String> {
+				Ok(vec![self.0.clone()])
+			}
+			fn create(
+				&self,
+				project: &ProjectData,
+				scene: &SceneId,
+			) -> Result<Box<dyn GameModule>, String> {
+				ConfiguredBehaviorFactory.create(project, scene)
+			}
+		}
+
+		let source = r#"
+			use engine_script_sdk::{Context, Script};
+			#[derive(Default)]
+			struct Behavior;
+			impl Script for Behavior {
+				fn on_start(&mut self, context: &mut Context<'_>) {
+					match context.owner() {
+						"bad-value" => context.set_saturation(1.1, 0),
+						"bad-duration" => context.set_saturation(0.5, 1_000_001),
+						_ => context.set_saturation(0.0, 2),
+					}
+				}
+			}
+			engine_script_sdk::export_script!(Behavior);
+		"#;
+		let asset = draft("scripts/saturation.rs", source);
+		let metadata = script_assets::metadata(&asset, source).unwrap();
+		let bytes = compile(&asset.path, source).unwrap();
+		let factory = Factory(registration(
+			metadata,
+			load_module(&asset.path, &bytes).unwrap(),
+		));
+		let session = |name: &str| {
+			let mut owner =
+				EntityData::new(EntityKey::new(name).unwrap(), name, "models/unit.gltf");
+			owner.scripts.push(ScriptComponent {
+				id: ComponentId::generate(),
+				enabled: true,
+				settings: ScriptSettings {
+					script_id: factory.0.descriptor.id.clone(),
+					config_version: 1,
+					properties: Default::default(),
+					references: Default::default(),
+				},
+			});
+			let other = EntityData::new(
+				EntityKey::new("other").unwrap(),
+				"Other",
+				"models/unit.gltf",
+			);
+			let data = SceneData {
+				schema_version: CURRENT_SCHEMA_VERSION,
+				entities: vec![owner, other],
+				bindings: Default::default(),
+				camera: Default::default(),
+				default_game_camera: None,
+				environment: Default::default(),
+				navigation: None,
+				lights: vec![],
+				organization: Default::default(),
+			};
+			let project = ProjectData::for_scene("Scripts", "scenes/main.json", &data).unwrap();
+			SimulationSession::with_factory(project, Arc::new(data), &factory).unwrap()
+		};
+		let mut game = session("owner");
+		for expected in [1., 0.5, 0.] {
+			assert_eq!(game.tick(1. / 60.).unwrap().steps, 1);
+			assert_eq!(game.materials().len(), 1);
+			assert_eq!(
+				game.materials()[&EntityKey::new("owner").unwrap()],
+				expected
+			);
+		}
+		for name in ["bad-value", "bad-duration"] {
+			let mut game = session(name);
+			assert!(game.tick(1. / 60.).unwrap_err().contains("Material"));
+			assert_eq!(game.tick_index(), 0);
+			assert!(game.materials().is_empty());
+		}
 	}
 }

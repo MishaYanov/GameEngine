@@ -16,6 +16,7 @@ import {type PlayerControllerSettings, validPlayerControllerSettings} from './pl
 import {validGameActionId} from '../game-input/game-input.models';
 import {validLightCone} from './lighting.models';
 import {validCatalogAssetId} from './asset-identity.models';
+import {validMaterialBinding} from './material-assets.models';
 
 export {validCatalogAssetId} from './asset-identity.models';
 
@@ -352,6 +353,7 @@ function validTerrainTileSettings(value: unknown): value is TerrainTileSettings 
 
 export function validMaterialOverride(value: unknown): value is MaterialOverride {
     return record(value) && vector(value['base_color_factor'], 4, 0, 1) &&
+        (value['binding'] === undefined || validMaterialBinding(value['binding'])) &&
         (value['saturation'] === undefined || unit(value['saturation'])) &&
         (value['pbr'] == null || validPbrMaterial(value['pbr']));
 }

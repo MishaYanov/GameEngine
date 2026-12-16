@@ -31,6 +31,13 @@ export interface SceneRoute {
 export type SequenceAction =
     | { readonly kind: 'camera_cut' | 'audio'; readonly role: string }
     | { readonly kind: 'play_clip'; readonly role: string; readonly clip_index: number }
+    | {
+        readonly kind: 'set_material_float';
+        readonly role: string;
+        readonly parameter: 'saturation';
+        readonly value: number;
+        readonly duration_ms: number;
+    }
     | { readonly kind: 'subtitle'; readonly text: string; readonly duration_ms: number };
 
 export interface SequenceCue {

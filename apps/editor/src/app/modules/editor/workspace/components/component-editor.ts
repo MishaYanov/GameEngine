@@ -69,6 +69,8 @@ import {
 import {AudioMarkerFields} from '../audio-source/audio-marker-fields';
 import {audioClipDragType, readAudioClipDrag} from '../audio-source/audio-clip-drag';
 import {PbrMaterialFields} from './pbr-material-fields';
+import {MaterialBindingFields} from '../materials/material-binding-fields';
+import type {BindingDraft} from '../materials/material-draft';
 import {LIGHT_KIND_LABELS, SCENE_LIGHTING_COMMAND} from '../../../../core/editor/lighting.models';
 
 export type ComponentEditIntent =
@@ -87,7 +89,7 @@ let nextComponentEditorId = 0;
 	selector: 'editor-component-editor',
     imports: [FormField, ColliderInspector, MachineEditor, AnimationEditor, EditorSearchPicker, CameraRigFields,
         AudioSourceInspector, AudioMarkerFields, SkyPanoramaPicker, EditorParticleSpritePicker, ParticleCollisionFields, ParticleInspectorPreview,
-        PbrMaterialFields, EditorIcon, ComponentProperty],
+        PbrMaterialFields, MaterialBindingFields, EditorIcon, ComponentProperty],
 	templateUrl: './component-editor.html',
 	styleUrls: ['./component-editor.scss', './component-editor-theme.scss'],
 })
@@ -195,6 +197,8 @@ export class ComponentEditor {
 		return material?.kind === 'mesh_renderer' && !!material.material?.source_graph;
 	});
     protected readonly pbrMaterialsAvailable = computed(() => this.editor?.capabilities?.()?.pbr_materials === true);
+    protected readonly materialAssetsAvailable = computed(() => this.editor?.capabilities?.()?.material_assets === true);
+    private readonly materialFields = viewChild(MaterialBindingFields);
     protected readonly saturationAvailable = computed(() =>
         acceptsSaturation(this.entities().find(entity => entity.key === this.ownerKey()), this.components()));
     protected readonly fixedHz = computed(() => this.editor?.snapshot?.()?.project?.fixed_hz ?? null);
@@ -298,6 +302,10 @@ export class ComponentEditor {
 			if (draft.kind === 'player_controller' && draft.enabled && bodyIssue) throw new Error(bodyIssue);
 			if (this.animationPending()) throw new Error('Wait for animation preparation to finish.');
 			if (this.colliderInvalid()) throw new Error('Finish or discard the invalid collider value.');
+			if (draft.kind === 'mesh_renderer') {
+				const problem = this.materialFields()?.problem();
+				if (problem) throw new Error(problem);
+			}
 			return {
 				value: componentFromDraft(
 					this.draft(),
@@ -653,7 +661,7 @@ export class ComponentEditor {
         this.original.set(component);
         const draft = componentDraft(kind, component?.id ?? crypto.randomUUID(), this.ownerKey(), component);
         this.draft.set(draft);
-        if (kind === 'mesh_renderer' && this.pbrMaterialsAvailable()) {
+        if (kind === 'mesh_renderer' && (this.pbrMaterialsAvailable() || this.materialAssetsAvailable())) {
             void this.editor?.assets().catch(() => undefined);
         }
 		this.collider.set(
@@ -783,6 +791,9 @@ export class ComponentEditor {
 	}
 	protected machineChanged(machine: MachineDefinition): void {
 		this.draft.update((draft) => ({ ...draft, machine }));
+	}
+	protected materialChanged(materialBinding: BindingDraft): void {
+		this.draft.update(draft => ({...draft, materialBinding}));
 	}
 	protected animationChanged(animation: AnimationSettings): void {
 		this.draft.update((draft) => ({ ...draft, animation }));

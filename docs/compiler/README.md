@@ -95,6 +95,13 @@ Preparation indexes behavior targets and validates every scene, including nonsta
 Player's gameplay resolver to check required roles, movement and scene destinations. Preflight also checks route
 references, Timeline bindings, world regions and distance-based proxy objects.
 
+For a [shared material](../graphics-and-assets.md#shared-material-definitions), preparation records
+each definition once and validates every owner's overrides, including hidden meshes. It follows
+texture UUIDs from both the definition and the binding. A material texture must be a catalogued,
+self-contained PNG of at most 4 MiB and 1024 × 1024 pixels. Missing dependencies, incorrect asset
+kinds, changed fingerprints, incompatible overrides and corrupt images block export. Include the
+definition and its catalog entry in source control with the scene and textures.
+
 A streamed region is validated as additive content in its persistent world. The region document holds static
 props and colliders and can include a cataloged single-clip animation in looping mode. Its persistent world
 supplies the camera, player, lighting, audio and active gameplay. Each entity key must be unique across the world

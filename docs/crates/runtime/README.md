@@ -72,6 +72,12 @@ destination. A runtime transition preserves authored data and discards the outgo
 
 ## Runtime material transitions
 
+For [shared definitions](../../graphics-and-assets.md#shared-material-definitions), supply
+`EngineBuilder::material_resolver` with a closure that calls `bridge::material_asset::prepare_scene`
+for the project's asset root. The resolver returns a `MaterialLibrary` keyed by catalog UUID.
+An entity with a binding needs a prepared definition before its transition can start. The first
+sample uses the resolved saturation, including any overrides on that mesh.
+
 The [State Machine workflow](../../authoring-objects.md#animate-saturation-on-one-object) targets a
 static Mesh Renderer by entity key. Native gameplay can submit the same operation through
 `ActionWriter::set_material_float(target, MaterialFloat::Saturation, value, duration_ticks)`.
@@ -90,8 +96,8 @@ and rejection of a tick batch leaves the previous transition intact.
 key. While the same keys animate, the simulation can reuse two snapshots. Keeping old frames alive
 can force a copy on write. `TickOutcome::materials_changed` signals a redraw even when no entity
 document changed. The native viewport and Player use `Scene::synchronize_materials` to replace the
-snapshot. Every visible mesh part
-and level of detail uses the live value, then the authored value, then `1` as the fallback. A despawn
+snapshot. Each visible mesh part and level of detail uses the first available saturation value in
+this order — live transition, local mesh setting, binding override, definition default, then `1`. A despawn
 or region removal retires its entries. Restart and scene replacement start fresh, and Stop clears
 the overlay. [Replay checks](../../testing.md#runtime-material-checks) cover the CPU state separately
 from GPU output.

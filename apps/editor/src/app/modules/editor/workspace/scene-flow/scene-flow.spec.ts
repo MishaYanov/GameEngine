@@ -3,13 +3,14 @@ import {TestBed} from '@angular/core/testing';
 import axe from 'axe-core';
 import {vi} from 'vitest';
 
-import type {EditorSnapshot, ProjectData} from '../../../../core/editor/editor.models';
+import type {EditorSnapshot, ProjectData, SceneEntity} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import type {PlayStatus} from '../../../../core/editor/viewport-editor.models';
 import {LAYOUT_PREFERENCES_STORAGE} from '../../../../shared/services/layout-preferences-storage';
 import {SceneEditingService} from '../scene-editing.service';
 import {SceneFlow} from './scene-flow';
+import {flowFields, readFlow} from './scene-flow-draft';
 
 function snapshot(): EditorSnapshot {
     const project: ProjectData = {
@@ -258,6 +259,67 @@ describe('Scene Flow', () => {
                 bindings: {view: 'gate-camera'}, trigger: {sensor: 'gate-exit', actor: 'knight'}, once_per_entry: true,
             }],
         });
+    });
+
+    it('binds material fades to active static meshes and keeps them within the Timeline', async () => {
+        const initial = snapshot();
+        const mesh: SceneEntity = {
+            key: 'wall', name: 'Wall', model_path: 'wall.glb', renderable: false,
+            transform: {position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1]},
+        };
+        const entities: SceneEntity[] = [
+            mesh, {...mesh, key: 'inactive', active: false}, {...mesh, key: 'marker', model_path: '__no_mesh__'},
+            {...mesh, key: 'animated', animation: {
+                id: 'animation', enabled: false, settings: {
+                    source: {asset_id: 'character', expected_sha256: 'a'.repeat(64), scene_index: 0, mesh_node: 1, skin_index: 0},
+                    playback: {kind: 'single_clip', clip_index: 0, looping: true}, speed_numerator: 1, speed_denominator: 1,
+                },
+            }},
+        ];
+        const {button, click, write, execute, root} = await createFlow({...initial, document: {...initial.document, entities}});
+        await click('Timelines');
+        await click('Add Timeline');
+        await write('Timeline ID', 'fade');
+        await write('Time (ms)', '1000');
+        await write('Cue type', 'set_material_float');
+        await write('Role ID', 'surface');
+        await click('Add Scene Instance');
+        await write('Instance ID', 'hall-fade');
+        const target = root.querySelector<HTMLInputElement>('input[list="scene-flow-meshes"]')!;
+        expect(Array.from(target.list!.options, option => option.value)).toEqual(['wall']);
+        await write('surface object', 'animated');
+        expect(root.querySelector('[role="alert"]')?.textContent).toContain('active static mesh');
+        await write('surface object', 'wall');
+        await write('Saturation (0–1)', '1.1');
+        expect(button('Apply Scene Flow').disabled).toBe(true);
+        await write('Saturation (0–1)', '0');
+        expect(button('Apply Scene Flow').disabled).toBe(false);
+        for (const invalid of ['-1', '0.5', '2001']) {
+            await write('Fade duration (ms)', invalid);
+            expect(button('Apply Scene Flow').disabled).toBe(true);
+        }
+        await write('Fade duration (ms)', '2000');
+        await click('Apply Scene Flow');
+        const command = execute.mock.calls[0]?.[0];
+        expect(command?.type).toBe('set_project');
+        if (command?.type !== 'set_project') return;
+        expect(command.project.sequences?.assets?.[0].cues).toEqual([{
+            at_ms: 1000,
+            action: {kind: 'set_material_float', role: 'surface', parameter: 'saturation', value: 0, duration_ms: 2000},
+        }]);
+        expect(command.project.sequences?.instances?.[0].bindings).toEqual({surface: 'wall'});
+        expect(flowFields(readFlow(command.project)).sequences).toEqual(command.project.sequences);
+    });
+
+    it('round-trips immediate saturation independently of cue subtitles', () => {
+        const sequences: ProjectData['sequences'] = {
+            assets: [{id: 'welcome', schema_version: 1, duration_ms: 3000, cues: [
+                {at_ms: 0, action: {kind: 'set_material_float', role: 'wall', parameter: 'saturation', value: 0.35, duration_ms: 0}},
+                {at_ms: 0, action: {kind: 'subtitle', text: 'Welcome', duration_ms: 1200}},
+            ]}],
+            instances: [],
+        };
+        expect(flowFields(readFlow({sequences})).sequences).toEqual(sequences);
     });
 
     it('retains the draft on a stale project and never submits it over newer Scene Flow settings', async () => {

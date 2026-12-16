@@ -1,6 +1,7 @@
 //! Reusable cinematic timelines and scene-local bindings.
 use crate::{
 	EntityKey, SceneData,
+	material::MaterialFloat,
 	scene_catalog::{SceneCatalog, SceneId},
 };
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ const MAX_CUES: usize = 256;
 const MAX_DURATION_MS: u32 = 10 * 60 * 1_000;
 const MAX_SUBTITLE_BYTES: usize = 256;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SequenceLibrary {
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -129,6 +130,9 @@ impl SequenceLibrary {
 						.audio_source
 						.as_ref()
 						.is_some_and(|source| source.enabled && source.settings.clip.is_some()),
+					SequenceAction::SetMaterialFloat { parameter, .. } => {
+						parameter.validate_target(actor).is_ok()
+					}
 					SequenceAction::Subtitle { .. } => unreachable!("Subtitle has no binding"),
 				};
 				if !compatible {
@@ -160,7 +164,7 @@ impl SequenceLibrary {
 	}
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SequenceAsset {
 	pub id: EntityKey,
@@ -193,6 +197,21 @@ impl SequenceAsset {
 			previous = cue.at_ms;
 			if let Some(role) = cue.action.role() {
 				validate_key(role)?;
+			}
+			if let SequenceAction::SetMaterialFloat {
+				parameter,
+				value,
+				duration_ms,
+				..
+			} = &cue.action
+			{
+				parameter.validate(*value)?;
+				if *duration_ms > self.duration_ms - cue.at_ms {
+					return Err(format!(
+						"Sequence {} has a material transition beyond its duration",
+						self.id.as_str()
+					));
+				}
 			}
 			if let SequenceAction::Subtitle { text, duration_ms } = &cue.action
 				&& (text.trim().is_empty()
@@ -258,28 +277,45 @@ pub struct SequenceTrigger {
 	pub actor: EntityKey,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SequenceCue {
 	pub at_ms: u32,
 	pub action: SequenceAction,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SequenceAction {
-	CameraCut { role: EntityKey },
-	PlayClip { role: EntityKey, clip_index: u32 },
-	Audio { role: EntityKey },
-	Subtitle { text: String, duration_ms: u32 },
+	CameraCut {
+		role: EntityKey,
+	},
+	PlayClip {
+		role: EntityKey,
+		clip_index: u32,
+	},
+	Audio {
+		role: EntityKey,
+	},
+	Subtitle {
+		text: String,
+		duration_ms: u32,
+	},
+	SetMaterialFloat {
+		role: EntityKey,
+		parameter: MaterialFloat,
+		value: f32,
+		duration_ms: u32,
+	},
 }
 
 impl SequenceAction {
 	pub(crate) fn role(&self) -> Option<&EntityKey> {
 		match self {
-			Self::CameraCut { role } | Self::PlayClip { role, .. } | Self::Audio { role } => {
-				Some(role)
-			}
+			Self::CameraCut { role }
+			| Self::PlayClip { role, .. }
+			| Self::Audio { role }
+			| Self::SetMaterialFloat { role, .. } => Some(role),
 			Self::Subtitle { .. } => None,
 		}
 	}

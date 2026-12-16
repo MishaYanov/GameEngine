@@ -1,6 +1,6 @@
-import {mkdir, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {camera, plate, rgbaPng} from './material-fixture.mjs';
+import {camera, hash, plate, rgbaPng} from './material-fixture.mjs';
 
 const component = (id, data) => ({id, schema_version: 1, enabled: true, data});
 const entity = (key, position, components, scale = [1, 1, 1]) => ({
@@ -54,4 +54,31 @@ export async function writeRuntimeMaterialFixture(root) {
                 actions: [{id: 'jump', key: 'j'}, {id: 'interact', key: 'w'}]}})),
     ]);
     return manifest;
+}
+
+/** One catalog identity shared by both scenes. Only the half reference overrides it locally. */
+export async function addSharedMaterial(root, saturation) {
+    const assets = join(root, 'assets');
+    const id = '10000000-0000-4000-8000-000000000001';
+    const path = 'materials/shared.material.json';
+    const definition = Buffer.from(JSON.stringify({schema_version: 1, parameters: {
+        saturation: {type: 'float', value: saturation}, base_color: {type: 'color', value: [1, 1, 1, 1]},
+    }}));
+    await mkdir(join(assets, 'materials'));
+    await writeFile(join(assets, path), definition);
+    await writeFile(join(assets, 'asset-catalog.json'), JSON.stringify({schema_version: 1, assets: [{
+        id, path, kind: 'material', revision: 1, fingerprint: hash(definition), bytes: definition.length,
+    }]}));
+    const manifest = join(root, 'project.json');
+    const project = JSON.parse(await readFile(manifest, 'utf8'));
+    const second = {id: 'secondary', asset_path: 'scenes/secondary.json'};
+    project.scenes.push(second);
+    const scene = JSON.parse(await readFile(join(assets, project.scenes[0].asset_path), 'utf8'));
+    for (const key of ['target', 'control', 'half']) {
+        const material = scene.entities.find(entity => entity.key === key).components[0].data.material;
+        delete material.saturation;
+        material.binding = {asset_id: id, overrides: key === 'half' ? {saturation: {type: 'float', value: .5}} : {}};
+    }
+    for (const {asset_path} of project.scenes) await writeFile(join(assets, asset_path), JSON.stringify(scene));
+    await writeFile(manifest, JSON.stringify(project));
 }

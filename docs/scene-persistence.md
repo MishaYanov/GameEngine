@@ -22,9 +22,15 @@ Each stored object requires a `key`, `name`, `transform`, and `components` array
 use an empty array. Mesh rendering, material overrides, colliders and native behaviors use typed component
 records. Names are labels. Keys provide document identity. Runtime EntityIds and GPU handles stay in memory.
 
-For a static Mesh Renderer, `components[].data.material.saturation` is an optional finite number from
-`0` to `1`. An absent field stays absent on round trip and resolves to `1`. An explicit zero survives
-save and reopen. A State Machine stores its optional sensor `action` and its `set_material_float` entry
+For a static Mesh Renderer, `components[].data.material.binding` can reference a
+[shared material](graphics-and-assets.md#shared-material-definitions) by `asset_id`. Its optional
+`overrides` map uses the same parameter IDs and typed value format as the definition. Omitting an
+override inherits that default. Unknown keys and type mismatches fail resolution.
+
+The separate `components[].data.material.saturation` is an optional finite number from `0` to `1`.
+An absent field stays absent on round trip and inherits the resolved binding or `1`. An explicit zero
+survives save and reopen and takes precedence over the binding. A State Machine stores its optional
+sensor `action` and its `set_material_float` entry
 action in the Native Behavior definition. The entry references the target's persistent entity key and
 stores the duration in simulation ticks. Live [material transitions](crates/runtime/README.md#runtime-material-transitions)
 belong to the current simulation and never enter the scene file.

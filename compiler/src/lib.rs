@@ -447,6 +447,7 @@ fn declared_recipe_path(path: &Path) -> bool {
 	let path = path.to_string_lossy().to_ascii_lowercase();
 	path.ends_with(engine_core::water::WATER_RECIPE_SUFFIX)
 		|| path.ends_with(engine_core::biome::BIOME_RULE_SUFFIX)
+		|| path.ends_with(engine_core::material::definition::SUFFIX)
 		|| path.ends_with(engine_core::probe_grid::PROBE_GRID_SUFFIX)
 }
 

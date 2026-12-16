@@ -52,6 +52,7 @@ pub enum AssetKind {
 	BiomeRule,
 	ControlsGraph,
 	InputActions,
+	Material,
 	Model,
 	Prefab,
 	ProbeGrid,
@@ -89,6 +90,18 @@ pub struct PersistentAsset {
 impl PersistentAsset {
 	pub fn validate(&self) -> Result<(), String> {
 		validate_model_path(&self.path)?;
+		if self.kind == AssetKind::Material {
+			use crate::material::definition::{MAX_BYTES, MAX_PARAMETERS, SUFFIX};
+
+			if !self.path.to_ascii_lowercase().ends_with(SUFFIX)
+				|| self.aliases.iter().any(|alias| !alias.to_ascii_lowercase().ends_with(SUFFIX))
+				|| !(1..=MAX_BYTES as u64).contains(&self.bytes)
+				|| self.dependencies.len() > MAX_PARAMETERS
+				|| self.dependencies.windows(2).any(|pair| pair[0] >= pair[1])
+			{
+				return Err("Materials require a bounded nonempty .material.json asset and sorted unique texture dependencies".into());
+			}
+		}
 		if self.kind == AssetKind::ProbeGrid
 			&& (!self.path.to_ascii_lowercase().ends_with(crate::probe_grid::PROBE_GRID_SUFFIX)
 				|| self.bytes > crate::probe_grid::MAX_PROBE_GRID_BYTES as u64
@@ -400,6 +413,9 @@ impl AssetCatalog {
 					.ok_or("Asset dependency has an unresolved persistent identity")?;
 				if asset.kind == AssetKind::TerrainTile && *kind != AssetKind::Texture {
 					return Err("Terrain tile layers require Texture assets".into());
+				}
+				if asset.kind == AssetKind::Material && *kind != AssetKind::Texture {
+					return Err("Material dependencies require Texture assets".into());
 				}
 				if asset.kind == AssetKind::WaterRecipe && *kind != AssetKind::Texture {
 					return Err("Water surface patterns require Texture assets".into());

@@ -470,6 +470,11 @@ impl Scene {
 			constants.model = (matrix * instance.animation_mesh_matrix()).to_cols_array();
 			if let Some(material) = &entry.material {
 				constants.base_color_factor = material.base_color_factor;
+				if let Some((color, _)) = entry.shared_surface {
+					for (channel, factor) in constants.base_color_factor.iter_mut().zip(color) {
+						*channel *= factor;
+					}
+				}
 			}
 			let needs_shadow = shadow.is_some() && shadow_caster || local_mask != 0;
 			let variant = visible

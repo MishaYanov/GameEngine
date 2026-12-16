@@ -8,6 +8,9 @@ import {
     type UiSlot,
     type UiWidgetPreview
 } from './ui-document.models';
+import {
+    type MaterialAsset, type MaterialDefinition, type MaterialRecord, readMaterialCatalog, readMaterialRecord,
+} from './material-assets.models';
 import {type AudioClipDetails, readAudioClipDetails} from './audio-clip.models';
 import {
     type GlbPackImportResult, type GlbPackPreset, type GlbPackReview, type GlbReimportResult, type GlbReimportReview,
@@ -1187,6 +1190,36 @@ export class EditorService {
 
     validateAnimatorActor(entityKey: EntityKey, scope: WorkspaceAssetScope): Promise<AnimatorActorValidation> {
         return this.workspaceAssetOperation('editor_validate_animator_actor', {entityKey}, scope, readAnimatorValidation);
+    }
+
+    listMaterials(scope: WorkspaceAssetScope): Promise<readonly MaterialAsset[]> {
+        return this.readWorkspaceAssetCatalog('editor_list_materials', scope, readMaterialCatalog);
+    }
+
+    openMaterial(assetId: string, scope: WorkspaceAssetScope): Promise<MaterialRecord> {
+        return this.workspaceAssetOperation('editor_load_material', {assetId}, scope, readMaterialRecord);
+    }
+
+    saveMaterial(
+        path: string | null, definition: MaterialDefinition, existing: MaterialAsset | null, scope: WorkspaceAssetScope,
+    ): Promise<MaterialRecord> {
+        const operation = 'editor_save_material';
+        return this.enqueue(operation, async () => {
+            const record = await this.readSurfaceRequest(operation, {
+                path, definition, assetId: existing?.id ?? null, expectedFingerprint: existing?.fingerprint ?? null,
+                expectedGeneration: scope.nativeGeneration, expectedRevision: scope.revision,
+            }, scope.workspaceGeneration, readMaterialRecord);
+            this.invalidateAssetCatalog();
+            // Publishing can advance the revision even when the mesh assignment is still a draft.
+            try {
+                const snapshot = await this.native<EditorSnapshot>('editor_snapshot');
+                this.requireGeneration(scope.workspaceGeneration);
+                this.accept(snapshot);
+            } catch (cause) {
+                throw new Error('Material saved. Reload the scene before applying mesh changes.', {cause});
+            }
+            return record;
+        }, false, scope.workspaceGeneration);
     }
 
     listUiDocuments(scope: WorkspaceAssetScope): Promise<readonly UiDocumentAsset[]> {

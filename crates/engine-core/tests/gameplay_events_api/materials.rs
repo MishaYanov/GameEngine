@@ -20,6 +20,7 @@ fn set(name: &str, value: f32, duration_ticks: u32) -> MachineAction {
 fn pair() -> SceneData {
 	let material = MaterialOverrideData {
 		base_color_factor: [1.; 4],
+		binding: None,
 		saturation: Some(0.0),
 		source_graph: None,
 		pbr: None,
@@ -425,6 +426,71 @@ fn editor_stop_discards_overrides_and_keeps_authored_undo_history() {
 	assert!(!editor.is_dirty());
 	execute(&mut editor, Command::Redo).unwrap();
 	assert_eq!(editor.authored_document(), authored);
+}
+
+#[test]
+fn spawn_prepares_new_material_defaults_before_admitting_the_receiver() {
+	use engine_core::{
+		asset_catalog::AssetId,
+		material::definition::{MaterialBinding, MaterialDefinition, MaterialValue},
+		simulation_session::MaterialResolver,
+	};
+
+	let asset_id = AssetId::generate();
+	let mut data = transition(2, vec![]);
+	data.entities.truncate(1);
+	let material = data.entities[0].material.as_mut().unwrap();
+	material.saturation = None;
+	material.binding = Some(MaterialBinding {
+		asset_id: asset_id.clone(),
+		overrides: BTreeMap::new(),
+	});
+	let prefab = PrefabData {
+		schema_version: PrefabData::SCHEMA_VERSION,
+		composition: Default::default(),
+		entities: data.entities,
+		gameplay: None,
+		reference_slots: BTreeMap::new(),
+	};
+	let mut run = session(scene(vec![entity("original", [0.; 3])]));
+	let prepare = |run: &SimulationSession| {
+		run.prepare_runtime_spawn(&prefab, HASH, [0.; 3], None).unwrap()
+	};
+	let before = run.native_replay_state();
+	let reject: MaterialResolver = Arc::new(|scene| {
+		if scene.entities.len() > 1 {
+			return Err("Missing material dependency".into());
+		}
+		Ok(BTreeMap::new())
+	});
+	let empty: MaterialResolver = Arc::new(|_| Ok(BTreeMap::new()));
+	for resolver in [None, Some(reject), Some(empty)] {
+		if let Some(resolver) = resolver {
+			run.set_material_resolver(&resolver).unwrap();
+		}
+		let prepared = prepare(&run);
+		assert!(run.commit_runtime_spawn(prepared).is_err());
+		assert_eq!(run.world().data().entities.len(), 1);
+		assert_eq!(run.native_replay_state(), before);
+	}
+
+	let resolve: MaterialResolver = Arc::new(move |scene| {
+		if scene.entities.len() == 1 {
+			return Ok(BTreeMap::new());
+		}
+		let mut definition = MaterialDefinition::default();
+		definition.parameters.insert("saturation".into(), MaterialValue::Float(0.25));
+		Ok([(asset_id.clone(), definition)].into())
+	});
+	run.set_material_resolver(&resolve).unwrap();
+	let prepared = prepare(&run);
+	let receiver = prepared.entities()[0].key.clone();
+	run.commit_runtime_spawn(prepared).unwrap();
+	for expected in [0.25, 0.625, 1.0] {
+		step(&mut run);
+		assert_eq!(run.materials().len(), 1);
+		assert_eq!(run.materials()[&receiver], expected);
+	}
 }
 
 #[test]

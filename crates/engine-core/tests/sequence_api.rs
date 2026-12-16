@@ -8,6 +8,7 @@ use engine_core::{
 		AudioSourceComponent, AudioSourcePlayback, AudioSourceSettings, ComponentId, NO_MESH_PATH,
 	},
 	game_camera::{CameraComponent, CameraSettings},
+	material::MaterialFloat,
 	project::{BehaviorSpace, BehaviorSpec, ProjectData},
 	scene_audio::AudioOnsetCause,
 	scene_data::{ColliderData, ColliderInteraction},
@@ -228,4 +229,86 @@ fn bindings_are_checked_and_sequence_time_uses_milliseconds() {
 			.any(|event| matches!(event, SequenceEvent::Finished { .. }));
 		assert_eq!(terminal, i == 21);
 	}
+}
+
+fn material_fixture(value: f32, duration_ms: u32) -> (ProjectData, Arc<SceneData>) {
+	let (mut project, document) = fixture(20, false);
+	project.sequences.assets[0].cues = vec![SequenceCue {
+		at_ms: 25,
+		action: SequenceAction::SetMaterialFloat {
+			role: key("surface"),
+			parameter: MaterialFloat::Saturation,
+			value,
+			duration_ms,
+		},
+	}];
+	project.sequences.instances[0].bindings = BTreeMap::from([(key("surface"), key("actor"))]);
+	(project, document)
+}
+
+#[test]
+fn material_cues_quantize_the_end_time_and_affect_only_the_bound_mesh() {
+	let (project, document) = material_fixture(0., 175);
+	project.validate().unwrap();
+	let action = &project.sequences.assets[0].cues[0].action;
+	let json = serde_json::json!({
+		"kind": "set_material_float", "role": "surface", "parameter": "saturation",
+		"value": 0.0, "duration_ms": 175,
+	});
+	assert_eq!(serde_json::to_value(action).unwrap(), json);
+	assert_eq!(
+		&serde_json::from_value::<SequenceAction>(json).unwrap(),
+		action
+	);
+
+	let mut game = SimulationSession::new(project, document.clone()).unwrap();
+	game.queue_sequence(&key("reveal")).unwrap();
+	game.tick(0.05).unwrap();
+	assert!(game.materials().is_empty());
+	// A 25 ms cue at 20 Hz starts at 50 ms and still ends exactly at 200 ms.
+	game.tick(0.05).unwrap();
+	assert_eq!(game.materials()[&key("actor")], 1.);
+	game.tick(0.05).unwrap();
+	assert!((game.materials()[&key("actor")] - 2. / 3.).abs() < 1e-6);
+	game.tick(0.10).unwrap();
+	assert!(game.active_sequence().is_none());
+	assert_eq!(game.materials()[&key("actor")], 0.);
+	assert_eq!(game.materials().len(), 1);
+	assert_eq!(game.world().data().entities, document.entities);
+}
+
+#[test]
+fn immediate_material_cues_wait_for_playback_and_skipping_suppresses_them() {
+	let (project, document) = material_fixture(0.5, 0);
+	for skip in [true, false] {
+		let mut game = SimulationSession::new(project.clone(), document.clone()).unwrap();
+		game.queue_sequence(&key("reveal")).unwrap();
+		game.tick(0.05).unwrap();
+		assert!(game.materials().is_empty());
+		if skip {
+			assert!(game.skip_sequence());
+		}
+		game.tick(0.05).unwrap();
+		assert_eq!(
+			game.materials().get(&key("actor")).copied(),
+			(!skip).then_some(0.5)
+		);
+	}
+}
+
+#[test]
+fn material_cues_reject_bad_values_out_of_range_times_and_incompatible_roles() {
+	for (value, duration_ms) in [(f32::NAN, 0), (-0.01, 0), (1.01, 0), (1., 176)] {
+		assert!(material_fixture(value, duration_ms).0.validate().is_err());
+	}
+	let (mut project, document) = material_fixture(1., 175);
+	project.sequences.instances[0]
+		.bindings
+		.insert(key("surface"), key("shot"));
+	assert!(
+		project
+			.sequences
+			.validate_scene(&project.startup_scene_id, &document)
+			.is_err()
+	);
 }

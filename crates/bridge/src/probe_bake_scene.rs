@@ -79,7 +79,7 @@ pub fn dynamic_keys(project: &ProjectData, scene: &SceneId) -> Result<HashSet<En
 }
 
 /// Collect mesh-local faces under their authored world matrices. Opaque models
-/// use only their linear glTF base factor and entity tint for diffuse bounce.
+/// use the linear glTF base factor, resolved tint and authored saturation for diffuse bounce.
 /// Textures, weathering, metallic response and emissive maps are not sampled.
 /// Terrain uses the exact tile faces with neutral linear albedo. Missed rays
 /// receive scene ambient or the active gradient sky's average linear color.
@@ -93,7 +93,7 @@ pub fn prepare(
 	prepare_with_model_check(root, scene, catalog, dynamic_keys, cancelled, |_, _| Ok(()))
 }
 
-/// Check each primary model and file-backed glTF buffer against a previously
+/// Check each material definition, primary model and file-backed glTF buffer against a previously
 /// captured dependency snapshot. The callback receives an asset-root-relative
 /// path and the exact bounded bytes that the probe preparation consumes.
 pub fn prepare_with_model_check(
@@ -151,10 +151,9 @@ pub fn prepare_with_model_check(
 			append_terrain(tiles[&entity.key], &mut triangles, &mut cancelled)
 		} else if entity.renderable && entity.has_mesh_component() && entity.water_surface.is_none()
 		{
-			let tint = entity
-				.material
-				.as_ref()
-				.map_or([1.0; 4], |material| material.base_color_factor);
+			let (tint, saturation) = models
+				.surface(entity)
+				.map_err(|error| format!("Probe bake object {}: {error}", entity.key.as_str()))?;
 			let faces = models
 				.faces(
 					entity,
@@ -171,7 +170,7 @@ pub fn prepare_with_model_check(
 					vertices: face
 						.vertices
 						.map(|point| matrix.transform_point3(Vec3::from_array(point)).to_array()),
-					albedo: std::array::from_fn(|channel| face.albedo[channel] * tint[channel]),
+					albedo: diffuse_albedo(face.albedo, tint, saturation),
 				});
 			}
 			Ok(())
@@ -203,6 +202,16 @@ pub fn prepare_with_model_check(
 		lights,
 		escape_irradiance,
 	})
+}
+
+// Match linear albedo saturation in triangle.frag before the diffuse bounce.
+fn diffuse_albedo(base: [f32; 3], tint: [f32; 4], saturation: f32) -> [f32; 3] {
+	let color: [f32; 3] = std::array::from_fn(|channel| base[channel] * tint[channel]);
+	if saturation == 1.0 {
+		return color;
+	}
+	let luminance = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+	color.map(|channel| luminance * (1.0 - saturation) + channel * saturation)
 }
 
 fn static_hierarchy(

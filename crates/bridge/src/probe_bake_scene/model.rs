@@ -8,6 +8,7 @@ use std::{
 
 use engine_core::{
 	asset_catalog::{AssetCatalog, PersistentAsset},
+	material::definition::{MaterialLibrary, apply_surface},
 	probe_grid::bake::{MAX_PROBE_BAKE_TRIANGLES, ProbeBakeTriangle},
 	scene_data::EntityData,
 };
@@ -32,6 +33,7 @@ type CheckFile<'a> = dyn FnMut(&Path, &[u8]) -> Result<(), String> + 'a;
 
 pub(super) struct ProbeModels<'a> {
 	catalog: &'a AssetCatalog,
+	materials: MaterialLibrary,
 	local_faces: HashMap<(String, usize), Vec<ProbeBakeTriangle>>,
 	source: ProbeModelSource<'a>,
 }
@@ -50,6 +52,7 @@ impl<'a> ProbeModels<'a> {
 	) -> Self {
 		Self {
 			catalog,
+			materials: MaterialLibrary::new(),
 			local_faces: HashMap::new(),
 			source: ProbeModelSource {
 				root,
@@ -57,6 +60,30 @@ impl<'a> ProbeModels<'a> {
 				check_file,
 			},
 		}
+	}
+
+	pub(super) fn surface(&mut self, entity: &EntityData) -> Result<([f32; 4], f32), String> {
+		let Some(material) = &entity.material else {
+			return Ok(([1.0; 4], 1.0));
+		};
+		let Some(binding) = &material.binding else {
+			return Ok((material.base_color_factor, material.effective_saturation()));
+		};
+		let definition = crate::material_asset::cached_definition(
+			&mut self.materials,
+			self.source.root,
+			self.catalog,
+			&binding.asset_id,
+			|asset, bytes| {
+				charge(&mut self.source.remaining_bytes, bytes.len())?;
+				(self.source.check_file)(Path::new(&asset.path), bytes)
+			},
+		)?;
+		Ok(apply_surface(
+			&definition.resolve(binding)?,
+			material.base_color_factor,
+			material.saturation,
+		))
 	}
 
 	pub(super) fn faces(

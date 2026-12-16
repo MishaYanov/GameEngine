@@ -25,6 +25,50 @@ fn model(path: &str) -> PersistentAsset {
 }
 
 #[test]
+fn material_assets_track_only_sorted_unique_textures_and_keep_identity_on_move() {
+	use engine_core::material::definition::MAX_BYTES;
+
+	let mut catalog = AssetCatalog::default();
+	let mut texture = model("textures/mask.png");
+	texture.kind = AssetKind::Texture;
+	texture.meshes.clear();
+	let mut material = model("materials/original.material.json");
+	material.kind = AssetKind::Material;
+	material.meshes.clear();
+	material.dependencies = vec![texture.id.clone()];
+	assert!(catalog.replace(material.clone()).is_err());
+	catalog.replace(texture.clone()).unwrap();
+	catalog.replace(material.clone()).unwrap();
+	material.aliases.push(material.path.clone());
+	material.path = "materials/renamed.material.json".into();
+	material.revision += 1;
+	catalog.replace(material.clone()).unwrap();
+	let read = AssetCatalog::from_json(&catalog.to_json().unwrap()).unwrap();
+	assert_eq!(read.by_id(&material.id), Some(&material));
+
+	let other = model("models/shape.glb");
+	catalog.replace(other.clone()).unwrap();
+	let before = catalog.clone();
+	for dependencies in [
+		vec![texture.id.clone(), texture.id.clone()],
+		vec![other.id],
+		vec![material.id.clone()],
+	] {
+		let mut invalid = material.clone();
+		invalid.dependencies = dependencies;
+		assert!(catalog.replace(invalid).is_err());
+	}
+	assert_eq!(catalog, before);
+	for bytes in [0, MAX_BYTES as u64 + 1] {
+		let mut invalid = material.clone();
+		invalid.bytes = bytes;
+		assert!(invalid.validate().is_err());
+	}
+	material.path = "materials/renamed.json".into();
+	assert!(material.validate().is_err());
+}
+
+#[test]
 fn stable_identity_and_reserved_legacy_alias_survive_move_and_json_roundtrip() {
 	let mut catalog = AssetCatalog::default();
 	let mut asset = model("props/cube.glb");

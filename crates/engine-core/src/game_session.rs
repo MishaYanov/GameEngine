@@ -22,6 +22,7 @@ pub struct GameSession {
 	terrain_collider_resolver: Option<TerrainColliderResolver>,
 	animation_resolver: Option<crate::animation::AnimationResolver>,
 	animator_resolver: Option<crate::animation::AnimatorResolver>,
+	material_resolver: Option<crate::simulation_session::MaterialResolver>,
 	input_actions_resolver: Option<crate::simulation_session::InputActionsResolver>,
 	control_graph_resolver: Option<crate::simulation_session::ControlGraphResolver>,
 	project: Arc<ProjectData>,
@@ -123,6 +124,14 @@ impl GameSession {
 		Ok(())
 	}
 
+	pub fn set_material_resolver(
+		&mut self,
+		resolver: crate::simulation_session::MaterialResolver,
+	) -> Result<(), String> {
+		self.active.set_material_resolver(&resolver)?;
+		self.material_resolver = Some(resolver);
+		Ok(())
+	}
 	pub fn set_input_actions_resolver(
 		&mut self,
 		resolver: crate::simulation_session::InputActionsResolver,
@@ -417,6 +426,9 @@ impl GameSession {
 			simulation.set_animator_resolver(Arc::clone(resolver))?;
 		}
 		simulation.require_animators_ready()?;
+		if let Some(resolver) = &self.material_resolver {
+			simulation.set_material_resolver(resolver)?;
+		}
 		if let Some(resolver) = &self.input_actions_resolver {
 			simulation.set_input_actions_resolver(resolver)?;
 		}
@@ -478,6 +490,7 @@ impl GameSession {
 			terrain_collider_resolver,
 			animation_resolver: None,
 			animator_resolver: None,
+			material_resolver: None,
 			input_actions_resolver: None,
 			control_graph_resolver: None,
 			project,
@@ -539,6 +552,9 @@ impl GameSession {
 			next.set_animator_resolver(Arc::clone(resolver))?;
 		}
 		next.active.require_animators_ready()?;
+		if let Some(resolver) = &self.material_resolver {
+			next.set_material_resolver(Arc::clone(resolver))?;
+		}
 		if let Some(resolver) = &self.input_actions_resolver {
 			next.set_input_actions_resolver(Arc::clone(resolver))?;
 		}

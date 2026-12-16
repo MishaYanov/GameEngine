@@ -14,6 +14,8 @@ pub const MAX_COMMANDS: u32 = 32;
 #[doc(hidden)]
 pub const SET_LOCAL_POSITION_COMMAND: u8 = 4;
 pub const EXCLUDE_PARTICLES_IN_BOX_COMMAND: u8 = 5;
+#[doc(hidden)]
+pub const SET_SATURATION_COMMAND: u8 = 10;
 
 #[derive(Clone, Copy, Debug)]
 pub struct InputAction<'a> {
@@ -121,6 +123,14 @@ impl<'a> Context<'a> {
 	pub fn set_local_yaw(&mut self, radians: f32) {
 		if self.begin_command(0) {
 			self.commands.float(radians);
+		}
+	}
+	/// Set the owner's static mesh saturation from 0 (grayscale) to 1 (full color).
+	/// Use 0 ticks for an immediate change or up to 1,000,000 for a linear transition.
+	pub fn set_saturation(&mut self, value: f32, duration_ticks: u32) {
+		if self.begin_command(SET_SATURATION_COMMAND) {
+			self.commands.float(value);
+			self.commands.integer(duration_ticks);
 		}
 	}
 	/// Prevent the owner's world-space particles from entering an axis-aligned scene box.

@@ -27,6 +27,7 @@ mod catalog_lock;
 mod controls_graph;
 mod glb_pack;
 mod input_actions;
+mod material_asset;
 mod mesh_source;
 mod migration;
 mod particle_sprite;
@@ -53,6 +54,7 @@ pub use glb_pack::{
 	StaticGlbPackRow, review_static_glb_pack,
 };
 pub use input_actions::{active_input_actions, load_input_actions, prepare_input_actions};
+pub use material_asset::prepare_material;
 use mesh_source::{hydrate_legacy_meshes, signatures};
 pub use migration::{migrate_catalog, migrate_project_catalog};
 pub use particle_sprite::prepare_particle_sprite_import;
@@ -77,6 +79,9 @@ pub fn prepare_probe_grid_revision(asset_root: &Path, grid: &engine_core::probe_
 
 const MAX_SOURCE: usize = 64 * 1024 * 1024;
 fn asset_byte_limit(kind: AssetKind) -> usize {
+	if kind == AssetKind::Material {
+		return engine_core::material::definition::MAX_BYTES;
+	}
 	if kind == AssetKind::UiDocument {
 		return engine_core::ui_document::MAX_BYTES;
 	}
@@ -361,6 +366,9 @@ impl PreparedAssetChange {
 		}
 		if fingerprint(&read(&self.candidate, byte_limit)?) != self.asset.fingerprint {
 			return Err("Prepared asset changed before publication".into());
+		}
+		if self.asset.kind == AssetKind::Material {
+			material_asset::check_texture_revisions(self)?;
 		}
 		let destination = asset_path(&self.root, &self.destination, false)?;
 		if !self.reimport && destination.exists() {
@@ -899,7 +907,7 @@ fn prepare_prefab_publication(
 			dependencies: Vec::new(),
 		})?;
 	}
-	let dependencies = prefab_dependencies(&catalog, prefab)?;
+	let dependencies = prefab_dependencies(&asset_root, &catalog, prefab)?;
 	let asset = PersistentAsset {
 		id: owner,
 		path: destination.into(),

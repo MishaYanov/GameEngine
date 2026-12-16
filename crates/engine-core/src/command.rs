@@ -538,6 +538,8 @@ pub struct EditorCapabilitiesDto {
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub pbr_materials: bool,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub material_assets: bool,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub probe_grid_baking: bool,
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub environment_profiles: bool,

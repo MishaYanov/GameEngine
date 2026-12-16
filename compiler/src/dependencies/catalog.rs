@@ -123,6 +123,9 @@ impl Closure<'_> {
 		if asset.kind == AssetKind::TerrainTile {
 			return self.record_terrain_tile(&asset).map(drop);
 		}
+		if asset.kind == AssetKind::Material {
+			return self.record_material(&asset);
+		}
 		if asset.kind == AssetKind::WaterRecipe {
 			return self.record_water_recipe(&asset);
 		}
@@ -232,6 +235,7 @@ impl Closure<'_> {
 				self.catalog.replace(asset)?;
 			}
 			AssetKind::BiomeRule
+			| AssetKind::Material
 			| AssetKind::Texture
 			| AssetKind::RustScript
 			| AssetKind::TerrainDrainage
@@ -343,7 +347,7 @@ impl Closure<'_> {
 		Ok(())
 	}
 
-	fn record_png_revision(
+	pub(super) fn record_png_revision(
 		&mut self,
 		asset: PersistentAsset,
 		read: impl FnOnce(&Path, &PersistentAsset) -> Result<(Vec<u8>, SpriteImage), String>,

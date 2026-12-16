@@ -14,6 +14,7 @@ import type {MachineDescriptor} from './state-machine.models';
 import type {ParticleEmitterComponent} from './particle-emitter.models';
 import type {SceneRoute, SequenceLibrary, WorldRegion} from './scene-flow.models';
 import type {PbrMaterialOverride} from './pbr-material.models';
+import type {MaterialBinding} from './material-assets.models';
 import type {LightKind, SceneLighting, SpotCone} from './lighting.models';
 import type {VolumetricFog} from './volumetric-fog.models';
 import type {SceneAcoustics} from './scene-acoustics.models';
@@ -162,6 +163,7 @@ export interface CameraComponentSettings {
 
 export interface MaterialOverride {
     readonly base_color_factor: Vec4;
+    readonly binding?: MaterialBinding;
     readonly saturation?: number;
     readonly source_graph?: GraphDocument;
     readonly pbr?: PbrMaterialOverride | null;
@@ -554,6 +556,7 @@ export interface EditorCapabilities {
     readonly sky_panorama_assets?: boolean;
     readonly biome_authoring?: boolean;
     readonly pbr_materials?: boolean;
+    readonly material_assets?: boolean;
     readonly probe_grid_baking?: boolean;
     readonly environment_profiles?: boolean;
     readonly playtest_traces?: boolean;
@@ -618,7 +621,7 @@ export interface ProjectAssetFile {
     readonly name: string;
     readonly path: string;
     readonly kind: 'animation_clip' | 'animator_graph' | 'controls_graph' | 'input_actions' |
-        'sky_panorama' | 'texture' | 'game_audio' | 'rust_script' | 'ui_document' | 'water_recipe' | 'terrain_drainage' |
+        'sky_panorama' | 'texture' | 'game_audio' | 'rust_script' | 'ui_document' | 'material' | 'water_recipe' | 'terrain_drainage' |
         'biome_rule' | 'probe_grid' | 'terrain_tile';
     readonly asset_id?: string | null;
     readonly script_descriptor?: import('./object-scripts.models').ScriptDescriptor;

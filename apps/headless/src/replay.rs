@@ -295,6 +295,7 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 	} = source(&options)?;
 	let source_schema = parsed.source_schema_version;
 	let animation_root = asset_root.clone();
+	let material_root = asset_root.clone();
 	let input_root = asset_root.clone();
 	let controls_root = asset_root.clone();
 	let animator_root = asset_root.clone();
@@ -311,6 +312,7 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 		.terrain_collider_resolver(Arc::new(move |_, scene| {
 			bridge::terrain_asset::prepare_colliders(&terrain_root, scene)
 		}))
+		.material_resolver(Arc::new(move |scene| bridge::material_asset::prepare_scene(&material_root, scene)))
 		.input_actions_resolver(Arc::new(move |scene| {
 			bridge::input_actions::load_scene(&input_root, scene)
 		}))

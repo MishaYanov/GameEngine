@@ -145,6 +145,11 @@ impl EditorSession {
 		let actor = actor.key.clone();
 		let scene = Arc::make_mut(doc);
 		if let Some(key) = scene.bindings.get(SUPPLY) {
+			// Restore the generated interaction when a deleted player is rebuilt.
+			let pack = scene.entities.iter().find(|part| {
+				part.parent.as_ref() == Some(key) && part.name == "Supply pack"
+					&& part.model_path == BUILDER_CUBE_PATH
+			}).map(|part| part.key.clone());
 			let e = scene
 				.entities
 				.iter_mut()
@@ -155,21 +160,18 @@ impl EditorSession {
 						&& e.collision_enabled
 				})
 				.ok_or("Repair the existing supply pickup before applying")?;
-			let reference = e
-				.native_behaviors
-				.iter_mut()
-				.find(|b| b.enabled && b.id.as_str() == "supply")
-				.ok_or("Restore the supply behavior")?;
-			if let NativeBehaviorSpec::Collectible {
-				actor: player,
-				trigger,
-				..
-			} = &mut reference.behavior
-				&& *trigger == *key
-			{
-				*player = actor;
+			if let Some(reference) = e.native_behaviors.iter_mut().find(|b| b.id.as_str() == "supply") {
+				if let NativeBehaviorSpec::Collectible {
+					actor: player, trigger, ..
+				} = &mut reference.behavior
+					&& reference.enabled && *trigger == *key
+				{
+					*player = actor;
+				} else {
+					return Err("Review the custom pickup in the Inspector".into());
+				}
 			} else {
-				return Err("Review the custom pickup in the Inspector".into());
+				e.native_behaviors.push(supply_behavior(actor, key.clone(), pack)?);
 			}
 			e.transform.position = position;
 		} else {
@@ -186,16 +188,7 @@ impl EditorSession {
 					offset: [0., 0.52, 0.],
 					interaction,
 				}));
-			sensor.native_behaviors.push(NativeBehaviorComponent {
-				id: ComponentId::new("supply")?,
-				enabled: true,
-				behavior: NativeBehaviorSpec::Collectible {
-					actor,
-					trigger: trigger.clone(),
-					visual: Some(visual.clone()),
-					despawn_owner: false,
-				},
-			});
+			sensor.native_behaviors.push(supply_behavior(actor, trigger.clone(), Some(visual.clone()))?);
 			scene.entities.push(sensor);
 			scene.entities.push(
 				EntityData::new(visual, "Supply pack", BUILDER_CUBE_PATH)
@@ -209,6 +202,7 @@ impl EditorSession {
 					})
 					.with_material(Some(MaterialOverrideData {
 						base_color_factor: [0.05, 0.88, 0.42, 1.],
+						binding: None,
 						saturation: None,
 						source_graph: None,
 						pbr: None,
@@ -221,4 +215,12 @@ impl EditorSession {
 		));
 		Ok(())
 	}
+}
+
+fn supply_behavior(actor: EntityKey, trigger: EntityKey, visual: Option<EntityKey>) -> Result<NativeBehaviorComponent, String> {
+	Ok(NativeBehaviorComponent {
+		id: ComponentId::new("supply")?,
+		enabled: true,
+		behavior: NativeBehaviorSpec::Collectible { actor, trigger, visual, despawn_owner: false },
+	})
 }

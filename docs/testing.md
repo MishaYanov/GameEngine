@@ -60,6 +60,25 @@ with the same replay when changing packaging or asset identity.
 
 ## Runtime material checks
 
+Check [shared definitions](graphics-and-assets.md#shared-material-definitions), publication of
+asset revisions, dependency validation, [Timeline cues](editor-workspace.md#reuse-a-timeline) and
+the script command decoder. The final test compiles a project script and requires the Rust
+`wasm32-unknown-unknown` standard library.
+
+```powershell
+cargo test --locked --offline -p engine-core --lib material::definition
+cargo test --locked --offline -p runtime --test material_assets
+cargo test --locked --offline -p compiler --test material_asset_package
+cargo test --locked --offline -p engine-core --test sequence_api material_
+cargo test --locked --offline -p engine-script-runtime --lib saturation_packets
+cargo test --locked --offline -p gameplay-catalog --lib wasm_saturation -- --ignored
+```
+
+When checking a packaged build, assign the same material to static meshes in two scenes. Override
+one value and edit the shared default. Verify inheritance, reset and save/reopen in both scenes.
+Compare the exported materials and PNGs to the reviewed source hashes, then launch the Player from
+an unrelated working directory with the disposable source unavailable.
+
 Use these focused tests for [per-object saturation](authoring-objects.md#animate-saturation-on-one-object).
 The last command requires a Vulkan 1.3 device and the validation layers.
 
@@ -76,7 +95,7 @@ the accepted sensor press. A transition from zero to one over 120 ticks reaches 
 
 To compare a source project with its staged export, set `GAME_ENGINE_EDITOR_E2E_ROOT` to a disposable
 absolute output directory and `GAME_ENGINE_MATERIAL_TEST_BIN` to the folder containing matching
-`compiler` and `engine-headless` binaries. For the desktop case on Windows, also set
+`compiler` and `engine-headless` binaries. For the desktop cases on Windows, also set
 `GAME_ENGINE_EDITOR_E2E_PACKAGE` to the standard packaged Editor folder and
 `GAME_ENGINE_EDITOR_E2E_VULKAN_LAYER_PATH` to the Vulkan screenshot layer directory.
 
@@ -84,10 +103,11 @@ absolute output directory and `GAME_ENGINE_MATERIAL_TEST_BIN` to the folder cont
 node --test --test-concurrency=1 apps/editor-e2e/runtime-material-qualification.test.mjs
 ```
 
-Check each case's skip status. The replay case compares exact simulation observations and checks
-restart. The desktop case samples reference colors in Editor Play and a separately launched exported
-Player with its disposable source moved offline. Pixel samples establish the visible result, while
-the replay establishes the tick at which a particular parameter value is reached.
+Check each case's skip status. The replay cases cover imported and shared materials, compare exact
+simulation observations and check restart. The desktop cases exercise the Inspector and sample
+reference colors in Editor Play and a separately launched exported Player with its disposable source
+moved offline. Pixel samples establish the visible result, while replay establishes the tick at
+which a particular parameter value is reached.
 
 ## Orbit camera obstruction checks
 

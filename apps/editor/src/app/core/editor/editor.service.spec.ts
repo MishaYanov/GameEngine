@@ -405,6 +405,32 @@ describe('EditorService native command and viewport queues', () => {
         expect(service.authoredClipCatalogVersion()).toBe(2);
     });
 
+    it('publishes materials by fingerprint and adopts the catalog revision before assignment', async () => {
+        const service = TestBed.inject(EditorService);
+        const scope = {workspaceGeneration: service.workspaceGeneration(), nativeGeneration: 17, revision: 4};
+        const expected = {expectedGeneration: 17, expectedRevision: 4};
+        const entry = {id: '11111111-1111-4111-8111-111111111111', path: 'materials/stone.material.json',
+            fingerprint: 'b'.repeat(64)};
+        const definition = {schema_version: 1, parameters: {saturation: {type: 'float', value: 0}}} as const;
+        const asset = {...entry, definition};
+        vi.mocked(invoke).mockResolvedValueOnce([entry]).mockResolvedValueOnce(asset)
+            .mockResolvedValueOnce(asset).mockResolvedValueOnce(snapshot(5)).mockRejectedValueOnce(new Error('Material changed'));
+        expect(await service.listMaterials(scope)).toEqual([entry]);
+        expect(invoke).toHaveBeenLastCalledWith('editor_list_materials', expected);
+        expect(await service.openMaterial(entry.id, scope)).toEqual(asset);
+        expect(invoke).toHaveBeenLastCalledWith('editor_load_material', {...expected, assetId: entry.id});
+        await service.saveMaterial(entry.path, definition, null, scope);
+        expect(invoke).toHaveBeenNthCalledWith(3, 'editor_save_material', {
+            ...expected, path: entry.path, definition, assetId: null, expectedFingerprint: null,
+        });
+        expect(service.snapshot()?.revision).toBe(5);
+        await expect(service.saveMaterial(null, definition, asset, {...scope, revision: 5})).rejects.toThrow('Material changed');
+        expect(invoke).toHaveBeenLastCalledWith('editor_save_material', {
+            ...expected, expectedRevision: 5, path: null, definition, assetId: entry.id, expectedFingerprint: entry.fingerprint,
+        });
+        expect(service.snapshot()?.revision).toBe(5);
+    });
+
     it('reads native scene creation scope and passes its exact generation and revision to the write', async () => {
         vi.mocked(invoke)
             .mockResolvedValueOnce({workspace_generation: 17, revision: 4})

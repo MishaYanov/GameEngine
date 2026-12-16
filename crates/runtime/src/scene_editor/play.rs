@@ -260,7 +260,10 @@ impl SceneEditor {
 		self.initialize(scene)?;
 		self.finish_gesture()?;
 		if let Some(root) = scene.animation_root().map(std::path::Path::to_path_buf) {
+			let material_root = root.clone();
 			let input_root = root.clone();
+			self.session.as_mut().expect("initialized session")
+				.set_material_resolver(Arc::new(move |data| bridge::material_asset::prepare_scene(&material_root, data)))?;
 			let personal_inputs = self.personal_input_layouts.clone();
 			let controls_root = root.clone();
 			let animator_root = root.clone();

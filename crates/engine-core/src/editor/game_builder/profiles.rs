@@ -231,6 +231,7 @@ impl GameBuilderDraft {
 						})
 						.with_material(Some(MaterialOverrideData {
 							base_color_factor: color,
+							binding: None,
 							saturation: None,
 							source_graph: None,
 							pbr: None,

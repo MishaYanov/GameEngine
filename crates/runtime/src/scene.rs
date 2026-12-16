@@ -40,6 +40,7 @@ struct SceneEntry {
 	instance: ModelInstance,
 	parent: Option<EntityKey>,
 	material: Option<MaterialOverrideData>,
+	shared_surface: Option<([f32; 4], f32)>,
 	collider: Option<ColliderData>,
 	mesh_index: Option<usize>,
 	mesh_id: Option<engine_core::asset_catalog::MeshSubassetId>,
@@ -81,6 +82,7 @@ impl SceneEntry {
 			&& self.animator == entity.animator
 			&& self.terrain_tile == entity.terrain_tile
 			&& self.water_surface == entity.water_surface
+			&& self.material.as_ref().and_then(|m| m.binding.as_ref()) == entity.material.as_ref().and_then(|m| m.binding.as_ref())
 			&& self.material.as_ref().and_then(|material| material.pbr.as_ref())
 				== entity.material.as_ref().and_then(|material| material.pbr.as_ref())
 	}
@@ -200,12 +202,17 @@ impl Scene {
 			.and_then(|values| values.get(entry.key.as_ref()?))
 			.copied()
 			.or_else(|| entry.material.as_ref()?.saturation)
+			.or_else(|| entry.shared_surface.map(|(_, saturation)| saturation))
 			.unwrap_or(engine_core::material::MaterialFloat::Saturation.default_value())
 	}
 
 	/// Effective value used for all visible parts of this mesh, including LODs.
 	pub fn material_saturation(&self, id: EntityId) -> Option<f32> {
 		Some(self.surface_saturation(&self.entries[*self.id_indices.get(&id)?]))
+	}
+
+	pub fn has_shared_materials(&self) -> bool {
+		self.entries.iter().any(|entry| entry.shared_surface.is_some())
 	}
 
 	pub fn set_animation_root(&mut self, root: std::path::PathBuf) {
@@ -693,6 +700,7 @@ impl Scene {
 			instance,
 			parent: None,
 			material: None,
+			shared_surface: None,
 			collider: None,
 			mesh_index: None,
 			mesh_id: None,
@@ -991,6 +999,7 @@ impl Scene {
 		entry.collision_enabled = source_metadata.collision_enabled;
 		entry.parent = source_metadata.parent;
 		entry.material = source_metadata.material;
+		entry.shared_surface = source_metadata.shared_surface;
 		entry.collider = source_metadata.collider;
 		entry.mesh_index = source_metadata.mesh_index;
 		entry.mesh_id = source_metadata.mesh_id;
@@ -1029,6 +1038,17 @@ impl Scene {
 	}
 
 	/// Install already-validated document metadata while assembling a scene.
+	pub(crate) fn prepare_surface(&mut self, id: EntityId, library: &engine_core::material::definition::MaterialLibrary) -> Result<(), String> {
+		let entry = &mut self.entries[*self.id_indices.get(&id).ok_or("Entity is missing")?];
+		if let Some(binding) = entry.material.as_ref().and_then(|material| material.binding.as_ref()) {
+			let definition = library.get(&binding.asset_id).ok_or("Missing material asset")?;
+			entry.shared_surface = Some(engine_core::material::definition::apply_surface(
+				&definition.resolve(binding)?, [1.0; 4], None,
+			));
+		}
+		Ok(())
+	}
+
 	pub fn set_entity_metadata(&mut self, id: EntityId, data: &EntityData) -> Result<(), String> {
 		let entry = self
 			.entries

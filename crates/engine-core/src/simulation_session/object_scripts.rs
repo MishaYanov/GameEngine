@@ -11,6 +11,7 @@ use crate::{
 		ComponentId, ParticleBurstSettings, ScriptComponent, ScriptDescriptor, ScriptIssue,
 		ScriptReferenceKind, ScriptSettings,
 	},
+	material::MaterialFloat,
 	runtime_lifecycle::{RuntimeEntityHandle, RuntimeLifecycle},
 	scene_data::{EntityData, SceneData, TransformData},
 	triggers::{TriggerEvent, TriggerPhase},
@@ -239,6 +240,17 @@ impl ObjectScriptCommands<'_, '_> {
 			entity: self.context.owner.key.clone(),
 			radians,
 		})
+	}
+
+	/// Set saturation only on this script's live owner.
+	pub fn set_saturation(&mut self, value: f32, duration_ticks: u32) -> Result<(), String> {
+		self.context.lifecycle.validate_handle(self.context.owner)?;
+		self.actions.set_material_float(
+			self.context.owner.clone(),
+			MaterialFloat::Saturation,
+			value,
+			duration_ticks,
+		)
 	}
 
 	/// Add a scene-space exclusion to the attachment owner's enabled emitter.

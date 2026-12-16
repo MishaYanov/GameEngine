@@ -100,7 +100,14 @@ impl Worker {
 									changes.full_resync = true;
 								}
 								let had_light_objects = gpu.scene.has_light_objects();
-								synchronized = if let Some(world) = session.render_world() {
+								// Shared material edits can leave the authored binding UUID unchanged.
+								// Reload definitions outside the workspace lock on an asset resync.
+								synchronized = if changes.full_resync && !session.is_playing()
+									&& gpu.scene.has_shared_materials()
+								{
+									gpu.assets_invalidated = true;
+									false
+								} else if let Some(world) = session.render_world() {
 									{
 										if changes.topology_changed
 											|| !changes.removed_entities.is_empty()

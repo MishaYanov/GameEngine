@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {packageDirectory, withEditor} from './desktop.mjs';
 import {capture, captureEnvironment, hash, readProbe} from './material-fixture.mjs';
-import {writeRuntimeMaterialFixture} from './runtime-material-fixture.mjs';
+import {addSharedMaterial, writeRuntimeMaterialFixture} from './runtime-material-fixture.mjs';
 
 const exec = promisify(execFile);
 const root = process.env.GAME_ENGINE_EDITOR_E2E_ROOT;
@@ -18,43 +18,47 @@ const pointer = fileURLToPath(new URL('./native-pointer.py', import.meta.url));
 const snapshot = 'window.__TAURI_INTERNALS__.invoke("editor_snapshot")';
 const toolbar = 'workspace-toolbar button';
 
-test('Independent material values replay identically from source and the staged inventory', {
-    skip: root && bin ? false : 'Set GAME_ENGINE_MATERIAL_TEST_BIN and GAME_ENGINE_EDITOR_E2E_ROOT',
-}, async () => {
-    await mkdir(root, {recursive: true});
-    const work = await mkdtemp(join(await realpath(root), 'materials-replay-'));
-    const source = await writeRuntimeMaterialFixture(join(work, 'source'));
-    const destination = join(work, 'staged');
-    await mkdir(destination);
-    const options = {cwd: work, env: {...process.env, ENGINE_LOG_DIR: join(work, 'logs')}};
-    await exec(join(bin, 'compiler'), ['--stage', source, destination], options);
-    const staged = join(destination, 'Runtime Materials', 'project.json');
-    const replay = join(work, 'replay.json');
-    const observe = async manifest => JSON.parse((await exec(join(bin, 'engine-headless'),
-        ['--project', manifest, '--replay', replay], options)).stdout).native_components;
-    const actions = [{type: 'command', command: {type: 'start_play'}}, {type: 'tick'},
-        {type: 'keyboard_input', keys: ['KeyW']}, {type: 'tick'}, {type: 'keyboard_input', keys: []}, {type: 'tick'}];
-    for (const offset of [0, 1, 30, 60, 90, 119, 120, 125]) {
-        const steps = offset ? [...actions, {type: 'tick', count: offset}] : actions;
-        await writeFile(replay, JSON.stringify({schema_version: 6, actions: steps}));
-        const original = await observe(source);
-        assert.deepEqual(await observe(staged), original);
-        assert.deepEqual(original.materials.map(item => item.key), ['target']);
-        assert.ok(Math.abs(original.materials[0].saturation - Math.min(offset / 120, 1)) < .000001);
-    }
-    await writeFile(replay, JSON.stringify({schema_version: 6, actions: [...actions, {type: 'restart_run'}]}));
-    assert.equal((await observe(staged)).materials, undefined);
+for (const shared of [false, true]) {
+    test((shared ? 'Shared definition' : 'Independent material') + ' values replay identically from source and the staged inventory', {
+        skip: root && bin ? false : 'Set GAME_ENGINE_MATERIAL_TEST_BIN and GAME_ENGINE_EDITOR_E2E_ROOT',
+    }, async () => {
+        await mkdir(root, {recursive: true});
+        const work = await mkdtemp(join(await realpath(root), 'materials-replay-'));
+        const source = await writeRuntimeMaterialFixture(join(work, 'source'));
+        const initial = shared ? .25 : 0;
+        if (shared) await addSharedMaterial(join(work, 'source'), initial);
+        const destination = join(work, 'staged');
+        await mkdir(destination);
+        const options = {cwd: work, env: {...process.env, ENGINE_LOG_DIR: join(work, 'logs')}};
+        await exec(join(bin, 'compiler'), ['--stage', source, destination], options);
+        const staged = join(destination, 'Runtime Materials', 'project.json');
+        const replay = join(work, 'replay.json');
+        const observe = async manifest => JSON.parse((await exec(join(bin, 'engine-headless'),
+            ['--project', manifest, '--replay', replay], options)).stdout).native_components;
+        const actions = [{type: 'command', command: {type: 'start_play'}}, {type: 'tick'},
+            {type: 'keyboard_input', keys: ['KeyW']}, {type: 'tick'}, {type: 'keyboard_input', keys: []}, {type: 'tick'}];
+        for (const offset of [0, 1, 30, 60, 90, 119, 120, 125]) {
+            const steps = offset ? [...actions, {type: 'tick', count: offset}] : actions;
+            await writeFile(replay, JSON.stringify({schema_version: 6, actions: steps}));
+            const original = await observe(source);
+            assert.deepEqual(await observe(staged), original);
+            assert.deepEqual(original.materials.map(item => item.key), ['target']);
+            assert.ok(Math.abs(original.materials[0].saturation - (initial + (1 - initial) * Math.min(offset / 120, 1))) < .000001);
+        }
+        await writeFile(replay, JSON.stringify({schema_version: 6, actions: [...actions, {type: 'restart_run'}]}));
+        assert.equal((await observe(staged)).materials, undefined);
 
-    const scene = join(work, 'source/assets/scenes/materials.json');
-    const invalid = JSON.parse(await readFile(scene, 'utf8'));
-    const zone = invalid.entities.find(entity => entity.key === 'zone');
-    zone.components.find(component => component.id === 'logic').data.behavior.definition.inputs[0].action = 'missing_action';
-    await writeFile(scene, JSON.stringify(invalid));
-    const rejected = join(work, 'rejected');
-    await mkdir(rejected);
-    await assert.rejects(observe(source), /missing_action/);
-    await assert.rejects(exec(join(bin, 'compiler'), ['--stage', source, rejected], options), /missing_action/);
-});
+        const scene = join(work, 'source/assets/scenes/materials.json');
+        const invalid = JSON.parse(await readFile(scene, 'utf8'));
+        const zone = invalid.entities.find(entity => entity.key === 'zone');
+        zone.components.find(component => component.id === 'logic').data.behavior.definition.inputs[0].action = 'missing_action';
+        await writeFile(scene, JSON.stringify(invalid));
+        const rejected = join(work, 'rejected');
+        await mkdir(rejected);
+        await assert.rejects(observe(source), /missing_action/);
+        await assert.rejects(exec(join(bin, 'compiler'), ['--stage', source, rejected], options), /missing_action/);
+    });
+}
 
 async function send(pid, image, action, ...args) {
     const {stdout} = await exec(process.env.GAME_ENGINE_EDITOR_E2E_PYTHON || 'python',
@@ -106,78 +110,144 @@ async function exercise(frames, press, pause, resume) {
     return {initial, held, half, end};
 }
 
-test('Packaged Play and standalone export animate one shared material instance', {
-    skip: native ? false : 'Set the standard Windows package, output root and Vulkan capture layer', timeout: 180_000,
+for (const shared of [false, true]) {
+    test('Packaged Play and standalone export animate one instance of ' + (shared ? 'a material file' : 'an imported material'), {
+        skip: native ? false : 'Set the standard Windows package, output root and Vulkan capture layer', timeout: 180_000,
+    }, async () => {
+        await mkdir(root, {recursive: true});
+        const work = await mkdtemp(join(await realpath(root), 'materials-native-'));
+        const source = join(work, 'source');
+        const manifest = await writeRuntimeMaterialFixture(source);
+        if (shared) await addSharedMaterial(source, 0);
+        const paths = ['project.json', 'assets/scenes/materials.json', 'assets/models/shared.glb'];
+        if (shared) paths.push('assets/materials/shared.material.json', 'assets/scenes/secondary.json');
+        const fingerprints = async () => Promise.all(paths.map(async path => hash(await readFile(join(source, path)))));
+        const before = await fingerprints();
+        const frames = join(work, 'editor-frames');
+        const destination = join(work, 'export');
+        await Promise.all([mkdir(frames), mkdir(destination)]);
+        let installed, editor;
+        await withEditor('materials', async ({view, pid}) => {
+            await view.invoke('editor_open_project', {manifestPath: manifest, expectedRevision: null, discardUnsaved: false});
+            await view.evaluate('location.replace("/editor"); true');
+            await view.waitFor('document.querySelector("editor-workspace") && document.body.innerText.includes("Runtime Materials")', 'materials workspace');
+            await view.resize(1500, 940);
+            await view.click(toolbar, {label: 'Play'});
+            await view.waitFor(snapshot + '.then(s => s.mode === "play" && !s.paused)', 'Play running');
+            await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(s => s.visible && !s.error && s.draw_calls > 0)', 'rendered viewport');
+            await view.send('Page.bringToFront').catch(() => undefined);
+            const image = await realpath(join(packageDirectory, 'game-engine-editor.exe'));
+            const aperture = await send(pid, image, 'menu-focus');
+            await send(pid, image, 'click', Math.round(aperture.width / 2), Math.round(aperture.height / 2));
+            editor = await exercise(frames, async () => {
+                await send(pid, image, 'route-down');
+                try { await delay(120); } finally { await send(pid, image, 'route-up'); }
+            }, async () => {
+                await view.click(toolbar, {label: 'Pause'});
+                await view.waitFor(snapshot + '.then(s => s.paused)', 'paused tween');
+            }, async () => {
+                await view.click(toolbar, {label: 'Resume'});
+            });
+            await view.click(toolbar, {label: 'Stop'});
+            const stopped = await view.waitFor(snapshot + '.then(s => s.mode === "edit" && !s.dirty && s)', 'clean authored state');
+            const build = await view.invoke('editor_prepare_project_build', {expectedRevision: stopped.revision, destination});
+            installed = await view.invoke('editor_finish_project_build', {buildId: build.build_id});
+        }, {openSample: false, environment: environment(frames)});
+        assert.deepEqual(await fingerprints(), before);
+        assert.equal(relative(work, await realpath(source)), 'source');
+        await rename(source, join(work, 'offline'));
+        const executable = join(installed.path, 'game.exe');
+        assert.equal(hash(await readFile(executable)), hash(await readFile(join(packageDirectory, 'release/player/game.exe'))));
+        assert.equal(hash(await readFile(join(installed.path, paths[2]))), before[2]);
+        if (shared) assert.equal(hash(await readFile(join(installed.path, paths[3]))), before[3]);
+        const cwd = join(work, 'isolated');
+        const playerFrames = join(work, 'player-frames');
+        const dirs = Object.fromEntries(['APPDATA', 'LOCALAPPDATA', 'TMP', 'TEMP', 'ENGINE_LOG_DIR'].map(k => [k, join(cwd, k)]));
+        await Promise.all([mkdir(playerFrames), ...Object.values(dirs).map(path => mkdir(path, {recursive: true}))]);
+        const child = spawn(executable, [], {cwd, windowsHide: true, stdio: 'ignore',
+            env: {...process.env, ...dirs, ...environment(playerFrames)}});
+        const closed = new Promise(resolve => child.once('exit', resolve));
+        const deliver = async action => {
+            if (action === 'pause' || action === 'restart') await send(child.pid, executable, 'player-route-focus');
+            return send(child.pid, executable, 'player-route-' + action);
+        };
+        try {
+            await capture(playerFrames, -1);
+            await deliver('focus');
+            const player = await exercise(playerFrames, async () => {
+                await deliver('down');
+                try { await delay(120); } finally { await deliver('up'); }
+            }, () => deliver('pause'), () => deliver('pause'));
+            for (const stage of ['initial', 'end']) assert.ok(delta(editor[stage].target, player[stage].target) <= 12);
+            await deliver('restart');
+            const restarted = await capture(playerFrames, player.end.index, frame => {
+                const p = sample(frame);
+                return grayscale(p.target) && delta(p.target, player.initial.target) <= 3 && delta(p.full, player.initial.full) <= 3;
+            });
+            player.restarted = sample(restarted);
+            await writeFile(join(work, 'report.json'), JSON.stringify({editor, player}, null, 2));
+            await deliver('close');
+            assert.equal(await Promise.race([closed, delay(15000, 'timeout', {ref: false})]), 0);
+        } finally {
+            if (child.exitCode === null && child.pid) child.kill();
+        }
+    });
+}
+
+test('Inspector creates a reusable definition and saves a sparse override through Undo and reopen', {
+    skip: native ? false : 'Set the standard Windows package, output root and Vulkan capture layer',
+    timeout: 120_000,
 }, async () => {
     await mkdir(root, {recursive: true});
-    const work = await mkdtemp(join(await realpath(root), 'materials-native-'));
-    const source = join(work, 'source');
+    const source = await mkdtemp(join(await realpath(root), 'material-authoring-'));
     const manifest = await writeRuntimeMaterialFixture(source);
-    const paths = ['project.json', 'assets/scenes/materials.json', 'assets/models/shared.glb'];
-    const fingerprints = async () => Promise.all(paths.map(async path => hash(await readFile(join(source, path)))));
-    const before = await fingerprints();
-    const frames = join(work, 'editor-frames');
-    const destination = join(work, 'export');
-    await Promise.all([mkdir(frames), mkdir(destination)]);
-    let installed, editor;
-    await withEditor('materials', async ({view, pid}) => {
+    const buttons = 'editor-material-binding-fields button';
+    const binding = snapshot + `.then(s => {
+        const target = s.document.entities.find(entity => entity.key === 'target');
+        const material = target.material ?? target.components?.find(c => c.data.kind === 'mesh_renderer')?.data.material;
+        return material?.binding ?? null;
+    })`;
+    async function open(view) {
         await view.invoke('editor_open_project', {manifestPath: manifest, expectedRevision: null, discardUnsaved: false});
         await view.evaluate('location.replace("/editor"); true');
         await view.waitFor('document.querySelector("editor-workspace") && document.body.innerText.includes("Runtime Materials")', 'materials workspace');
         await view.resize(1500, 940);
-        await view.click(toolbar, {label: 'Play'});
-        await view.waitFor(snapshot + '.then(s => s.mode === "play" && !s.paused)', 'Play running');
-        await view.waitFor('window.__TAURI_INTERNALS__.invoke("editor_viewport_status").then(s => s.visible && !s.error && s.draw_calls > 0)', 'rendered viewport');
-        await view.send('Page.bringToFront').catch(() => undefined);
-        const image = await realpath(join(packageDirectory, 'game-engine-editor.exe'));
-        const aperture = await send(pid, image, 'menu-focus');
-        await send(pid, image, 'click', Math.round(aperture.width / 2), Math.round(aperture.height / 2));
-        editor = await exercise(frames, async () => {
-            await send(pid, image, 'route-down');
-            try { await delay(120); } finally { await send(pid, image, 'route-up'); }
-        }, async () => {
-            await view.click(toolbar, {label: 'Pause'});
-            await view.waitFor(snapshot + '.then(s => s.paused)', 'paused tween');
-        }, async () => {
-            await view.click(toolbar, {label: 'Resume'});
-        });
-        await view.click(toolbar, {label: 'Stop'});
-        const stopped = await view.waitFor(snapshot + '.then(s => s.mode === "edit" && !s.dirty && s)', 'clean authored state');
-        const build = await view.invoke('editor_prepare_project_build', {expectedRevision: stopped.revision, destination});
-        installed = await view.invoke('editor_finish_project_build', {buildId: build.build_id});
-    }, {openSample: false, environment: environment(frames)});
-    assert.deepEqual(await fingerprints(), before);
-    assert.equal(relative(work, await realpath(source)), 'source');
-    await rename(source, join(work, 'offline'));
-    const executable = join(installed.path, 'game.exe');
-    assert.equal(hash(await readFile(executable)), hash(await readFile(join(packageDirectory, 'release/player/game.exe'))));
-    assert.equal(hash(await readFile(join(installed.path, paths[2]))), before[2]);
-    const cwd = join(work, 'isolated');
-    const playerFrames = join(work, 'player-frames');
-    const dirs = Object.fromEntries(['APPDATA', 'LOCALAPPDATA', 'TMP', 'TEMP', 'ENGINE_LOG_DIR'].map(k => [k, join(cwd, k)]));
-    await Promise.all([mkdir(playerFrames), ...Object.values(dirs).map(path => mkdir(path, {recursive: true}))]);
-    const child = spawn(executable, [], {cwd, windowsHide: true, stdio: 'ignore',
-        env: {...process.env, ...dirs, ...environment(playerFrames)}});
-    const closed = new Promise(resolve => child.once('exit', resolve));
-    const deliver = action => send(child.pid, executable, 'player-route-' + action);
-    try {
-        await capture(playerFrames, -1);
-        await deliver('focus');
-        const player = await exercise(playerFrames, async () => {
-            await deliver('down');
-            try { await delay(120); } finally { await deliver('up'); }
-        }, () => deliver('pause'), () => deliver('pause'));
-        for (const stage of ['initial', 'end']) assert.ok(delta(editor[stage].target, player[stage].target) <= 12);
-        await deliver('restart');
-        const restarted = await capture(playerFrames, player.end.index, frame => {
-            const p = sample(frame);
-            return grayscale(p.target) && delta(p.target, player.initial.target) <= 3 && delta(p.full, player.initial.full) <= 3;
-        });
-        player.restarted = sample(restarted);
-        await writeFile(join(work, 'report.json'), JSON.stringify({editor, player}, null, 2));
-        await deliver('close');
-        assert.equal(await Promise.race([closed, delay(15000, 'timeout', {ref: false})]), 0);
-    } finally {
-        if (child.exitCode === null && child.pid) child.kill();
     }
+    let saved;
+    await withEditor('material-create', async ({view}) => {
+        await open(view);
+        await view.click('scene-entities-panel [role="treeitem"][data-key="target"]');
+        await view.waitFor(snapshot + '.then(s => s.selection[0] === "target")', 'select target');
+        await view.click('inspector-panel button', {label: 'Edit Mesh Renderer'});
+        await view.click(buttons, {label: 'New material'});
+        await view.waitFor('!!document.querySelector("dialog[open] input[name=materialPath]")', 'new definition dialog');
+        await view.evaluate('Promise.all(document.querySelector("dialog[open]").getAnimations({subtree:true}).filter(a => Number.isFinite(a.effect.getComputedTiming().endTime)).map(a => a.finished.catch(() => null))).then(() => true)');
+        await delay(250);
+        await view.fill('dialog input[name="materialPath"]', 'paint.material.json');
+        await view.evaluate('Promise.all(document.querySelector("dialog[open]").getAnimations({subtree:true}).filter(a => Number.isFinite(a.effect.getComputedTiming().endTime)).map(a => a.finished.catch(() => null))).then(() => true)');
+        await delay(250);
+        await view.click('dialog button', {label: 'Save material'});
+        await delay(450);
+        await view.waitFor('!document.querySelector("dialog[open] input[name=materialPath]")', 'catalog publication');
+        await view.click(buttons, {label: 'Override saturation'});
+        await view.fill('editor-material-binding-fields input[aria-label="saturation Value"]', '0.5');
+        await view.click(buttons, {label: 'Reset saturation'});
+        await view.click(buttons, {label: 'Override saturation'});
+        await view.fill('editor-material-binding-fields input[aria-label="saturation Value"]', '0.25');
+        await view.click('inspector-panel button', {label: 'Apply Component'});
+        saved = await view.waitFor(binding, 'binding and local values');
+        assert.deepEqual(saved.overrides, {saturation: {type: 'float', value: .25}});
+        await view.click(toolbar, {label: 'Undo'});
+        await view.waitFor(binding + '.then(b => !b)', 'undo binding');
+        await view.click(toolbar, {label: 'Redo'});
+        await view.waitFor(binding, 'redo binding');
+        await view.click(toolbar, {label: 'Save All'});
+        await view.waitFor(snapshot + '.then(s => !s.dirty && s.scenes.every(scene => !scene.dirty))', 'saved scene');
+    }, {openSample: false});
+    const asset = JSON.parse(await readFile(join(source, 'assets/paint.material.json'), 'utf8'));
+    assert.equal(asset.parameters.saturation.value, 1);
+    await withEditor('material-reopen', async ({view}) => {
+        await open(view);
+        assert.deepEqual(await view.evaluate(binding), saved);
+    }, {openSample: false});
 });

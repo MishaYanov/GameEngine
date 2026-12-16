@@ -4,6 +4,7 @@ use crate::{EntityKey, scene_data::EntityData};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod definition;
 pub mod pbr;
 
 /// Committed per-entity saturation overrides for the current scene. Omitted
@@ -53,18 +54,21 @@ impl MaterialFloat {
 	pub fn validate_target(self, entity: &EntityData) -> Result<(), String> {
 		match self {
 			Self::Saturation => {
-				if !entity.has_mesh_component()
-					|| entity.animation.is_some()
-					|| entity.animator.is_some()
-					|| entity.terrain_tile.is_some()
-					|| entity.water_surface.is_some()
-				{
+				if !is_static_mesh(entity) {
 					return Err("Material saturation requires a static mesh renderer".into());
 				}
 			}
 		}
 		Ok(())
 	}
+}
+
+pub(crate) fn is_static_mesh(entity: &EntityData) -> bool {
+	entity.has_mesh_component()
+		&& entity.animation.is_none()
+		&& entity.animator.is_none()
+		&& entity.terrain_tile.is_none()
+		&& entity.water_surface.is_none()
 }
 
 #[cfg(test)]
@@ -102,6 +106,7 @@ mod tests {
 		for value in [-0.01, 1.01, f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
 			let material = MaterialOverrideData {
 				base_color_factor: [1.0; 4],
+				binding: None,
 				saturation: Some(value),
 				source_graph: None,
 				pbr: None,
@@ -150,6 +155,7 @@ mod tests {
 		assert!(parameter.validate_target(&entity).is_err());
 		entity.material = Some(MaterialOverrideData {
 			base_color_factor: [1.0; 4],
+			binding: None,
 			saturation: Some(1.0),
 			source_graph: None,
 			pbr: None,

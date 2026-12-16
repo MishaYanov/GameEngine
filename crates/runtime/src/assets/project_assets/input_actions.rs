@@ -47,7 +47,7 @@ pub(super) fn prepare_typed_asset_with_dependencies(
 	let root = root(asset_root)?;
 	let target = asset_path(&root, destination, false)?;
 	let original_catalog = catalog_bytes(&root)?;
-	let mut catalog = load_catalog(&root)?;
+	let mut catalog = decode_catalog(original_catalog.as_deref())?;
 	let old = match previous {
 		Some((id, reviewed)) => {
 			let asset = catalog.by_id(id).ok_or("Asset identity is unavailable")?;

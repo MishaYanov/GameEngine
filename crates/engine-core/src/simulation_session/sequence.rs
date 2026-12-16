@@ -1,4 +1,4 @@
-use super::{InputFrame, SimulationSession};
+use super::{ActionWriter, InputFrame, SimulationSession};
 use crate::{
 	EntityKey,
 	animation::AnimationBank,
@@ -109,7 +109,8 @@ impl SequenceDirector {
 		animations: &AnimationBank,
 		events: &mut Vec<SequenceEvent>,
 		onsets: &mut Vec<CommittedAudioOnset>,
-	) {
+		actions: &mut ActionWriter<'_>,
+	) -> Result<(), String> {
 		if self.active.is_none() {
 			let queued = self.queued.take();
 			let instance = queued
@@ -138,11 +139,11 @@ impl SequenceDirector {
 		let skip = std::mem::take(&mut self.skip) || step.skip_pressed;
 		let cancel = std::mem::take(&mut self.cancel);
 		let Some(playback) = &mut self.active else {
-			return;
+			return Ok(());
 		};
 		if cancel || !playback.bindings_are_live(step.world, step.lifecycle) {
 			self.cancel_active(step.tick, events, onsets);
-			return;
+			return Ok(());
 		}
 		let instance = step
 			.library
@@ -161,7 +162,7 @@ impl SequenceDirector {
 				instance,
 				tick: step.tick,
 			});
-			return;
+			return Ok(());
 		}
 		playback.elapsed_ms = elapsed_ms.min(u64::from(asset.duration_ms)) as u32;
 		while let Some(cue) = asset
@@ -189,6 +190,23 @@ impl SequenceDirector {
 						onsets,
 					);
 				}
+				SequenceAction::SetMaterialFloat {
+					role,
+					parameter,
+					value,
+					duration_ms,
+				} => {
+					// Quantize the absolute end so a cue between steps still finishes on time.
+					let end_ms = u64::from(cue.at_ms) + u64::from(*duration_ms);
+					let end_tick = (end_ms * u64::from(step.fixed_hz)).div_ceil(1_000);
+					let remaining = end_tick.saturating_sub(step.tick - playback.tick_started);
+					actions.set_material_float(
+						playback.role_owners[role].clone(),
+						*parameter,
+						*value,
+						u32::try_from(remaining).map_err(|_| "Sequence transition is too long")?,
+					)?;
+				}
 				SequenceAction::Subtitle { text, duration_ms } => {
 					playback.subtitle = Some((text.clone(), cue.at_ms.saturating_add(*duration_ms)));
 					events.push(SequenceEvent::Subtitle {
@@ -210,6 +228,7 @@ impl SequenceDirector {
 				tick: step.tick,
 			});
 		}
+		Ok(())
 	}
 
 	pub(super) fn abort_stale(
@@ -344,6 +363,15 @@ impl Playback {
 						.as_ref()
 						.filter(|source| source.enabled && source.settings.clip.is_some())
 						.ok_or("Sequence audio source is unavailable")?;
+				}
+				SequenceAction::SetMaterialFloat {
+					role, parameter, ..
+				} => {
+					let index = step
+						.world
+						.entity_index(key(role)?)
+						.ok_or("Sequence material entity is missing")?;
+					parameter.validate_target(&step.world.data().entities[index])?;
 				}
 				SequenceAction::Subtitle { .. } => {}
 			}

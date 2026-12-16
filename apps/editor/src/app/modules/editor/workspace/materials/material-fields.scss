@@ -1,0 +1,74 @@
+:host, fieldset, label, .rows {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-2);
+}
+
+fieldset {
+    margin: 0;
+    padding: var(--space-2);
+    border: var(--border-width) solid var(--color-border-strong);
+}
+
+.rows[hidden] {
+    display: none;
+}
+
+.actions, .values, .check {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.values {
+    align-items: end;
+}
+
+.values label {
+    flex: 1 0 3.5rem;
+}
+
+.values .swatch {
+    flex: 0 0 3.5rem;
+}
+
+label, p {
+    font-size: var(--font-size-sm);
+    gap: var(--space-1);
+}
+
+p {
+    margin: 0;
+    overflow-wrap: anywhere;
+    color: var(--color-text-secondary);
+}
+
+input:not([type="checkbox"]), select {
+    width: 100%;
+    min-width: 0;
+}
+
+input:not([type="checkbox"]), select, button {
+    box-sizing: border-box;
+    min-height: var(--layout-control-height);
+    color: var(--color-text);
+    background: var(--color-control);
+    padding: var(--space-1) var(--space-2);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    font: inherit;
+}
+
+button:enabled:hover {
+    background: var(--color-control-hover);
+}
+
+button:disabled, input:disabled, select:disabled {
+    color: var(--color-text-disabled);
+    background: var(--color-control-disabled);
+}
+
+.error {
+    color: var(--color-danger);
+}

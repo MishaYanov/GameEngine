@@ -214,6 +214,7 @@ impl EditorWorkspace {
 			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(
 				self.asset_root.clone(),
 			))
+			.material_resolver(material_resolver(&self.asset_root))
 			.input_actions_resolver(input_actions_resolver(&self.asset_root))
 			.animator_resolver(animator_resolver(&self.asset_root))
 			.control_graph_resolver(control_graph_resolver(&self.asset_root))

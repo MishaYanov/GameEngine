@@ -3,6 +3,9 @@ use super::*;
 impl EntityData {
 	pub fn component_retained_bytes(&self) -> usize {
 		let mut bytes = self.component_ids.len().saturating_mul(128);
+		if let Some(binding) = self.material.as_ref().and_then(|material| material.binding.as_ref()) {
+			bytes = bytes.saturating_add(binding.retained_bytes());
+		}
 		if let Some(crate::collider::ColliderData::Compound(compound)) = &self.collider {
 			bytes = bytes.saturating_add(std::mem::size_of_val(compound.as_ref())).saturating_add(
 				compound.parts.capacity().saturating_mul(std::mem::size_of::<crate::collider::ColliderPart>()),
@@ -342,11 +345,16 @@ impl EntityData {
 		records
 	}
 	pub fn validate_components(&self) -> Result<(), String> {
+		if self.material.as_ref().is_some_and(|material| material.binding.is_some())
+			&& !crate::material::is_static_mesh(self)
+		{
+			return Err("Material bindings require a static mesh renderer".into());
+		}
 		if self.material.as_ref().is_some_and(|material| material.saturation.is_some()) {
 			crate::material::MaterialFloat::Saturation.validate_target(self)?;
 		}
 		if self.material.as_ref().is_some_and(|material| material.pbr.is_some())
-			&& (!self.has_mesh_component() || self.animation.is_some() || self.animator.is_some())
+			&& !crate::material::is_static_mesh(self)
 		{
 			return Err("Physically based material overrides require a static mesh renderer".into());
 		}

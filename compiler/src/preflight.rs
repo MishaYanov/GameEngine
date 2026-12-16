@@ -214,7 +214,10 @@ fn validate_catalog_snapshot(
 					bridge::animation_asset::prepare_scene(&animation_root, scene)
 				}))
 				.map_err(|cause| scene_error(entry, cause))?;
+				let material_root = root.to_path_buf();
 				let input_root = root.to_path_buf();
+				game.set_material_resolver(Arc::new(move |scene| bridge::material_asset::prepare_scene(&material_root, scene)))
+				.map_err(|cause| scene_error(entry, cause))?;
 				game.set_input_actions_resolver(Arc::new(move |scene| {
 					bridge::input_actions::load_scene(&input_root, scene)
 				}))

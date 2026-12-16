@@ -1,4 +1,5 @@
 import type {ProjectData, SceneId} from '../../../../core/editor/editor.models';
+import {parseF32} from '../../../../core/editor/authoring-number';
 import type {
     SceneRoute, SceneRouteActivation, SceneRoutePreload, SequenceAction, SequenceAsset, SequenceInstance, WorldRegion,
 } from '../../../../core/editor/scene-flow.models';
@@ -30,6 +31,8 @@ export interface CueDraft {
     clip: number;
     subtitle: string;
     subtitleDuration: number;
+    saturation: string;
+    materialDuration: number;
 }
 
 export interface TimelineDraft {
@@ -79,7 +82,10 @@ export function newRoute(from: SceneId, to: SceneId): RouteDraft {
 }
 
 export function newCue(at = 0): CueDraft {
-    return {at, kind: 'camera_cut', role: '', clip: 0, subtitle: '', subtitleDuration: 1_000};
+    return {
+        at, kind: 'camera_cut', role: '', clip: 0, subtitle: '', subtitleDuration: 1_000,
+        saturation: '1', materialDuration: 0,
+    };
 }
 
 export function newInstance(scene: SceneId, asset: string): InstanceDraft {
@@ -118,7 +124,9 @@ export function readFlow(fields: FlowFields): FlowDraft {
                 role: 'role' in cue.action ? cue.action.role : '',
                 clip: 'clip_index' in cue.action ? cue.action.clip_index : 0,
                 subtitle: 'text' in cue.action ? cue.action.text : '',
-                subtitleDuration: 'duration_ms' in cue.action ? cue.action.duration_ms : 1_000,
+                subtitleDuration: cue.action.kind === 'subtitle' ? cue.action.duration_ms : 1_000,
+                saturation: cue.action.kind === 'set_material_float' ? String(cue.action.value) : '1',
+                materialDuration: cue.action.kind === 'set_material_float' ? cue.action.duration_ms : 0,
             })),
         })),
         instances: (fields.sequences?.instances ?? []).map(instance => ({
@@ -157,7 +165,9 @@ export function cueRoles(timeline: TimelineDraft): readonly string[] {
         .map(cue => cue.role.trim())));
 }
 
-export function sceneFlowError(draft: FlowDraft): string | null {
+export function sceneFlowError(
+    draft: FlowDraft, activeScene: {id: SceneId; materialKeys: ReadonlySet<string>},
+): string | null {
     const routes = new Set<string>();
     for (const route of draft.routes) {
         const name = route.id.trim();
@@ -200,7 +210,15 @@ export function sceneFlowError(draft: FlowDraft): string | null {
             if (!Number.isInteger(cue.at) || cue.at < 0 || cue.at >= timeline.duration) {
                 return 'Every cue time must be within its Timeline duration.';
             }
-            if (cue.kind !== 'subtitle' && !validKey(cue.role)) return 'Enter a role ID for every camera, actor, and audio cue.';
+            if (cue.kind !== 'subtitle' && !validKey(cue.role)) return 'Enter a role ID for every camera, actor, audio, and material cue.';
+            if (cue.kind === 'set_material_float') {
+                const value = parseF32(cue.saturation);
+                if (value === null || value < 0 || value > 1) return 'Enter a saturation between 0 and 1.';
+                if (!Number.isInteger(cue.materialDuration) || cue.materialDuration < 0 ||
+                    cue.materialDuration > timeline.duration - cue.at) {
+                    return 'Enter a whole fade duration from zero to the remaining Timeline duration in milliseconds.';
+                }
+            }
             if (cue.kind === 'play_clip' && (!Number.isInteger(cue.clip) || cue.clip < 0 || cue.clip > 4_294_967_295)) {
                 return 'Enter a valid imported clip index.';
             }
@@ -223,6 +241,10 @@ export function sceneFlowError(draft: FlowDraft): string | null {
         instances.add(identity);
         if (cueRoles(asset).some(role => !validKey(Object.hasOwn(instance.bindings, role) ? instance.bindings[role] : ''))) {
             return 'Bind every Timeline role to a scene object.';
+        }
+        if (instance.scene === activeScene.id && asset.cues.some(cue => cue.kind === 'set_material_float' &&
+            !activeScene.materialKeys.has(instance.bindings[cue.role.trim()].trim()))) {
+            return `Bind saturation cues in ${instance.id.trim()} to an active static mesh.`;
         }
         if (!!instance.sensor.trim() !== !!instance.actor.trim()) {
             return 'Specify both the sensor and the actor to start a Timeline on entry.';
@@ -282,13 +304,26 @@ function timelineData(timeline: TimelineDraft): SequenceAsset {
         id: timeline.id.trim(), schema_version: 1, duration_ms: timeline.duration,
         cues: [...timeline.cues].sort((left, right) => left.at - right.at).map(cue => ({
             at_ms: cue.at,
-            action: cue.kind === 'subtitle'
-                ? {kind: 'subtitle', text: cue.subtitle.trim(), duration_ms: cue.subtitleDuration}
-                : cue.kind === 'play_clip'
-                    ? {kind: 'play_clip', role: cue.role.trim(), clip_index: cue.clip}
-                    : {kind: cue.kind, role: cue.role.trim()},
+            action: cueAction(cue),
         })),
     };
+}
+
+function cueAction(cue: CueDraft): SequenceAction {
+    const role = cue.role.trim();
+    switch (cue.kind) {
+        case 'subtitle':
+            return {kind: cue.kind, text: cue.subtitle.trim(), duration_ms: cue.subtitleDuration};
+        case 'play_clip':
+            return {kind: cue.kind, role, clip_index: cue.clip};
+        case 'set_material_float':
+            return {
+                kind: cue.kind, role, parameter: 'saturation', value: Number(cue.saturation),
+                duration_ms: cue.materialDuration,
+            };
+        default:
+            return {kind: cue.kind, role};
+    }
 }
 
 function instanceData(instance: InstanceDraft, timelines: readonly TimelineDraft[]): SequenceInstance {

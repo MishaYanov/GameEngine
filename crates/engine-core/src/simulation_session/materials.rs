@@ -2,17 +2,31 @@
 //! Renderers observe a sampled snapshot after the entire tick batch commits.
 use crate::{
 	EntityKey,
-	material::{MaterialFloat, MaterialSnapshot},
+	material::{MaterialFloat, MaterialSnapshot, definition::MaterialLibrary},
 	runtime_lifecycle::RuntimeEntityHandle,
-	scene_data::EntityData,
+	scene_data::{EntityData, SceneData},
 };
 use std::{
 	collections::{BTreeMap, HashSet},
 	sync::Arc,
 };
 
+pub type MaterialResolver =
+	Arc<dyn Fn(&SceneData) -> Result<MaterialLibrary, String> + Send + Sync>;
+
+impl super::SimulationSession {
+	pub fn set_material_resolver(&mut self, resolver: &MaterialResolver) -> Result<(), String> {
+		let library = resolver(self.world.data())?;
+		self.materials.library = library;
+		self.materials.resolver = Some(Arc::clone(resolver));
+		Ok(())
+	}
+}
+
 #[derive(Default)]
 pub(super) struct MaterialState {
+	pub(super) library: MaterialLibrary,
+	pub(super) resolver: Option<MaterialResolver>,
 	instances: MaterialInstances,
 	snapshot: Arc<MaterialSnapshot>,
 	spare: Option<Arc<MaterialSnapshot>>,
@@ -104,9 +118,11 @@ impl MaterialState {
 pub(super) struct MaterialInstances(Arc<BTreeMap<EntityKey, Transition>>);
 
 impl MaterialInstances {
+	#[allow(clippy::too_many_arguments)]
 	pub(super) fn set(
 		&mut self,
 		entity: &EntityData,
+		library: &MaterialLibrary,
 		target: RuntimeEntityHandle,
 		parameter: MaterialFloat,
 		value: f32,
@@ -115,11 +131,15 @@ impl MaterialInstances {
 	) -> Result<(), String> {
 		parameter.validate_target(entity)?;
 		parameter.validate_transition(value, duration_ticks)?;
-		let authored = match parameter {
-			MaterialFloat::Saturation => entity
-				.material
-				.as_ref()
-				.map_or(parameter.default_value(), |m| m.effective_saturation()),
+		let authored = match entity.material.as_ref() {
+			Some(material) if let Some(binding) = &material.binding => {
+				let definition = library
+					.get(&binding.asset_id)
+					.ok_or("Material definition is not prepared")?;
+				definition.resolve_saturation(binding, material.saturation)?
+			}
+			Some(material) => material.effective_saturation(),
+			None => parameter.default_value(),
 		};
 		let previous = self
 			.0

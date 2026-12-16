@@ -1,0 +1,68 @@
+import {
+    type MaterialDefinition, readMaterialCatalog, readMaterialRecord, validMaterialBinding, validMaterialPath,
+} from '../../../../core/editor/material-assets.models';
+import {
+    bindingDraft, bindingFromDraft, matchingParameter, parameterDrafts, parametersFromDraft, STANDARD_SURFACE,
+} from './material-draft';
+
+const id = '11111111-1111-4111-8111-111111111111';
+const asset = {id, path: 'materials/stone.material.json', fingerprint: 'a'.repeat(64)};
+const definition: MaterialDefinition = {schema_version: 1, parameters: {
+    ...STANDARD_SURFACE.parameters, enabled: {type: 'boolean', value: false},
+    tiling: {type: 'vector2', value: [0.125, 2]}, direction: {type: 'vector3', value: [0.1, 0.2, -1]},
+    weights: {type: 'vector4', value: [1, -4, -5, -8]}, count: {type: 'integer', value: -2147483648},
+    detail: {type: 'texture', value: '22222222-2222-4222-8222-222222222222'},
+}};
+
+describe('shared material drafts', () => {
+    it('preserves all declared types, including signed values, false and catalog-bound textures', () => {
+        expect(readMaterialCatalog([asset])).toEqual([asset]);
+        expect(readMaterialRecord({...asset, definition})).toEqual({...asset, definition});
+        const rows = parameterDrafts(definition.parameters);
+        expect(parametersFromDraft(rows)).toEqual(definition.parameters);
+        expect(bindingFromDraft({assetId: id, overrides: rows})).toEqual({asset_id: id, overrides: definition.parameters});
+        expect(validMaterialBinding({asset_id: id, overrides: definition.parameters})).toBe(true);
+        expect(bindingFromDraft(bindingDraft({asset_id: id}))).toEqual({asset_id: id});
+        expect(bindingFromDraft(bindingDraft())).toBeUndefined();
+    });
+
+    it('rejects invalid catalog identities, stale shapes, unsupported versions and non-project paths', () => {
+        expect(() => readMaterialCatalog([asset, asset])).toThrow();
+        expect(() => readMaterialCatalog([{...asset, fingerprint: 'bad'}])).toThrow();
+        expect(() => readMaterialRecord({...asset, definition: {...definition, schema_version: 2}})).toThrow();
+        for (const path of ['../a.material.json', '/a.material.json', 'C:/a.material.json', '.material.json', 'a.json'])
+            expect(validMaterialPath(path)).toBe(false);
+        expect(validMaterialBinding({asset_id: 'materials/file.material.json'})).toBe(false);
+        expect(validMaterialBinding({asset_id: id, arbitrary: true})).toBe(false);
+        const row = parameterDrafts({custom: {type: 'float', value: 0}})[0];
+        expect(matchingParameter({}, row)).toBe(false);
+        expect(matchingParameter({custom: {type: 'integer', value: 0}}, row)).toBe(false);
+    });
+
+    it('rejects invalid reserved types, malformed channels, overflow and unsupported parameters on the wire', () => {
+        for (const parameters of [
+            {saturation: {type: 'float', value: 1.1}}, {saturation: {type: 'integer', value: 1}},
+            {base_color: {type: 'vector4', value: [1, 1, 1, 1]}}, {x: {type: 'color', value: [1, 1, 1, -0.1]}},
+            {x: {type: 'vector2', value: [1, 2, 3]}}, {x: {type: 'vector3', value: [1, 1e39, 1]}},
+            {x: {type: 'texture', value: 'missing.png'}}, {x: {type: 'boolean', value: 'true'}},
+            {x: {type: 'integer', value: 2147483648}}, {x: {type: 'unknown', value: 3}},
+        ]) {
+            expect(validMaterialBinding({asset_id: id, overrides: parameters})).toBe(false);
+            expect(() => readMaterialRecord({...asset, definition: {schema_version: 1, parameters}})).toThrow();
+        }
+    });
+
+    it('keeps invalid numeric drafts editable without serializing them or overwriting duplicate keys', () => {
+        const row = {name: 'gain', type: 'float' as const, values: ['0']};
+        expect(() => parametersFromDraft([row, row])).toThrow('already in use');
+        expect(() => parametersFromDraft([{...row, name: '9gain'}])).toThrow('lowercase');
+        expect(() => parametersFromDraft([{...row, name: 'saturation', values: ['2']}])).toThrow('saturation');
+        expect(() => parametersFromDraft([{...row, type: 'integer', values: ['1.5']}])).toThrow('integer');
+        for (const text of ['NaN', '1e100', '', '4e-100']) {
+            expect(() => parametersFromDraft([{...row, values: [text]}])).toThrow('finite');
+        }
+        const rows = Array.from({length: 64}, (_, index) => ({...row, name: 'gain_' + index}));
+        expect(Object.keys(parametersFromDraft(rows))).toHaveLength(64);
+        expect(() => parametersFromDraft([...rows, row])).toThrow('64');
+    });
+});

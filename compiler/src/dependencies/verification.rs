@@ -173,6 +173,18 @@ impl Verification<'_> {
 
 	fn entity(&mut self, scene_id: &SceneId, scene: &SceneData, entity: &EntityData) {
 		let initial = self.problems.len();
+		if let Some(binding) = entity.material.as_ref().and_then(|material| material.binding.as_ref())
+			&& let Err(message) = self.closure.record_material_binding(binding)
+		{
+			self.push(DependencyProblem {
+				code: "material_binding_invalid",
+				severity: DependencySeverity::Error,
+				owner: Some(owner(entity, None)),
+				target: Some(self.target(&binding.asset_id)),
+				open: Some(self.open(entity, None)),
+				message,
+			});
+		}
 		if let Some(component) = &entity.terrain_tile {
 			self.asset(
 				entity,

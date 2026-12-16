@@ -10,6 +10,7 @@ pub fn editor_compile_material_graph(
 	let base_color_factor = graph.compile_base_color()?;
 	Ok(MaterialOverrideData {
 		base_color_factor,
+		binding: None,
 		saturation: None,
 		source_graph: Some(Box::new(graph)),
 		pbr: None,

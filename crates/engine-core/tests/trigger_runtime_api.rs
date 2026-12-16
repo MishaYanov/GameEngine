@@ -198,6 +198,7 @@ impl GameModule for Actions {
 					entity: key("sensor"),
 					material: Some(MaterialOverrideData {
 						base_color_factor: [0.0, 1.0, 0.0, 1.0],
+						binding: None,
 						saturation: None,
 						source_graph: None,
 						pbr: None,
@@ -354,10 +355,19 @@ fn sensor_sampling_charges_filtered_solid_candidates_and_rejects_without_partial
 }
 
 #[test]
-fn runtime_tint_changes_and_resets_preserve_authored_saturation_and_pbr() {
+fn runtime_tint_changes_and_resets_preserve_authored_material_parameters() {
+	use engine_core::{
+		asset_catalog::AssetId,
+		material::definition::{MaterialBinding, MaterialValue},
+	};
+
 	let (_, mut data) = fixture();
 	let authored = MaterialOverrideData {
 		base_color_factor: [0.75; 4],
+		binding: Some(MaterialBinding {
+			asset_id: AssetId::generate(),
+			overrides: [("amount".into(), MaterialValue::Float(2.0))].into(),
+		}),
 		saturation: Some(0.25),
 		source_graph: None,
 		pbr: Some(Default::default()),
@@ -365,6 +375,10 @@ fn runtime_tint_changes_and_resets_preserve_authored_saturation_and_pbr() {
 	Arc::make_mut(&mut data).entities[0].material = Some(authored.clone());
 	let mut world = RuntimeWorld::new(data.clone()).unwrap();
 	let actor = key("actor");
+	let mut changed = authored.clone();
+	changed.binding.as_mut().unwrap().asset_id = AssetId::generate();
+	assert!(world.set_material(&actor, Some(changed)).is_err());
+	assert_eq!(world.document(), data);
 	for requested in [1.0, f32::NAN] {
 		let invalid = MaterialOverrideData {
 			saturation: Some(requested),
@@ -375,6 +389,7 @@ fn runtime_tint_changes_and_resets_preserve_authored_saturation_and_pbr() {
 	}
 	let tint = MaterialOverrideData {
 		base_color_factor: [0.1, 0.9, 0.25, 1.0],
+		binding: None,
 		saturation: None,
 		source_graph: None,
 		pbr: None,
@@ -383,6 +398,7 @@ fn runtime_tint_changes_and_resets_preserve_authored_saturation_and_pbr() {
 		let expected = change.as_ref().map_or([1.0; 4], |m| m.base_color_factor);
 		world.set_material(&actor, change).unwrap();
 		let effective = world.data().entities[0].material.as_ref().unwrap();
+		assert_eq!(effective.binding, authored.binding);
 		assert_eq!(effective.saturation, authored.saturation);
 		assert_eq!(effective.pbr, authored.pbr);
 		assert_eq!(effective.base_color_factor, expected);
@@ -401,6 +417,7 @@ fn runtime_material_validation_is_atomic_and_visibility_does_not_disable_collisi
 				&key("actor"),
 				Some(MaterialOverrideData {
 					base_color_factor: [f32::NAN, 0.0, 0.0, 1.0],
+					binding: None,
 					saturation: None,
 					source_graph: None,
 					pbr: None,

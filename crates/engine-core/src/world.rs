@@ -200,6 +200,11 @@ impl RuntimeWorld {
 			return Err("Runtime material channels must be finite and within 0..=1".into());
 		}
 		let current = &self.document.entities[index].material;
+		let binding = current.as_ref().and_then(|value| value.binding.as_ref());
+		let requested_binding = material.as_ref().and_then(|value| value.binding.as_ref());
+		if requested_binding.is_some() && requested_binding != binding {
+			return Err("Material bindings are fixed during Play".into());
+		}
 		let authored_pbr = current.as_ref().and_then(|value| value.pbr.as_ref());
 		let requested_pbr = material.as_ref().and_then(|value| value.pbr.as_ref());
 		if requested_pbr.is_some() && requested_pbr != authored_pbr {
@@ -213,14 +218,16 @@ impl RuntimeWorld {
 		{
 			return Err("Use a material float action to change saturation during Play".into());
 		}
-		if authored_pbr.is_some() || saturation.is_some() {
+		if authored_pbr.is_some() || saturation.is_some() || binding.is_some() {
 			let updated = material.get_or_insert(MaterialOverrideData {
 				base_color_factor: [1.0; 4],
+				binding: None,
 				saturation: None,
 				source_graph: None,
 				pbr: None,
 			});
 			updated.pbr = authored_pbr.cloned();
+			updated.binding = binding.cloned();
 			updated.saturation = saturation;
 		}
 		if *current == material {

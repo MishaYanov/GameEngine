@@ -107,6 +107,7 @@ fn instantiate_using_animations(
 	prepared(0, total);
 	let mut scene = Scene::default();
 	scene.set_animation_root(assets.root().to_path_buf());
+	let materials = bridge::material_asset::prepare_scene(assets.root(), data)?;
 	let animations = if let Some(region_animations) = region_animations {
 		Cow::Borrowed(region_animations)
 	} else {
@@ -248,6 +249,7 @@ fn instantiate_using_animations(
 			)
 			.map_err(|error| format!("Scene entity {index}: {error}"))?;
 		scene.set_entity_metadata(id, entity)?;
+		scene.prepare_surface(id, &materials)?;
 		if cancelled() {
 			return Ok(None);
 		}

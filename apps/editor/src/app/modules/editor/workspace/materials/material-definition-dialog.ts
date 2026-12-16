@@ -1,0 +1,99 @@
+import {afterNextRender, Component, computed, ElementRef, inject, Injector, input, linkedSignal, output, viewChild} from '@angular/core';
+import {
+    type MaterialAsset, type MaterialDefinition, type MaterialValue, MATERIAL_SUFFIX, MAX_MATERIAL_PARAMETERS,
+    validMaterialPath,
+} from '../../../../core/editor/material-assets.models';
+import {EditorDialog} from '../../../../shared/components/dialog/dialog';
+import type {SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
+import {MATERIAL_TYPES, newParameter, parameterDrafts, type ParameterDraft, parametersFromDraft} from './material-draft';
+import {MaterialValueFields} from './material-value-fields';
+
+export interface MaterialEdit {
+    readonly existing: MaterialAsset | null;
+    readonly path: string;
+    readonly definition: MaterialDefinition;
+}
+
+@Component({
+    selector: 'editor-material-definition-dialog',
+    imports: [EditorDialog, MaterialValueFields],
+    templateUrl: './material-definition-dialog.html',
+    styleUrl: './material-fields.scss',
+})
+export class MaterialDefinitionDialog {
+    readonly edit = input.required<MaterialEdit | null>();
+    readonly textures = input.required<readonly SearchPickerOption[]>();
+    readonly pending = input(false);
+    readonly error = input<string | null>(null);
+    readonly save = output<MaterialEdit>();
+    readonly dismissed = output<void>();
+    private readonly injector = inject(Injector);
+    private readonly keepButton = viewChild<ElementRef<HTMLButtonElement>>('keep');
+    private readonly content = viewChild<ElementRef<HTMLElement>>('content');
+    protected readonly dialogConfig = {width: '38rem'};
+    protected readonly maxParameters = MAX_MATERIAL_PARAMETERS;
+    protected readonly types = Object.entries(MATERIAL_TYPES);
+    protected readonly confirming = linkedSignal({source: this.edit, computation: () => false});
+    protected readonly existing = linkedSignal(() => this.edit()?.existing ?? null);
+    protected readonly path = linkedSignal(() => this.edit()?.path ?? '');
+    private readonly initial = computed(() => parameterDrafts(this.edit()?.definition.parameters ?? {}));
+    protected readonly rows = linkedSignal(() => this.initial());
+    protected readonly dirty = computed(() => this.rows() !== this.initial() || this.path() !== this.edit()?.path);
+    protected readonly candidate = computed(() => {
+        const path = this.path().trim();
+        if (!this.existing() && !validMaterialPath(path))
+            return {problem: 'Choose an asset-relative path in an existing folder, such as stone.material.json.', definition: null};
+        try {
+            const parameters = parametersFromDraft(this.rows());
+            return {problem: null, definition: {schema_version: 1 as const, parameters}};
+        } catch (cause) {
+            return {problem: cause instanceof Error ? cause.message : String(cause), definition: null};
+        }
+    });
+
+    protected replace(index: number, row: ParameterDraft): void {
+        this.rows.update(rows => rows.map((other, i) => i === index ? row : other));
+    }
+
+    protected rename(index: number, name: string): void {
+        this.replace(index, {...this.rows()[index], name});
+    }
+
+    protected changeType(index: number, type: string): void {
+        if (Object.hasOwn(MATERIAL_TYPES, type))
+            this.replace(index, newParameter(this.rows()[index].name, type as MaterialValue['type']));
+    }
+
+    protected add(): void {
+        if (this.rows().length >= MAX_MATERIAL_PARAMETERS) return;
+        const names = new Set(this.rows().map(row => row.name));
+        let number = 1;
+        while (names.has('parameter_' + number)) number++;
+        this.rows.update(rows => [...rows, newParameter('parameter_' + number, 'float')]);
+        afterNextRender(() => {
+            const inputs = this.content()?.nativeElement.querySelectorAll<HTMLInputElement>('input[name="parameter"]');
+            inputs?.item(inputs.length - 1)?.select();
+        }, {injector: this.injector});
+    }
+
+    protected remove(index: number): void {
+        this.rows.update(rows => rows.filter((_, i) => index !== i));
+    }
+
+    protected saveCopy(): void {
+        this.existing.set(null);
+        this.path.update(path => path.slice(0, -MATERIAL_SUFFIX.length) + '-copy' + MATERIAL_SUFFIX);
+    }
+
+    protected submit(): void {
+        const definition = this.candidate().definition;
+        if (!definition || this.pending() || this.confirming() || !this.edit()) return;
+        this.save.emit({path: this.path().trim(), definition, existing: this.existing()});
+    }
+
+    protected review(confirm: boolean): void {
+        if (this.pending()) return;
+        this.confirming.set(confirm);
+        afterNextRender(() => (confirm ? this.keepButton() : this.content())?.nativeElement.focus(), {injector: this.injector});
+    }
+}

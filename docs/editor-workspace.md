@@ -321,7 +321,7 @@ discarding and restarting preparation at the threshold. The activation still con
 ### Reuse a Timeline
 
 1. Open **Timelines → Add Timeline**. Set its duration and add timed cues for camera cuts, imported actor clips,
-   Audio Sources, and subtitles. Camera, actor, and audio cues refer to named roles.
+   Audio Sources, material saturation and subtitles. Every cue except a subtitle uses a named role.
 2. Use **Add Scene Instance** to choose a scene and Timeline. For each role, bind the corresponding object in
    that scene. Reuse the same Timeline by creating another instance with that scene's own object keys.
 3. To start it in-scene, provide an **Entry sensor** and **Triggering actor**. To start it after a route, select
@@ -329,7 +329,14 @@ discarding and restarting preparation at the threshold. The activation still con
    source-scene instance. Use **When a Timeline starts** to start preparing that route's destination during the
    cinematic.
 4. Choose **Apply Scene Flow** and **Save All**. In Play, trigger the instance and check that its cameras, clips,
-   audio, and subtitles resolve to the intended scene objects.
+   audio, material changes and subtitles resolve as expected.
+
+For a color transition, choose **Material saturation** under **Cue type**. Set **Role ID** to
+`surface` and bind it to an active static mesh in each scene instance. A cue at `500` ms with
+**Saturation (0–1)** set to `1` and **Fade duration (ms)** set to `2000` restores full color
+by 2,500 ms. The Timeline must run at least that long. A zero-duration cue changes the value
+immediately. Skipping past an unfired cue leaves it unapplied. The [runtime](crates/runtime/README.md#runtime-material-transitions)
+uses simulation ticks for the fade, rounding the absolute end time up to a fixed step.
 
 ### Add a streamed region
 

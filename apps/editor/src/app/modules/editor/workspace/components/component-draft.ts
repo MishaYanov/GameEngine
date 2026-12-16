@@ -12,7 +12,7 @@ import {
 	validInteractionReach,
 } from '../../../../core/editor/editor-components';
 import {validGameActionId} from '../../../../core/game-input/game-input.models';
-import type {Collider, ModelAsset, SceneEntity, Vec3, Vec4} from '../../../../core/editor/editor.models';
+import type {Collider, ModelAsset, Vec3, Vec4} from '../../../../core/editor/editor.models';
 import {parseF32} from '../../../../core/editor/authoring-number';
 import {
 	DEFAULT_PARTICLE_EMITTER,
@@ -48,32 +48,19 @@ import {type AnimationSettings, validAnimationSettings,} from '../../../../core/
 import type {ScriptDescriptor} from '../../../../core/editor/object-scripts.models';
 import {scriptDraft, type ScriptDraft, scriptSettings} from './script-component-draft';
 import {pbrMaterialDraft, pbrMaterialFromDraft, type PbrMaterialDraft} from './pbr-material-draft';
+import {bindingDraft, bindingFromDraft, type BindingDraft} from '../materials/material-draft';
+import {isMaterialTarget, type MaterialTarget} from '../materials/material-target';
 import type {LightKind} from '../../../../core/editor/lighting.models';
 import {spotConeDraft, type SpotConeDraft, spotConeValues} from './spot-cone-draft';
 
-export interface ComponentTarget extends Partial<Pick<SceneEntity, 'model_path' | 'animation' | 'animator' | 'terrain_tile' | 'water_surface'>> {
+export {acceptsSaturation, isMaterialTarget} from '../materials/material-target';
+
+export interface ComponentTarget extends MaterialTarget {
 	readonly key: string;
 	readonly name: string;
 	readonly collider?: Collider | null;
 	readonly collision_enabled?: boolean;
     readonly parent?: string | null;
-	readonly component_views?: readonly ComponentRecord[];
-	readonly components?: readonly ComponentRecord[];
-}
-
-/** The native static-mesh contract includes hidden meshes and excludes disabled animation attachments too. */
-export function acceptsSaturation(target: ComponentTarget | undefined, components: readonly ComponentRecord[] = []): boolean {
-	if (target?.animation || target?.animator || target?.terrain_tile || target?.water_surface) return false;
-	const records = target?.component_views ?? target?.components ?? components;
-	return !records.some(({data}) => data.kind === 'animation' || data.kind === 'animator' ||
-		data.kind === 'terrain_tile' || data.kind === 'water_surface');
-}
-
-export function isMaterialTarget(target: ComponentTarget): boolean {
-	const records = target.component_views ?? target.components;
-	const hasMesh = records ? records.some(({data}) => data.kind === 'mesh_renderer')
-		: !!target.model_path && target.model_path !== '__no_mesh__';
-	return hasMesh && acceptsSaturation(target);
 }
 
 export interface ComponentDraft {
@@ -85,6 +72,7 @@ export interface ComponentDraft {
 	mesh_index: string;
 	mesh_id: string;
 	tint: boolean;
+	materialBinding: BindingDraft;
 	saturation: string;
 	color: { r: string; g: string; b: string; a: string };
 	pbr: PbrMaterialDraft;
@@ -154,6 +142,7 @@ export function componentDraft(
 		mesh_index: '',
 		mesh_id: '',
 		tint: false,
+		materialBinding: bindingDraft(),
 		saturation: '',
 		color: { r: '1', g: '1', b: '1', a: '1' },
 		pbr: pbrMaterialDraft(),
@@ -202,7 +191,9 @@ export function componentDraft(
 		draft.mesh_id = value.data.mesh_id ?? '';
 		const material = value.data.material;
 		const color = material?.base_color_factor ?? [1, 1, 1, 1];
-		draft.tint = !!material && ((!material.pbr && material.saturation === undefined) || color.some(channel => channel !== 1));
+		draft.materialBinding = bindingDraft(material?.binding);
+		draft.tint = !!material && ((!material.pbr && !material.binding && material.saturation === undefined) ||
+			color.some(channel => channel !== 1));
 		draft.saturation = material?.saturation === undefined ? '' : String(material.saturation);
 		draft.pbr = pbrMaterialDraft(material?.pbr);
 		draft.color = {
@@ -458,6 +449,7 @@ export function componentFromDraft(
 		const sourceMaterial = original?.data.kind === 'mesh_renderer' && original.data.material?.source_graph
 			? original.data.material : null;
 		const pbr = pbrMaterialFromDraft(draft.pbr);
+		const binding = bindingFromDraft(draft.materialBinding);
 		const saturation = draft.saturation.trim() ? finite(draft.saturation, 'Saturation', 0, 1) : undefined;
 		const color: Vec4 = sourceMaterial
 			? [sourceMaterial.base_color_factor[0], sourceMaterial.base_color_factor[1],
@@ -485,8 +477,9 @@ export function componentFromDraft(
 				? uint(draft.mesh_index, 'Mesh index', 0, 1_000_000)
 				: null),
 			...(draft.mesh_id ? {mesh_id: draft.mesh_id} : {}),
-			material: sourceMaterial || draft.tint || pbr || saturation !== undefined ? {
+			material: sourceMaterial || draft.tint || pbr || binding || saturation !== undefined ? {
 				base_color_factor: color,
+				...(binding ? {binding} : {}),
 				...(saturation !== undefined ? {saturation} : {}),
 				...(sourceMaterial ? {source_graph: sourceMaterial.source_graph} : {}),
 				...(pbr ? {pbr} : {}),

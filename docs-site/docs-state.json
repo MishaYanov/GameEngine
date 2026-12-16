@@ -1,25 +1,25 @@
 {
-  "last_checked_commit": "7cf6bd5c80b8bef647bdf6d8b2fecd032a2036bd",
+  "last_checked_commit": "b3c0b9dff77aa2f6e4fe23bc7f25ad36cdd818cf",
   "last_checked_date": "2026-12-16",
-  "last_documentation_update_commit": "9dd756e8d74eca8ed8cc0ca8d467a4250acf68c4",
+  "last_documentation_update_commit": "b3c0b9dff77aa2f6e4fe23bc7f25ad36cdd818cf",
   "workflow": "Inspect Git history and staged, unstaged, and untracked changes. Update documentation only on explicit user command. Preserve the empty Game App Developer space unless requested otherwise.",
-  "baseline_note": "Compared 01ee38f through 7cf6bd5 and inspected the index, unstaged edits and untracked files. The seven previous pending guide edits landed in 9dd756e. The paths below describe the runtime material changes in the working tree at inspection.",
-  "documentation_scope": "Engine Developer guides for per-object saturation, input actions during sensor overlap, Inspector controls, fixed-step transitions, runtime snapshots, the Vulkan instance layout and replay and native checks.",
+  "baseline_note": "Compared 7cf6bd5 through b3c0b9d and inspected the index, unstaged edits and untracked files. The eight previous pending guide edits landed in b3c0b9d. The paths below describe the shared material changes in the working tree at inspection.",
+  "documentation_scope": "Engine Developer guides for reusable material assets, typed defaults, static mesh bindings and overrides, Timeline and Script SDK saturation control, dependency verification and qualification.",
   "pending_documentation_changes": [
     "update docs/authoring-objects.md",
+    "update docs/compiler/README.md",
     "update docs/crates/bridge/README.md",
-    "update docs/crates/renderer/README.md",
     "update docs/crates/runtime/README.md",
+    "update docs/editor-workspace.md",
     "update docs/graphics-and-assets.md",
-    "update docs/scene-editing.md",
     "update docs/scene-persistence.md",
     "update docs/testing.md"
   ],
   "verification": [
     "npm.cmd test --prefix docs-site rebuilt and link-checked 30 pages. All eight checks passed, including diagrams, anchors, search and the empty Game App Developer space.",
-    "Checked the generated search index for the saturation control, action, replay field and 84-byte record. Both obsolete 80-byte layout descriptions are absent.",
-    "cargo test --locked --offline -p authoring-agent --test corpus approved_help_manifest_indexes_real_repository_guides passed. All ten approved help sources fit the 64 KiB limit. The largest is 47,456 bytes.",
-    "Checked the guide examples against the working-tree Inspector, core validation and simulation, Vulkan draw path, headless report and native qualification sources."
+    "Checked the generated search index for shared material definitions, resetting overrides, Timeline fade duration, Script SDK set_saturation and material catalog requirements.",
+    "cargo test --locked --offline -p authoring-agent --test corpus passed all five tests. All ten approved help sources fit the 64 KiB limit. The largest is 47,456 bytes.",
+    "Compared the guide examples to the current material schema, Inspector, Timeline, runtime resolver, Script SDK, compiler and qualification source."
   ],
   "verification_limits": [
     "Documentation checks cover the local static site and help sources. They do not establish native rendering, exported Player behavior, installed help contents or site publication. See project-status/tasks/runtime-materials.md for integration results."

@@ -477,6 +477,7 @@ impl Scene {
 					instance,
 					parent: entity.parent.clone(),
 					material: entity.material.clone(),
+					shared_surface: None,
 					collider: entity.collider.clone(),
 					mesh_index: entity.mesh_index,
 					mesh_id: entity.mesh_id.clone(),

@@ -109,6 +109,32 @@ Positions/indices, normals, UV and image validation remain part of mesh import. 
 normalized; missing normals use area-weighted generation. Source images support decoded RGB8/RGBA8 and preserve imported
 row order. Material overrides are stored per entity and share the original textures.
 
+### Shared material definitions
+
+An [Editor-created material](authoring-objects.md#share-a-material-across-meshes) is a catalogued
+`.material.json` asset. A version 1 definition contains a map of typed defaults. For example,
+this definition gives static meshes a warm tint and half saturation.
+
+```json
+{
+  "schema_version": 1,
+  "parameters": {
+    "base_color": {"type": "color", "value": [1, 0.8, 0.6, 1]},
+    "saturation": {"type": "float", "value": 0.5}
+  }
+}
+```
+
+A definition can contain up to 64 parameters within 64 KiB. Each ID starts with a lowercase ASCII
+letter and uses up to 32 lowercase letters, digits or underscores. The standard surface multiplies
+the resolved `base_color` by the mesh tint, including alpha. All four linear color channels and
+the `saturation` float must be within 0 to 1. Their defaults are white and full color.
+
+Other parameters can store finite floats, signed 32-bit integers, booleans, colors, two- to
+four-component vectors and texture references. The standard shader only consumes `base_color`
+and `saturation`. A texture parameter references a catalogued PNG by UUID. It is validated and
+[packaged](compiler/README.md) as a dependency and leaves the imported mesh texture in place.
+
 ### Surface saturation
 
 The static mesh shader mixes the linear base color with its luminance. At `0`, each RGB channel receives

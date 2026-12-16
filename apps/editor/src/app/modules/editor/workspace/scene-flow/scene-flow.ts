@@ -7,6 +7,7 @@ import {ViewportEditorService} from '../../../../core/editor/viewport-editor.ser
 import {EditorDialog} from '../../../../shared/components/dialog/dialog';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {SceneEditingService} from '../scene-editing.service';
+import {isMaterialTarget} from '../materials/material-target';
 import {RouteOverview} from './route-overview';
 import {projectWorldMap} from '../world-map/world-map-projection';
 import {
@@ -22,7 +23,7 @@ import {
 } from './scene-flow-draft';
 
 type View = 'routes' | 'timelines' | 'regions';
-type ObjectKind = 'entities' | 'sensors' | 'cameras' | 'actors' | 'audio';
+type ObjectKind = 'entities' | 'sensors' | 'cameras' | 'actors' | 'audio' | 'meshes';
 
 @Component({
     selector: 'editor-scene-flow',
@@ -73,7 +74,10 @@ export class SceneFlow {
         return asset ? cueRoles(asset) : [];
     });
     protected readonly changed = computed(() => this.open() && JSON.stringify(this.draft()) !== this.baseline);
-    protected readonly validation = computed(() => this.changed() ? sceneFlowError(this.draft()) : null);
+    private readonly meshes = computed(() => this.entities().filter(isMaterialTarget));
+    private readonly materialKeys = computed(() => new Set(this.meshes().map(entity => entity.key)));
+    protected readonly validation = computed(() => this.changed()
+        ? sceneFlowError(this.draft(), {id: this.sceneId(), materialKeys: this.materialKeys()}) : null);
     protected readonly playing = this.editor.playing;
     protected readonly gameStatus = computed(() => {
         const status = this.viewport?.state()?.game_status;
@@ -163,6 +167,8 @@ export class SceneFlow {
                 return this.objectList(scene, 'actors');
             case 'audio':
                 return this.objectList(scene, 'audio');
+            case 'set_material_float':
+                return this.objectList(scene, 'meshes');
             default:
                 return this.objectList(scene, 'entities');
         }
@@ -199,6 +205,7 @@ export class SceneFlow {
             {kind: 'cameras', entries: this.cameras()},
             {kind: 'actors', entries: this.actors()},
             {kind: 'audio', entries: this.audioSources()},
+            {kind: 'meshes', entries: this.meshes()},
         ];
     }
 

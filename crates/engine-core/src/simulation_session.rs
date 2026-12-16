@@ -38,6 +38,7 @@ mod world_regions;
 pub use crate::projectile::{ProjectileHit, ProjectileHookStep};
 pub use crate::world::RuntimeReparentMode;
 pub use control_graph::ControlGraphResolver;
+pub use materials::MaterialResolver;
 pub use player_control::InputActionsResolver;
 pub use possession::LocalInputScope;
 pub(crate) use world_regions::RegionMovementGuard;
@@ -834,6 +835,24 @@ impl SimulationSession {
 			return Err("Runtime spawned Animator requires a prepared graph".into());
 		}
 		animations.preserve_existing(&self.animations);
+		// A prefab can introduce a material absent from the scene at startup.
+		// Resolve against the candidate world before publishing any spawn state.
+		let mut bindings = prepared.entities.iter()
+			.filter_map(|entity| entity.material.as_ref()?.binding.as_ref())
+			.peekable();
+		let materials = if bindings.peek().is_some() {
+			let resolve = self.materials.resolver.as_ref()
+				.ok_or("Runtime material assets have no resolver")?;
+			let library = resolve(world.data())?;
+			for binding in bindings {
+				library.get(&binding.asset_id)
+					.ok_or("Spawned material definition is not prepared")?
+					.resolve(binding)?;
+			}
+			Some(library)
+		} else {
+			None
+		};
 		let keys = prepared
 			.entities
 			.iter()
@@ -846,6 +865,9 @@ impl SimulationSession {
 		self.camera = camera;
 		self.camera_exclusions = camera_exclusions;
 		self.world = world;
+		if let Some(library) = materials {
+			self.materials.library = library;
+		}
 		self.animations = animations;
 		self.animation_bindings = animation_bindings;
 		self.collisions = collisions;
@@ -1035,6 +1057,7 @@ impl SimulationSession {
 				} else {
 					None
 				};
+				self.actions.clear();
 				sequences.step(
 					sequence::SequenceStep {
 						library: &self.project.sequences,
@@ -1049,7 +1072,10 @@ impl SimulationSession {
 					&animations,
 					&mut sequence_events,
 					&mut audio_onsets,
-				);
+					&mut ActionWriter {
+						actions: &mut self.actions,
+					},
+				)?;
 				if let Some(cue) = pending_environment_cue {
 					environment_cues.push(cue.finish(tick, &sequence_events[sequence_event_start..]));
 				}
@@ -1077,7 +1103,6 @@ impl SimulationSession {
 						.map(|(graph, _)| self.inputs.with_control_output(graph.intent))
 				};
 				let step_input = routed.as_ref().unwrap_or(&self.inputs);
-				self.actions.clear();
 				let mut gameplay_emissions = crate::state_machine_runtime::plan(
 					&self.world,
 					&mut lifecycle,
@@ -1435,7 +1460,7 @@ impl SimulationSession {
 							let index = self.world.entity_index(&target.key)
 								.ok_or("Runtime material target is missing")?;
 							material_instances.set(
-								&self.world.data().entities[index], target, parameter, value, duration_ticks, tick,
+								&self.world.data().entities[index], &self.materials.library, target, parameter, value, duration_ticks, tick,
 							)?;
 							continue;
 						}

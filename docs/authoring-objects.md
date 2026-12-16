@@ -142,8 +142,29 @@ Select a scene mesh and choose **Create Material Graph** in its component settin
 node to **Output** for a solid tint. Use **Multiply** and a scalar **Value** to scale the color.
 Compile and apply the graph, then Save All. The saved RGB is used in Play and export. Adjust opacity
 in the mesh material settings. The graph reports invalid connections before replacing the saved result.
-Applying or detaching a graph preserves the mesh's saturation and PBR settings. The graph swatch shows
+Applying or detaching a graph preserves the mesh's shared material, saturation and PBR settings. The graph swatch shows
 the compiled tint. Inspect the textured surface in the native viewport.
+
+## Share a material across meshes
+
+1. Stop Play. Open **Inspector → Mesh Renderer → Edit** on a static mesh. Under **Shared material**,
+   choose **New material**. Enter an asset-relative path such as `stone.material.json`. Create any parent folder first.
+2. Leave `base_color` white and set `saturation` to `0.25`. Choose **Save material**. This writes
+   the shared definition and selects it in the mesh draft. Clear the separate mesh **Saturation**
+   field, then choose **Apply Component** and **Save All** to keep the assignment.
+3. Edit another static mesh, even in another scene. Choose the same **Material asset** and clear
+   **Saturation**. Choose **Override saturation** and enter `1`. Apply and save the component.
+4. Use **Edit shared material** to change the default to `0`. The first mesh inherits grayscale.
+   The second remains in color until you choose **Reset saturation** and apply the component.
+
+**Reset all overrides** restores all shared defaults for this binding. Switching the selected asset
+clears its draft overrides. To edit an independent definition, choose **Duplicate material**, give
+it a new path and save it before applying the new assignment. Scene Undo covers the assignment and
+overrides. Saving a shared file is a separate operation. If another edit changed the definition,
+use **Reload materials** and review the current values before retrying.
+
+The [standard surface](graphics-and-assets.md#shared-material-definitions) uses two named parameters.
+Additional typed values can be stored and overridden without changing the rendered surface.
 
 ## Animate saturation on one object
 
@@ -151,7 +172,7 @@ To restore color on one of two objects that share a model, place the same textur
 neutral light. Give the objects different names so you can distinguish them in the target picker.
 
 1. On each object, open **Inspector → Mesh Renderer → Edit**. Set **Saturation** to `0` and choose
-   **Apply Component**. A blank field inherits full color (`1`). Use a static mesh without an Animation
+   **Apply Component**. A blank field inherits the bound value or full color (`1`). Use a static mesh without an Animation
    or Animator component.
 2. Bind a game action such as `interact` to a key. Give the local player an enabled **Player Controller**
    and a collider. Place a [Sensor collider](scene-editing.md#colliders-and-interaction-settings)
@@ -169,6 +190,27 @@ neutral light. Give the objects different names so you can distinguish them in t
 The Editor rounds a positive duration to the nearest simulation tick with a minimum of one tick.
 Two seconds at 60 Hz saves 120 ticks. Zero applies the value immediately. For the shading order and
 the effect of colored lights, see [surface saturation](graphics-and-assets.md#surface-saturation).
+
+For a scripted transition, attach a project Rust script to the mesh. This Script SDK example restores
+the owner's color over 120 simulation ticks when the script starts.
+
+```rust
+use engine_script_sdk::{Context, Script};
+
+#[derive(Default)]
+struct RestoreColor;
+
+impl Script for RestoreColor {
+    fn on_start(&mut self, context: &mut Context<'_>) {
+        context.set_saturation(1.0, 120);
+    }
+}
+
+engine_script_sdk::export_script!(RestoreColor);
+```
+
+The script can target only its own static mesh through this command. Use a State Machine for another
+entity or a [Timeline](editor-workspace.md#reuse-a-timeline) for a cue with a scene-specific role.
 
 ## Remove an inherited object from one Prop placement
 

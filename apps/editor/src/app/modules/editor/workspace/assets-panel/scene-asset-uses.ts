@@ -1,4 +1,4 @@
-import type {EditorSnapshot, EntityKey, SceneEntity} from '../../../../core/editor/editor.models';
+import type {EditorSnapshot, EntityKey, MaterialOverride, SceneEntity} from '../../../../core/editor/editor.models';
 import type {ComponentData} from '../../../../core/editor/editor-components';
 
 export interface SceneAssetUse {
@@ -32,7 +32,17 @@ export function sceneAssetUses(snapshot: EditorSnapshot): readonly SceneAssetUse
 
 type AddReference = (field: string, id?: string | null, path?: string | null) => void;
 
+function materialReferences(material: MaterialOverride | null | undefined, add: AddReference): void {
+    const binding = material?.binding;
+    if (!binding) return;
+    add('Material', binding.asset_id);
+    for (const [name, override] of Object.entries(binding.overrides ?? {})) {
+        if (override.type === 'texture') add(`Material texture · ${name}`, override.value);
+    }
+}
+
 function legacyReferences(entity: SceneEntity, add: AddReference): void {
+    materialReferences(entity.material, add);
     add('Terrain Tile', entity.terrain_tile?.settings.asset_id);
     add('Water Recipe', entity.water_surface?.settings.asset_id);
     add('Animation source', entity.animation?.settings.source.asset_id);
@@ -46,6 +56,7 @@ function legacyReferences(entity: SceneEntity, add: AddReference): void {
 
 function componentReferences(data: ComponentData, add: AddReference): void {
     switch (data.kind) {
+        case 'mesh_renderer': materialReferences(data.material, add); break;
         case 'terrain_tile': add('Terrain Tile', data.settings.asset_id); break;
         case 'water_surface': add('Water Recipe', data.settings.asset_id); break;
         case 'animation': add('Animation source', data.settings.source.asset_id); break;
