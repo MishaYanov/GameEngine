@@ -13,6 +13,10 @@ Input Maps, Spawning, Map and Lighting. **Build Essentials** prepares missing es
 For a new project, [choose a game profile](windows-editor-quickstart.md#start-with-a-game-profile)
 to get a matching camera, map and optional gameplay.
 
+For your own Rust rules, use **Gameplay · Blank** or **Gameplay · Counter** in **New Project**.
+The [project gameplay SDK](game-app-developer/index.md) covers the module wizard, live values,
+hot reload, checkpoints and export.
+
 Open **Modules** and search for a step to configure it in **Setup**. Check the selected dependencies
 before choosing **Review changes**. The preview lists creations, updates and removals. Choose **Cancel**
 to revise the draft or **Apply Changes** to commit the reviewed setup as one edit.

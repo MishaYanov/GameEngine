@@ -1,6 +1,7 @@
 # Static documentation site
 
-The site publishes the engine developer guides in [the guide index](main.md). Its generated articles include
+The site publishes [Engine Developer guides](main.md) and the
+[Game App Developer SDK guide](game-app-developer/index.md). Its generated articles include
 section links, navigable examples, local diagrams and full-text search.
 
 ## Install, build, and preview
@@ -18,7 +19,8 @@ Open `http://127.0.0.1:4173/`. Stop the preview with Ctrl+C. Set `$env:PORT` to 
 ## Update documentation
 
 Edit a guide in `docs`. To add a guide, register its source and navigation group in `guideGroups` in
-`docs-site/build.mjs` and link it from a related guide. Use relative Markdown links between pages.
+`docs-site/build.mjs` and link it from a related guide. Keep Game App Developer guides under
+`docs/game-app-developer/` in their own navigation groups. Use relative Markdown links between pages.
 The build checks page targets, and the tests verify section anchors and search.
 
 The build regenerates `docs-site/dist`. Keep authored Markdown, styles and scripts in their source directories.

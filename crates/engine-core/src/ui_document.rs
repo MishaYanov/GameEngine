@@ -36,12 +36,14 @@ pub enum UiField {
 	Grounded,
 	Speed,
 	Health,
+	Value,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UiValue {
 	Boolean(bool),
 	Number(f32),
+	Integer(i32),
 	Health { current: f32, maximum: f32 },
 }
 
@@ -51,6 +53,7 @@ pub enum UiSource {
 	LocalPlayer,
 	Object,
 	SceneBinding,
+	Gameplay,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +160,13 @@ impl UiWidget {
 			return Err("Only an Image or Crosshair can use a texture".into());
 		}
 		if let Some(binding) = &self.binding {
+			if (binding.source == UiSource::Gameplay) != (binding.field == UiField::Value) {
+				return Err(
+					"Gameplay bindings require the value field and a gameplay source".into(),
+				);
+			}
 			match (binding.source, binding.target.as_deref()) {
+				(UiSource::Gameplay, Some(key)) if crate::game_progress::valid_value_key(key) => {}
 				(UiSource::LocalPlayer, None) => {}
 				(UiSource::SceneBinding, Some(id)) if valid_id(id) => {}
 				(UiSource::Object, Some(id))
@@ -354,6 +363,40 @@ mod tests {
 		"widgets":[{"id":"crosshair","label":"Crosshair","kind":"crosshair",
 		"anchor":[0.5,0.5],"pivot":[0.5,0.5],"size":[20,20],"offset":[0,0],"color":[1,1,1,1]}]
 	}"#;
+
+	#[test]
+	fn gameplay_binding_requires_a_bounded_key_and_its_own_field() {
+		let mut doc = UiDocument::from_json(CROSSHAIR).unwrap();
+		doc.widgets[0].binding = Some(UiBinding {
+			source: UiSource::Gameplay,
+			target: Some("score.total-1".into()),
+			field: UiField::Value,
+		});
+		assert_eq!(
+			UiDocument::from_json(doc.to_json().unwrap().as_bytes()).unwrap(),
+			doc
+		);
+		for target in [
+			None,
+			Some("".into()),
+			Some("bad key".into()),
+			Some("x".repeat(65)),
+		] {
+			doc.widgets[0].binding.as_mut().unwrap().target = target;
+			assert!(doc.validate().is_err());
+		}
+		for (source, field) in [
+			(UiSource::Object, UiField::Value),
+			(UiSource::Gameplay, UiField::Speed),
+		] {
+			doc.widgets[0].binding = Some(UiBinding {
+				source,
+				target: Some("score".into()),
+				field,
+			});
+			assert!(doc.validate().is_err());
+		}
+	}
 
 	#[test]
 	fn crosshair_center_is_invariant_across_aspect_ratios() {

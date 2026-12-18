@@ -27,6 +27,7 @@ pub fn descriptors() -> Vec<GameplayModuleDescriptorDto> {
 		maze::descriptor(),
 		castle_offense::descriptor(),
 		gameplay_catalog::expedition::descriptor(),
+		gameplay_catalog::project_gameplay::descriptor(),
 	]
 }
 

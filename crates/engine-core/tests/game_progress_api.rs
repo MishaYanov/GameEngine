@@ -3,7 +3,9 @@ use engine_core::{
 	BackendErrorCode, Engine, EngineBuilder, SceneData,
 	command::{EditorCommandDto as Command, EditorCommandRequest},
 	events::BackendEventKind,
-	game_progress::{GameProgress, MAX_PROGRESS_ACTIONS, ProgressAction, ProgressState},
+	game_progress::{
+		GameProgress, MAX_PROGRESS_ACTIONS, ProgressAction, ProgressState, ProgressView,
+	},
 	game_session::GameSession,
 	project::ProjectData,
 	scene_catalog::{SceneDescriptor, SceneId},
@@ -19,6 +21,9 @@ use support::*;
 struct Score(i32);
 impl GameProgress for Score {
 	type Action = i32;
+	fn ui_value(&self, key: &str) -> Option<i32> {
+		(key == "score.total").then_some(self.0)
+	}
 	fn validate(&self) -> Result<(), String> {
 		if self.0 < 0 {
 			Err("negative score".into())
@@ -138,6 +143,26 @@ fn session(reject: bool) -> (GameSession, SceneId, Arc<engine_core::SceneData>) 
 		next,
 		document,
 	)
+}
+
+#[test]
+fn gameplay_widget_reads_only_committed_values_without_a_player() {
+	use engine_core::ui_document::{UiBinding, UiField, UiSource, UiValue};
+	let (mut game, _, _) = session(false);
+	let mut binding = UiBinding {
+		source: UiSource::Gameplay,
+		field: UiField::Value,
+		target: Some("score.total".into()),
+	};
+	assert_eq!(game.ui_value(&binding), Some(UiValue::Integer(0)));
+	game.apply_progress_actions(&[award(12)]).unwrap();
+	assert!(
+		game.apply_progress_actions(&[award(5), award(-30)])
+			.is_err()
+	);
+	assert_eq!(game.ui_value(&binding), Some(UiValue::Integer(12)));
+	binding.target = Some("unknown".into());
+	assert_eq!(game.ui_value(&binding), None);
 }
 
 #[test]
@@ -270,6 +295,110 @@ fn transition_project() -> (ProjectData, Arc<SceneData>, SceneId, SceneId) {
 			.unwrap();
 	}
 	(project, document, next, alternate)
+}
+
+struct Entry;
+
+impl GameModuleFactory for Entry {
+	fn create_progress(&self) -> Result<ProgressState, String> {
+		ProgressState::new(Score(1))
+	}
+
+	fn create(&self, _: &ProjectData, _: &SceneId) -> Result<Box<dyn GameModule>, String> {
+		Ok(Box::new(Entry))
+	}
+}
+
+impl GameModule for Entry {
+	fn prepare_entry(
+		&self,
+		_: &RuntimeWorld,
+		progress: ProgressView<'_>,
+	) -> Result<Option<Vec<SimulationAction>>, String> {
+		let score = progress.get::<Score>().unwrap().0;
+		let mut actions = vec![SimulationAction::SetLocalPosition {
+			entity: key("actor"),
+			position: [score as f32, 0.0, 0.0],
+		}];
+		match score {
+			2 => actions.push(SimulationAction::SetVisible {
+				entity: key("missing"),
+				visible: false,
+			}),
+			3 => actions.push(SimulationAction::Progress(award(1))),
+			4 => actions.resize_with(ActionWriter::MAX_ACTIONS + 1, || {
+				SimulationAction::SetVisible {
+					entity: key("actor"),
+					visible: false,
+				}
+			}),
+			_ => {}
+		}
+		Ok(Some(actions))
+	}
+
+	fn needs_tick(&self, _: &InputFrame) -> bool {
+		false
+	}
+
+	fn plan(
+		&self,
+		_: &RuntimeWorld,
+		_: &InputFrame,
+		_: f32,
+		_: &mut ActionWriter<'_>,
+	) -> Result<(), String> {
+		Ok(())
+	}
+}
+
+#[test]
+fn entry_is_projected_before_the_first_tick_and_bound_to_the_committed_progress_revision() {
+	let (project, document, next, _) = transition_project();
+	let mut game = GameSession::with_factory_for_scene(
+		Arc::new(project.clone()),
+		project.startup_scene_id,
+		Arc::clone(&document),
+		Arc::new(Entry),
+	)
+	.unwrap();
+	let position = |scene: &SceneData| scene.entities[0].transform.position[0];
+	assert_eq!(position(&game.active().document()), 1.0);
+	let stale = game
+		.prepare_scene(next.clone(), Arc::clone(&document))
+		.unwrap();
+	game.apply_progress_actions(&[award(5)]).unwrap();
+	assert!(
+		game.commit_scene(stale)
+			.unwrap_err()
+			.contains("Progress advanced")
+	);
+	let prepared = game
+		.prepare_scene(next.clone(), Arc::clone(&document))
+		.unwrap();
+	assert_eq!(position(&prepared.entry_document().unwrap()), 6.0);
+	game.commit_scene(prepared).unwrap();
+	assert_eq!(game.active().tick_index(), 0);
+	assert_eq!(position(&game.active().document()), 6.0);
+
+	for (score, message) in [(2, "missing"), (3, "Unsupported"), (4, "budget")] {
+		let error = game
+			.prepare_restored_game(next.clone(), Arc::clone(&document), Score(score))
+			.err()
+			.unwrap();
+		assert!(error.contains(message), "{error}");
+		assert_eq!(position(&game.active().document()), 6.0);
+		assert_eq!(game.progress::<Score>().unwrap().0, 6);
+	}
+	let restored = game
+		.prepare_restored_game(next.clone(), Arc::clone(&document), Score(8))
+		.unwrap();
+	assert_eq!(position(&restored.world_data()), 8.0);
+	game.commit_scene(restored).unwrap();
+	assert_eq!(game.progress::<Score>().unwrap().0, 8);
+	let fresh = game.prepare_new_game(next, Arc::clone(&document)).unwrap();
+	assert_eq!(position(&fresh.world_data()), 1.0);
+	assert_eq!(position(&document), 0.0);
 }
 
 #[test]

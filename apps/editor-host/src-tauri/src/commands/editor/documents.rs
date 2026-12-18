@@ -202,6 +202,21 @@ pub async fn editor_reload(
 	.await
 }
 
+#[tauri::command]
+pub async fn editor_create_gameplay_module(
+	window: WebviewWindow,
+	state: State<'_, EditorState>,
+	expected_generation: u64,
+	expected_revision: u64,
+	template: crate::editor::gameplay_starter::Starter,
+) -> Result<EditorSnapshotDto, String> {
+	trusted_window(&window)?;
+	workspace(state, true, Some("create_gameplay_module"), move |w| {
+		w.create_gameplay_module(expected_generation, expected_revision, template)
+	})
+	.await
+}
+
 /// Read the open workspace identity and revision even while the viewport is hidden.
 #[tauri::command]
 pub async fn editor_authoring_scope(

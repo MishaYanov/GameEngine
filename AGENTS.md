@@ -18,6 +18,12 @@ Check available space before building or testing. Put temporary compiler and fro
 test exports, installer staging, and temporary package copies in a task-owned directory on D:. Prefer focused checks
 that fit the available space.
 
+Run other synchronous feature checks with `python -B scripts/feature_build.py run <command>`. The launcher's
+`check`, `test_all.py`, and Windows release script already manage their own temporary files. Keep deliverables
+outside the temporary workspace. Use `CARGO_TARGET_DIR` only for a cache you intend to manage separately.
+After an interruption, `python -B scripts/feature_build.py clean --dry-run` previews unlocked, marked workspaces
+at least 24 hours old. Omit `--dry-run` to recover them. The project Codex Stop hook runs the same cleanup.
+
 Before reporting work complete, remove the task's temporary files and verify the directory is gone. Keep only the
 requested deliverables and the verification summary. Preserve live projects, original assets, and the installed
 Editor and Player. If files are still in use or deletion fails, report exactly what remains and why.

@@ -8,7 +8,8 @@ use std::{
 
 mod compilation;
 mod widget;
-pub use compilation::compile;
+pub(crate) use compilation::GameplaySources;
+pub use compilation::{compile, compile_gameplay, compile_gameplay_inputs, gameplay_sources};
 pub use widget::{WidgetEvent, WidgetInstance, WidgetProgram, WidgetUpdate};
 
 use bridge::script_assets;
@@ -30,6 +31,8 @@ use engine_script_runtime::{
 #[derive(Clone)]
 pub enum ScriptSource {
 	Rust,
+	/// Trusted Editor authoring. The viewport explicitly opts into live updates.
+	Editor,
 	Packaged,
 	Auto,
 	Prepared(Arc<BTreeMap<PathBuf, Vec<u8>>>),

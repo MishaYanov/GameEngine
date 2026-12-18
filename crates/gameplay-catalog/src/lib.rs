@@ -16,6 +16,7 @@ use engine_core::{
 
 pub mod expedition;
 pub mod expedition_environment;
+pub mod project_gameplay;
 pub mod project_scripts;
 mod rotation_routine;
 
@@ -23,7 +24,7 @@ const BUILTIN_OBJECT_SCRIPTS: [ObjectScriptRegistration; 1] = [rotation_routine:
 
 /// Gameplay available to both the standard and examples distributions.
 pub fn descriptors() -> Vec<GameplayModuleDescriptorDto> {
-	vec![expedition::descriptor()]
+	vec![expedition::descriptor(), project_gameplay::descriptor()]
 }
 
 pub fn script_descriptors() -> Vec<engine_core::components::ScriptDescriptor> {
@@ -45,6 +46,7 @@ pub fn script_descriptors_with(
 pub fn resolve_module(project: &ProjectData) -> Result<Arc<dyn GameModuleFactory>, String> {
 	match project.gameplay_module.as_deref() {
 		Some(expedition::ID) => expedition::resolve(project),
+		Some(project_gameplay::ID) => project_gameplay::factory(project, None),
 		_ => resolve_default_gameplay(project),
 	}
 }
@@ -84,7 +86,11 @@ pub fn with_project_scripts(
 ) -> GameModuleResolver {
 	let root = root.to_path_buf();
 	Arc::new(move |project| {
-		let module = resolver(project)?;
+		let module = if project.gameplay_module.as_deref() == Some(project_gameplay::ID) {
+			project_gameplay::factory(project, Some((&root, &source)))?
+		} else {
+			resolver(project)?
+		};
 		let scripts = project_scripts::ProjectScripts::new(root.clone(), source.clone());
 		Ok(Arc::new(RegisteredFactory::new(
 			module,

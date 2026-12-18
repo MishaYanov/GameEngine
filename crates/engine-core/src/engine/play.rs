@@ -250,6 +250,7 @@ impl Engine {
 			.session
 			.prepare_new_game(startup, Arc::clone(&document))
 			.map_err(|message| self.error(BackendErrorCode::CommandRejected, message))?;
+		let document = prepared.entry_document().unwrap_or(document);
 		Ok((prepared, document))
 	}
 

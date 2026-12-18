@@ -4,6 +4,15 @@ pub const MAX_PROGRESS_BYTES: usize = 64 * 1024;
 pub const MAX_PROGRESS_ACTION_BYTES: usize = 4096;
 pub const MAX_PROGRESS_ACTIONS: usize = 64;
 
+/// Gameplay bindings name stable scalar keys, independent of scene object identities.
+pub fn valid_value_key(key: &str) -> bool {
+	!key.is_empty()
+		&& key.len() <= 64
+		&& key
+			.bytes()
+			.all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+}
+
 /// Trusted native game data. Clone must produce an independent candidate;
 /// validation and application must have no external side effects. Byte counts
 /// include owned heap storage. The engine does not sandbox native game code.
@@ -13,6 +22,10 @@ pub trait GameProgress: Clone + PartialEq + Send + Sync + 'static {
 	fn retained_bytes(&self) -> usize;
 	fn action_bytes(action: &Self::Action) -> usize;
 	fn apply(&mut self, action: &Self::Action) -> Result<(), String>;
+	/// Return a committed scalar for a gameplay widget. None keeps its authored fallback.
+	fn ui_value(&self, _key: &str) -> Option<i32> {
+		None
+	}
 	/// Publish game-owned health for an actor's UI. Default games have no health output.
 	fn ui_health(&self, _actor: &crate::EntityKey, _local: bool) -> Option<(f32, f32)> {
 		None
@@ -41,6 +54,7 @@ trait ErasedProgress: Send + Sync {
 	fn clone_value(&self) -> Box<dyn ErasedProgress>;
 	fn equals(&self, other: &dyn ErasedProgress) -> bool;
 	fn apply_action(&mut self, action: &ProgressAction) -> Result<(), String>;
+	fn ui_value(&self, key: &str) -> Option<i32>;
 	fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)>;
 }
 
@@ -63,6 +77,9 @@ impl<P: GameProgress> ErasedProgress for P {
 			.as_any()
 			.downcast_ref::<P>()
 			.is_some_and(|value| value == self)
+	}
+	fn ui_value(&self, key: &str) -> Option<i32> {
+		GameProgress::ui_value(self, key)
 	}
 	fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)> {
 		GameProgress::ui_health(self, actor, local)
@@ -135,6 +152,9 @@ impl ProgressState {
 		self.value.ui_health(actor, local).filter(|(current, maximum)| {
 			current.is_finite() && maximum.is_finite() && *maximum > 0.0
 		})
+	}
+	pub(crate) fn ui_value(&self, key: &str) -> Option<i32> {
+		self.value.ui_value(key)
 	}
 	pub(crate) fn transaction(&mut self) -> ProgressTransaction<'_> {
 		ProgressTransaction {

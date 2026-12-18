@@ -4,7 +4,7 @@ import {ContextActionBuilder} from '../../../../shared/actions/context-action';
 import {ContextMenuBuilder, type ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
 import {EditorContextMenuTrigger} from '../../../../shared/components/context-menu/context-menu-trigger';
 import {UiEditorService} from './ui-editor.service';
-import {UI_WIDGET_KINDS, type UiBindingField, type UiBindingSource, type UiWidget, type UiWidgetPreview} from '../../../../core/editor/ui-document.models';
+import {UI_WIDGET_KINDS, validGameplayKey, type UiBindingField, type UiBindingSource, type UiWidget, type UiWidgetPreview} from '../../../../core/editor/ui-document.models';
 import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
 import type {Vec2, Vec4} from '../../../../core/editor/editor.models';
 
@@ -304,6 +304,8 @@ export class UiEditor {
     protected changeBindingSource(widget: UiWidget, source: string): void {
         if (!source) {
             this.workspace.updateWidget(widget.id, {binding: undefined});
+        } else if (source === 'gameplay') {
+            this.workspace.updateWidget(widget.id, {binding: {source, field: 'value', target: 'score'}});
         } else if (source === 'local_player' || source === 'object' || source === 'scene_binding') {
             const target = source === 'object' ? this.scene()?.entities[0]?.key
                 : source === 'scene_binding' ? Object.keys(this.scene()?.bindings ?? {})[0] : undefined;
@@ -312,10 +314,19 @@ export class UiEditor {
                     'Create a scene binding before choosing this source.');
                 return;
             }
-            this.workspace.updateWidget(widget.id, {
-                binding: {source, target, field: widget.binding?.field ?? (widget.kind === 'progress_bar' ? 'health' : 'grounded')},
-            });
+            const field = widget.binding?.field;
+            this.workspace.updateWidget(widget.id, {binding: {source, target,
+                field: field && field !== 'value' ? field : (widget.kind === 'progress_bar' ? 'health' : 'grounded')}});
         }
+    }
+
+    protected changeGameplayKey(widget: UiWidget, input: HTMLInputElement): void {
+        if (!validGameplayKey(input.value)) {
+            input.value = widget.binding?.target ?? '';
+            this.workspace.error.set('Use 1 to 64 letters A–Z, digits, periods, underscores or hyphens for the gameplay key.');
+            return;
+        }
+        this.changeBindingTarget(widget, input.value);
     }
 
     protected changeBindingTarget(widget: UiWidget, target: string): void {
@@ -345,6 +356,7 @@ export class UiEditor {
 
     protected previewValue(widget: UiWidget): number {
         const values: Record<UiBindingField, number> = {
+            value: widget.value ?? 0,
             grounded: this.previewGrounded() ? 1 : 0, speed: this.previewSpeed() / 10, health: this.previewHealth() / 100,
         };
         return widget.binding ? values[widget.binding.field] : widget.value ?? 0;

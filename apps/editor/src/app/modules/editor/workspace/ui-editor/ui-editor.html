@@ -221,22 +221,30 @@
                                 <option value="local_player">Local player</option>
                                 <option value="object">Scene object</option>
                                 <option value="scene_binding">Scene role</option>
+                                <option value="gameplay">Gameplay value</option>
                             </select>
                         </label>
                         @if (widget.binding; as binding) {
-                            @if (binding.source !== 'local_player') {
+                            @if (binding.source === 'gameplay') {
+                                <label>Gameplay key
+                                    <input #gameKey required maxlength="64" [value]="binding.target ?? ''"
+                                           (change)="changeGameplayKey(widget, gameKey)">
+                                </label>
+                            } @else if (binding.source !== 'local_player') {
                                 <editor-search-picker label="Target" placeholder="Find an object or scene roleâ€¦"
                                                       [resultLimit]="60" [options]="targets(binding.source)"
                                                       [value]="binding.target ?? null" [disabled]="workspace.pending()"
                                                       (picked)="changeBindingTarget(widget, $event)"/>
                             }
-                            <label>Value
-                                <select #field [value]="binding.field" (change)="changeBindingField(widget, field.value)">
-                                    <option value="grounded">Grounded</option>
-                                    <option value="speed">Speed</option>
-                                    <option value="health">Health (current and maximum)</option>
-                                </select>
-                            </label>
+                            @if (binding.source !== 'gameplay') {
+                                <label>Value
+                                    <select #field [value]="binding.field" (change)="changeBindingField(widget, field.value)">
+                                        <option value="grounded">Grounded</option>
+                                        <option value="speed">Speed</option>
+                                        <option value="health">Health (current and maximum)</option>
+                                    </select>
+                                </label>
+                            }
                         } @else if (widget.kind === 'progress_bar') {
                             <label>Fill (0 to 1)
                                 <input type="number" min="0" max="1" step=".05" [editorDecimal]="widget.value ?? 0"

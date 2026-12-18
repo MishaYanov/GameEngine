@@ -23,6 +23,7 @@ mod animator_graphs;
 mod camera_objects;
 mod conditional_input;
 mod control_graph;
+mod entry;
 mod environment;
 mod environment_clock;
 pub use environment_clock::EnvironmentClock;
@@ -137,6 +138,7 @@ pub struct SimulationSession {
 	rigid_bodies: Option<BoundPhysics>,
 	clock: FixedStepper,
 	module: Box<dyn GameModule>,
+	pub(crate) entry_progress_revision: Option<u64>,
 	inputs: InputFrame,
 	possession: possession::LocalPossession,
 	pending_possession: Option<possession::PossessionChange>,
@@ -207,6 +209,7 @@ impl SimulationSession {
 			document,
 			factory,
 			PreparedTerrainColliders::default(),
+			None,
 		)
 	}
 
@@ -223,6 +226,7 @@ impl SimulationSession {
 			document,
 			factory,
 			terrain,
+			None,
 		)
 	}
 
@@ -232,6 +236,7 @@ impl SimulationSession {
 		document: Arc<SceneData>,
 		factory: &dyn GameModuleFactory,
 		terrain: PreparedTerrainColliders,
+		progress: Option<ProgressView<'_>>,
 	) -> Result<Self, String> {
 		let mut behaviors = project.resolved_behaviors_for(&scene_id)?;
 		document.validate()?;
@@ -269,9 +274,6 @@ impl SimulationSession {
 			})
 			.transpose()?;
 		let mut world = RuntimeWorld::with_prepared_terrain(runtime_document, terrain)?;
-		let rigid_bodies = rigid_body_scene::find_scene(&project, &scene_id)
-			.map(|settings| rigid_body_scene::prepare(settings, world.data(), matrix))
-			.transpose()?;
 		behaviors.retain(|behavior| {
 			world
 				.entity_index(&behavior.entity)
@@ -318,6 +320,30 @@ impl SimulationSession {
 			document: world.data(),
 			behaviors,
 		})?;
+		let local_shadow_light = world
+			.data()
+			.environment
+			.lighting
+			.as_ref()
+			.and_then(|lighting| lighting.local_shadow_light.clone());
+		let mut entry_progress_revision = None;
+		if let Some(progress) = progress
+			&& let Some(actions) = module.prepare_entry(&world, progress)?
+		{
+			entry::apply(
+				&mut world,
+				actions,
+				&characters,
+				local_shadow_light.as_ref(),
+				environment
+					.as_ref()
+					.and_then(|profile| profile.sun.as_ref()),
+			)?;
+			entry_progress_revision = Some(progress.revision());
+		}
+		let rigid_bodies = rigid_body_scene::find_scene(&project, &scene_id)
+			.map(|settings| rigid_body_scene::prepare(settings, world.data(), matrix))
+			.transpose()?;
 		let mut collisions = CollisionWorld::with_matrix(&world, matrix)?;
 		let clock = FixedStepper::new(project.fixed_hz, project.max_catchup_steps)?;
 		let triggers = TriggerTracker::new(&world);
@@ -359,8 +385,7 @@ impl SimulationSession {
 			particles,
 			materials: Default::default(),
 			environment,
-			local_shadow_light: world.data().environment.lighting.as_ref()
-				.and_then(|lighting| lighting.local_shadow_light.clone()),
+			local_shadow_light,
 			environment_clock: EnvironmentClock::default(),
 			environment_cues: Default::default(),
 			playtest_sampler: None,
@@ -371,6 +396,7 @@ impl SimulationSession {
 			rigid_bodies,
 			clock,
 			module,
+			entry_progress_revision,
 			inputs: InputFrame {
 				local_player: possession.owner.clone(),
 				possession_managed: possession.managed,
@@ -508,6 +534,10 @@ impl SimulationSession {
 	pub fn environment_clock(&self) -> EnvironmentClock {
 		self.environment_clock
 	}
+	pub(crate) fn module_tools<T: 'static>(&self) -> Option<&T> {
+		self.module.authoring_tools()?.downcast_ref()
+	}
+
 	pub fn tick_index(&self) -> u64 {
 		self.tick
 	}
@@ -697,7 +727,7 @@ impl SimulationSession {
 			UiField::Speed => Some(UiValue::Number(
 				state.motion(self.lifecycle.handle(key)?).planar_speed,
 			)),
-			UiField::Health => None,
+			UiField::Health | UiField::Value => None,
 		}
 	}
 	pub(crate) fn local_player_grounded(&self) -> Option<bool> {

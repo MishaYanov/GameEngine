@@ -36,6 +36,8 @@ export class EditorHeader {
     readonly newSceneRequested = output<void>();
     readonly sceneFlowRequested = output<void>();
     readonly builderRequested = output<void>();
+    readonly gameplayRequested = output<void>();
+    readonly gameplayAvailable = input(false);
     readonly canOpenUiEditor = input(false);
     readonly uiEditorRequested = output<void>();
     readonly controlsRequested = output<void>();

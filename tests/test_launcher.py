@@ -21,6 +21,7 @@ class LauncherTests(unittest.TestCase):
 		self.root = Path(self.temp.name)
 		self.addCleanup(patch.stopall)
 		patch.object(launcher, "ROOT", self.root).start()
+		patch("scripts.feature_build.ROOT", self.root.resolve()).start()
 		self.tools = {"cargo": "C:/Tools With Spaces/cargo.exe", "node": "C:/Tools With Spaces/node.exe"}
 		patch.object(launcher.shutil, "which", side_effect=self.tools.get).start()
 		for folder in ("admin-dashboard", "editor"):
@@ -119,7 +120,11 @@ class LauncherTests(unittest.TestCase):
 				self.assertEqual(launcher.run_action("check"), 0)
 			self.assertEqual(run.call_count, 2)
 			self.assertEqual(run.call_args.args[0][1], "clippy")
-			self.assertEqual(run.call_args.kwargs, {"cwd": self.root, "check": False})
+			self.assertEqual(run.call_args.kwargs["cwd"], self.root)
+			self.assertFalse(run.call_args.kwargs["check"])
+			env = run.call_args.kwargs["env"]
+			self.assertIs(run.call_args_list[0].kwargs["env"], env)
+			self.assertFalse(Path(env["GAME_ENGINE_FEATURE_DIR"]).exists())
 			self.assertIsInstance(run.call_args.args[0], list)
 
 	def test_pythonw_uses_console_interpreter_and_checks_it_exists(self):

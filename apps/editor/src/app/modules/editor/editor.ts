@@ -3,6 +3,7 @@ import {Component, computed, DestroyRef, ElementRef, inject, signal, viewChild} 
 import {Router, RouterOutlet} from "@angular/router";
 import type {ProjectTemplate} from "../../core/project/project.service";
 import {EditorHeader} from "./components/editor-header/editor-header";
+import {GameplayWizard} from './components/gameplay-wizard/gameplay-wizard';
 import {EditorWorkspace} from './workspace/editor-workspace';
 import {EditorPortal} from "./components/editor-portal/editor-portal";
 import {EditorClientError, EditorService} from "../../core/editor/editor.service";
@@ -27,6 +28,7 @@ enum OpenMessages {
         ActionError,
         RouterOutlet,
         EditorHeader,
+        GameplayWizard,
         EditorWorkspace,
         EditorPortal,
         EditorSettingsDialog,
@@ -44,6 +46,8 @@ enum OpenMessages {
 })
 export class Editor {
     protected readonly editorService = inject(EditorService);
+    protected readonly gameplayAvailable = computed(() =>
+        !!this.editorService.capabilities()?.gameplay_modules?.some(item => item.id === 'project'));
     private readonly router = inject(Router);
     protected readonly settings = inject(EditorSettingsService);
     protected readonly destroyRef = inject(DestroyRef);

@@ -19,6 +19,11 @@ fn project_template_wire_names_are_explicit_and_default_to_blank() {
 		ProjectTemplate::CinderOath
 	));
 	assert!(serde_json::from_str::<ProjectTemplate>(r#""other""#).is_err());
+	for starter in [r#""gameplay_blank""#, r#""gameplay_counter""#] {
+		serde_json::from_str::<ProjectTemplate>(starter).unwrap();
+		serde_json::from_str::<crate::editor::gameplay_starter::Starter>(starter).unwrap();
+	}
+	assert!(serde_json::from_str::<crate::editor::gameplay_starter::Starter>(r#""blank""#).is_err());
 }
 
 fn open_workspace_for_exit() -> EditorWorkspace {

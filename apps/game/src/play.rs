@@ -42,6 +42,7 @@ impl GameApp {
 			&& self.failed_scene_transition.is_none()
 		{
 			self.expedition_checkpoint();
+			self.save_project_checkpoint();
 			return;
 		}
 		if !self.recording_gameplay()
@@ -64,6 +65,7 @@ impl GameApp {
 		let result = self.tick_play(delta_seconds);
 		if result.is_ok() {
 			self.expedition_checkpoint();
+			self.save_project_checkpoint();
 		}
 		report_update_result(
 			"player_simulation",
@@ -686,6 +688,8 @@ impl GameApp {
 			.ok_or("Assets are not initialized")?;
 		timing.cpu_ready();
 		timing.gpu_started();
+		let entry = prepared.entry_document();
+		let document = entry.as_deref().unwrap_or(document);
 		let candidate = timing.measure_native_assembly(assets, renderer, |assets| {
 			scene_io::instantiate(document, assets, renderer)
 		});

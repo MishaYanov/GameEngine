@@ -1,7 +1,8 @@
 import {Service} from '@angular/core';
 import {invoke, isTauri} from '@tauri-apps/api/core';
 
-export type ProjectTemplate = 'blank' | 'first_playable' | 'crossroads' | 'cinder_oath';
+export type GameplayTemplate = 'gameplay_blank' | 'gameplay_counter';
+export type ProjectTemplate = 'blank' | 'first_playable' | 'crossroads' | 'cinder_oath' | GameplayTemplate;
 
 export interface ProjectCreationResult {
     readonly path: string;

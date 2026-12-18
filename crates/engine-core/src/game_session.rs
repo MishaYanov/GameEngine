@@ -93,6 +93,14 @@ impl PreparedScene {
 		self.simulation.document()
 	}
 
+	/// Use the progress-projected scene for native assembly when the module
+	/// supplied an entry hook. Otherwise retain the host's ordinary document.
+	pub fn entry_document(&self) -> Option<Arc<SceneData>> {
+		self.simulation
+			.entry_progress_revision
+			.map(|_| self.world_data())
+	}
+
 	/// Apply a same-world checkpoint before a prepared run is installed.
 	pub fn restore_region_state(&mut self, snapshot: WorldRegionState) -> Result<(), String> {
 		if self.new_run.is_none() {
@@ -218,6 +226,13 @@ impl GameSession {
 		let world = self.active();
 		let player = world.local_player();
 		let key = match binding.source {
+			UiSource::Gameplay => {
+				let key = binding.target.as_deref()?;
+				if binding.field != UiField::Value || !crate::game_progress::valid_value_key(key) {
+					return None;
+				}
+				return self.progress.ui_value(key).map(UiValue::Integer);
+			}
 			UiSource::LocalPlayer => player?.key.clone(),
 			UiSource::Object => {
 				let key = crate::EntityKey::new(binding.target.as_deref()?).ok()?;
@@ -412,6 +427,7 @@ impl GameSession {
 			document,
 			self.factory.as_ref(),
 			terrain,
+			Some(self.progress.view()),
 		)?;
 
 		if let Some(archived) = self.region_archive.get(simulation.scene_id()) {
@@ -471,19 +487,41 @@ impl GameSession {
 		factory: Arc<dyn GameModuleFactory>,
 		terrain_collider_resolver: Option<TerrainColliderResolver>,
 	) -> Result<Self, String> {
+		Self::start_run(
+			project,
+			scene_id,
+			document,
+			factory,
+			terrain_collider_resolver,
+			None,
+		)
+	}
+
+	fn start_run(
+		project: Arc<ProjectData>,
+		scene_id: SceneId,
+		document: Arc<SceneData>,
+		factory: Arc<dyn GameModuleFactory>,
+		terrain_collider_resolver: Option<TerrainColliderResolver>,
+		restored_progress: Option<ProgressState>,
+	) -> Result<Self, String> {
 		project.validate_scene_routes_for(&scene_id, &document)?;
 		let terrain = PreparedTerrainColliders::resolve(
 			terrain_collider_resolver.as_ref(),
 			&scene_id,
 			&document,
 		)?;
-		let progress = factory.create_progress()?;
+		let progress = match restored_progress {
+			Some(progress) => progress,
+			None => factory.create_progress()?,
+		};
 		let active = SimulationSession::with_shared_project_for_scene_and_terrain(
 			Arc::clone(&project),
 			scene_id,
 			document,
 			factory.as_ref(),
 			terrain,
+			Some(progress.view()),
 		)?;
 
 		let session = Self {
@@ -537,12 +575,16 @@ impl GameSession {
 		document: Arc<SceneData>,
 		restored_progress: Option<ProgressState>,
 	) -> Result<PreparedScene, String> {
-		let mut next = Self::with_factory_for_scene_and_terrain(
+		let restore_guard = restored_progress
+			.as_ref()
+			.map(|_| (self.active.tick_index(), self.progress_revision()));
+		let mut next = Self::start_run(
 			Arc::clone(&self.project),
 			scene_id,
 			document,
 			Arc::clone(&self.factory),
 			self.terrain_collider_resolver.clone(),
+			restored_progress,
 		)?;
 		if let Some(resolver) = &self.animation_resolver {
 			next.set_animation_resolver(Arc::clone(resolver))?;
@@ -563,16 +605,13 @@ impl GameSession {
 			next.set_control_graph_resolver(Arc::clone(resolver))?;
 		}
 		next.active.require_control_graph_ready()?;
-		let restore_guard = restored_progress
-			.as_ref()
-			.map(|_| (self.active.tick_index(), self.progress_revision()));
 		Ok(PreparedScene {
 			owner: Arc::clone(&self.identity),
 			expected_generation: self.scene_generation,
 			restore_guard,
 			attempt: None,
 			simulation: next.active,
-			new_run: Some((restored_progress.unwrap_or(next.progress), next.identity)),
+			new_run: Some((next.progress, next.identity)),
 		})
 	}
 
@@ -634,6 +673,14 @@ impl GameSession {
 		}
 
 		let restarted = prepared.new_run.is_some();
+		if !restarted
+			&& prepared
+				.simulation
+				.entry_progress_revision
+				.is_some_and(|revision| revision != self.progress_revision())
+		{
+			return Err("Progress advanced while scene entry was being prepared".into());
+		}
 		let next_generation = if restarted {
 			0
 		} else {

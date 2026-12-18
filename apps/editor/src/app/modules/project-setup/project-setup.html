@@ -89,7 +89,7 @@
                 <form (ngSubmit)="createProject()" [attr.aria-busy]="busy() || choosingDestination()"
                       [formGroup]="form" aria-labelledby="create-project-title">
                     <div class="template-gallery" role="group" aria-label="Project template">
-                        <app-project-setup-preview [demoAvailable]="demoAvailable()" [selected]="form.controls.template.value"
+                        <app-project-setup-preview [demoAvailable]="demoAvailable()" [gameplayAvailable]="gameplayAvailable()" [selected]="form.controls.template.value"
                                                    [disabled]="form.disabled" (picked)="chooseTemplate($event)"/>
                     </div>
                     <label class="template-select">Start with
@@ -97,6 +97,10 @@
                             <option value="blank">Blank project</option>
                             <option value="first_playable">First Playable · Key and Door</option>
                             <option value="crossroads">Crossroads · Survival adventure</option>
+                            @if (gameplayAvailable()) {
+                                <option value="gameplay_blank">Gameplay · Blank</option>
+                                <option value="gameplay_counter">Gameplay · Counter</option>
+                            }
                             @if (demoAvailable()) {
                                 <option value="cinder_oath">Cinder Oath demo</option>
                             }
@@ -116,6 +120,10 @@
                                 @if (item.id === profile.value) { {{item.hint}} }
                             }
                         </p>
+                    }
+                    @if (form.controls.template.value.startsWith('gameplay_')) {
+                        <p class="hint">Edit <code>assets/gameplay/main.rs</code>. Play and export require Rust with
+                            <code>wasm32-unknown-unknown</code>. Only compile projects you trust.</p>
                     }
                     @if (form.controls.template.value === 'crossroads') {
                         <p class="hint">Press Play, then E to speak to Mira. Follow the trail to the beacon.

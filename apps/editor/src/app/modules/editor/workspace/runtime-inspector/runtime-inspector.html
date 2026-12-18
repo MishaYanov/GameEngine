@@ -10,6 +10,9 @@
 	<editor-pane icon="object" title="Runtime Inspector">
 		<div class="runtime-content">
 			<p>Read-only runtime state for the current Play session.</p>
+			@if (gameplayRun(); as run) {
+				<editor-gameplay-monitor [runId]="run"/>
+			}
 			<button type="button" [disabled]="!available()" (click)="refresh()">
 				{{ pending() ? 'Refreshing runtime…' : 'Refresh Runtime' }}
 			</button>

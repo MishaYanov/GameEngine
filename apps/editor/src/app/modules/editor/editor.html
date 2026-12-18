@@ -14,6 +14,8 @@
             [canCreateScene]="workspace.canCreateScene()"
             (sceneFlowRequested)="workspace.openSceneFlow()"
             (builderRequested)="workspace.openGameBuilder()"
+            [gameplayAvailable]="gameplayAvailable()"
+            (gameplayRequested)="gameplay.show()"
             (uiEditorRequested)="workspace.openUiEditor()"
             [canOpenUiEditor]="workspace.canOpenUiEditor()"
             (controlsRequested)="workspace.openControls()"
@@ -51,3 +53,4 @@
 
 <editor-settings-dialog [sceneWarmingSupported]="editorService.capabilities()?.scene_warming_supported === true"/>
 <editor-context-menu/>
+<editor-gameplay-wizard #gameplay/>

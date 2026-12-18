@@ -3,6 +3,12 @@
 
 use std::collections::BTreeMap;
 
+mod gameplay;
+#[cfg(target_arch = "wasm32")]
+#[doc(hidden)]
+pub use gameplay::dispatch_gameplay;
+pub use gameplay::{GAMEPLAY_VERSION, Game, Gameplay};
+
 #[doc(hidden)]
 pub const ABI_VERSION: i32 = 1;
 #[doc(hidden)]
@@ -290,6 +296,11 @@ unsafe extern "C" {
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]
 pub fn dispatch<S: Script>() -> i32 {
+	exchange(run::<S>)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn exchange(run: fn(&[u8]) -> Result<PacketWriter, String>) -> i32 {
 	// SAFETY: a zero-capacity query only asks the host for the input size.
 	let size = unsafe { read_input(std::ptr::null_mut(), 0) };
 	if size <= 0 || size as usize > MAX_PACKET_BYTES {
@@ -301,7 +312,7 @@ pub fn dispatch<S: Script>() -> i32 {
 	if bytes != size {
 		return -1;
 	}
-	let output = encode_result(run::<S>(&input[..bytes as usize]));
+	let output = encode_result(run(&input[..bytes as usize]));
 	// SAFETY: the host copies these initialized bytes synchronously before returning.
 	unsafe { write_output(output.as_ptr(), output.len()) }
 }

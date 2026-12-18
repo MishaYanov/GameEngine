@@ -10,6 +10,7 @@ use engine_core::{
 	components::{ParticleEmitterSettings, ScriptDescriptor},
 	scene_data::{EntityData, SceneData},
 };
+use gameplay_catalog::{project_gameplay, project_scripts};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod animation_clip;
@@ -29,6 +30,12 @@ const MAX_URI_EDGES: usize = 100_000;
 
 // None is a missing registration. A registered script can still have invalid metadata.
 type ScriptRegistration = Option<Result<ScriptDescriptor, String>>;
+
+#[derive(Clone, Copy)]
+pub(super) enum ScriptInputs {
+	Authored,
+	Packaged,
+}
 
 pub(super) struct DependencySnapshot {
 	pub files: Vec<PackageAsset>,
@@ -65,6 +72,7 @@ struct Closure<'a> {
 	asset_stack: HashSet<AssetId>,
 	asset_failures: HashMap<AssetId, String>,
 	script_descriptors: HashMap<String, ScriptRegistration>,
+	scripts: ScriptInputs,
 	uri_edges: usize,
 	#[cfg(test)]
 	file_reads: usize,
@@ -107,10 +115,43 @@ impl<'a> Closure<'a> {
 				.into_iter()
 				.map(|descriptor| (descriptor.id.clone(), Some(Ok(descriptor))))
 				.collect(),
+			scripts: ScriptInputs::Authored,
 			uri_edges: 0,
 			#[cfg(test)]
 			file_reads: 0,
 		}
+	}
+	fn gameplay(&mut self, sources: &mut Vec<PackageAsset>) -> Result<(), String> {
+		if self.project.gameplay_module.as_deref() != Some(project_gameplay::ID) {
+			return Ok(());
+		}
+		let wasm = match self.scripts {
+			ScriptInputs::Authored => {
+				project_scripts::compile_gameplay_inputs(self.root, |relative, bytes| {
+					// Gameplay source participates only in preflight receipts. It must
+					// never also be copied as an attached object script.
+					let key = self.key(relative)?;
+					if self.files.contains_key(&key) {
+						return Err(format!(
+							"Gameplay source {} is also a packaged dependency",
+							relative.display()
+						));
+					}
+					sources.push(PackageAsset {
+						relative: key,
+						bytes: bytes.len() as u64,
+						fingerprint: Sha256::digest(bytes).into(),
+					});
+					Ok(())
+				})?
+			}
+			ScriptInputs::Packaged => bridge::script_assets::read_gameplay_file(
+				self.root,
+				project_gameplay::ARTIFACT,
+				bridge::script_assets::MAX_SCRIPT_ARTIFACT_BYTES,
+			)?,
+		};
+		self.generate(project_gameplay::ARTIFACT.into(), wasm)
 	}
 	fn generate(&mut self, path: PathBuf, bytes: Vec<u8>) -> Result<(), String> {
 		self.generate_bounded(path, bytes, 16 * 1024 * 1024)
@@ -594,9 +635,14 @@ pub(super) fn validate_mesh_visibility(project: &ProjectData, root: &Path) -> Re
 
 // Old authoring allowed saving a prefab at any relative JSON path. Discover
 // recognizable assemblies globally without adding unrelated JSON to the export.
-pub(super) fn prepare(project: &ProjectData, root: &Path) -> Result<DependencySnapshot, String> {
+pub(super) fn prepare(
+	project: &ProjectData,
+	root: &Path,
+	scripts: ScriptInputs,
+) -> Result<DependencySnapshot, String> {
 	let (catalog, catalog_source) = catalog::capture_catalog(root)?;
 	let mut closure = Closure::new(project, root, catalog);
+	closure.scripts = scripts;
 	closure.record_visibility(&project.visibility)?;
 	for id in project.game_hud.iter().chain(&project.game_pause_ui) {
 		closure.record_expected(id, AssetKind::UiDocument)?;
@@ -695,7 +741,8 @@ pub(super) fn prepare(project: &ProjectData, root: &Path) -> Result<DependencySn
 			closure.record(&id)?;
 		}
 	}
-	let source_files: Vec<_> = closure.files.values().cloned().collect();
+	let mut source_files: Vec<_> = closure.files.values().cloned().collect();
+	closure.gameplay(&mut source_files)?;
 	for (relative, bytes) in &closure.generated_files {
 		closure.files.insert(
 			relative.clone(),

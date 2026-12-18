@@ -18,6 +18,7 @@ describe('Project setup', () => {
     const editorBusy = signal(false);
     const workspaceGeneration = signal(7);
     const demoAvailable = signal(false);
+    const gameplayAvailable = signal(false);
     const chooseManifest = vi.fn<() => Promise<string | null>>();
     const confirmDiscard = vi.fn<() => Promise<boolean>>();
     const openProject = vi.fn();
@@ -28,6 +29,7 @@ describe('Project setup', () => {
         localStorage.removeItem('game-engine.editor.recent-projects');
         current.set(null);
         demoAvailable.set(false);
+        gameplayAvailable.set(false);
         editorBusy.set(false);
         workspaceGeneration.set(7);
         chooseManifest.mockReset().mockResolvedValue(null);
@@ -43,7 +45,8 @@ describe('Project setup', () => {
                 provide: EditorService,
                 useValue: {
                     snapshot: current, busy: editorBusy, workspaceGeneration, restoreWorkspace,
-                    capabilities: () => ({demo_project: demoAvailable()}),
+                    capabilities: () => ({demo_project: demoAvailable(),
+                        gameplay_modules: gameplayAvailable() ? [{id: 'project'}] : []}),
                     loadCapabilities: async () => ({demo_project: demoAvailable()}),
                     chooseProjectManifest: chooseManifest, confirmProjectDiscard: confirmDiscard, openProject,
                 },
@@ -83,6 +86,26 @@ describe('Project setup', () => {
         pick('blank');
         pick('crossroads');
         expect(name.value).toBe('Forest trail');
+    });
+
+    it('offers the two gameplay starters only with native support and submits the selected module', async () => {
+        const fixture = TestBed.createComponent(ProjectSetup);
+        await fixture.whenStable();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelector('svg.gameplay_blank')).toBeNull();
+        gameplayAvailable.set(true);
+        await fixture.whenStable();
+        expect(root.querySelector('svg.gameplay_blank')).toBeTruthy();
+        root.querySelector<HTMLButtonElement>('button:has(svg.gameplay_counter)')!.click();
+        await fixture.whenStable();
+        expect(root.textContent).toContain('wasm32-unknown-unknown');
+        fill(root);
+        vi.mocked(invoke).mockResolvedValueOnce(created);
+        submit(root);
+        await fixture.whenStable();
+        expect(invoke).toHaveBeenCalledWith('create_project', {
+            name: 'Demo', destination: 'D:\\Projects', template: 'gameplay_counter',
+        });
     });
 
     it('renders the project setup fields', async () => {

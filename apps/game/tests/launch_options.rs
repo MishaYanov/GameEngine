@@ -128,6 +128,18 @@ fn playtrace_is_opt_in_and_requires_a_regular_player_run() {
 }
 
 #[test]
+fn replay_checkpoints_are_explicit_and_installed_only() {
+	let flag = "--playtest-checkpoints";
+	let args = ["--replay-playtest", "route.json", flag];
+	assert!(LaunchOptions::parse(args, true).unwrap().playtest_checkpoints);
+	assert!(!LaunchOptions::parse(&args[..2], true).unwrap().playtest_checkpoints);
+	assert!(LaunchOptions::parse(args, false).is_err());
+	assert!(LaunchOptions::parse([flag], true).is_err());
+	assert!(LaunchOptions::parse(["--record-playtest", "route.json", flag], true).is_err());
+	assert!(LaunchOptions::parse(["--replay-playtest", "route.json", flag, flag], true).is_err());
+}
+
+#[test]
 fn portable_playtest_arguments_keep_authored_inputs_and_legacy_capture_separate() {
 	use game::launch::PlaytestRequest;
 	use std::path::PathBuf;

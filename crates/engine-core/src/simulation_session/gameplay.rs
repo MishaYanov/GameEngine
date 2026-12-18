@@ -334,6 +334,24 @@ impl GameplayContext<'_> {
 }
 
 pub trait GameModule: Send {
+	/// Optional run-owned tools for an authoring host. Simulation and packaged
+	/// hosts never poll these tools or look up project source files.
+	fn authoring_tools(&self) -> Option<&dyn std::any::Any> {
+		None
+	}
+
+	/// Project committed run data onto a new scene before camera, collision and render
+	/// preparation. This hook must be side-effect free. Only SetMaterial, SetVisible,
+	/// SetLight and SetLocalPosition are allowed. Return Some (even if empty) when
+	/// the scene depends on progress, so stale candidates cannot be installed.
+	fn prepare_entry(
+		&self,
+		_world: &RuntimeWorld,
+		_progress: ProgressView<'_>,
+	) -> Result<Option<Vec<SimulationAction>>, String> {
+		Ok(None)
+	}
+
 	/// Read a registered authorable scene-route flag from committed game progress.
 	/// Return None for unknown keys and Some(false) for a known closed condition.
 	fn route_flag(&self, _key: &str, _progress: ProgressView<'_>) -> Option<bool> {

@@ -10,7 +10,7 @@ use engine_core::{
 };
 
 use super::{
-	Closure, Digest, PackageAsset, Path, Read, SceneData, Sha256, checked_asset_path, fs, io,
+	Closure, Digest, PackageAsset, Path, Read, SceneData, ScriptInputs, Sha256, checked_asset_path, fs, io,
 };
 
 impl Closure<'_> {
@@ -156,7 +156,10 @@ impl Closure<'_> {
 			for sprite in &metadata.particle_sprites {
 				self.record_particle_sprite(sprite)?;
 			}
-			let wasm = gameplay_catalog::project_scripts::compile(&asset.path, text)?;
+			let wasm = match self.scripts {
+				ScriptInputs::Authored => gameplay_catalog::project_scripts::compile(&asset.path, text)?,
+				ScriptInputs::Packaged => bridge::script_assets::read_artifact(self.root, id)?,
+			};
 			self.generate(bridge::script_assets::artifact_path(id).into(), wasm)?;
 			let mut asset = asset;
 			asset.bytes = bytes.len() as u64;

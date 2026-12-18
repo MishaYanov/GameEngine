@@ -6,6 +6,7 @@ import {
 	type RuntimeInspection,
 } from '../../../../core/editor/runtime-inspection';
 import {PlayTransformReview} from './play-transform-review';
+import {GameplayMonitor} from './gameplay-monitor';
 import {AnimatorWorkspaceService} from '../animator/animator-workspace.service';
 import {ControlGraphOutputView} from '../control-graph/control-graph-output';
 import { Drawer } from '../../../../shared/components/drawer/drawer';
@@ -15,7 +16,7 @@ import type { Config } from '../../../../shared/models/config.model';
 
 @Component({
 	selector: 'editor-runtime-inspector',
-	imports: [Drawer, EditorPane, ControlGraphOutputView, PlayTransformReview],
+	imports: [Drawer, EditorPane, ControlGraphOutputView, PlayTransformReview, GameplayMonitor],
 	templateUrl: './runtime-inspector.html',
 	styleUrl: './runtime-inspector.scss',
 })
@@ -25,6 +26,10 @@ export class RuntimeInspector {
     readonly drawerMaxWidth = input('45%');
 	private readonly editor = inject(EditorService);
 	private readonly viewport = inject(ViewportEditorService);
+	protected readonly gameplayRun = computed(() =>
+		this.editor.capabilities()?.gameplay_modules?.some(item => item.id === 'project') &&
+		this.editor.snapshot()?.project.gameplay_module === 'project'
+			? this.viewport.gameStatus()?.run_id : null);
 	private readonly animatorWorkspace = inject(AnimatorWorkspaceService, {optional: true});
 	protected readonly drawerConfig: Config<DrawerSettings> = {
 		width: '22rem',

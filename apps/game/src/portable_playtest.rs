@@ -67,7 +67,11 @@ impl PortablePlaytest {
 		if let Self::Record { identity, .. } = self {
 			editor.arm_playtest_recording(identity.clone())?;
 		}
-		editor.start_play(scene)?;
+		editor.start_play(scene)
+	}
+
+	// Bind the replay cursor only after any opt-in QA checkpoint has restored the run.
+	pub(super) fn begin_replay(&mut self, editor: &mut SceneEditor) -> Result<(), String> {
 		if let Self::Replay(replay) = self {
 			editor.set_playtest_replay_observing(true)?;
 			let status = editor
@@ -102,11 +106,11 @@ fn playable_identity(
 	entry: &SceneId,
 ) -> Result<PlaytestIdentity, String> {
 	let entry_scene_path = project.scene_path(entry)?.to_owned();
-	let source = compiler::prepare_project(project, asset_root)?;
+	let fingerprint = compiler::packaged_playable_fingerprint(project, asset_root)?;
 	Ok(PlaytestIdentity {
 		entry_scene_id: entry.clone(),
 		entry_scene_path,
-		playable_fingerprint: PlaytestFingerprint(source.playable_fingerprint()?),
+		playable_fingerprint: PlaytestFingerprint(fingerprint),
 		fixed_hz: project.fixed_hz,
 	})
 }
@@ -186,6 +190,12 @@ impl GameApp {
 					self.update_world_streaming(false)
 						.map_err(|error| replay.driver.failure(&error))?;
 					self.tick_replayed_play(elapsed, &mut replay.driver)?;
+					if self.playtest_checkpoints {
+						self.save_project_checkpoint();
+						if self.project_checkpoint.notice.is_some() {
+							return Err(replay.driver.failure("Cannot persist playtest checkpoint"));
+						}
+					}
 					return Ok(());
 				}
 				ReplayAction::WaitForTransition => {

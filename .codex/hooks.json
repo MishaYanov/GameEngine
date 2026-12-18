@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$(git rev-parse --show-toplevel)/scripts/feature_build.py\" clean",
+            "commandWindows": "python -B \"$(git rev-parse --show-toplevel)/scripts/feature_build.py\" clean",
+            "timeout": 120,
+            "statusMessage": "Checking for abandoned Game Engine build files"
+          }
+        ]
+      }
+    ]
+  }
+}

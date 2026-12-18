@@ -42,8 +42,9 @@ fn advertised_modules_resolve_through_the_editors_gameplay_resolver() {
 fn core_capabilities_retain_engine_tools_without_example_modules() {
 	let capabilities = capabilities(false);
 	assert!(!capabilities.demo_project);
-	assert_eq!(capabilities.gameplay_modules.len(), 1);
+	assert_eq!(capabilities.gameplay_modules.len(), 2);
 	assert_eq!(capabilities.gameplay_modules[0].id, "expedition");
+	assert_eq!(capabilities.gameplay_modules[1].id, "project");
 	assert!(!capabilities.object_scripts.is_empty());
 
 	let wire = serde_json::to_value(capabilities).unwrap();

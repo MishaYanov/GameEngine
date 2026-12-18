@@ -33,7 +33,7 @@ pub use export::{
 	install_authored_project, install_prepared_project, install_project_from_manifest,
 	stage_prepared_project,
 };
-pub use preflight::{prepare_project, validate_mesh_visibility};
+pub use preflight::{packaged_playable_fingerprint, prepare_project, validate_mesh_visibility};
 pub use scaffold::{
 	create_authoring_project, create_authoring_project_from_template, create_blank_project,
 	create_first_playable_project, install_project, project_path,

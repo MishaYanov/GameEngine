@@ -606,6 +606,10 @@ pub fn presentation(
 				visual.value = Some(value.clamp(0.0, 1.0));
 				visual.text = Some(format!("{value:.1}"));
 			}
+			UiValue::Integer(value) => {
+				visual.value = Some(value.clamp(0, 1) as f32);
+				visual.text = Some(value.to_string());
+			}
 			UiValue::Health { current, maximum }
 				if current.is_finite() && maximum.is_finite() && maximum > 0.0 =>
 			{
@@ -720,6 +724,14 @@ mod tests {
 			interaction.pointer(Some([18., 18.]), false),
 			UiInput::Consumed
 		));
+	}
+
+	#[test]
+	fn gameplay_label_preserves_integer_precision_and_missing_values_keep_fallback() {
+		let document = UiDocument::from_json(FIXTURE).unwrap();
+		let ui = presentation(Some(&document), |_| Some(UiValue::Integer(i32::MAX)));
+		assert_eq!(ui.widgets["health"].text.as_deref(), Some("2147483647"));
+		assert!(presentation(Some(&document), |_| None).widgets.is_empty());
 	}
 
 	#[test]

@@ -8,8 +8,12 @@ export const UI_WIDGET_KINDS = [
 export type UiWidgetKind = typeof UI_WIDGET_KINDS[number][0];
 export type UiAction = 'pause' | 'resume' | 'restart' | 'quit';
 export type UiSlot = 'hud' | 'pause';
-export type UiBindingSource = 'local_player' | 'object' | 'scene_binding';
-export type UiBindingField = 'grounded' | 'speed' | 'health';
+export type UiBindingSource = 'local_player' | 'object' | 'scene_binding' | 'gameplay';
+export type UiBindingField = 'grounded' | 'speed' | 'health' | 'value';
+
+export function validGameplayKey(key: string): boolean {
+    return /^[A-Za-z0-9_.-]{1,64}$/.test(key);
+}
 
 export interface UiBinding {
     readonly source: UiBindingSource;
@@ -84,7 +88,11 @@ function isUiWidget(value: unknown): value is UiWidget {
 }
 
 function isBinding(value: unknown): value is UiBinding {
-    return record(value) && ['local_player', 'object', 'scene_binding'].includes(String(value['source'])) &&
+    if (!record(value)) return false;
+    if (value['source'] === 'gameplay') {
+        return value['field'] === 'value' && typeof value['target'] === 'string' && validGameplayKey(value['target']);
+    }
+    return ['local_player', 'object', 'scene_binding'].includes(String(value['source'])) &&
         ['grounded', 'speed', 'health'].includes(String(value['field'])) &&
         (value['target'] == null || typeof value['target'] === 'string');
 }

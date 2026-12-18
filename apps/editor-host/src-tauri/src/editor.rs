@@ -1,4 +1,6 @@
 //! Project-scoped CPU application service. No window/input policy lives here.
+#[path = "editor/gameplay_starter.rs"]
+pub(crate) mod gameplay_starter;
 #[path = "editor/additive_scenes.rs"]
 pub(crate) mod additive_scenes;
 #[path = "editor/agent_context.rs"]
@@ -171,6 +173,10 @@ enum WorkspaceKind {
 }
 
 impl EditorWorkspace {
+	pub(crate) fn gameplay_reload_status(&self) -> (&'static str, u32, Option<String>) {
+		gameplay_catalog::project_gameplay::reload_status(self.backend.session())
+	}
+
 	#[allow(dead_code)] // Compatibility constructor for non-IPC callers.
 	pub fn open(asset_root: &str, scene_path: &str) -> Result<Self, String> {
 		Self::open_with_notifier(asset_root, scene_path, || {})
@@ -222,7 +228,7 @@ impl EditorWorkspace {
 			.with_scenes(documents.scenes)
 			.module_resolver(project_gameplay::project_resolver(
 				&asset_root,
-				ScriptSource::Rust,
+				ScriptSource::Editor,
 			))
 			.animation_resolver(animation_resolver(&asset_root))
 			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(
@@ -278,7 +284,7 @@ impl EditorWorkspace {
 			.with_scenes(documents.scenes)
 			.module_resolver(project_gameplay::project_resolver(
 				&asset_root,
-				ScriptSource::Rust,
+				ScriptSource::Editor,
 			))
 			.animation_resolver(animation_resolver(&asset_root))
 			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(

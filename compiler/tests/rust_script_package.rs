@@ -414,6 +414,10 @@ fn project_script_from_assets_runs_in_editor_and_staged_player() {
 	let module =
 		fs::read(packaged_assets.join(bridge::script_assets::artifact_path(&script_id))).unwrap();
 	assert!(module.starts_with(b"\0asm"));
+	assert_eq!(
+		compiler::packaged_playable_fingerprint(&project, &packaged_assets).unwrap(),
+		prepared.playable_fingerprint().unwrap()
+	);
 	let fixture_player = fixture.0.join("fixture-player.exe");
 	fs::write(&fixture_player, b"fixture Player executable").unwrap();
 	let installed = compiler::complete_staged_project_with_player(staged, &fixture_player).unwrap();

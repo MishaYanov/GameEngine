@@ -32,6 +32,20 @@ test('mobile menu reflects state and Escape closes it',()=>{
   assert.equal(toggle.getAttribute('aria-expanded'),'true');assert.ok(d.querySelector('#navigation').classList.contains('open'));
   d.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape'}));assert.equal(toggle.getAttribute('aria-expanded'),'false');dom.window.close();
 });
+test('search from a nested engine page reaches the game SDK', async () => {
+  const dom = page();
+  try {
+    const d = dom.window.document;
+    d.querySelector('#search-open').click();
+    const input = d.querySelector('#search-input');
+    input.value = 'export_gameplay!';
+    input.dispatchEvent(new dom.window.Event('input'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const result = d.querySelector('#search-results a');
+    assert.equal(new URL(result.href).pathname, '/game-app-developer/index.html');
+    assert.equal(result.querySelector('strong').textContent, 'Project gameplay SDK');
+  } finally { dom.window.close(); }
+});
 test('copy sends original code text to clipboard',async()=>{
   const dom=page();const d=dom.window.document;let copied;
   Object.defineProperty(dom.window.navigator,'clipboard',{value:{writeText:async text=>{copied=text;}}});
@@ -39,7 +53,7 @@ test('copy sends original code text to clipboard',async()=>{
   assert.equal(copied,button.closest('.code-block').querySelector('code').textContent);assert.equal(button.textContent,'Copied');dom.window.close();
 });
 test('every local section anchor resolves within and across generated pages',async()=>{
-  const routes=[...search.map(doc=>doc.route),'index.html','game-app-developer/index.html'];
+  const routes=[...search.map(doc=>doc.route),'index.html'];
   const pages=new Map();
   try {
     for(const route of routes)pages.set('/'+route,new JSDOM(await readFile(new URL('./dist/'+route,import.meta.url),'utf8')));
@@ -53,7 +67,7 @@ test('every local section anchor resolves within and across generated pages',asy
   } finally {for(const dom of pages.values())dom.window.close();}
 });
 
-test('spaces separate existing developer documentation from the empty game app space',async()=>{
+test('spaces keep the gameplay SDK separate from engine internals',async()=>{
   const landing = new JSDOM(await readFile(new URL('./dist/index.html',import.meta.url),'utf8'));
   const links=[...landing.window.document.querySelectorAll('.space-cards>a')].map(a=>a.getAttribute('href'));
   assert.deepEqual(links,['developer/index.html','game-app-developer/index.html']);
@@ -61,9 +75,18 @@ test('spaces separate existing developer documentation from the empty game app s
   assert.ok(developer.window.document.querySelector('article').textContent.includes('Workspace architecture'));
   for(const a of developer.window.document.querySelectorAll('.quick-links a'))assert.ok(a.getAttribute('href').startsWith('../docs/'));
   const game = new JSDOM(await readFile(new URL('./dist/game-app-developer/index.html',import.meta.url),'utf8'));
-  assert.ok(game.window.document.querySelector('.empty-space'));
-  assert.equal(game.window.document.querySelector('article'),null);
-  assert.equal(game.window.document.querySelector('#search-open'),null);
+  assert.doesNotMatch(landing.window.document.body.textContent, /Empty space/);
+  const guide = game.window.document;
+  assert.equal(guide.querySelector('.space-switch [aria-current]').textContent,'Game App Developer');
+  assert.equal(developer.window.document.querySelector('.space-switch [aria-current]').textContent,'Engine Developer');
+  assert.match(guide.querySelector('article h1').textContent, /Project gameplay SDK/);
+  assert.ok(guide.querySelector('#search-open'));
+  assert.deepEqual([...guide.querySelectorAll('nav[aria-label="Documentation"] a')].map(a=>a.getAttribute('href')),['index.html']);
+  assert.ok(!developer.window.document.querySelector('nav[aria-label="Documentation"] a[href*="game-app-developer"]'));
+  const example = [...guide.querySelectorAll('article pre code')].map(code=>code.textContent);
+  assert.equal(example.filter(source=>source.includes('export_gameplay!')).length, 2);
+  assert.equal(JSON.parse(example.find(source=>source.includes('gameplay_settings'))).gameplay_module,'project');
+  assert.ok(search.some(entry=>entry.route===links[1] && entry.text.includes('export_gameplay!')));
   landing.window.close();developer.window.close();game.window.close();
 });
 
@@ -102,7 +125,8 @@ test('Mermaid fences publish local diagrams with complete source fallback and va
     let diagramCount = 0;
     try {
         for (const doc of search) {
-            const sourcePath = doc.route === 'developer/index.html' ? 'docs/main.md' : doc.route.replace(/\.html$/, '.md');
+            const sourcePath = doc.route === 'developer/index.html' ? 'docs/main.md' :
+                doc.route.replace(/^game-app-developer\//, 'docs/game-app-developer/').replace(/\.html$/, '.md');
             const markdown = await readFile(new URL('../' + sourcePath, import.meta.url), 'utf8');
             const blocks = [...markdown.matchAll(/^```mermaid[^\n]*\r?\n([\s\S]*?)^```/gm)];
             const dom = new JSDOM(await readFile(new URL('./dist/' + doc.route, import.meta.url), 'utf8'));

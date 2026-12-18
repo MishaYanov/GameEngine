@@ -315,6 +315,10 @@ impl EditorSession {
 	pub fn play_progress<P: GameProgress>(&self) -> Option<&P> {
 		self.play.as_ref()?.progress::<P>()
 	}
+	/// Always resolve tools from the installed run, never a preview or pending scene.
+	pub fn play_module_tools<T: 'static>(&self) -> Option<&T> {
+		self.play_simulation()?.module_tools()
+	}
 	pub fn apply_play_progress(&mut self, actions: &[ProgressAction]) -> Result<(), String> {
 		self.require_no_transaction()?;
 		self.ensure_revision_capacity()?;
@@ -483,7 +487,7 @@ impl EditorSession {
 		{
 			prepared.world_data()
 		} else {
-			document
+			prepared.entry_document().unwrap_or(document)
 		};
 		Ok((prepared, document))
 	}

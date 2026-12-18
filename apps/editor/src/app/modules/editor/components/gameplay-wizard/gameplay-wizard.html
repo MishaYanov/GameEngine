@@ -1,0 +1,36 @@
+<editor-dialog [(open)]="open" [renderFields]="false" [closeBlocked]="pending()"
+               title="Project Gameplay" [config]="config">
+    @if (open()) {
+        <div class="content">
+            @if (snapshot()?.project?.gameplay_module === 'project') {
+                <p>Edit <code>assets/gameplay/main.rs</code> in your project. Save the file during Play to reload your rules.</p>
+                <p>Open Runtime Inspector in Game view to see committed values and reload diagnostics.</p>
+            } @else if (blocked()) {
+                <p role="status">{{ blocked() }}</p>
+            } @else {
+                <fieldset [disabled]="pending()">
+                    <legend>Choose rules for {{ snapshot()?.project?.name }}</legend>
+                    <label>
+                        <input type="radio" name="starter" value="gameplay_blank" [checked]="template() === 'gameplay_blank'"
+                               (change)="template.set('gameplay_blank')"/>
+                        <span><strong>Blank</strong>Start with a ready message and an empty update loop.</span>
+                    </label>
+                    <label>
+                        <input type="radio" name="starter" value="gameplay_counter" [checked]="template() === 'gameplay_counter'"
+                               (change)="template.set('gameplay_counter')"/>
+                        <span><strong>Counter</strong>Track elapsed seconds and show them on the HUD.</span>
+                    </label>
+                </fieldset>
+                <p>This creates <code>assets/gameplay/main.rs</code>, updates <code>project.json</code>,
+                    reopens the startup scene and clears undo history.</p>
+                <p>Only compile trusted code. Play and export require Rust with <code>wasm32-unknown-unknown</code>.</p>
+            }
+            @if (error()) { <p role="alert">{{ error() }}</p> }
+        </div>
+    }
+    @if (open() && !blocked()) {
+        <button type="button" dialog-actions class="primary" [disabled]="pending()" (click)="create()">
+            {{ pending() ? 'Creating module…' : 'Create Module' }}
+        </button>
+    }
+</editor-dialog>

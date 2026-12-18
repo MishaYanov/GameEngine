@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from dataclasses import dataclass
 import errno
 from html.parser import HTMLParser
@@ -16,6 +17,7 @@ import time
 from urllib.parse import urlsplit
 
 from launcher_processes import WindowsJob
+from scripts.feature_build import feature_environment
 
 ROOT = Path(__file__).resolve().parent
 
@@ -149,13 +151,15 @@ def run_action(key: str, dry_run: bool = False) -> int:
 	directory, commands = launch_plan(key)
 	print(f"\n{action_for(key).label}", flush=True)
 	print(f"Directory: {directory}", flush=True)
-	for command in commands:
-		print(f"\n> {subprocess.list2cmdline(command)}", flush=True)
-		if not dry_run:
-			ensure_dev_port_free(key)
-			result = subprocess.run(command, cwd=directory, check=False)
-			if result.returncode:
-				return result.returncode
+	# Cargo check and Clippy share one cache until the last command finishes.
+	with feature_environment() if key == "check" and not dry_run else nullcontext() as env:
+		for command in commands:
+			print(f"\n> {subprocess.list2cmdline(command)}", flush=True)
+			if not dry_run:
+				ensure_dev_port_free(key)
+				result = subprocess.run(command, cwd=directory, check=False, env=env)
+				if result.returncode:
+					return result.returncode
 	return 0
 
 

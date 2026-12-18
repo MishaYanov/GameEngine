@@ -91,6 +91,8 @@ pub struct LaunchOptions {
 	/// Publish a bounded replay from a fresh Player run on exit.
 	pub record_playtrace: Option<PathBuf>,
 	pub playtest: Option<PlaytestRequest>,
+	/// Use a separate local QA slot for an installed replay.
+	pub playtest_checkpoints: bool,
 	/// Exercise real startup and one GPU frame in a hidden window, then exit.
 	pub smoke_test: bool,
 	/// Count of measured scene transfers in a Player smoke run.
@@ -129,6 +131,7 @@ impl LaunchOptions {
 				input_profile: None,
 				record_playtrace: None,
 				playtest: None,
+				playtest_checkpoints: false,
 				smoke_test: false,
 				smoke_scene_cycles: 0,
 				scene_prefetch: false,
@@ -143,6 +146,7 @@ impl LaunchOptions {
 		let mut record_playtrace = None;
 		let mut record_playtest = None;
 		let mut replay_playtest = None;
+		let mut playtest_checkpoints = false;
 		let mut smoke_test = false;
 		let mut smoke_scene_cycles = None;
 		let mut scene_prefetch = false;
@@ -151,6 +155,8 @@ impl LaunchOptions {
 
 		while let Some(argument) = args.next() {
 			match argument.as_ref() {
+				"--playtest-checkpoints" if !playtest_checkpoints => playtest_checkpoints = true,
+				"--playtest-checkpoints" => return Err("Specify --playtest-checkpoints only once".into()),
 				"--player" | "--development" => {
 					let mode = if argument.as_ref() == "--player" {
 						LaunchMode::Player
@@ -225,7 +231,7 @@ impl LaunchOptions {
 					return Err(format!(
 						"Unknown game argument {argument:?}; supported arguments are \
                      --development, --player, --project <project.json>, --input-profile <path>, --transfer-directory <path>, \
-                     --record-playtrace <path>, --record-playtest <absolute-new-file>, --replay-playtest <absolute-file>, --smoke-test, --smoke-scene-cycles <count>, --scene-prefetch, --smoke-prefetch-probe, --smoke-retain-recent-source, \
+                     --record-playtrace <path>, --record-playtest <absolute-new-file>, --replay-playtest <absolute-file> [--playtest-checkpoints], --smoke-test, --smoke-scene-cycles <count>, --scene-prefetch, --smoke-prefetch-probe, --smoke-retain-recent-source, \
                      or a standalone --export-input-preset, --preview-input-preset, or --apply-input-preset command"
 					));
 				}
@@ -253,6 +259,9 @@ impl LaunchOptions {
 			(None, Some(path)) => Some(PlaytestRequest::Replay(path)),
 			(None, None) => None,
 		};
+		if playtest_checkpoints && (!installed_project || !matches!(playtest, Some(PlaytestRequest::Replay(_)))) {
+			return Err("--playtest-checkpoints requires an installed --replay-playtest run".into());
+		}
 		if playtest.is_some()
 			&& (mode != LaunchMode::Player
 				|| smoke_test
@@ -293,6 +302,7 @@ impl LaunchOptions {
 			input_profile,
 			record_playtrace,
 			playtest,
+			playtest_checkpoints,
 			smoke_test,
 			smoke_scene_cycles: smoke_scene_cycles.unwrap_or(0),
 			scene_prefetch,

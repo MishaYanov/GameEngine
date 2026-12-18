@@ -27,6 +27,11 @@
             <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); builderRequested.emit()"
                     [disabled]="opening() || editorService.snapshot()?.mode !== 'edit'"
                     type="button">Game Builder</button>
+            @if (gameplayAvailable()) {
+                <button type="button" aria-haspopup="dialog"
+                        [disabled]="!canOpen() || editorService.snapshot()?.mode !== 'edit'"
+                        (click)="gameMenu.hidePopover(); gameTrigger.focus(); gameplayRequested.emit()">Project Gameplay…</button>
+            }
             <button (click)="gameMenu.hidePopover(); gameTrigger.focus(); newSceneRequested.emit()"
                     [disabled]="!canCreateScene()" aria-haspopup="dialog" type="button">New Scene…
             </button>

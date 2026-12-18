@@ -59,6 +59,31 @@ function button(fixture: ComponentFixture<UiEditor>, text: string): HTMLButtonEl
 }
 
 describe('Game UI Editor', () => {
+    it('binds a gameplay key and resets the field when switching back to a scene source', async () => {
+        const {fixture, workspace} = setup();
+        await fixture.whenStable();
+        await workspace.startNew();
+        workspace.add('label');
+        await fixture.whenStable();
+        const host = fixture.nativeElement as HTMLElement;
+        const source = host.querySelector<HTMLOptionElement>('option[value="gameplay"]')!.parentElement as HTMLSelectElement;
+        source.value = 'gameplay';
+        source.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        const key = host.querySelector<HTMLInputElement>('input[maxlength="64"]')!;
+        key.value = 'score.total';
+        key.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        expect(workspace.selected()?.binding).toEqual({source: 'gameplay', field: 'value', target: 'score.total'});
+        key.value = 'bad key';
+        key.dispatchEvent(new Event('change'));
+        expect(key.value).toBe('score.total');
+        source.value = 'local_player';
+        source.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        expect(workspace.selected()?.binding).toMatchObject({source: 'local_player', field: 'grounded'});
+    });
+
     it('creates a centered authored crosshair, requests native layout and assigns the saved document', async () => {
         const {fixture, workspace, previewUiDocument, saveUiDocument, assignGameHud, saveProject, scope} = setup();
         await fixture.whenStable();

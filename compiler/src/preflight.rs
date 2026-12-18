@@ -15,7 +15,8 @@ use engine_core::{
 
 use super::{
 	PackageAsset, Path, PathBuf, PreparedProject, ProjectData, Read, checked_asset_path,
-	dependencies, fs,
+	dependencies::{self, ScriptInputs},
+	fs,
 };
 
 const MAX_SCENE_REPORT_BYTES: usize = 16 * 1024;
@@ -34,6 +35,22 @@ pub fn prepare_project(
 	project: &ProjectData,
 	asset_root: &Path,
 ) -> Result<PreparedProject, String> {
+	prepare(project, asset_root, ScriptInputs::Authored)
+}
+
+/// Compute replay identity from the installed artifacts. Never invoke rustc in the Player.
+pub fn packaged_playable_fingerprint(
+	project: &ProjectData,
+	asset_root: &Path,
+) -> Result<[u8; 32], String> {
+	prepare(project, asset_root, ScriptInputs::Packaged)?.playable_fingerprint()
+}
+
+fn prepare(
+	project: &ProjectData,
+	asset_root: &Path,
+	scripts: ScriptInputs,
+) -> Result<PreparedProject, String> {
 	project.validate()?;
 	crate::project_gameplay::resolve(project)?;
 	let asset_root = canonical_asset_root(asset_root)?;
@@ -43,7 +60,7 @@ pub fn prepare_project(
 		generated_files,
 		catalog_source,
 		catalog_output,
-	} = dependencies::prepare(project, &asset_root)?;
+	} = dependencies::prepare(project, &asset_root, scripts)?;
 
 	validate_catalog_snapshot(project, &asset_root, &files, Some(&generated_files))?;
 
@@ -104,7 +121,10 @@ fn validate_catalog_snapshot(
 	let source = if let Some(files) = generated {
 		let modules = files
 			.iter()
-			.filter(|(path, _)| path.starts_with("script-compiled"))
+			.filter(|(path, _)| {
+				path.starts_with("script-compiled")
+					|| path.as_path() == Path::new(gameplay_catalog::project_gameplay::ARTIFACT)
+			})
 			.map(|(path, bytes)| (path.clone(), bytes.clone()))
 			.collect();
 		crate::project_gameplay::project_scripts::ScriptSource::Prepared(Arc::new(modules))

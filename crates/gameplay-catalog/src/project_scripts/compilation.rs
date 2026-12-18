@@ -1,15 +1,17 @@
 //! Disposable compiler process for authoring and export. The Player loads packaged Wasm.
 use std::{
+	collections::BTreeMap,
 	fs::{self, File},
 	io::{self, Read},
-	path::PathBuf,
+	path::{Path, PathBuf},
 	process::{Command, Stdio},
 	thread,
 	time::{Duration, Instant},
 };
 
 use bridge::script_assets;
-use engine_core::asset_catalog::AssetId;
+pub use bridge::script_assets::gameplay_sources;
+use engine_core::{asset_catalog::AssetId, components::MAX_RUST_SCRIPT_BYTES};
 
 const DIAGNOSTIC_LIMIT: u64 = 16 * 1024;
 const COMPILER_TIMEOUT: Duration = Duration::from_secs(30);
@@ -36,9 +38,64 @@ impl Drop for Scratch {
 /// Compile a single Rust asset for the engine Wasm ABI in a fresh directory.
 pub fn compile(path: &str, text: &str) -> Result<Vec<u8>, String> {
 	let scratch = Scratch::new()?;
+	fs::write(scratch.0.join("script.rs"), text).map_err(|error| error.to_string())?;
+	compile_in(&scratch, "script.rs", path)
+}
+
+/// Compile the authored gameplay module for a Play run.
+pub fn compile_gameplay(root: &Path) -> Result<Vec<u8>, String> {
+	compile_gameplay_inputs(root, |_, _| Ok(()))
+}
+
+/// Snapshot each input once. Export receipts must hash the bytes actually passed to rustc.
+pub fn compile_gameplay_inputs(
+	root: &Path,
+	mut capture: impl FnMut(&Path, &[u8]) -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
+	let sources = GameplaySources::read(root)?;
+	for (relative, bytes) in &sources.0 {
+		capture(relative, bytes)?;
+	}
+	sources.compile()
+}
+
+/// An immutable, bounded snapshot for the compiler and live change detector.
+#[derive(PartialEq, Eq)]
+pub(crate) struct GameplaySources(BTreeMap<PathBuf, Vec<u8>>);
+
+impl GameplaySources {
+	pub(crate) fn read(root: &Path) -> Result<Self, String> {
+		let mut files = BTreeMap::new();
+		for relative in gameplay_sources(root)? {
+			let name = relative
+				.to_str()
+				.ok_or("Gameplay source names must be Unicode")?;
+			let source = script_assets::read_gameplay_file(root, name, MAX_RUST_SCRIPT_BYTES)?;
+			std::str::from_utf8(&source).map_err(|error| format!("{name}: {error}"))?;
+			files.insert(relative, source);
+		}
+		Ok(Self(files))
+	}
+
+	pub(crate) fn compile(&self) -> Result<Vec<u8>, String> {
+		let scratch = Scratch::new()?;
+		fs::create_dir(scratch.0.join("gameplay")).map_err(|error| error.to_string())?;
+		for (relative, source) in &self.0 {
+			fs::write(scratch.0.join(relative), source)
+				.map_err(|error| format!("{}: {error}", relative.display()))?;
+		}
+		compile_in(&scratch, "gameplay/main.rs", "gameplay/main.rs")
+	}
+}
+
+fn compile_in(scratch: &Scratch, entry: &str, path: &str) -> Result<Vec<u8>, String> {
 	fs::write(scratch.0.join("sdk.rs"), engine_script_runtime::SDK_SOURCE)
 		.map_err(|error| error.to_string())?;
-	fs::write(scratch.0.join("script.rs"), text).map_err(|error| error.to_string())?;
+	fs::write(
+		scratch.0.join("gameplay.rs"),
+		engine_script_runtime::GAMEPLAY_SDK_SOURCE,
+	)
+	.map_err(|error| error.to_string())?;
 	let rustc = |arguments: &[&str]| {
 		let mut command = compiler_command();
 		command
@@ -74,7 +131,7 @@ pub fn compile(path: &str, text: &str) -> Result<Vec<u8>, String> {
 		"-O",
 		"--extern",
 		"engine_script_sdk=libengine_script_sdk.rlib",
-		"script.rs",
+		entry,
 		"-o",
 		"script.wasm",
 	])?;

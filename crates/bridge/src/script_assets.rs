@@ -117,6 +117,56 @@ pub fn read_artifact(root: &Path, id: &AssetId) -> Result<Vec<u8>, String> {
 	)
 }
 
+/// Read project module inputs and packaged Wasm through the same confined asset boundary.
+pub fn read_gameplay_file(root: &Path, relative: &str, limit: usize) -> Result<Vec<u8>, String> {
+	let path = contained_file(&checked_root(root)?, relative)?;
+	read_bounded(&path, limit).map_err(|error| format!("{relative}: {error}"))
+}
+
+/// A module consists of a single directory of Rust files with a required main.rs.
+/// Keep discovery bounded even if the directory also contains unrelated assets.
+pub fn gameplay_sources(root: &Path) -> Result<Vec<PathBuf>, String> {
+	const MAX_SOURCES: usize = 64;
+	const MAX_ENTRIES: usize = 1024;
+	let root = checked_root(root)?;
+	let entry = contained_file(&root, "gameplay/main.rs")?;
+	let directory = entry.parent().ok_or("Missing gameplay directory")?;
+	let mut paths = Vec::new();
+	for (index, file) in std::fs::read_dir(directory)
+		.map_err(|error| error.to_string())?
+		.enumerate()
+	{
+		if index >= MAX_ENTRIES {
+			return Err(format!("Gameplay directory exceeds {MAX_ENTRIES} entries"));
+		}
+		let file = file.map_err(|error| error.to_string())?;
+		let name = file.file_name();
+		if Path::new(&name)
+			.extension()
+			.is_none_or(|extension| extension != "rs")
+		{
+			continue;
+		}
+		if paths.len() >= MAX_SOURCES {
+			return Err(format!("Gameplay module exceeds {MAX_SOURCES} Rust files"));
+		}
+		let name = name
+			.to_str()
+			.ok_or("Gameplay source names must be Unicode")?;
+		let relative = format!("gameplay/{name}");
+		contained_file(&root, &relative)?;
+		paths.push(PathBuf::from(relative));
+	}
+	paths.sort_unstable();
+	if !paths
+		.iter()
+		.any(|path| path == Path::new("gameplay/main.rs"))
+	{
+		return Err("Gameplay module requires gameplay/main.rs with exact casing".into());
+	}
+	Ok(paths)
+}
+
 fn checked_root(root: &Path) -> Result<PathBuf, String> {
 	let metadata = std::fs::symlink_metadata(root).map_err(|error| error.to_string())?;
 	if !metadata.is_dir() || is_link(&metadata) {

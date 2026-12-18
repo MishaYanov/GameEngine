@@ -44,6 +44,8 @@ export class ProjectSetup {
     );
     private readonly entry = inject(ActivatedRoute).snapshot.queryParamMap;
     protected readonly demoAvailable = computed(() => this.desktop && this.editor.capabilities()?.demo_project === true);
+    protected readonly gameplayAvailable = computed(() => this.desktop &&
+        !!this.editor.capabilities()?.gameplay_modules?.some(item => item.id === 'project'));
     protected readonly form = new FormGroup({
         template: new FormControl<ProjectTemplate>('blank', {nonNullable: true}),
         name: new FormControl('', {
@@ -145,6 +147,8 @@ export class ProjectSetup {
         const template = this.form.controls.template.value;
         this.openMessage.set({
             blank: 'Creating a blank project…',
+            gameplay_blank: 'Creating the gameplay module…',
+            gameplay_counter: 'Creating the counter module…',
             first_playable: 'Building the Key and Door starter…',
             crossroads: 'Growing the forest, building the village and setting up the quest…',
             cinder_oath: 'Creating an editable copy of Cinder Oath…',

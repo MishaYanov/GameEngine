@@ -1,3 +1,5 @@
+import {readGameplayInspection, type GameplayInspection} from './gameplay-inspection';
+import type {GameplayTemplate} from '../project/project.service';
 import {
     readUiCatalog,
     readUiPreview,
@@ -825,6 +827,17 @@ export class EditorService {
             throw new Error('The editor returned an invalid authoring scope.');
         }
         return {workspaceGeneration, nativeGeneration: scope.workspace_generation, revision: scope.revision};
+    }
+
+    createGameplayModule(template: GameplayTemplate, scope: WorkspaceAssetScope): Promise<EditorSnapshot> {
+        return this.snapshotOperation('editor_create_gameplay_module', {
+            template, expectedGeneration: scope.nativeGeneration,
+        }, true, {expectedGeneration: scope.workspaceGeneration, expectedRevision: scope.revision});
+    }
+
+    inspectGameplay(scope: WorkspaceAssetScope): Promise<GameplayInspection> {
+        return this.readSurfaceRequest('editor_gameplay_inspect', {expectedGeneration: scope.nativeGeneration},
+            scope.workspaceGeneration, readGameplayInspection);
     }
 
     createScene(path: string, scope: WorkspaceAssetScope): Promise<EditorSnapshot> {

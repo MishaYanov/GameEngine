@@ -1,0 +1,18 @@
+:host {display: contents}
+.content {display: grid; gap: var(--space-3); overflow-wrap: anywhere}
+fieldset, p {padding: 0; margin: 0; border: none}
+fieldset {display: grid; gap: var(--space-2)}
+legend {padding-block-end: var(--space-2)}
+label {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-3);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+}
+label:has(:checked) {background: var(--color-selected); border-color: var(--color-selection-edge)}
+label:focus-within {outline: 2px solid var(--color-text); outline-offset: 1px}
+strong {display: block; margin-block-end: var(--space-1)}
+[role=alert] {color: var(--color-error)}

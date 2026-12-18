@@ -97,6 +97,8 @@ pub(super) struct Summary {
 	play_scene_id: Option<SceneId>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	play_status: Option<PlayStatusDto>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	gameplay_values: Option<std::collections::BTreeMap<String, i32>>,
 	revision: u64,
 	scene_revision: u64,
 	change_cursor: u64,
@@ -210,6 +212,10 @@ pub(super) fn finish(
 		active_scene_id: engine.session().active_scene_id().clone(),
 		play_scene_id: engine.session().play_scene_id().cloned(),
 		play_status: engine.play_status(),
+		gameplay_values: engine
+			.session()
+			.play_progress::<gameplay_catalog::project_gameplay::Progress>()
+			.map(|progress| progress.values().clone()),
 		revision: engine.session().revision(),
 		scene_revision: engine.session().scene_revision(),
 		change_cursor: engine.change_cursor(),

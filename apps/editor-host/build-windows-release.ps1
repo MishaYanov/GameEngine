@@ -2,6 +2,10 @@
 .SYNOPSIS
 Builds the portable Windows Editor and optionally its installer.
 
+.PARAMETER CargoTargetDirectory
+Reuse a Cargo target directory across builds. Defaults to CARGO_TARGET_DIR
+when set. Otherwise the release owns and cleans its temporary Cargo output.
+
 .PARAMETER IncludeDemoProject
 Builds the Editor and Player with example gameplay support and includes the
 Cinder Oath template in the New Project picker.
@@ -152,6 +156,7 @@ function Add-TauriResource
 
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 . (Join-Path $PSScriptRoot 'updates/release.ps1')
+. (Join-Path $PSScriptRoot 'release-workspace.ps1')
 $targetTriple = 'x86_64-pc-windows-msvc'
 $editorName = 'game-engine-editor'
 $editorConfigPath = Join-Path $PSScriptRoot 'src-tauri\tauri.conf.json'
@@ -174,14 +179,10 @@ if (!$OutputDirectory)
     $run = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
     $OutputDirectory = Join-Path $root "target\windows-editor-release\$run"
 }
-if (!$CargoTargetDirectory)
-{
-    $CargoTargetDirectory = Join-Path $root 'target\windows-editor-cargo'
-}
+if (!$CargoTargetDirectory) { $CargoTargetDirectory = $env:CARGO_TARGET_DIR }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
-$cargoTarget = [IO.Path]::GetFullPath($CargoTargetDirectory)
+$cargoTarget = if ($CargoTargetDirectory) { [IO.Path]::GetFullPath($CargoTargetDirectory) }
 $repositoryDrive = [IO.Path]::GetPathRoot($root)
-$resourceStaging = Join-Path $root ('target\windows-editor-resources-' + [Guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $output)
 {
     throw "Choose a new release output directory: $output"
@@ -203,20 +204,29 @@ if (!$PortableOnly)
     }
 }
 
-[IO.Directory]::CreateDirectory($output) | Out-Null
-$previousTarget = $env:CARGO_TARGET_DIR
-$previousOffline = $env:CARGO_NET_OFFLINE
-$previousDashboardExe = $env:GAME_ENGINE_ADMIN_BUNDLE_EXE
-$env:CARGO_TARGET_DIR = $cargoTarget
-if ($Offline)
+$previousEnvironment = @{}
+foreach ($name in 'CARGO_TARGET_DIR', 'CARGO_NET_OFFLINE', 'GAME_ENGINE_ADMIN_BUNDLE_EXE',
+    'TEMP', 'TMP', 'npm_config_cache', 'NODE_COMPILE_CACHE', 'CI')
 {
-    # This setting controls Cargo. Tauri can provision its own installer tools.
-    $env:CARGO_NET_OFFLINE = 'true'
+    $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 
+$workspace = $null
 Push-Location -LiteralPath $root
 try
 {
+    $workspace = New-ReleaseWorkspace $root
+    $scratch = $workspace.Path
+    $resourceStaging = Join-Path $scratch 'resources'
+    if (!$cargoTarget) { $cargoTarget = Join-Path $scratch 'cargo' }
+    $env:CARGO_TARGET_DIR = $cargoTarget
+    if ($Offline) { $env:CARGO_NET_OFFLINE = 'true' }
+    $env:TEMP = [IO.Directory]::CreateDirectory((Join-Path $scratch 'tmp')).FullName
+    $env:TMP = $env:TEMP
+    $env:npm_config_cache = Join-Path $scratch 'npm-cache'
+    $env:NODE_COMPILE_CACHE = Join-Path $scratch 'node-cache'
+    $env:CI = 'true' # Disable Angular's local disk cache for release builds.
+
     if ($UpdateCertificateThumbprint)
     {
         $certificate = Get-EngineReleaseCertificate $UpdateCertificateThumbprint
@@ -235,8 +245,8 @@ try
     if ($signer)
     {
         # Preserve Cargo's cache, including hard-linked build products.
-        $player = (Copy-Item -LiteralPath $player -Destination $output -PassThru).FullName
-        $worker = (Copy-Item -LiteralPath $worker -Destination $output -PassThru).FullName
+        $player = (Copy-Item -LiteralPath $player -Destination $scratch -PassThru).FullName
+        $worker = (Copy-Item -LiteralPath $worker -Destination $scratch -PassThru).FullName
         Set-EngineFileSignature $player $signer
         Set-EngineFileSignature $worker $signer
     }
@@ -252,14 +262,14 @@ try
     if ($IncludeDemoProject)
     {
         $sampleManifest = Join-Path $root 'projects\cinder-oath\project.json'
-        $sampleStaging = Join-Path $output 'sample-staging'
+        $sampleStaging = Join-Path $scratch 'sample-staging'
         [IO.Directory]::CreateDirectory($sampleStaging) | Out-Null
         Invoke-Checked (Join-Path $buildDirectory 'compiler.exe') @('--stage', $sampleManifest, $sampleStaging)
         $sampleTitle = (Get-Content -Raw -LiteralPath $sampleManifest | ConvertFrom-Json).name
         $sample = Join-Path $sampleStaging $sampleTitle
     }
 
-    $frontendOutput = Join-Path $output 'frontend'
+    $frontendOutput = Join-Path $scratch 'frontend'
     Push-Location -LiteralPath $frontend
     try
     {
@@ -271,6 +281,21 @@ try
     }
 
     $resources = @{ }
+    # The same SDK files accompany the installer, portable build and signed update feed.
+    $gameplayFiles = [ordered]@{
+        'SDK.md' = Join-Path $root 'docs/game-app-developer/index.md'
+        'templates/blank.rs' = Join-Path $root 'examples/project-gameplay/templates/blank.rs'
+        'templates/counter.rs' = Join-Path $root 'examples/project-gameplay/templates/counter.rs'
+    }
+    foreach ($relative in $gameplayFiles.Keys)
+    {
+        $source = Get-Item -LiteralPath $gameplayFiles[$relative]
+        if ($source.PSIsContainer -or !$source.Length -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint))
+        {
+            throw "Missing or invalid project gameplay resource: $relative"
+        }
+        Add-TauriResource $resources $source.FullName "release/gameplay/$relative" $resourceStaging $repositoryDrive
+    }
     Add-TauriResource $resources $player 'release/player/game.exe' $resourceStaging $repositoryDrive
     if ($IncludeDemoProject)
     {
@@ -294,12 +319,12 @@ try
     if (!$PortableOnly)
     {
         # Tauri prepares resources before building the NSIS-specific editor image.
-        $null = New-EngineLauncher -Output $output -Resources $resources @launcherOptions
-        $launcher = Join-Path $output 'game-engine-launcher.exe'
+        $null = New-EngineLauncher -Output $scratch -Resources $resources @launcherOptions
+        $launcher = Join-Path $scratch 'game-engine-launcher.exe'
         if ($signer) { Set-EngineFileSignature $launcher $signer }
         Add-TauriResource $resources $launcher 'game-engine-launcher.exe' $resourceStaging $repositoryDrive
     }
-    $overlay = Join-Path $output 'tauri-release.json'
+    $overlay = Join-Path $scratch 'tauri-release.json'
     $config = @{
         mainBinaryName = $editorName
         version = $editorConfig.version
@@ -330,8 +355,8 @@ try
     }
     else
     {
-        $dashboardFrontend = Join-Path $output 'dashboard-frontend'
-        $dashboardOverlay = Join-Path $output 'tauri-dashboard-release.json'
+        $dashboardFrontend = Join-Path $scratch 'dashboard-frontend'
+        $dashboardOverlay = Join-Path $scratch 'tauri-dashboard-release.json'
         $dashboardConfig = @{
             build = @{
                 beforeBuildCommand = $null
@@ -358,7 +383,7 @@ try
         Assert-EmbeddedFrontend (Join-Path $dashboardFrontend 'browser') $dashboardExe
         if ($signer)
         {
-            $dashboardExe = (Copy-Item -LiteralPath $dashboardExe -Destination $output -PassThru).FullName
+            $dashboardExe = (Copy-Item -LiteralPath $dashboardExe -Destination $scratch -PassThru).FullName
             Set-EngineFileSignature $dashboardExe $signer
         }
         $env:GAME_ENGINE_ADMIN_BUNDLE_EXE = $dashboardExe
@@ -390,6 +415,10 @@ try
     $builtResources = Join-Path $buildDirectory 'release'
     if (!$PortableOnly) { Assert-CopiedFile $launcher (Join-Path $buildDirectory 'game-engine-launcher.exe') }
     Assert-CopiedFile $player (Join-Path $builtResources 'player\game.exe')
+    foreach ($relative in $gameplayFiles.Keys)
+    {
+        Assert-CopiedFile $gameplayFiles[$relative] (Join-Path $builtResources "gameplay/$relative")
+    }
     foreach ($relative in $agentFiles.Keys)
     {
         Assert-CopiedFile $agentFiles[$relative] (Join-Path $builtResources "agent/$relative")
@@ -403,6 +432,7 @@ try
         }
     }
 
+    New-Item -Path $output -ItemType Directory -ErrorAction Stop | Out-Null
     $portable = Join-Path $output 'Editor'
     $portablePlayer = Join-Path $portable 'release/player'
     [IO.Directory]::CreateDirectory($portablePlayer) | Out-Null
@@ -419,13 +449,20 @@ try
     }
     # Bind the portable launcher and signed feed to the exact, final editor bytes.
     $portableResources[$portableEditor] = 'game-engine-editor.exe'
-    $portableStage = Join-Path $output 'portable-launcher'
+    $portableStage = Join-Path $scratch 'portable-launcher'
     [IO.Directory]::CreateDirectory($portableStage) | Out-Null
     $manifest = New-EngineLauncher -Output $portableStage -Resources $portableResources @launcherOptions
     $portableLauncher = Join-Path $portableStage 'game-engine-launcher.exe'
     if ($signer) { Set-EngineFileSignature $portableLauncher $signer }
     Copy-Item -LiteralPath $portableLauncher -Destination $portable
     Copy-Item -LiteralPath $player -Destination $portablePlayer
+    foreach ($relative in $gameplayFiles.Keys)
+    {
+        $destination = Join-Path $portable "release/gameplay/$relative"
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
+        Copy-Item -LiteralPath $gameplayFiles[$relative] -Destination $destination
+        Assert-CopiedFile $gameplayFiles[$relative] $destination
+    }
     foreach ($relative in $agentFiles.Keys)
     {
         $destination = Join-Path $portable "release/agent/$relative"
@@ -478,16 +515,17 @@ finally
 {
     Pop-Location
     if ($updateKey) { $updateKey.Dispose() }
-    $env:CARGO_TARGET_DIR = $previousTarget
-    $env:CARGO_NET_OFFLINE = $previousOffline
-    $env:GAME_ENGINE_ADMIN_BUNDLE_EXE = $previousDashboardExe
-    if (Test-Path -LiteralPath $resourceStaging -PathType Container)
+    foreach ($name in $previousEnvironment.Keys)
     {
-        $staged = Get-Item -LiteralPath $resourceStaging
-        if ($staged.FullName -eq $resourceStaging -and
-            !($staged.Attributes -band [IO.FileAttributes]::ReparsePoint))
+        if ($null -eq $previousEnvironment[$name])
         {
-            Remove-Item -LiteralPath $staged.FullName -Recurse -Force
+            Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue
         }
+        else { [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name]) }
+    }
+    if ($workspace)
+    {
+        try { Remove-ReleaseWorkspace $root $workspace }
+        catch { Write-Warning "Release cleanup deferred: $_" -WarningAction Continue }
     }
 }

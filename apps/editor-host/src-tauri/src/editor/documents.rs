@@ -163,6 +163,36 @@ impl EditorWorkspace {
 		revision: u64,
 		policy: ReloadPolicy,
 	) -> Result<EditorSnapshotDto, String> {
+		self.reload_documents(revision, policy, None)
+	}
+
+	pub(crate) fn create_gameplay_module(
+		&mut self,
+		generation: u64,
+		revision: u64,
+		starter: gameplay_starter::Starter,
+	) -> Result<EditorSnapshotDto, String> {
+		if generation != self.generation {
+			return Err("Gameplay creation belongs to a previous workspace.".into());
+		}
+		if !matches!(self.workspace_kind, WorkspaceKind::ManifestBacked) {
+			return Err("Open a saved project before creating gameplay rules.".into());
+		}
+		if self.uses_portable_playtest_input()
+			|| self.backend.playtest_recording_status() != runtime::playtest_trace::PlaytestRecordingStatus::Idle
+		{
+			return Err("Finish the current playtest before creating gameplay rules.".into());
+		}
+		dependent::ensure_available(&self.project_path)?;
+		self.reload_documents(revision, ReloadPolicy::RequireClean, Some(starter))
+	}
+
+	fn reload_documents(
+		&mut self,
+		revision: u64,
+		policy: ReloadPolicy,
+		starter: Option<gameplay_starter::Starter>,
+	) -> Result<EditorSnapshotDto, String> {
 		self.check_revision(revision)?;
 		if self.has_dirty_clip_timelines() {
 			return Err(
@@ -191,7 +221,7 @@ impl EditorWorkspace {
 		} else {
 			WorkspaceKind::StandaloneScene
 		};
-		let (project, manifest_fingerprint) = match next_kind {
+		let (mut project, manifest_fingerprint) = match next_kind {
 			WorkspaceKind::ManifestBacked => {
 				let (project, fingerprint) =
 					read_project_with_fingerprint(&self.project_path, "reload_project")?;
@@ -199,16 +229,25 @@ impl EditorWorkspace {
 			}
 			WorkspaceKind::StandaloneScene => (self.backend.session().project().clone(), None),
 		};
+		let module = if let Some(starter) = starter {
+			if manifest_fingerprint != self.saved_files.manifest {
+				return Err("Save conflict: project.json changed on disk. Reload before creating gameplay rules.".into());
+			}
+			let baseline = manifest_fingerprint.ok_or("Save project.json before creating gameplay rules.")?;
+			Some((starter, baseline, starter.configure(&mut project)?))
+		} else {
+			None
+		};
 		let scene_path = resolve_existing(&self.asset_root, project.startup_scene_path()?)?;
 		let (data, startup_fingerprint) = read_scene_with_fingerprint(&scene_path, "reload_scene")?;
 		let documents =
 			load_project_documents(&self.asset_root, &project, &data, startup_fingerprint)?;
-		let saved_files = SavedFiles::new(manifest_fingerprint, documents.fingerprints);
+		let mut saved_files = SavedFiles::new(manifest_fingerprint, documents.fingerprints);
 		let mut candidate = runtime::EngineBuilder::new(data, project)
 			.with_scenes(documents.scenes)
 			.module_resolver(project_gameplay::project_resolver(
 				&self.asset_root,
-				ScriptSource::Rust,
+				ScriptSource::Editor,
 			))
 			.animation_resolver(animation_resolver(&self.asset_root))
 			.terrain_collider_resolver(runtime::scene_io::terrain_collider_resolver(
@@ -224,6 +263,17 @@ impl EditorWorkspace {
 			.supersede_revision(revision)
 			.map_err(|e| e.to_string())?;
 		let snapshot = candidate.snapshot().map_err(|e| e.to_string())?;
+		if let Some((starter, baseline, json)) = module {
+			// Verify the complete replacement and every saved input before publishing either file.
+			if self.jobs.generation() == u64::MAX {
+				return Err("Asset generation space is exhausted.".into());
+			}
+			for scene in candidate.session().project().scenes.iter() {
+				self.verify_catalog_scene(scene.id(), scene.asset_path())?;
+			}
+			starter.publish(&self.project_path, &self.asset_root, baseline, &json)?;
+			saved_files.manifest = Some(fingerprint(json.as_bytes()));
+		}
 		self.jobs.advance_generation().map_err(|e| e.to_string())?;
 		self.clear_generated_recovery();
 		self.backend = candidate;

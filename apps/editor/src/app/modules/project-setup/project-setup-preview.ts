@@ -5,6 +5,8 @@ const templates = [
     {id: 'blank', name: 'Blank project', description: 'An empty scene with a game camera.'},
     {id: 'first_playable', name: 'First Playable', description: 'A room, a key, a gate and an editable HUD.'},
     {id: 'crossroads', name: 'Crossroads', description: 'A village, a forest and a playable survival quest.'},
+    {id: 'gameplay_blank', name: 'Gameplay · Blank', description: 'Write your own rules in a Rust module.'},
+    {id: 'gameplay_counter', name: 'Gameplay · Counter', description: 'Watch a live clock update the HUD.'},
     {id: 'cinder_oath', name: 'Cinder Oath', description: 'An editable copy of the demo game.'},
 ] as const;
 
@@ -12,7 +14,8 @@ const templates = [
     selector: 'app-project-setup-preview',
     template: `
         @for (template of templates; track template.id) {
-            @if (template.id !== 'cinder_oath' || demoAvailable()) {
+            @if ((template.id !== 'cinder_oath' || demoAvailable()) &&
+                (!template.id.startsWith('gameplay_') || gameplayAvailable())) {
                 <button type="button" [disabled]="disabled()" [attr.aria-pressed]="selected() === template.id"
                         (click)="picked.emit(template.id)">
                     <svg viewBox="0 0 260 108" aria-hidden="true" [class]="template.id">
@@ -39,6 +42,17 @@ const templates = [
                                     M144 49L163 33L180 49V67H149V49H194L181 33H163M39 73V48M24 64L39 24L54 64ZM210 78V52M192 66L210 17L228 66Z"/>
                                 <path class="key" d="M97 62H105M129 48V42M133 73L99 108M140 73L181 108"/>
                             }
+                            @case ('gameplay_blank') {
+                                <rect class="face" x="82" y="12" width="96" height="67" rx="6"/>
+                                <path class="line" d="M82 28h96M90 20h4m5 0h4m5 0h4M113 41l-13 10 13 10m34-20 13 10-13 10"/>
+                                <path class="key" d="m135 36-10 30"/>
+                            }
+                            @case ('gameplay_counter') {
+                                <path class="line" d="M130 18V8m-9 0h18m16 20 8-9"/>
+                                <circle class="face" cx="130" cy="52" r="34"/>
+                                <path class="line" d="M130 22v5m0 50v5m-30-30h5m50 0h5"/>
+                                <path class="key" d="M130 30v22l16 9"/>
+                            }
                             @case ('cinder_oath') {
                                 <path class="face" d="M64 66V42l10-11 10 11v9h15V25l9-11 9 11v16h20V21l10-13 10 13v29h18v-8l9-11 10 11v24z"/>
                                 <path class="shade" d="M0 84l94-29 53 13 48-7 65 25v22H0z"/>
@@ -56,6 +70,7 @@ const templates = [
 })
 export class ProjectSetupPreview {
     readonly demoAvailable = input(false);
+    readonly gameplayAvailable = input(false);
     readonly selected = input.required<ProjectTemplate>();
     readonly disabled = input(false);
     readonly picked = output<ProjectTemplate>();

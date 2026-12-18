@@ -28,7 +28,9 @@ use crate::commands::project::{
 	choose_project_destination, choose_project_manifest, confirm_project_discard, create_project,
 	editor_exit, editor_set_window_close_review,
 };
-use crate::commands::runtime_inspection::{editor_review_play_transforms, editor_runtime_inspect};
+use crate::commands::runtime_inspection::{
+	editor_gameplay_inspect, editor_review_play_transforms, editor_runtime_inspect,
+};
 use state::EditorState;
 use tauri::webview::PageLoadEvent;
 use tauri::Manager;
@@ -87,6 +89,8 @@ pub fn run() {
 			editor_mcp_grant,
 			editor_mcp_revoke,
 			editor_runtime_inspect,
+			editor_gameplay_inspect,
+			editor_create_gameplay_module,
 			editor_review_play_transforms,
 			create_project,
 			choose_project_destination,

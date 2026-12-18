@@ -206,7 +206,11 @@ impl Worker {
 			};
 			// Water also moves on fractional environment steps, but stays idle at scale zero.
 			let surface_before = surface_clock.then(|| workspace.backend.session().surface_weather().elapsed_seconds);
-			let outcome = workspace.backend.tick(elapsed);
+			let outcome = if workspace.uses_portable_playtest_input() {
+				workspace.backend.tick(elapsed)
+			} else {
+				gameplay_catalog::project_gameplay::tick_editor(&mut workspace.backend, elapsed)
+			};
 			#[cfg(feature = "native-examples")]
 			{
 				let after = workspace

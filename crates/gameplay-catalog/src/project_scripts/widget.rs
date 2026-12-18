@@ -61,6 +61,10 @@ impl WidgetInstance {
 			Some(UiValue::Number(value)) => {
 				BTreeMap::from([("value".into(), Setting::Number(value))])
 			}
+			Some(UiValue::Integer(value)) => BTreeMap::from([
+				("value".into(), Setting::Number(value as f32)),
+				("value_text".into(), Setting::Text(value.to_string())),
+			]),
 			Some(UiValue::Health { current, maximum }) => BTreeMap::from([
 				("current_hp".into(), Setting::Number(current)),
 				("max_hp".into(), Setting::Number(maximum)),

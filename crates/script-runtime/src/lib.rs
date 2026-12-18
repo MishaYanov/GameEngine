@@ -13,6 +13,10 @@ use wasmi::{
 };
 
 pub const SDK_SOURCE: &str = include_str!("../../script-sdk/src/lib.rs");
+pub const GAMEPLAY_SDK_SOURCE: &str = include_str!("../../script-sdk/src/gameplay.rs");
+pub use engine_script_sdk::{
+	MAX_COMMANDS as MAX_GAME_COMMANDS, PacketReader as GameReader, PacketWriter as GameWriter,
+};
 const MAX_MODULE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_MEMORY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_FUEL: u64 = 1_000_000;
@@ -93,6 +97,55 @@ struct Program {
 
 impl ScriptModule {
 	pub fn load(wasm: &[u8]) -> Result<Self, String> {
+		Program::load(
+			wasm,
+			"game_engine_script_version",
+			"game_engine_script_call",
+			ABI_VERSION,
+		)
+		.map(Self)
+	}
+
+	pub fn invoke(
+		&self,
+		state: &mut ScriptState,
+		hook: Hook<'_>,
+		context: &ScriptContext<'_>,
+	) -> Result<Vec<ScriptCommand>, String> {
+		let output = self
+			.0
+			.call(request(state, hook, context)?, "game_engine_script_call")?;
+		response(state, &output)
+	}
+}
+
+#[derive(Clone)]
+pub struct GameplayModule(Arc<Program>);
+
+impl GameplayModule {
+	const CALL: &'static str = "game_engine_gameplay_call";
+	pub fn load(wasm: &[u8]) -> Result<Self, String> {
+		Program::load(
+			wasm,
+			"game_engine_gameplay_version",
+			Self::CALL,
+			engine_script_sdk::GAMEPLAY_VERSION,
+		)
+		.map(Self)
+	}
+
+	pub fn invoke(&self, input: GameWriter) -> Result<Vec<u8>, String> {
+		self.0.call(input.0, Self::CALL)
+	}
+}
+
+impl Program {
+	fn load(
+		wasm: &[u8],
+		version_export: &str,
+		call_export: &str,
+		expected: i32,
+	) -> Result<Arc<Self>, String> {
 		if wasm.len() > MAX_MODULE_BYTES {
 			return Err("Script module exceeds 8 MiB".into());
 		}
@@ -114,37 +167,33 @@ impl ScriptModule {
 		};
 		let (mut store, instance) = program.instantiate(Vec::new())?;
 		let version = instance
-			.get_typed_func::<(), i32>(&store, "game_engine_script_version")
+			.get_typed_func::<(), i32>(&store, version_export)
 			.map_err(message)?;
 		instance
-			.get_typed_func::<(), i32>(&store, "game_engine_script_call")
+			.get_typed_func::<(), i32>(&store, call_export)
 			.map_err(message)?;
-		if version.call(&mut store, ()).map_err(message)? != ABI_VERSION {
+		if version.call(&mut store, ()).map_err(message)? != expected {
 			return Err("Script was built for a different engine scripting API".into());
 		}
-		Ok(Self(Arc::new(program)))
+		Ok(Arc::new(program))
 	}
 
-	pub fn invoke(
-		&self,
-		state: &mut ScriptState,
-		hook: Hook<'_>,
-		context: &ScriptContext<'_>,
-	) -> Result<Vec<ScriptCommand>, String> {
-		let input = request(state, hook, context)?;
-		let (mut store, instance) = self.0.instantiate(input)?;
+	fn call(&self, input: Vec<u8>, call_export: &str) -> Result<Vec<u8>, String> {
+		if input.len() > MAX_PACKET_BYTES {
+			return Err("Script input exceeds its byte budget".into());
+		}
+		let (mut store, instance) = self.instantiate(input)?;
 		let run = instance
-			.get_typed_func::<(), i32>(&store, "game_engine_script_call")
+			.get_typed_func::<(), i32>(&store, call_export)
 			.map_err(message)?;
 		if run.call(&mut store, ()).map_err(message)? != 0 {
 			return Err("Script hook returned an invalid response".into());
 		}
-		let output = store
-			.data()
+		store
+			.data_mut()
 			.output
-			.as_deref()
-			.ok_or("Script hook did not return a response")?;
-		response(state, output)
+			.take()
+			.ok_or_else(|| "Script hook did not return a response".into())
 	}
 }
 

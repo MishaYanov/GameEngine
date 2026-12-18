@@ -25,6 +25,7 @@ mod play;
 mod player_controls;
 mod playtrace;
 mod portable_playtest;
+mod project_checkpoint;
 mod project_sound;
 mod scene_documents;
 mod scene_prefetch;
@@ -134,6 +135,8 @@ struct GameApp {
 	input_profile_override: Option<InputProfile>,
 	player_controls: player_controls::PlayerControls,
 	expedition: expedition::Storage,
+	project_checkpoint: project_checkpoint::Storage,
+	playtest_checkpoints: bool,
 	play_trace: Option<playtrace::PlayTrace>,
 	portable_playtest: Option<PortablePlaytest>,
 	feedback_audio: feedback_audio::FeedbackAudio,
@@ -639,6 +642,10 @@ impl GameApp {
 			if self.editor.simulation_paused() {
 				title.push_str(" | Paused");
 			}
+			if let Some(notice) = self.project_checkpoint.notice {
+				title.push_str(" | ");
+				title.push_str(notice);
+			}
 			match &self.portable_playtest {
 				Some(PortablePlaytest::Replay(_)) => title.push_str(" | Replaying playtest, Esc to cancel"),
 				Some(PortablePlaytest::Record { .. }) => title.push_str(" | Recording playtest, close to save"),
@@ -812,6 +819,14 @@ impl GameApp {
 		self.scene_path = Some(scene_path);
 		self.renderer = Some(renderer);
 		self.window = Some(window);
+		if self.playtest_checkpoints {
+			self.open_replay_checkpoint()?;
+		} else {
+			self.open_project_checkpoint();
+		}
+		if let Some(playtest) = &mut self.portable_playtest {
+			playtest.begin_replay(&mut self.editor)?;
+		}
 		self.update_project_sound();
 		if let Some(timing) = &mut self.scene_load_timing {
 			timing.installed();
@@ -1576,6 +1591,7 @@ fn run() -> Result<(), String> {
 
 	app.transfer_directory = options.transfer_directory;
 	app.smoke_test = options.smoke_test;
+	app.playtest_checkpoints = options.playtest_checkpoints;
 	app.smoke_scene_cycles = options.smoke_scene_cycles;
 	app.smoke_prefetch_probe = options.smoke_prefetch_probe;
 	app.smoke_retain_recent_source = options.smoke_retain_recent_source;

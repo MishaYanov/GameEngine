@@ -235,6 +235,13 @@ pub(super) struct PlayerControls {
 }
 
 impl PlayerControls {
+	pub(super) fn replay_storage_root(project: &std::path::Path) -> Result<std::path::PathBuf, String> {
+		let preferences = Preferences::for_project(project)?;
+		crate::local_player_files::profile_directory(
+			preferences.profile_root(), &["GameEngine", "PlaytestCheckpoints"], true,
+		)?.ok_or("No local playtest folder".into())
+	}
+
 	pub(super) fn storage_root(&self) -> Option<&std::path::Path> {
 		self.preferences.as_ref().map(Preferences::profile_root)
 	}
