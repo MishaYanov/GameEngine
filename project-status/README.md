@@ -12,8 +12,8 @@ The [runtime materials roadmap](roadmaps/runtime-materials.md) and
 [current handoff](tasks/runtime-materials.md) track project-controlled rendering effects.
 
 The [Windows release handoff](tasks/windows-editor-release.md) records the installed Editor and Player,
-the [Rusty Crate 0.2.0 Alpha prerelease](https://github.com/MishaYanov/GameEngine/releases/tag/v0.2.0-alpha)
-and the outstanding desktop issues. The release tag points to `08acae9`.
+the [Rusty Crate 0.2.1 Alpha prerelease](https://github.com/MishaYanov/GameEngine/releases/tag/v0.2.1-alpha)
+and the outstanding desktop issues. The release tag points to `02798626`.
 
 The [authored format baseline](tasks/authored-formats-v1.md) covers the current v1 project, scene and asset
 formats, the installed Windows tools and the Castle and Crossroads project conversion.

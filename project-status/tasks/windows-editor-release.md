@@ -1,5 +1,16 @@
 # Windows Editor release
 
+## Rusty Crate 0.2.1 Alpha · 2026-12-18
+
+Published [0.2.1 Alpha](https://github.com/MishaYanov/GameEngine/releases/tag/v0.2.1-alpha) as an unsigned Windows x64 GitHub prerelease. The tag resolves to 0279862666880fa960d505cf4195a99c0700ac01. Local packages and verification are retained at D:\Builds\Game Engine\Rusty Crate 0.2.1 Alpha. This pass built and published packages. Installing or upgrading the local Editor was outside its scope.
+
+- Feature commit 43e9297c adds project gameplay authoring and automatic build cleanup.
+- The trusted Codex Stop hook deleted its synthetic stale workspace and marker after a real CLI turn.
+- Four standard suites passed initially. The Editor suite passed all 1,307 tests with four workers after two timing-sensitive failures during concurrent compilation.
+- Windows installer and portable package built successfully. The bundled launcher passed integrity verification. All 18 portable archive files matched their package sources by SHA-256.
+- All four public downloads matched local hashes. The release tag was pushed and the temporary verification and build workspaces were removed.
+- Optional native Vulkan tests and installer lifecycle qualification remain outside this release verification.
+
 ## Local alpha refresh · 2026-12-16
 
 Installed the rebuilt 0.2.0 portable Editor and Player in `D:\Builds\Game Engine\Editor`.
