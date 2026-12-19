@@ -142,6 +142,17 @@ describe('ProjectBuild', () => {
         expect(root.querySelector('[role="alert"]')).toBeNull();
     });
 
+    it('runs a fresh playtest only when requested', async () => {
+        const {fixture, root, runBuild, exportButton} = await createBuild();
+        exportButton().click();
+        await fixture.whenStable();
+        const fresh = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Fresh Playtest');
+        expect(fresh).toBeDefined();
+        fresh!.click();
+        await fixture.whenStable();
+        expect(runBuild).toHaveBeenCalledExactlyOnceWith(output.path, true);
+    });
+
     it('requires saved scenes and committed field drafts before export', async () => {
         const {fixture, root, current, hasChanges, chooseDestination, exportButton} = await createBuild();
         current.update(value => ({...value, dirty: true}));

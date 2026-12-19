@@ -71,7 +71,7 @@ pub struct RenderObject<'a> {
 	index_range: Option<Range<u32>>,
 	visible: bool,
 	reflection_visible: bool,
-	shadow_caster: bool,
+	directional_shadow_mask: u8,
 	local_shadow_faces: Option<u8>,
 	reflected: bool,
 }
@@ -161,7 +161,7 @@ impl<'a> RenderObject<'a> {
 	/// Draw a textured screen-space quad with texture alpha and per-draw tint.
 	pub fn screen_ui(mut self) -> Self {
 		self.transform.flags[0] |= 2 | 2048;
-		self.shadow_caster = false;
+		self.directional_shadow_mask = 0;
 		self
 	}
 	/// Draw particles or other translucent world effects after the opaque fog resolve.
@@ -224,7 +224,7 @@ impl<'a> RenderObject<'a> {
 			index_range: None,
 			visible: true,
 			reflection_visible: true,
-			shadow_caster: true,
+			directional_shadow_mask: 0b11,
 			local_shadow_faces: None,
 			reflected,
 		}
@@ -233,7 +233,13 @@ impl<'a> RenderObject<'a> {
 	/// Select the passes that need this object after view and light culling.
 	pub fn with_pass_visibility(mut self, visible: bool, shadow_caster: bool) -> Self {
 		self.visible = visible;
-		self.shadow_caster = shadow_caster;
+		self.directional_shadow_mask = if shadow_caster { 0b11 } else { 0 };
+		self
+	}
+
+	/// Override directional shadow visibility. Bit zero is the far map, bit one is the near map.
+	pub fn with_directional_shadow_visibility(mut self, mask: u8) -> Self {
+		self.directional_shadow_mask = mask & 0b11;
 		self
 	}
 
@@ -262,15 +268,15 @@ impl<'a> RenderObject<'a> {
 
 	pub(crate) fn local_shadow_faces(&self) -> u8 {
 		self.local_shadow_faces
-			.unwrap_or(if self.shadow_caster { 0b0011_1111 } else { 0 })
+			.unwrap_or(if self.directional_shadow_mask != 0 { 0b0011_1111 } else { 0 })
 	}
 
 	pub(crate) fn visible(&self) -> bool {
 		self.visible
 	}
 
-	pub(crate) fn shadow_caster(&self) -> bool {
-		self.shadow_caster
+	pub(crate) fn directional_shadow_mask(&self) -> u8 {
+		self.directional_shadow_mask
 	}
 
 	pub(super) fn reflected(&self) -> bool {

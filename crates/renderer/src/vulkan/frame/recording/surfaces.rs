@@ -94,6 +94,7 @@ fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() 
 			atmosphere_transparent: false,
 		};
 		let mut frame = VulkanFrame::with_image_count(device, 1).unwrap();
+		let cascades = std::cell::Cell::new(false);
 		let created = || crate::metrics::snapshot(device.raw()).map(|m| m.totals.created_resources);
 		let mut warm_sort = None;
 		let mut draw = |objects: &[RenderObject<'_>], lighting: &LightingUniform, profile| {
@@ -117,14 +118,23 @@ fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() 
 			}
 			camera.update_lighting(lighting).unwrap();
 			let shadow = camera.shadow_map().unwrap();
-			let projection = shadow.uniform(&uniform, lighting, None);
+			let projection = if cascades.get() {
+				shadow.cascaded_uniform(&uniform, lighting, None)
+			} else {
+				shadow.uniform(&uniform, lighting, None)
+			};
 			camera.update_shadow(&projection.unwrap_or_default()).unwrap();
 			let mut shadow_draws = 0;
+			let mut near_draws = 0;
 			upload::submit(device, (), |_, raw, command| {
 				let previous = std::mem::replace(&mut frame.command_buffer, command);
-				shadow.record(command, projection.is_some().then_some(|| {
+				shadow.record_cascades(command, vk::PipelineStageFlags::FRAGMENT_SHADER, projection.is_some().then_some(|| {
 					shadow_draws = frame.record_mesh_draws(
 						&pipelines, camera.descriptor_set(), objects, &view, DrawTarget::DirectionalShadow,
+					).draw_calls;
+				}), projection.and_then(|uniform| uniform.near_view_projection()).is_some().then_some(|| {
+					near_draws = frame.record_mesh_draws(
+						&pipelines, camera.descriptor_set(), objects, &view, DrawTarget::NearDirectionalShadow,
 					).draw_calls;
 				}));
 				camera.local_shadow_map().unwrap().record(command, None::<fn(u32)>);
@@ -149,7 +159,7 @@ fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() 
 				target.prepare_sample(command, meter);
 				output.record(command, &target, present.with_post_process(profile));
 			}).unwrap();
-			(output.pixels(), shadow_draws)
+			(output.pixels(), shadow_draws + near_draws)
 		};
 		let neutral = PostProcessSettings::default();
 		let full = |z| ModelPushConstants::from_3d([0.0, 0.0, z], [0.0; 3], [1.0; 3]);
@@ -276,6 +286,26 @@ fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() 
 			let rgb = pixel(&pixels, 6, 4);
 			assert!(rgb[1] > rgb[0] && rgb[0] > rgb[2], "{rgb:?}");
 			assert_eq!(rgb, *warm.get_or_insert(rgb));
+		}
+		// An exclusively near caster exercises the additional descriptor, pass and
+		// the independent mask for both static and skinned alpha-tested geometry.
+		if camera.shadow_map().unwrap().near_allocation_bytes() > 0 {
+			cascades.set(true);
+			for geometry in [&mesh, &skinned] {
+				for dissolve in [0.0, 1.0] {
+					let identity = [glam::Mat4::IDENTITY.to_cols_array()];
+					let caster = RenderObject::new(geometry, &masked, full(0.75))
+						.with_pass_visibility(false, false)
+						.with_directional_shadow_visibility(0b10)
+						.with_surface_controls(SurfaceControls { dissolve, ..Default::default() });
+					let caster = if std::ptr::eq(geometry, &skinned) { caster.with_skin_palette(&identity) } else { caster };
+					let (pixels, count) = draw(&[caster,
+						RenderObject::new(&mesh, &material, full(0.25)).with_pass_visibility(true, false),
+					], &directional, neutral);
+					assert_eq!(count, 1);
+					assert_eq!(pixel(&pixels, 6, 4)[0] < 100, dissolve == 0.0);
+				}
+			}
 		}
 	});
 }

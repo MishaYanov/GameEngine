@@ -6,6 +6,8 @@
             (forwardRequested)="navigateWorkspace('forward')"
             (exitRequested)="exitEditor()"
             [canExport]="workspace.canExport()"
+            [canConfigureExport]="workspace.canConfigureExport()"
+            (exportSettingsRequested)="workspace.openExportSettings()"
             (exportRequested)="workspace.exportGame()"
             (openProjectRequested)="openProject($event)"
             (objectActionRequested)="workspace.runObjectAction($event)"

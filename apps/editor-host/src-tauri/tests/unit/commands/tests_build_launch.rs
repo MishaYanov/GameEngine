@@ -10,6 +10,93 @@ fn launch_requires_a_successful_build() {
 }
 
 #[test]
+fn export_picker_returns_portable_relative_files_and_rejects_outside_paths() {
+	let temporary = tempfile::tempdir().unwrap();
+	let project = temporary.path().join("project");
+	let bin = project.join("bin");
+	std::fs::create_dir_all(&bin).unwrap();
+	let host = bin.join("host.exe");
+	let outside = temporary.path().join("other.exe");
+	std::fs::write(&host, b"host").unwrap();
+	std::fs::write(&outside, b"outside").unwrap();
+	let root = project.canonicalize().unwrap();
+	assert_eq!(
+		project_export_relative_path(&root, &host).unwrap(),
+		"bin/host.exe"
+	);
+	assert!(project_export_relative_path(&root, &outside).is_err());
+	assert!(project_export_relative_path(&root, &bin).is_err());
+}
+
+#[test]
+fn fresh_playtest_settings_are_scoped_to_the_child_and_profile_is_removed_on_drop() {
+	let mut command = Command::new("unused.exe");
+	assert_eq!(command.get_envs().count(), 0);
+	let profile = compiler::isolated_playtest_profile(&mut command).unwrap();
+	let path = profile.path().to_path_buf();
+	assert!(path.is_dir());
+	for (name, value) in command.get_envs() {
+		assert!(matches!(
+			name.to_str(),
+			Some(
+				"LOCALAPPDATA" | "APPDATA" | "XDG_STATE_HOME" | "XDG_CONFIG_HOME" | "XDG_DATA_HOME"
+			)
+		));
+		assert_eq!(value, Some(path.as_os_str()));
+	}
+	drop(profile);
+	assert!(!path.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn configured_editor_export_uses_project_host_and_verifies_its_runtime_files() {
+	use runtime::project::{ProjectData, ProjectExportConfig, RuntimeExportFile};
+	let root = tempfile::tempdir().unwrap();
+	let source =
+		compiler::create_blank_project("Project Host Demo", root.path().to_str().unwrap()).unwrap();
+	let manifest = source.join("project.json");
+	let mut project = ProjectData::load(&manifest).unwrap();
+	let host = source.join("native-host.exe");
+	std::fs::copy(std::env::current_exe().unwrap(), &host).unwrap();
+	std::fs::write(source.join("settings.json"), b"fixture").unwrap();
+	project.export = Some(ProjectExportConfig {
+		host: Some("native-host.exe".into()),
+		runtime_files: vec![RuntimeExportFile {
+			source: "settings.json".into(),
+			destination: "config/settings.json".into(),
+		}],
+	});
+	// Use the same saved manifest that the native workspace would pass to prepare.
+	std::fs::write(&manifest, serde_json::to_vec(&project).unwrap()).unwrap();
+	let prepared = compiler::prepare_project(&project, &source.join("assets")).unwrap();
+	assert!(prepared.uses_project_host());
+	let exports = root.path().join("exports");
+	std::fs::create_dir(&exports).unwrap();
+	let staged = compiler::stage_prepared_project(&prepared, exports.to_str().unwrap()).unwrap();
+	assert!(staged.uses_project_host());
+	let shared = Arc::new(Mutex::new(ProjectBuildState::default()));
+	let mut reservation = BuildReservation::start(Arc::clone(&shared), 6, 2).unwrap();
+	reservation.begin_staging().unwrap();
+	reservation.record_staged(&staged, true).unwrap();
+	let output = complete_export(reservation, staged, None).unwrap();
+	let installed = shared.lock().unwrap().installed(6).unwrap();
+	let command = build_launch_command(Some(&installed), Path::new(&output.path)).unwrap();
+	assert_eq!(
+		command.get_program(),
+		installed.path().join("game.exe").as_os_str()
+	);
+	assert_eq!(command.get_args().collect::<Vec<_>>(), ["--player"]);
+	assert_eq!(command.get_envs().count(), 0);
+	assert_eq!(
+		std::fs::read(installed.path().join("config/settings.json")).unwrap(),
+		b"fixture"
+	);
+	std::fs::write(installed.path().join("config/settings.json"), b"other").unwrap();
+	assert!(build_launch_command(Some(&installed), Path::new(&output.path)).is_err());
+}
+
+#[test]
 fn finishing_an_installed_editor_export_copies_the_supplied_player() {
 	let root = std::env::temp_dir()
 		.canonicalize()

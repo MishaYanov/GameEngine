@@ -96,6 +96,7 @@ import {SceneFlow} from './scene-flow/scene-flow';
 import {SceneSwitchService} from './scene-actions/scene-switch.service';
 import {sceneSwitchProgress} from './scene-actions/scene-switch-progress';
 import {ProjectBuild} from './project-build/project-build';
+import {ProjectExportSettings} from './project-build/project-export-settings';
 import {type SceneMenuItem, ViewportEditorService} from '../../../core/editor/viewport-editor.service';
 import {ViewportAssetDragService} from './viewport-asset-drag.service';
 import {ViewportToolbar} from './viewport-toolbar/viewport-toolbar';
@@ -178,7 +179,7 @@ function scenePoint(value: unknown): value is Vec3 {
         ActionError,
         EditHistory, PerformancePanel, LockedInspectors, OrthographicViews, GameBuilder,
         EditorFooter, Drawer, EditorPane, EditorIcon, SceneViewport, WorkspaceTabs, SceneEntitiesPanel, InspectorPanel, AgentDrawer,
-        WorkspaceToolbar, AssetsPanel, SceneActions, SceneFlow, ProjectBuild, ViewportToolbar, TerrainTools, WaterTools, BiomeTools,
+        WorkspaceToolbar, AssetsPanel, SceneActions, SceneFlow, ProjectBuild, ProjectExportSettings, ViewportToolbar, TerrainTools, WaterTools, BiomeTools,
         EnvironmentPreview, PlaytestTools, GameInputManager,
         EditorContextMenuTrigger,
         CameraSettings, PhysicsLayersDialog, SceneLightsDialog, ParticleDesigner, RuntimeInspector, AudioWorkspace, GameAcousticsComparison, BehaviorWorkspace, WorldMap,
@@ -476,6 +477,7 @@ export class EditorWorkspace {
     readonly canGoBack = computed(() => !this.navigationBlocked() && this.navigation.canGoBack());
     readonly canGoForward = computed(() => !this.navigationBlocked() && this.navigation.canGoForward());
     private readonly projectBuild = viewChild(ProjectBuild);
+    private readonly projectExportSettings = viewChild(ProjectExportSettings);
     protected readonly paletteOpen = signal(false);
     protected readonly problemsOpen = signal(false);
     protected readonly problemsActive = signal(false);
@@ -1047,6 +1049,7 @@ export class EditorWorkspace {
             () => this.gameInput()?.canLeaveProject() ?? true,
             () => this.sceneFlow()?.canLeaveProject() ?? true,
             () => this.physicsLayers()?.canLeaveProject() ?? true,
+            () => this.projectExportSettings()?.canLeaveProject() ?? true,
             () => this.lights()?.canLeaveProject() ?? true,
             () => this.particles.canLeaveProject(),
             () => this.animationPreview.reviewNavigation(),
@@ -1538,6 +1541,11 @@ export class EditorWorkspace {
     }
 
     readonly canExport = computed(() => this.projectBuild()?.canExport() === true);
+    readonly canConfigureExport = computed(() => this.projectExportSettings()?.canShow() === true);
+
+    openExportSettings(): void {
+        this.projectExportSettings()?.show();
+    }
 
     exportGame(): void {
         void this.projectBuild()?.exportProject();

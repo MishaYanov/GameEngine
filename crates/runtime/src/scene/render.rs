@@ -118,7 +118,7 @@ pub struct RenderVisibility {
 	/// Per-view exclusions apply to mesh surfaces, occluders and shadow casters.
 	pub excluded_meshes: Option<std::sync::Arc<std::collections::BTreeSet<engine_core::EntityKey>>>,
 	camera: Option<Frustum>,
-	shadow: Option<Frustum>,
+	directional_shadows: [Option<Frustum>; 2],
 	local_shadows: [Option<Frustum>; 6],
 }
 
@@ -130,10 +130,13 @@ impl RenderVisibility {
 	) -> Result<Self, String> {
 		let camera_frustum =
 			Frustum::from_view_projection(glam::Mat4::from_cols_array(&camera.view_projection))?;
-		let shadow = renderer
-			.directional_shadow_view_projection(camera, shading)
-			.map(Frustum::from_view_projection)
-			.transpose()?;
+		let mut directional_shadows = std::array::from_fn(|_| None);
+		for (frustum, matrix) in directional_shadows
+			.iter_mut()
+			.zip(renderer.directional_shadow_view_projections(camera, shading))
+		{
+			*frustum = matrix.map(Frustum::from_view_projection).transpose()?;
+		}
 		let mut local_shadows = std::array::from_fn(|_| None);
 		if matches!(shading, None | Some(EditorShadingMode::Lit | EditorShadingMode::Lighting)) {
 			for (frustum, matrix) in local_shadows
@@ -146,7 +149,7 @@ impl RenderVisibility {
 		Ok(Self {
 			excluded_meshes: None,
 			camera: Some(camera_frustum),
-			shadow,
+			directional_shadows,
 			local_shadows,
 		})
 	}
@@ -196,7 +199,7 @@ impl Scene {
 		&self,
 		frustum: Option<&crate::visibility::Frustum>,
 	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
-		self.try_render_filtered(frustum, None, &[], &HashSet::new(), &HashSet::new(), None)
+		self.try_render_filtered(frustum, &[], &[], &HashSet::new(), &HashSet::new(), None)
 	}
 
 	/// Build an editor submission with vertex markers on the selected mesh objects.
@@ -206,7 +209,7 @@ impl Scene {
 		selected: &[engine_core::EntityKey],
 	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
 		let selected = selected.iter().collect();
-		self.try_render_filtered(frustum, None, &[], &HashSet::new(), &selected, None)
+		self.try_render_filtered(frustum, &[], &[], &HashSet::new(), &selected, None)
 	}
 
 	pub fn try_render_world_detail<'a>(
@@ -216,7 +219,7 @@ impl Scene {
 		eye: [f32; 3],
 	) -> Result<(Vec<RenderObject<'_>>, crate::visibility::SceneRenderStats), String> {
 		let hidden = self.hidden_world_lods(lods, eye, &[]);
-		self.try_render_filtered(frustum, None, &[], &hidden, &HashSet::new(), None)
+		self.try_render_filtered(frustum, &[], &[], &hidden, &HashSet::new(), None)
 	}
 
 	/// Submit camera-visible geometry and casters that intersect the light's view.
@@ -243,7 +246,7 @@ impl Scene {
 		let selected = selected.iter().collect();
 		self.try_render_filtered(
 			visibility.camera.as_ref(),
-			visibility.shadow.as_ref(),
+			&visibility.directional_shadows,
 			&visibility.local_shadows,
 			&hidden,
 			&selected,
@@ -265,7 +268,7 @@ impl Scene {
 		let markers = selected_markers.iter().collect();
 		self.try_render_filtered(
 			visibility.camera.as_ref(),
-			visibility.shadow.as_ref(),
+			&visibility.directional_shadows,
 			&visibility.local_shadows,
 			&hidden,
 			&markers,
@@ -307,7 +310,7 @@ impl Scene {
 	fn try_render_filtered(
 		&self,
 		frustum: Option<&Frustum>,
-		shadow: Option<&Frustum>,
+		directional_shadows: &[Option<Frustum>],
 		local_shadows: &[Option<Frustum>],
 		hidden: &HashSet<&engine_core::EntityKey>,
 		selected: &HashSet<&engine_core::EntityKey>,
@@ -332,6 +335,7 @@ impl Scene {
 		let mut objects = Vec::new();
 		let mut stats = crate::visibility::SceneRenderStats::default();
 		let mut detail_part_budget = MAX_SCENE_RENDER_OBJECTS - part_count;
+		let directional_enabled = directional_shadows.iter().any(Option::is_some);
 
 		let world_matrices = self.cached_world_matrices()?;
 		let mut lod = None;
@@ -397,7 +401,7 @@ impl Scene {
 			}
 			let (saturation, controls) = self.surface_controls(entry);
 			let bounds = (frustum.is_some()
-				|| shadow.is_some()
+				|| directional_enabled
 				|| local_shadows.iter().any(Option::is_some))
 			.then(|| {
 				instance
@@ -410,10 +414,20 @@ impl Scene {
 			let camera_visible = frustum
 				.zip(bounds)
 				.is_none_or(|(view, bounds)| view.intersects(bounds));
-			let mut shadow_caster = shadow.map_or(camera_visible, |view| {
-				bounds.is_none_or(|bounds| view.intersects(bounds))
-			});
-			let mut local_mask = if frustum.is_none() && shadow.is_none() {
+			let mut directional_mask = if !directional_enabled && camera_visible {
+				0b11
+			} else {
+				0
+			};
+			for (index, view) in directional_shadows.iter().enumerate() {
+				if view
+					.as_ref()
+					.is_some_and(|view| bounds.is_none_or(|bounds| view.intersects(bounds)))
+				{
+					directional_mask |= 1 << index;
+				}
+			}
+			let mut local_mask = if frustum.is_none() && !directional_enabled {
 				0b11_1111
 			} else {
 				0
@@ -459,8 +473,8 @@ impl Scene {
 				false
 			};
 			let visible = camera_visible && !occluded;
-			if occluded && shadow.is_none() {
-				shadow_caster = false;
+			if occluded && !directional_enabled {
+				directional_mask = 0;
 			}
 			if visible {
 				stats.visible_entities += 1;
@@ -469,7 +483,7 @@ impl Scene {
 				if !camera_visible {
 					stats.frustum_culled_entities += 1;
 				}
-				if !mirror && !shadow_caster && local_mask == 0 {
+				if !mirror && directional_mask == 0 && local_mask == 0 {
 					continue;
 				}
 			}
@@ -483,7 +497,7 @@ impl Scene {
 					}
 				}
 			}
-			let needs_shadow = shadow.is_some() && shadow_caster || local_mask != 0;
+			let needs_shadow = directional_enabled && directional_mask != 0 || local_mask != 0;
 			let variant = visible
 				.then(|| entry.lod_variant(level))
 				.flatten()
@@ -536,7 +550,12 @@ impl Scene {
 					.with_material_effect(effects.slot(entry.id))
 					.with_surface_controls(controls)
 					.with_restoration_weight(entry.shared_surface.map_or(0.0, |surface| surface.mask))
-					.with_pass_visibility(visible, camera_is_base && shadow_caster)
+					.with_pass_visibility(visible, false)
+					.with_directional_shadow_visibility(if camera_is_base {
+						directional_mask
+					} else {
+						0
+					})
 					.with_local_shadow_visibility(if camera_is_base { local_mask } else { 0 });
 				if let Some(palette) = instance.animation_palette() {
 					object = object.with_skin_palette(palette);
@@ -551,7 +570,8 @@ impl Scene {
 					RenderObject::new(part.mesh(), part.material(), constants)
 						.with_surface_controls(controls)
 						.with_reflection_visibility(false)
-						.with_pass_visibility(false, shadow_caster)
+						.with_pass_visibility(false, false)
+						.with_directional_shadow_visibility(directional_mask)
 						.with_local_shadow_visibility(local_mask),
 				);
 			}

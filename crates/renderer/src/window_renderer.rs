@@ -261,19 +261,31 @@ impl WindowRenderer {
 		camera: &CameraUniform,
 		shading: Option<EditorShadingMode>,
 	) -> Option<glam::Mat4> {
+		self.directional_shadow_view_projections(camera, shading)[0]
+	}
+
+	/// Directional light clip transforms in far, near order for independent caster culling.
+	pub fn directional_shadow_view_projections(
+		&self,
+		camera: &CameraUniform,
+		shading: Option<EditorShadingMode>,
+	) -> [Option<glam::Mat4>; 2] {
 		if !self
 			.resources
 			.pipelines
 			.as_ref()
 			.is_some_and(VulkanMaterialPipelines::has_shadows)
 		{
-			return None;
+			return [None; 2];
 		}
-		self.resources
+		let shadow = self
+			.resources
 			.camera
-			.shadow_map()?
-			.uniform(camera, &self.lighting, shading)
-			.map(|shadow| shadow.view_projection())
+			.shadow_map()
+			.and_then(|map| map.cascaded_uniform(camera, &self.lighting, shading));
+		shadow.map_or([None; 2], |shadow| {
+			[Some(shadow.view_projection()), shadow.near_view_projection()]
+		})
 	}
 
 	/// Replace this view's program table. A slot is one-based, zero disables the effect.

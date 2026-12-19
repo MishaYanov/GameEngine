@@ -27,6 +27,7 @@ impl ModelPushConstants {
 	pub(crate) const LOCAL_SHADOW: u32 = 1 << 14;
 	pub(crate) const LOCAL_SHADOW_LAYER_SHIFT: u32 = 15;
 	pub(crate) const ATMOSPHERE_TRANSLUCENT: u32 = 1 << 18;
+	pub(crate) const NEAR_DIRECTIONAL_SHADOW: u32 = 1 << 19;
 	pub(crate) const PARTICLE_OPACITY: u32 = 1 << 30;
 
 	pub const SIZE: u32 = size_of::<Self>() as u32;

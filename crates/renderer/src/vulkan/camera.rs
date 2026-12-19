@@ -192,6 +192,7 @@ impl VulkanCamera {
 			sampler_binding(7),
 			sampler_binding(8),
 			sampler_binding(9),
+			sampler_binding(10),
 		];
 
 		let layout_info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
@@ -252,6 +253,7 @@ impl VulkanCamera {
 			.buffer(shadow_buffer.raw())
 			.range(size_of::<ShadowUniform>() as u64)];
 		let shadow_texture = [shadow.descriptor()];
+		let near_shadow_texture = [shadow.near_descriptor()];
 		let local_depth = [local_shadow.descriptor()];
 		let local_uniform = [vk::DescriptorBufferInfo::default()
 			.buffer(local_shadow_buffer.raw())
@@ -303,6 +305,11 @@ impl VulkanCamera {
 			fallback(7),
 			fallback(8),
 			fallback(9),
+			vk::WriteDescriptorSet::default()
+				.dst_set(descriptor_set)
+				.dst_binding(10)
+				.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+				.image_info(&near_shadow_texture),
 		];
 
 		unsafe {
@@ -359,7 +366,7 @@ impl VulkanCamera {
 	pub(super) fn pool_sizes() -> [vk::DescriptorPoolSize; 3] {
 		[
 			vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: 4 },
-			vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 5 },
+			vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 6 },
 			vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: 1 },
 		]
 	}

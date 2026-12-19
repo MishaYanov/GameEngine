@@ -246,16 +246,16 @@ export class ProjectBuild {
         this.status.set('Export complete. The output folder contains the standalone player and project assets.');
     }
 
-    protected async runBuild(): Promise<void> {
+    protected async runBuild(freshProfile = false): Promise<void> {
         const result = this.visibleResult();
         if (!result || this.pending() || this.buildInProgress() || !this.editor.nativeAvailable) return;
         this.pending.set('run');
         this.error.set(null);
         const identity = this.projectIdentity();
         try {
-            const launched = await this.editor.runBuild(result.path);
+            const launched = await (freshProfile ? this.editor.runBuild(result.path, true) : this.editor.runBuild(result.path));
             if (!this.destroyed && identity === this.projectIdentity())
-                this.status.set(`Standalone player started from ${launched.path}.`);
+                this.status.set(`${freshProfile ? 'Fresh playtest' : 'Standalone player'} started from ${launched.path}.`);
         } catch (error) {
             if (!this.destroyed && identity === this.projectIdentity())
                 this.error.set(error instanceof Error ? error.message : String(error));

@@ -167,7 +167,7 @@ impl PlanarTarget {
 			.dst_binding(binding)
 			.descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
 			.buffer_info(std::slice::from_ref(&buffers[binding as usize])));
-		let copies = [2, 3, 4, 5, 6, 7, 8, 9].map(|binding| vk::CopyDescriptorSet::default()
+		let copies = [2, 3, 4, 5, 6, 7, 8, 9, 10].map(|binding| vk::CopyDescriptorSet::default()
 			.src_set(camera.descriptor_set())
 			.src_binding(if binding == 9 { 3 } else { binding })
 			.dst_set(self.descriptor)

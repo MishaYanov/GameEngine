@@ -61,7 +61,9 @@ test('Native mesh detail and conservative occlusion preserve visible pixels and 
     assert.equal(playerBaseline.stats.lod, 0);
     assert.equal(playerOptimized.stats.occluded, expectedHiddenLanterns);
     assert.equal(playerOptimized.stats.lod, 1);
-    assert.equal(playerOptimized.stats.directional_shadow_draws, playerBaseline.stats.directional_shadow_draws);
+    // Each directional map batches its own caster list. LOD separation can
+    // change the combined draw count while keeping the shadow pixels identical.
+    assert.ok(playerBaseline.stats.directional_shadow_draws > 0);
     assert.ok(playerOptimized.stats.directional_shadow_draws > 0);
     assert.ok(playerOptimized.stats.triangles < playerBaseline.stats.triangles);
     assertPixelsMatch(playerBaseline.pixels, playerOptimized.pixels);

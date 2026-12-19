@@ -42,6 +42,7 @@ fn duplicate_uri_edges_read_once_and_later_source_changes_still_reject_staging()
 		total_bytes: closure.bytes,
 		catalog_source: None,
 		catalog_output: None,
+		export_inputs: Default::default(),
 	};
 	fs::write(root.join("shared.bin"), [1u8; 36]).unwrap();
 	assert!(

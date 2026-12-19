@@ -27,6 +27,8 @@ export class EditorHeader {
     readonly canExit = input(false);
     readonly canExport = input(false);
     readonly exportRequested = output<void>();
+    readonly canConfigureExport = input(false);
+    readonly exportSettingsRequested = output<void>();
     readonly opening = input(false);
     readonly availableObjectActions = input<readonly ObjectMenuAction[]>([]);
     readonly objectActionsEnabled = input(true);

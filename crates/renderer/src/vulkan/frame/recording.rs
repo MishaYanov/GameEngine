@@ -22,6 +22,7 @@ enum DrawTarget {
 	AtmosphereEffects,
 	Overlay,
 	DirectionalShadow,
+	NearDirectionalShadow,
 	LocalShadow(u32),
 }
 
@@ -33,6 +34,7 @@ impl VulkanFrame {
 		pipelines: &VulkanMaterialPipelines,
 		camera: &VulkanCamera,
 		shadow_enabled: bool,
+		near_shadow_enabled: bool,
 		local_shadow_enabled: bool,
 		objects: &[RenderObject<'_>],
 		view: &FrameView<'_>,
@@ -58,26 +60,33 @@ impl VulkanFrame {
 		}
 
 		let camera_descriptor_set = camera.descriptor_set();
-		let mut shadow_draw_calls = 0;
+		let mut far_shadow_work = DrawMetrics::default();
+		let mut near_shadow_work = DrawMetrics::default();
 		if let Some(shadow) = camera.shadow_map() {
 			let draw = shadow_enabled.then_some(|| {
-				shadow_draw_calls = self
-					.record_mesh_draws(
-						pipelines,
-						camera_descriptor_set,
-						objects,
-						view,
-						DrawTarget::DirectionalShadow,
-					)
-					.draw_calls;
+				far_shadow_work = self.record_mesh_draws(
+					pipelines,
+					camera_descriptor_set,
+					objects,
+					view,
+					DrawTarget::DirectionalShadow,
+				);
 			});
-			if atmosphere.is_some() {
-				let stages = vk::PipelineStageFlags::FRAGMENT_SHADER
-					| vk::PipelineStageFlags::COMPUTE_SHADER;
-				shadow.record_for_stages(self.command_buffer, stages, draw);
+			let draw_near = near_shadow_enabled.then_some(|| {
+				near_shadow_work = self.record_mesh_draws(
+					pipelines,
+					camera_descriptor_set,
+					objects,
+					view,
+					DrawTarget::NearDirectionalShadow,
+				);
+			});
+			let stages = if atmosphere.is_some() {
+				vk::PipelineStageFlags::FRAGMENT_SHADER | vk::PipelineStageFlags::COMPUTE_SHADER
 			} else {
-				shadow.record(self.command_buffer, draw);
-			}
+				vk::PipelineStageFlags::FRAGMENT_SHADER
+			};
+			shadow.record_cascades(self.command_buffer, stages, draw, draw_near);
 		}
 		let mut local_shadow_draw_calls = 0;
 		if let Some(shadow) = camera.local_shadow_map() {
@@ -420,7 +429,14 @@ impl VulkanFrame {
 			self.device.end_command_buffer(self.command_buffer)?;
 		}
 
-		mesh_metrics.directional_shadow_draw_calls = shadow_draw_calls;
+		mesh_metrics.directional_shadow_draw_calls =
+			far_shadow_work.draw_calls + near_shadow_work.draw_calls;
+		mesh_metrics.directional_shadow_triangles =
+			far_shadow_work.triangles + near_shadow_work.triangles;
+		mesh_metrics.near_directional_shadow_draw_calls = near_shadow_work.draw_calls;
+		mesh_metrics.near_directional_shadow_allocation_bytes = camera
+			.shadow_map()
+			.map_or(0, |map| map.near_allocation_bytes());
 		mesh_metrics.local_shadow_draw_calls = local_shadow_draw_calls;
 		if let Some(draws) = reflected {
 			mesh_metrics.planar_reflection_draw_calls = draws.draw_calls;
@@ -441,7 +457,7 @@ impl VulkanFrame {
 	) -> DrawMetrics {
 		let shadow = matches!(
 			target,
-			DrawTarget::DirectionalShadow | DrawTarget::LocalShadow(_)
+			DrawTarget::DirectionalShadow | DrawTarget::NearDirectionalShadow | DrawTarget::LocalShadow(_)
 		);
 		let reflection = matches!(target, DrawTarget::Reflection);
 		let wireframe = view.shading == Some(EditorShadingMode::Wireframe);
@@ -503,7 +519,8 @@ impl VulkanFrame {
 					| DrawTarget::Overlay
 					| DrawTarget::AtmosphereOpaque
 					| DrawTarget::AtmosphereEffects => false,
-					DrawTarget::DirectionalShadow => object.shadow_caster(),
+					DrawTarget::DirectionalShadow => object.directional_shadow_mask() & 1 != 0,
+					DrawTarget::NearDirectionalShadow => object.directional_shadow_mask() & 2 != 0,
 					DrawTarget::LocalShadow(layer) => {
 						object.local_shadow_faces() & (1 << layer) != 0
 					}
@@ -706,6 +723,9 @@ impl VulkanFrame {
 					if let DrawTarget::LocalShadow(layer) = target {
 						push_constants.flags[0] |= ModelPushConstants::LOCAL_SHADOW
 							| (layer << ModelPushConstants::LOCAL_SHADOW_LAYER_SHIFT);
+					}
+					if matches!(target, DrawTarget::NearDirectionalShadow) {
+						push_constants.flags[0] |= ModelPushConstants::NEAR_DIRECTIONAL_SHADOW;
 					}
 					if let Some((_, scale)) = normal_map {
 						push_constants.flags[0] |= ModelPushConstants::NORMAL_MAP;

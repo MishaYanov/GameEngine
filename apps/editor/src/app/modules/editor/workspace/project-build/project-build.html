@@ -29,7 +29,9 @@
     @if (visibleResult(); as build) {
         <span class="output" [title]="build.path">{{ build.path }}</span>
         <span class="hint">{{ build.asset_count }} assets · {{ (build.asset_bytes / 1048576).toFixed(1) }} MiB</span>
+        <p class="hint">Run uses this completed export. Export again after changing the host or runtime files.</p>
         <button type="button" [disabled]="pending() !== null || buildInProgress()" (click)="runBuild()">{{ pending() === 'run' ? 'Starting…' : 'Run Exported Game' }}</button>
+        <button type="button" [disabled]="pending() !== null || buildInProgress()" (click)="runBuild(true)" title="Launch with a disposable profile. Project hosts must honor the platform profile environment.">Fresh Playtest</button>
     }
     @if (announcement(); as message) {
         <p [class.progress]="buildInProgress()" [class.success]="visibleResult() && !buildInProgress()"

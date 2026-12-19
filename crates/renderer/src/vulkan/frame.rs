@@ -544,7 +544,7 @@ impl VulkanFrame {
 		let shadow = camera
 			.shadow_map()
 			.filter(|_| pipelines.has_shadows() && !objects.is_empty())
-			.and_then(|map| map.uniform(view.uniform, &self.lighting, view.shading))
+			.and_then(|map| map.cascaded_uniform(view.uniform, &self.lighting, view.shading))
 			.unwrap_or_default();
 		camera.update_shadow(&shadow)?;
 		if let Some(atmosphere) = &view.atmosphere {
@@ -627,6 +627,7 @@ impl VulkanFrame {
 			pipelines,
 			camera,
 			shadow.enabled(),
+			shadow.near_view_projection().is_some(),
 			local_shadow.is_some(),
 			objects,
 			&view,

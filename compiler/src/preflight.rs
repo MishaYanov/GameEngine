@@ -16,6 +16,7 @@ use engine_core::{
 use super::{
 	PackageAsset, Path, PathBuf, PreparedProject, ProjectData, Read, checked_asset_path,
 	dependencies::{self, ScriptInputs},
+	export_inputs::ExportInputs,
 	fs,
 };
 
@@ -63,6 +64,7 @@ fn prepare(
 	} = dependencies::prepare(project, &asset_root, scripts)?;
 
 	validate_catalog_snapshot(project, &asset_root, &files, Some(&generated_files))?;
+	let export_inputs = ExportInputs::prepare(project, &asset_root, matches!(scripts, ScriptInputs::Packaged), &files)?;
 
 	let total_bytes = files.iter().map(|entry| entry.bytes).sum();
 	Ok(PreparedProject {
@@ -74,12 +76,13 @@ fn prepare(
 		total_bytes,
 		catalog_source,
 		catalog_output,
+		export_inputs,
 	})
 }
 
 fn canonical_asset_root(asset_root: &Path) -> Result<PathBuf, String> {
 	let metadata = fs::symlink_metadata(asset_root).map_err(|error| error.to_string())?;
-	if metadata.file_type().is_symlink() || !metadata.is_dir() {
+	if crate::export_inputs::is_link(&metadata) || !metadata.is_dir() {
 		return Err("Asset root must be a directory without symbolic links".into());
 	}
 	asset_root.canonicalize().map_err(|error| error.to_string())

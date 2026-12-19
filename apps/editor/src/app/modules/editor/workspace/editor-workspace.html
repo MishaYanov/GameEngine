@@ -469,6 +469,7 @@
         <editor-physics-layers [opening]="workspaceActionBlocked()"/>
         <editor-scene-lights [opening]="workspaceActionBlocked()"/>
         <editor-project-build [showTrigger]="false" [opening]="workspaceActionBlocked()"/>
+        <editor-project-export-settings [opening]="workspaceActionBlocked()"/>
         @if (editorService.snapshot()) {
             <button (click)="openProblems()" [disabled]="workspaceActionBlocked()" aria-haspopup="dialog"
                     aria-label="Problems" title="Problems" class="problems-button" type="button">

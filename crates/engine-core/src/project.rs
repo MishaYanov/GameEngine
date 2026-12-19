@@ -1,6 +1,7 @@
 //! Authored player configuration. Behavior targets use persistent scene keys;
 //! no engine policy depends on demo roles, keyboard mappings, or editor layout.
 mod behavior;
+mod export_config;
 mod physics_layers;
 mod region_navigation;
 mod scene_flow;
@@ -12,6 +13,7 @@ pub use behavior::{
 	BehaviorDefinition, BehaviorSettings, BehaviorSpace, BehaviorSpec, ResolvedBehavior,
 	SceneBehavior,
 };
+pub use export_config::{ProjectExportConfig, RuntimeExportFile};
 pub use region_navigation::{RegionNavigationStep, RegionNavigator, RegionPath};
 pub use scene_flow::{
 	MAX_SCENE_ROUTES, SceneRoute, SceneRouteActivation, SceneRouteCondition, SceneRouteId,
@@ -108,6 +110,9 @@ pub struct ProjectData {
 	/// Native modules own the typed schema. Core bounds the generic payload.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub gameplay_settings: Option<serde_json::Value>,
+	/// Optional native host and additional files for standalone exports.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub export: Option<ProjectExportConfig>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub scene_routes: Vec<SceneRoute>,
 	#[serde(
@@ -179,6 +184,7 @@ impl ProjectData {
 			game_hud: None,
 			game_pause_ui: None,
 			gameplay_settings: None,
+			export: None,
 			scene_routes: Vec::new(),
 			sequences: Default::default(),
 			environment: Default::default(),

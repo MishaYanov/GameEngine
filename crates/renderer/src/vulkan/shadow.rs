@@ -1,4 +1,4 @@
-//! First directional shadow map allocation, camera fitting, and command recording.
+//! Directional shadow map allocation, camera fitting, and command recording.
 
 use ash::{Device, Instance, vk};
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -8,6 +8,9 @@ use super::{
 };
 
 const MAP_SIZE: u32 = 2048;
+const NEAR_MAP_SIZE: u32 = 1024;
+const NEAR_DISTANCE: f32 = 15.0;
+const NEAR_BLEND_DISTANCE: f32 = 3.0;
 const SHADOW_DISTANCE: f32 = 150.0;
 const OCCLUDER_DEPTH: f32 = 140.0;
 
@@ -17,6 +20,11 @@ pub(crate) struct ShadowUniform {
 	light_view_projection: [f32; 16],
 	// x = one-based light index (zero disables); yz = inverse texture extent.
 	light_info: [f32; 4],
+	near_view_projection: [f32; 16],
+	// xyz = world-space center; w = inverse extent (zero disables the near map).
+	near_info: [f32; 4],
+	// x = overlap start; y = overlap end, in world units from the center.
+	near_range: [f32; 4],
 }
 
 impl ShadowUniform {
@@ -90,7 +98,53 @@ impl ShadowUniform {
 				1.0 / size as f32,
 				0.0,
 			],
+			..Self::default()
 		})
+	}
+
+	fn fit_near(&mut self, camera: &CameraUniform, direction: Vec3, size: u32) {
+		let inverse = Mat4::from_cols_array(&camera.view_projection).inverse();
+		// A perspective projection maps its eye to w=0 with only clip Z nonzero.
+		// An orthographic projection has an eye at infinity, so use the near-plane center.
+		let eye = inverse * Vec4::Z;
+		let eye = if eye.w.abs() > 1e-7 {
+			eye
+		} else {
+			inverse * Vec4::W
+		};
+		let center = eye.truncate() / eye.w;
+		if !center.is_finite() {
+			return;
+		}
+		let up = if direction.y.abs() > 0.96 {
+			Vec3::Z
+		} else {
+			Vec3::Y
+		};
+		let view = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, direction, up);
+		// A world-space sphere around the camera retains the same footprint under
+		// turns. Reserve a guard band for snapping and the last eight PCF texels.
+		let half_size = NEAR_DISTANCE + 0.5;
+		let texel = 2.0 * half_size / size as f32;
+		let snapped = (view.transform_point3(center) / texel).round() * texel;
+		let projection = glam::camera::rh::proj::vulkan::orthographic(
+			-half_size,
+			half_size,
+			-half_size,
+			half_size,
+			-half_size - OCCLUDER_DEPTH,
+			half_size + 5.0,
+		);
+		let matrix = projection * Mat4::from_translation(-snapped) * view;
+		if matrix.is_finite() {
+			self.near_view_projection = matrix.to_cols_array();
+			self.near_info = center.extend(1.0 / size as f32).to_array();
+			self.near_range = [NEAR_DISTANCE - NEAR_BLEND_DISTANCE, NEAR_DISTANCE, 0.0, 0.0];
+		}
+	}
+
+	pub(crate) fn near_view_projection(&self) -> Option<Mat4> {
+		(self.near_info[3] > 0.0).then(|| Mat4::from_cols_array(&self.near_view_projection))
 	}
 
 	pub(crate) fn view_projection(&self) -> Mat4 {
@@ -107,6 +161,9 @@ impl Default for ShadowUniform {
 		Self {
 			light_view_projection: Mat4::IDENTITY.to_cols_array(),
 			light_info: [0.0; 4],
+			near_view_projection: Mat4::IDENTITY.to_cols_array(),
+			near_info: [0.0; 4],
+			near_range: [0.0; 4],
 		}
 	}
 }
@@ -115,6 +172,7 @@ pub(crate) struct ShadowMap {
 	depth: VulkanDepthBuffer,
 	device: Device,
 	sampler: vk::Sampler,
+	near: Option<Box<ShadowMap>>,
 }
 
 impl ShadowMap {
@@ -130,14 +188,30 @@ impl ShadowMap {
 			.limits
 			.max_image_dimension2_d
 			.min(MAP_SIZE);
+		let mut far = Self::new_single(instance, device, size)
+			.or_else(|_| Self::new_single(instance, device, size.min(512)))?;
+		// Maintain the filtered far map when allocation fails or the device could
+		// not allocate the standard map. The environment option permits matched tests.
+		if far.depth.extent().width == MAP_SIZE
+			&& std::env::var_os("ENGINE_DIRECTIONAL_SHADOW_CASCADES").is_none_or(|v| v != "0")
+		{
+			far.near = Self::new_single(instance, device, NEAR_MAP_SIZE)
+				.ok()
+				.map(Box::new);
+		}
+		Ok(far)
+	}
+
+	fn new_single(
+		instance: &Instance,
+		device: &VulkanDevice,
+		size: u32,
+	) -> Result<Self, VulkanDepthBufferError> {
 		let square = |size| vk::Extent2D {
 			width: size,
 			height: size,
 		};
-		let depth = VulkanDepthBuffer::sampled(instance, device, square(size), Self::FORMAT)
-			.or_else(|_| {
-				VulkanDepthBuffer::sampled(instance, device, square(size.min(512)), Self::FORMAT)
-			})?;
+		let depth = VulkanDepthBuffer::sampled(instance, device, square(size), Self::FORMAT)?;
 		let sampler_info = vk::SamplerCreateInfo::default()
 			.mag_filter(vk::Filter::NEAREST)
 			.min_filter(vk::Filter::NEAREST)
@@ -151,6 +225,7 @@ impl ShadowMap {
 			depth,
 			device: device.raw().clone(),
 			sampler,
+			near: None,
 		})
 	}
 
@@ -172,6 +247,30 @@ impl ShadowMap {
 		ShadowUniform::fit(camera, index, direction, self.depth.extent().width)
 	}
 
+	pub(crate) fn cascaded_uniform(
+		&self,
+		camera: &CameraUniform,
+		lighting: &LightingUniform,
+		shading: Option<crate::EditorShadingMode>,
+	) -> Option<ShadowUniform> {
+		let mut uniform = self.uniform(camera, lighting, shading)?;
+		if let Some(near) = &self.near {
+			let (_, direction) = lighting.shadow_light()?;
+			uniform.fit_near(camera, direction, near.depth.extent().width);
+		}
+		Some(uniform)
+	}
+
+	pub(crate) fn near_descriptor(&self) -> vk::DescriptorImageInfo {
+		self.near.as_deref().unwrap_or(self).descriptor()
+	}
+
+	pub(crate) fn near_allocation_bytes(&self) -> u64 {
+		self.near
+			.as_ref()
+			.map_or(0, |near| near.depth.allocation_bytes())
+	}
+
 	pub(crate) fn descriptor(&self) -> vk::DescriptorImageInfo {
 		vk::DescriptorImageInfo::default()
 			.image_view(self.depth.view())
@@ -184,11 +283,35 @@ impl ShadowMap {
 		self.depth.extent()
 	}
 
+	#[cfg(test)]
 	pub(crate) fn record(&self, command: vk::CommandBuffer, draw: Option<impl FnOnce()>) {
 		self.record_for_stages(command, vk::PipelineStageFlags::FRAGMENT_SHADER, draw);
 	}
 
+	#[cfg(test)]
 	pub(crate) fn record_for_stages(
+		&self,
+		command: vk::CommandBuffer,
+		shader: vk::PipelineStageFlags,
+		draw: Option<impl FnOnce()>,
+	) {
+		self.record_cascades(command, shader, draw, None::<fn()>);
+	}
+
+	pub(crate) fn record_cascades(
+		&self,
+		command: vk::CommandBuffer,
+		shader: vk::PipelineStageFlags,
+		far_draw: Option<impl FnOnce()>,
+		near_draw: Option<impl FnOnce()>,
+	) {
+		self.record_single(command, shader, far_draw);
+		if let Some(near) = &self.near {
+			near.record_single(command, vk::PipelineStageFlags::FRAGMENT_SHADER, near_draw);
+		}
+	}
+
+	fn record_single(
 		&self,
 		command: vk::CommandBuffer,
 		shader: vk::PipelineStageFlags,
@@ -336,5 +459,75 @@ mod tests {
 		let camera = CameraUniform::from_view_projection(Mat4::ZERO);
 		assert!(ShadowUniform::fit(&camera, 0, -Vec3::Y, MAP_SIZE).is_none());
 		assert!(!ShadowUniform::default().enabled());
+	}
+
+	#[test]
+	fn near_map_is_stable_through_turns_and_sub_texel_movement() {
+		let eye = Vec3::new(50.0, 12.0, -20.0);
+		let direction = Vec3::new(-0.5, -0.6, -0.5).normalize();
+		let fit = |eye: Vec3, forward: Vec3| {
+			let camera = CameraUniform::perspective(
+				eye.to_array(),
+				(eye + forward).to_array(),
+				Vec3::Y.to_array(),
+				1.0,
+				1.6,
+				0.1,
+				200.0,
+			);
+			let mut shadow = ShadowUniform::fit(&camera, 0, direction, MAP_SIZE).unwrap();
+			shadow.fit_near(&camera, direction, NEAR_MAP_SIZE);
+			assert!(Vec3::from_slice(&shadow.near_info[..3]).distance(eye) < 0.001);
+			assert_eq!(shadow.near_range[..2], [12.0, 15.0]);
+			shadow.near_view_projection().unwrap()
+		};
+		let reference = fit(eye, -Vec3::Z);
+		for forward in [Vec3::X, Vec3::Z, -Vec3::X, Vec3::new(0.3, -0.9, 0.3)] {
+			let turned = fit(eye, forward);
+			assert!(
+				reference.abs_diff_eq(turned, 1e-5),
+				"near map changed while turning"
+			);
+		}
+		// Choose a center snapped on all light-space axes, then translate by a
+		// quarter of one texel. The full projection must remain stationary.
+		let view = glam::camera::rh::view::look_to_mat4(Vec3::ZERO, direction, Vec3::Y);
+		let texel = 2.0 * (NEAR_DISTANCE + 0.5) / NEAR_MAP_SIZE as f32;
+		let aligned = view
+			.inverse()
+			.transform_point3((view.transform_point3(eye) / texel).round() * texel);
+		let translated = aligned + view.inverse().transform_vector3(Vec3::X * texel * 0.25);
+		assert!(fit(aligned, -Vec3::Z).abs_diff_eq(fit(translated, -Vec3::Z), 1e-5));
+		// The full blend sphere is safely within the depth map and the border fade.
+		for axis in [Vec3::X, Vec3::Y, Vec3::Z, -Vec3::X, -Vec3::Y, -Vec3::Z] {
+			let projected = reference.project_point3(eye + axis * NEAR_DISTANCE);
+			assert!(projected.x.abs() < 0.98 && projected.y.abs() < 0.98);
+			assert!((0.0..1.0).contains(&projected.z));
+		}
+	}
+
+	#[test]
+	fn near_uniform_is_optional_and_layout_matches_the_shaders() {
+		assert_eq!(std::mem::size_of::<ShadowUniform>(), 176);
+		assert_eq!(
+			std::mem::offset_of!(ShadowUniform, near_view_projection),
+			80
+		);
+		assert_eq!(std::mem::offset_of!(ShadowUniform, near_info), 144);
+		assert_eq!(std::mem::offset_of!(ShadowUniform, near_range), 160);
+		let camera = CameraUniform::orthographic(
+			[0., 10., 0.],
+			[0., 0., 0.],
+			[0., 0., 1.],
+			10.,
+			1.,
+			0.1,
+			100.,
+		);
+		let mut shadow = ShadowUniform::fit(&camera, 0, -Vec3::Y, MAP_SIZE).unwrap();
+		assert!(shadow.near_view_projection().is_none());
+		shadow.fit_near(&camera, -Vec3::Y, NEAR_MAP_SIZE);
+		assert!(shadow.near_view_projection().is_some());
+		assert!(ShadowUniform::default().near_view_projection().is_none());
 	}
 }

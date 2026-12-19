@@ -87,6 +87,9 @@ export const coreCases = {
         'Save All writes an independent Animator during a scene conflict and retries the retained scene',
         'Project Export Game uses the native folder picker and runs the bundled Player without the source',
     ],
+    'project-export-host.test.mjs': [
+        'Editor configures, exports and launches a project-owned native host with regular and fresh profiles',
+    ],
 };
 
 const foregroundCases = {

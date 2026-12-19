@@ -73,6 +73,8 @@
                     [disabled]="opening() || !canOpenControls()"
                     aria-haspopup="dialog" type="button">Controls and Input Layouts…</button>
             <hr/>
+            <button type="button" [disabled]="opening() || !canConfigureExport()" aria-haspopup="dialog"
+                    (click)="projectMenu.hidePopover(); projectTrigger.focus(); exportSettingsRequested.emit()">Game Export Settings…</button>
             <button class="export-trigger" type="button" [disabled]="opening() || !canExport()"
                     (click)="projectMenu.hidePopover(); projectTrigger.focus(); exportRequested.emit()">
                 <editor-icon name="build"/> Export Game…

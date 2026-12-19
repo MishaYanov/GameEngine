@@ -18,6 +18,8 @@ pub mod authoring_diff;
 mod animation_retarget;
 mod dependencies;
 mod export;
+mod export_inputs;
+mod export_receipt;
 mod preflight;
 mod scaffold;
 pub mod world_canopy;
@@ -34,12 +36,14 @@ pub use export::{
 	stage_prepared_project,
 };
 pub use preflight::{packaged_playable_fingerprint, prepare_project, validate_mesh_visibility};
+pub use export_receipt::{export_launch_command, isolated_playtest_profile, verify_exported_project};
 pub use scaffold::{
 	create_authoring_project, create_authoring_project_from_template, create_blank_project,
 	create_first_playable_project, install_project, project_path,
 };
 
 use export::{copy_prepared_project, validate_export_snapshot};
+use export_inputs::ExportInputs;
 #[cfg(test)]
 use preflight::read_authored_scene;
 use preflight::validate_catalog_scenes;
@@ -64,6 +68,7 @@ pub struct PreparedProject {
 	total_bytes: u64,
 	catalog_source: Option<PackageAsset>,
 	catalog_output: Option<Vec<u8>>,
+	export_inputs: ExportInputs,
 }
 
 /// Bounded receipts for rechecking live native Play inputs without retaining
@@ -72,11 +77,13 @@ pub struct PlayableSourceReceipts {
 	asset_root: PathBuf,
 	files: Vec<PackageAsset>,
 	catalog: Option<PackageAsset>,
+	export_inputs: ExportInputs,
 }
 
 impl PlayableSourceReceipts {
 	pub fn verify(&self) -> Result<(), String> {
-		verify_source_receipts(&self.asset_root, &self.files, self.catalog.as_ref())
+		verify_source_receipts(&self.asset_root, &self.files, self.catalog.as_ref())?;
+		self.export_inputs.verify(&self.asset_root)
 	}
 }
 
@@ -88,10 +95,13 @@ impl PreparedProject {
 		&self.asset_root
 	}
 	pub fn asset_count(&self) -> usize {
-		self.files.len()
+		self.files.len() + self.export_inputs.runtime.len()
 	}
 	pub fn total_bytes(&self) -> u64 {
-		self.total_bytes
+		self.total_bytes + self.export_inputs.runtime.iter().map(|input| input.output.bytes).sum::<u64>()
+	}
+	pub fn uses_project_host(&self) -> bool {
+		self.export_inputs.host.is_some()
 	}
 	/// Fingerprint the playable package, including generated runtime scene bytes.
 	/// Workspace paths and catalog source locations are outside its identity.
@@ -126,6 +136,14 @@ impl PreparedProject {
 		} else {
 			hash.update(0_u64.to_le_bytes());
 		}
+		if self.export_inputs.files().next().is_some() {
+			field(&mut hash, b"project-export-files-v1");
+			for input in self.export_inputs.files() {
+				field(&mut hash, export_inputs::path_string(&input.output.relative).as_bytes());
+				hash.update(input.output.bytes.to_le_bytes());
+				hash.update(input.output.fingerprint);
+			}
+		}
 		Ok(hash.finalize().into())
 	}
 
@@ -134,6 +152,7 @@ impl PreparedProject {
 			asset_root: self.asset_root,
 			files: self.source_files,
 			catalog: self.catalog_source,
+			export_inputs: self.export_inputs,
 		}
 	}
 	/// Ensure the source files captured for this export match the Editor's saved bytes.
@@ -170,7 +189,8 @@ impl PreparedProject {
 			&self.asset_root,
 			&self.source_files,
 			self.catalog_source.as_ref(),
-		)
+		)?;
+		self.export_inputs.verify(&self.asset_root)
 	}
 }
 
@@ -218,16 +238,20 @@ pub struct StagedProject {
 	manifest_fingerprint: [u8; 32],
 	files: Arc<[PackageAsset]>,
 	asset_bytes: u64,
+	export_inputs: ExportInputs,
 }
 impl StagedProject {
 	pub fn path(&self) -> &Path {
 		&self.path
 	}
 	pub fn asset_count(&self) -> usize {
-		self.files.len()
+		self.files.len() + self.export_inputs.runtime.len()
 	}
 	pub fn asset_bytes(&self) -> u64 {
 		self.asset_bytes
+	}
+	pub fn uses_project_host(&self) -> bool {
+		self.export_inputs.host.is_some()
 	}
 }
 
@@ -236,6 +260,7 @@ impl StagedProject {
 pub struct InstalledProject {
 	staged: StagedProject,
 	player: PackageAsset,
+	receipt: PackageAsset,
 }
 
 impl InstalledProject {
@@ -246,6 +271,8 @@ impl InstalledProject {
 	pub fn verified_executable(&self) -> Result<PathBuf, String> {
 		validate_export_snapshot(&self.staged, Some(&self.player.relative))?;
 		let result = || -> io::Result<PathBuf> {
+			let receipt = checked_asset_path(self.path(), &self.receipt.relative)?;
+			copy_verified_asset(&receipt, &self.receipt, &mut io::sink())?;
 			let executable = checked_asset_path(self.path(), &self.player.relative)?;
 			copy_verified_asset(&executable, &self.player, &mut io::sink())?;
 			Ok(executable)
@@ -393,7 +420,7 @@ fn checked_asset_path(root: &Path, relative: &Path) -> io::Result<PathBuf> {
 			));
 		}
 		path.push(component);
-		if fs::symlink_metadata(&path)?.file_type().is_symlink() {
+		if export_inputs::is_link(&fs::symlink_metadata(&path)?) {
 			return Err(io::Error::other("Asset symbolic links are unsupported"));
 		}
 	}

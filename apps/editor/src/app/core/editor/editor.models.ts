@@ -55,7 +55,18 @@ export type SceneBindingTarget =
 
 export const PROJECT_SCHEMA_VERSION = 1;
 
+export interface RuntimeExportFile {
+    readonly source: string;
+    readonly destination: string;
+}
+
+export interface ProjectExportConfig {
+    readonly host?: string | null;
+    readonly runtime_files?: readonly RuntimeExportFile[];
+}
+
 export interface ProjectData {
+    readonly export?: ProjectExportConfig | null;
     readonly schema_version: typeof PROJECT_SCHEMA_VERSION;
     readonly name: string;
     readonly scenes: readonly SceneDescriptor[];

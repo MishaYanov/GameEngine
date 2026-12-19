@@ -201,6 +201,7 @@ pub fn run() {
 			editor_project_build_status,
 			editor_discard_project_build,
 			editor_run_build,
+			editor_choose_export_file,
 			editor_submit_import,
 			editor_cancel_import,
 			editor_drain_imports,

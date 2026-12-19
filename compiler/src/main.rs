@@ -2,6 +2,37 @@ fn main() {
 	let _logging =
 		engine_logger::init_application("compiler").expect("failed to initialize compiler logger");
 	let args: Vec<String> = std::env::args().skip(1).collect();
+	if args
+		.first()
+		.is_some_and(|operation| operation == "--run-export")
+	{
+		let result = match args.as_slice() {
+			[_, directory] => run_export(directory, false),
+			[_, directory, flag] if flag == "--fresh-profile" => run_export(directory, true),
+			_ => Err(
+				"Usage: compiler --run-export <completed-package-folder> [--fresh-profile]".into(),
+			),
+		};
+		if let Err(error) = result {
+			eprintln!("{error}");
+			drop(_logging);
+			std::process::exit(1);
+		}
+		return;
+	}
+	if let [operation, directory] = args.as_slice()
+		&& operation == "--verify-export"
+	{
+		match compiler::verify_exported_project(std::path::Path::new(directory)) {
+			Ok(()) => println!("Export verified at {directory}"),
+			Err(error) => {
+				eprintln!("{error}");
+				drop(_logging);
+				std::process::exit(1);
+			}
+		}
+		return;
+	}
 	if let Some(report) = authoring_review(&args) {
 		match report {
 			Ok(report) => println!("{report}"),
@@ -19,7 +50,7 @@ fn main() {
 		&& !((stage || export) && args.len() == 3)
 	{
 		eprintln!(
-			"Usage: compiler <project-name> <destination-folder>\n       compiler --stage <project.json> <destination-folder>\n       compiler --export <project.json> <destination-folder>\n       compiler --diff-scene|--diff-prefab <before.json> <after.json>\n       compiler --check-scene-conflicts|--check-prefab-conflicts <base.json> <left.json> <right.json>\n       compiler --merge-scene|--merge-prefab <base.json> <left.json> <right.json>\n       compiler --retarget-animation <source.glb> <target.glb> <mapping.json> <new-output.glb>"
+			"Usage: compiler <project-name> <destination-folder>\n       compiler --stage <project.json> <destination-folder>\n       compiler --export <project.json> <destination-folder>\n       compiler --verify-export <completed-package-folder>\n       compiler --run-export <completed-package-folder> [--fresh-profile]\n       compiler --diff-scene|--diff-prefab <before.json> <after.json>\n       compiler --check-scene-conflicts|--check-prefab-conflicts <base.json> <left.json> <right.json>\n       compiler --merge-scene|--merge-prefab <base.json> <left.json> <right.json>\n       compiler --retarget-animation <source.glb> <target.glb> <mapping.json> <new-output.glb>"
 		);
 		std::process::exit(2);
 	}
@@ -97,4 +128,24 @@ fn stage_manifest(
 	let prepared = compiler::prepare_project(&project, &assets)?;
 	let staged = compiler::stage_prepared_project(&prepared, destination)?;
 	Ok(staged.path().to_path_buf())
+}
+
+fn run_export(directory: &str, fresh_profile: bool) -> Result<(), String> {
+	let mut command = compiler::export_launch_command(std::path::Path::new(directory))?;
+	let profile = fresh_profile
+		.then(|| compiler::isolated_playtest_profile(&mut command))
+		.transpose()?;
+	let result = command
+		.status()
+		.map_err(|error| format!("Could not launch exported game: {error}"));
+	if let Some(profile) = profile {
+		profile
+			.close()
+			.map_err(|error| format!("Could not clean isolated playtest profile: {error}"))?;
+	}
+	let status = result?;
+	if !status.success() {
+		return Err(format!("Exported game exited with {status}"));
+	}
+	Ok(())
 }

@@ -55,13 +55,29 @@ pub fn stage_prepared_project(
 	fs::create_dir(&path).map_err(|e| format!("Could not create project folder: {e}"))?;
 	let result = (|| -> Result<(), std::io::Error> {
 		copy_prepared_project(prepared, &path, &project_json)?;
+		prepared.export_inputs.copy(&prepared.asset_root, &path)?;
+		if prepared
+			.export_inputs
+			.runtime
+			.iter()
+			.any(|input| input.output.relative.starts_with("assets"))
+		{
+			let fingerprint =
+				super::packaged_playable_fingerprint(&prepared.project, &path.join("assets"))
+					.map_err(io::Error::other)?;
+			if fingerprint != prepared.playable_fingerprint().map_err(io::Error::other)? {
+				return Err(io::Error::other(
+					"Additional runtime files changed the validated engine asset package",
+				));
+			}
+		}
 		write_new(
 			&path.join("project-name.txt"),
 			prepared.project.name.as_bytes(),
 		)?;
 		write_new(
 			&path.join("README.txt"),
-			b"Game Engine project\nA data-only stage contains the project and assets without a player executable.\nA completed export also contains game.exe; run it to open the Vulkan game window.\nRequires a Vulkan-capable GPU and driver.\nScene JSON and its model, image, material and prefab assets are installed beneath assets.\nAuthoring belongs to the Angular/Tauri editor; keep the assets folder beside the executable.\n",
+			b"Game Engine project\nA stage using the stock Player contains the project and assets without a player executable.\nA custom-host stage contains the selected prebuilt executable.\nA completed export contains game.exe; run it to open the game window.\nScene JSON and its model, image, material and prefab assets are installed beneath assets.\nKeep all packaged runtime files beside the executable.\n",
 		)?;
 		Ok(())
 	})();
@@ -80,6 +96,7 @@ pub fn stage_prepared_project(
 		manifest_fingerprint: Sha256::digest(project_json.as_bytes()).into(),
 		files: prepared.files.clone().into(),
 		asset_bytes: prepared.total_bytes(),
+		export_inputs: prepared.export_inputs.clone(),
 	})
 }
 
@@ -89,6 +106,10 @@ pub fn finish_staged_project(staged: StagedProject) -> Result<PathBuf, String> {
 
 pub fn complete_staged_project(staged: StagedProject) -> Result<InstalledProject, String> {
 	validate_export_snapshot(&staged, None)?;
+	if let Some(host) = &staged.export_inputs.host {
+		let player = host.output.clone();
+		return finish_install(staged, player);
+	}
 	engine_logger::debug!(target: "compiler::packaging", "Staged project verified; compiling player");
 	let executable = compile_player().map_err(|error| {
 		format!(
@@ -149,17 +170,6 @@ pub(super) fn validate_export_snapshot(
 ) -> Result<(), String> {
 	let check = || -> io::Result<()> {
 		check_export_folder(&staged.path)?;
-		for entry in fs::read_dir(&staged.path)? {
-			let entry = entry?;
-			let name = entry.file_name();
-			let name = Path::new(&name);
-			let expected = ["project.json", "project-name.txt", "README.txt", "assets"]
-				.iter()
-				.any(|expected| name == Path::new(expected));
-			if !expected && player != Some(name) {
-				return Err(io::Error::other("Unexpected file in export folder"));
-			}
-		}
 		let manifest = checked_asset_path(&staged.path, Path::new("project.json"))?;
 		let fingerprint = copy_and_hash(&manifest, staged.manifest_bytes, &mut io::sink())?;
 		if fingerprint != staged.manifest_fingerprint {
@@ -167,18 +177,65 @@ pub(super) fn validate_export_snapshot(
 		}
 		let root = staged.path.join("assets");
 		check_export_folder(&root)?;
-		verify_frozen_asset_inventory(&root, &staged.files)?;
-		Ok(())
+		if staged.export_inputs.files().next().is_some() {
+			let mut files: Vec<_> = staged
+				.files
+				.iter()
+				.cloned()
+				.map(|mut asset| {
+					asset.relative = Path::new("assets").join(asset.relative);
+					asset
+				})
+				.collect();
+			files.extend(
+				staged
+					.export_inputs
+					.files()
+					.map(|input| input.output.clone()),
+			);
+			let mut fixed = vec![
+				Path::new("project.json"),
+				Path::new("project-name.txt"),
+				Path::new("README.txt"),
+			];
+			if player.is_some() {
+				fixed.push(Path::new(super::export_receipt::FILE));
+			}
+			if let Some(player) = player.filter(|_| !staged.uses_project_host()) {
+				fixed.push(player);
+			}
+			return super::export_inputs::verify_inventory(&staged.path, &files, &fixed);
+		}
+		for entry in fs::read_dir(&staged.path)? {
+			let entry = entry?;
+			let name = entry.file_name();
+			let name = Path::new(&name);
+			let expected = ["project.json", "project-name.txt", "README.txt", "assets"]
+				.iter()
+				.any(|expected| name == Path::new(expected));
+			if !expected
+				&& player != Some(name)
+				&& !(player.is_some() && name == Path::new(super::export_receipt::FILE))
+			{
+				return Err(io::Error::other("Unexpected file in export folder"));
+			}
+		}
+		verify_frozen_asset_inventory(&root, &staged.files)
 	};
 	check().map_err(|error| format!("Export snapshot changed or is unavailable: {error}"))
 }
 
-/// Verify a staged export and publish a trusted, existing Player executable.
+/// Verify a staged export and publish a trusted, existing Player executable when
+/// no project-owned host was already captured during staging.
 pub fn complete_staged_project_with_player(
 	staged: StagedProject,
 	executable: &Path,
 ) -> Result<InstalledProject, String> {
 	validate_export_snapshot(&staged, None)?;
+	if let Some(host) = &staged.export_inputs.host {
+		let player = host.output.clone();
+		return finish_install(staged, player);
+	}
 	let path = staged.path();
 	let relative = PathBuf::from(format!("game{}", std::env::consts::EXE_SUFFIX));
 	let destination = path.join(&relative);
@@ -220,7 +277,16 @@ pub fn complete_staged_project_with_player(
 			path.display()
 		)
 	})?;
-	Ok(InstalledProject { staged, player })
+	finish_install(staged, player)
+}
+
+fn finish_install(staged: StagedProject, player: PackageAsset) -> Result<InstalledProject, String> {
+	let receipt = super::export_receipt::write_receipt(&staged, &player)?;
+	Ok(InstalledProject {
+		staged,
+		player,
+		receipt,
+	})
 }
 
 #[cfg(windows)]

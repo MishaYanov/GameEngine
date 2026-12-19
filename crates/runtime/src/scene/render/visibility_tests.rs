@@ -118,7 +118,7 @@ fn occlusion_and_lod_route_camera_draws_and_keep_original_casters() {
 	let visibility = RenderVisibility {
 		excluded_meshes: None,
 		camera: Some(Frustum::from_view_projection(Mat4::IDENTITY).unwrap()),
-		shadow: Some(Frustum::from_view_projection(Mat4::IDENTITY).unwrap()),
+		directional_shadows: [Some(Frustum::from_view_projection(Mat4::IDENTITY).unwrap()), None],
 		local_shadows: std::array::from_fn(|index| {
 			(index == 0).then(|| Frustum::from_view_projection(Mat4::IDENTITY).unwrap())
 		}),
@@ -198,6 +198,19 @@ fn occlusion_and_lod_route_camera_draws_and_keep_original_casters() {
 		simplified.parts()[0].mesh()
 	));
 	assert!(std::ptr::eq(optimized[3].mesh(), full.parts()[0].mesh()));
+	let near_only = RenderVisibility {
+		excluded_meshes: None,
+		camera: Some(Frustum::from_view_projection(Mat4::IDENTITY).unwrap()),
+		directional_shadows: [
+			Some(Frustum::from_view_projection(Mat4::from_translation(glam::Vec3::X * 100.0)).unwrap()),
+			Some(Frustum::from_view_projection(Mat4::IDENTITY).unwrap()),
+		],
+		local_shadows: std::array::from_fn(|_| None),
+	};
+	let (near_casters, _) = scene_pass(&near_only, &mut active, &settings, &[]);
+	assert_eq!(near_casters.len(), 4, "near light volume retains original shadow-only geometry");
+	assert!(std::ptr::eq(near_casters[1].mesh(), full.parts()[0].mesh()));
+	assert!(std::ptr::eq(near_casters[3].mesh(), full.parts()[0].mesh()));
 	let (selected, stats) = scene_pass(
 		&visibility,
 		&mut active,

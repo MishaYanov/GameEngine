@@ -700,6 +700,7 @@ dependencies = [
  "native-game-examples",
  "serde_json",
  "sha2",
+ "tempfile",
  "urlencoding",
  "windows-sys 0.52.0",
 ]

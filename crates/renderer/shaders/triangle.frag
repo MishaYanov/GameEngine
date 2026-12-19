@@ -58,9 +58,13 @@ uniform LightingUniform {
 layout(set = 0, binding = 2, std140) uniform ShadowUniform {
 	mat4 lightViewProjection;
 	vec4 lightInfo;
+	mat4 nearViewProjection;
+	vec4 nearInfo;
+	vec4 nearRange;
 } shadow;
 
 layout(set = 0, binding = 3) uniform sampler2D shadowDepth;
+layout(set = 0, binding = 10) uniform sampler2D nearShadowDepth;
 
 layout(push_constant, std430)
 uniform ModelPushConstants {
@@ -70,38 +74,72 @@ uniform ModelPushConstants {
 	vec4 emissiveFactor;
 } modelData;
 
+// Quadratic B-spline weights are continuous when the nearest texel changes.
+// They sum to one for every offset between -0.5 and 0.5 texels.
+vec3 quadraticWeights(float offset) {
+	float left = 0.5 - offset;
+	float right = 0.5 + offset;
+	return vec3(0.5 * left * left, 0.75 - offset * offset, 0.5 * right * right);
+}
+
 // Keep the direct light visible outside the map and fade its last few texels.
-float directionalVisibility(float cosine, vec3 receiverNormal) {
-	vec3 clip = (shadow.lightViewProjection * vec4(inWorldPosition, 1.0)).xyz;
+float filteredDirectionalVisibility(mat4 projection, sampler2D depthMap, vec2 inverseExtent,
+		float cosine, vec3 receiverNormal) {
+	vec3 clip = (projection * vec4(inWorldPosition, 1.0)).xyz;
 	vec2 uv = clip.xy * 0.5 + 0.5;
 	vec2 edge = min(uv, 1.0 - uv);
 	if (min(edge.x, edge.y) <= 0.0 || clip.z <= 0.0 || clip.z >= 1.0) return 1.0;
 	// Fit the comparison plane to the receiver at each actual texel center.
 	// A fixed depth for all PCF taps makes long, shallow slopes shadow themselves.
-	mat3 basis = transpose(mat3(shadow.lightViewProjection));
+	mat3 basis = transpose(mat3(projection));
 	vec3 lightPlane = vec3(
 		dot(receiverNormal, basis[0]) / dot(basis[0], basis[0]),
 		dot(receiverNormal, basis[1]) / dot(basis[1], basis[1]),
 		dot(receiverNormal, basis[2]) / dot(basis[2], basis[2]));
 	vec2 gradient = abs(lightPlane.z) > 1e-6 ? -2.0 * lightPlane.xy / lightPlane.z : vec2(0.0);
 	float bias = mix(0.00040, 0.00014, clamp(cosine, 0.0, 1.0));
-	ivec2 center = ivec2(uv / shadow.lightInfo.yz);
+	vec2 texelPosition = uv / inverseExtent;
+	ivec2 center = ivec2(texelPosition);
+	vec2 fraction = fract(texelPosition) - 0.5;
+	vec3 xWeights = quadraticWeights(fraction.x);
+	vec3 yWeights = quadraticWeights(fraction.y);
+	ivec2 extent = textureSize(depthMap, 0);
 	float visibility = 0.0;
 	for (int y = -1; y <= 1; ++y) {
 		for (int x = -1; x <= 1; ++x) {
 			ivec2 pixel = center + ivec2(x, y);
-			if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, textureSize(shadowDepth, 0)))) {
-				visibility += 1.0;
+			float weight = xWeights[x + 1] * yWeights[y + 1];
+			if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, extent))) {
+				visibility += weight;
 				continue;
 			}
-			vec2 sampleUv = (vec2(pixel) + 0.5) * shadow.lightInfo.yz;
+			vec2 sampleUv = (vec2(pixel) + 0.5) * inverseExtent;
 			float correction = clamp(dot(gradient, sampleUv - uv), -0.004, 0.004);
-			float nearest = texelFetch(shadowDepth, pixel, 0).r;
-			visibility += step(clip.z + correction - bias, nearest);
+			float nearest = texelFetch(depthMap, pixel, 0).r;
+			visibility += weight * step(clip.z + correction - bias, nearest);
 		}
 	}
-	float fade = smoothstep(0.0, 8.0 * shadow.lightInfo.y, min(edge.x, edge.y));
-	return mix(1.0, visibility / 9.0, fade);
+	float fade = smoothstep(0.0, 8.0 * inverseExtent.x, min(edge.x, edge.y));
+	return mix(1.0, visibility, fade);
+}
+
+float directionalVisibility(float cosine, vec3 receiverNormal) {
+	float farWeight = 1.0;
+	if (shadow.nearInfo.w > 0.0) {
+		float receiverDistance = length(inWorldPosition - shadow.nearInfo.xyz);
+		farWeight = smoothstep(shadow.nearRange.x, shadow.nearRange.y, receiverDistance);
+	}
+	float nearVisibility = 1.0;
+	float farVisibility = 1.0;
+	if (farWeight < 1.0) {
+		nearVisibility = filteredDirectionalVisibility(shadow.nearViewProjection,
+			nearShadowDepth, vec2(shadow.nearInfo.w), cosine, receiverNormal);
+	}
+	if (farWeight > 0.0) {
+		farVisibility = filteredDirectionalVisibility(shadow.lightViewProjection,
+			shadowDepth, shadow.lightInfo.yz, cosine, receiverNormal);
+	}
+	return mix(nearVisibility, farVisibility, farWeight);
 }
 
 // Integrate an exponential height profile along the visible part of the ray.

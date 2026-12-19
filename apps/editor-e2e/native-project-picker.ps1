@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][int]$EditorProcessId,
     [Parameter(Mandatory)][string]$EditorExecutable,
-    [Parameter(Mandatory)][ValidateSet('manifest', 'destination', 'glb')][string]$Picker,
+    [Parameter(Mandatory)][ValidateSet('manifest', 'destination', 'glb', 'export-host', 'runtime-file')][string]$Picker,
     [Parameter(Mandatory)][string]$FixtureRoot,
     [Parameter(Mandatory)][string]$Selection
 )
@@ -23,7 +23,9 @@ if (!$target.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
 $item = Get-Item -LiteralPath $target
 if (($Picker -eq 'destination' -and !$item.PSIsContainer) -or
     ($Picker -eq 'manifest' -and ($item.PSIsContainer -or $item.Name -ne 'project.json')) -or
-    ($Picker -eq 'glb' -and ($item.PSIsContainer -or $item.Extension -ne '.glb'))) {
+    ($Picker -eq 'glb' -and ($item.PSIsContainer -or $item.Extension -ne '.glb')) -or
+    ($Picker -eq 'export-host' -and ($item.PSIsContainer -or $item.Extension -ne '.exe')) -or
+    ($Picker -eq 'runtime-file' -and $item.PSIsContainer)) {
     throw 'The picker received a selection of the wrong kind.'
 }
 while ($item.FullName -ne $root) {
@@ -37,6 +39,8 @@ $title = switch ($Picker) {
     'manifest' { 'Open project.json' }
     'destination' { 'Choose a project destination folder' }
     'glb' { 'Import binary glTF model' }
+    'export-host' { 'Choose a prebuilt project host' }
+    'runtime-file' { 'Choose a project runtime file' }
 }
 Add-Type -TypeDefinition @'
 using System;

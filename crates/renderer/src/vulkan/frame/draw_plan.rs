@@ -189,10 +189,10 @@ fn batch_key(object: &RenderObject<'_>) -> [u64; 16] {
 		surface.emissive_factor[1].to_bits() as u64,
 		surface.emissive_factor[2].to_bits() as u64,
 		u64::from(object.visible())
-			| u64::from(object.shadow_caster()) << 1
-			| u64::from(object.reflected()) << 2
-			| u64::from(object.local_shadow_faces()) << 3
-			| u64::from(object.reflection_visible()) << 9,
+			| u64::from(object.directional_shadow_mask()) << 1
+			| u64::from(object.reflected()) << 3
+			| u64::from(object.local_shadow_faces()) << 4
+			| u64::from(object.reflection_visible()) << 10,
 		normal_map.map_or(0, |(set, _)| set.as_raw()),
 		normal_map.map_or(0, |(_, scale)| u64::from(scale.to_bits())),
 		object

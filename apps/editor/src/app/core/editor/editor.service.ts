@@ -921,9 +921,9 @@ export class EditorService {
         }
     }
 
-    async runBuild(expectedPath: string): Promise<BuildLaunchResult> {
+    async runBuild(expectedPath: string, freshProfile = false): Promise<BuildLaunchResult> {
         try {
-            return await this.native<BuildLaunchResult>('editor_run_build', {expectedPath});
+            return await this.native<BuildLaunchResult>('editor_run_build', freshProfile ? {expectedPath, freshProfile} : {expectedPath});
         } catch (cause: unknown) {
             throw this.recordError('editor_run_build', cause);
         }

@@ -48,6 +48,9 @@ uniform CameraUniform {
 layout(set = 0, binding = 2, std140) uniform ShadowUniform {
 	mat4 lightViewProjection;
 	vec4 lightInfo;
+	mat4 nearViewProjection;
+	vec4 nearInfo;
+	vec4 nearRange;
 } shadow;
 #include "local-shadow-uniform.glsl"
 #endif
@@ -106,7 +109,8 @@ void main() {
 		uint layer = (modelData.flags.x >> 15) & 7u;
 		gl_Position = localShadow.viewProjection[layer] * world;
 	} else {
-		gl_Position = shadow.lightViewProjection * world;
+		gl_Position = ((modelData.flags.x & (1u << 19)) != 0u
+			? shadow.nearViewProjection : shadow.lightViewProjection) * world;
 	}
 	outNormal = vec3(0.0);
 	outWorldPosition = vec3(0.0);

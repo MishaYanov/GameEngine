@@ -77,6 +77,10 @@ verification. The Editor UI needs separate design work.
 
 ## Current local work
 
+The [directional shadows and project-owned export handoff](tasks/stable-shadows-and-project-export.md) records
+the optional native export host, package integrity checks, fractional shadow filtering and the matched native GPU
+and edge measurements on the 2026-12-19 checkout.
+
 The scene-flow and maze handoffs record the originating checkout. Their owners and rollout order remain unconfirmed. Use
 the matching source revision when taking either item into a cycle.
 

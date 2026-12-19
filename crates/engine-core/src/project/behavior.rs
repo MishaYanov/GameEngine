@@ -231,6 +231,9 @@ impl ProjectData {
 		if let Some(settings) = &self.gameplay_settings {
 			validate_gameplay_payload(settings)?;
 		}
+		if let Some(export) = &self.export {
+			export.validate()?;
+		}
 		for (index, definition) in self.behavior_definitions.iter().enumerate() {
 			definition
 				.validate()

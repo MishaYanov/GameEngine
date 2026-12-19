@@ -1,0 +1,33 @@
+<editor-dialog title="Game Export Settings" preferenceKey="game-export-settings" [(open)]="open"
+               [config]="config" [closeBlocked]="pending()" [renderFields]="false" closeLabel="Cancel">
+    @if (open()) {
+        <div class="settings">
+            <label for="export-host">Prebuilt project host (optional)</label>
+            <div class="row">
+                <input #hostPath id="export-host" type="text" [value]="host()" [disabled]="pending()"
+                       placeholder="Stock Player" (input)="host.set(hostPath.value)">
+                <button type="button" [disabled]="pending() || !canBrowse()" (click)="browse(true)">Browse…</button>
+                <button type="button" [disabled]="pending() || !host()" (click)="host.set('')">Use Stock Player</button>
+            </div>
+            <p>Use a prebuilt executable inside the project directory. It must start the packaged project when launched as game.exe --player from the export folder. Rebuild it against the updated engine in your own build environment, then export again.</p>
+            <h3>Additional runtime files</h3>
+            <p>Source paths are relative to the project folder. Destination paths are relative to the exported game folder.</p>
+            @for (file of files(); track $index; let i = $index) {
+                <div class="runtime-file">
+                    <label>Source <input #source [value]="file.source" type="text" [disabled]="pending()"
+                                         (input)="editFile(i, 'source', source.value)"></label>
+                    <label>Destination <input #destination [value]="file.destination" type="text" [disabled]="pending()"
+                                              (input)="editFile(i, 'destination', destination.value)"></label>
+                    <button type="button" [disabled]="pending()" (click)="removeFile(i)" [attr.aria-label]="'Remove runtime file ' + (i + 1)">Remove</button>
+                </div>
+            }
+            <div class="row">
+                <button type="button" [disabled]="pending() || !canBrowse()" (click)="browse(false)">Choose Runtime File…</button>
+                <button type="button" [disabled]="pending()" (click)="addFile()">Add Path</button>
+            </div>
+            @if (error(); as message) { <p role="alert">{{ message }}</p> }
+            <p>Apply these settings and use Save All before exporting. Run Exported Game executes the selected host, so only use project hosts you trust.</p>
+        </div>
+    }
+    <button dialog-actions type="button" [disabled]="pending() || !changed() || opening()" (click)="apply()">Apply</button>
+</editor-dialog>
