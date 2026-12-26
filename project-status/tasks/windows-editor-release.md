@@ -1,5 +1,20 @@
 # Windows Editor release
 
+## Installed 0.2.1 Alpha upgrade qualification · 2026-12-18
+
+Upgraded the registered NSIS installation in D:\Builds\editor\Game Engine directly from 0.2.0 to 0.2.1. Installer exit, registry version, Editor version and launcher integrity passed. All 16 common packaged resources matched the portable release. The separate installed portable Editor in D:\Builds\Game Engine\Editor also reports 0.2.1, passed launcher integrity and matched all 18 release files.
+
+The prior local portable build was archived at D:\Builds\Game Engine Cleanup Archive\20261218-0.2.0-portable-editor. Both versions ran the same workflow with disposable copies of the two live v1 projects and isolated profiles. The first baseline Castle run loaded and rendered, but the automation visibility check timed out. A retry confirmed actual presented native frames.
+
+| Project | Entities before and after | Scene draw calls before and after | 0.2.1 Play ticks observed |
+| --- | ---: | ---: | ---: |
+| Castle / Highlands | 15,142 | 2,281 | 24 |
+| Crossroads | 238 | 45 | 26 |
+
+Both projects opened, rendered Scene and Game views, advanced simulation, stopped with authored bytes preserved, saved an object rename, reopened it, exported and ran their packaged Player with the source copy offline. The portable Player passed a native startup smoke test using the same source-run mode as Play Highlands.
+
+All 6,339 original files under D:\GameEngineProjects matched pre-upgrade paths, sizes, last-write times and SHA-256 hashes, including 43 Castle files, 35 Crossroads files and 6,259 Highlands authoring/recovery files. All 150 original Editor and Player profile files also matched. Highlands-Authoring contains source artwork and recovery assets rather than a separate Engine project manifest. These checks verify the saved data was preserved, plus representative project lifecycle and native startup behavior. They do not exercise every gameplay action or load every saved progress file. Temporary verification copies and logs were removed.
+
 ## Rusty Crate 0.2.1 Alpha · 2026-12-18
 
 Published [0.2.1 Alpha](https://github.com/MishaYanov/GameEngine/releases/tag/v0.2.1-alpha) as an unsigned Windows x64 GitHub prerelease. The tag resolves to 0279862666880fa960d505cf4195a99c0700ac01. Local packages and verification are retained at D:\Builds\Game Engine\Rusty Crate 0.2.1 Alpha. This pass built and published packages. Installing or upgrading the local Editor was outside its scope.

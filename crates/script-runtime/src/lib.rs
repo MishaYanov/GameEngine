@@ -15,7 +15,7 @@ use wasmi::{
 pub const SDK_SOURCE: &str = include_str!("../../script-sdk/src/lib.rs");
 pub const GAMEPLAY_SDK_SOURCE: &str = include_str!("../../script-sdk/src/gameplay.rs");
 pub use engine_script_sdk::{
-	MAX_COMMANDS as MAX_GAME_COMMANDS, PacketReader as GameReader, PacketWriter as GameWriter,
+	MAX_GAME_COMMANDS, PacketReader as GameReader, PacketWriter as GameWriter,
 };
 const MAX_MODULE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_MEMORY_BYTES: usize = 4 * 1024 * 1024;
@@ -90,6 +90,8 @@ pub struct ScriptState(Vec<u8>);
 pub struct ScriptModule(Arc<Program>);
 
 struct Program {
+	packet_limit: usize,
+	fuel: u64,
 	engine: Engine,
 	module: Module,
 	linker: Linker<Exchange>,
@@ -160,7 +162,15 @@ impl Program {
 		linker
 			.func_wrap("game_engine", "write_output", write_output)
 			.map_err(message)?;
+		let gameplay = call_export == GameplayModule::CALL;
 		let program = Program {
+			packet_limit: if gameplay {
+				engine_script_sdk::MAX_GAME_PACKET_BYTES
+			} else {
+				MAX_PACKET_BYTES
+			},
+			// Scene-wide hooks deserialize up to 1024 object records into an ordered map.
+			fuel: if gameplay { 48 * MAX_FUEL } else { MAX_FUEL },
 			engine,
 			module,
 			linker,
@@ -179,7 +189,7 @@ impl Program {
 	}
 
 	fn call(&self, input: Vec<u8>, call_export: &str) -> Result<Vec<u8>, String> {
-		if input.len() > MAX_PACKET_BYTES {
+		if input.len() > self.packet_limit {
 			return Err("Script input exceeds its byte budget".into());
 		}
 		let (mut store, instance) = self.instantiate(input)?;
@@ -210,13 +220,14 @@ impl Program {
 		let mut store = Store::new(
 			&self.engine,
 			Exchange {
+				packet_limit: self.packet_limit,
 				input,
 				output: None,
 				limits,
 			},
 		);
 		store.limiter(|exchange| &mut exchange.limits);
-		store.set_fuel(MAX_FUEL).map_err(message)?;
+		store.set_fuel(self.fuel).map_err(message)?;
 		let instance = self
 			.linker
 			.instantiate_and_start(&mut store, &self.module)
@@ -226,6 +237,7 @@ impl Program {
 }
 
 struct Exchange {
+	packet_limit: usize,
 	input: Vec<u8>,
 	output: Option<Vec<u8>>,
 	limits: StoreLimits,
@@ -258,7 +270,7 @@ fn write_output(mut caller: Caller<'_, Exchange>, source: i32, length: i32) -> i
 	let Ok(length) = usize::try_from(length) else {
 		return -1;
 	};
-	if length > MAX_PACKET_BYTES || caller.data().output.is_some() {
+	if length > caller.data().packet_limit || caller.data().output.is_some() {
 		return -1;
 	}
 	let start = source as u32 as usize;

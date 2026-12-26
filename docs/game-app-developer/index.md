@@ -169,8 +169,11 @@ to reject it. The engine calls `update` once per fixed simulation step.
 | `hud(objective, detail, score, completed)` | Publish a nonempty objective, optional detail string, integer score and completion flag. Each text field allows 128 UTF-8 bytes. |
 | `save()` | Request a Player checkpoint of the current scene and committed values. Call once on a separate step from travel. |
 
-The settings accept up to 32 distinct actions and 64 distinct object keys. Keep up to 128 integer
-values and issue up to 32 commands per call, including `set`, `hud` and `save`. Use 1–64 ASCII letters,
+The settings accept up to 32 distinct actions and 1,024 distinct gameplay object keys.
+These keys identify objects exposed to the game script. The scene can contain other objects too.
+Keep up to 128 integer values and issue up to 1,024 gameplay commands per call, including
+`set`, `hud` and `save`. A progress transaction still allows at most 64 changes.
+Use 1–64 ASCII letters,
 digits, periods, underscores or hyphens for value keys, declared action IDs and the save ID.
 Object keys follow the scene format and can use up to 256 bytes here.
 

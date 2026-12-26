@@ -110,7 +110,7 @@ impl<'a> Game<'a> {
 	}
 	fn command(&mut self, tag: u8, key: &str) -> bool {
 		self.count = self.count.saturating_add(1);
-		if self.count > super::MAX_COMMANDS {
+		if self.count > super::MAX_GAME_COMMANDS {
 			return false;
 		}
 		self.commands.byte(tag);
@@ -135,7 +135,7 @@ macro_rules! export_gameplay {
 
 #[cfg(target_arch = "wasm32")]
 pub fn dispatch_gameplay<G: Gameplay>() -> i32 {
-	super::exchange(run::<G>)
+	super::exchange(run::<G>, super::MAX_GAME_PACKET_BYTES)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -187,7 +187,7 @@ fn run<G: Gameplay>(input: &[u8]) -> Result<PacketWriter, String> {
 	} else {
 		G::update(&mut game)?;
 	}
-	if game.count > super::MAX_COMMANDS {
+	if game.count > super::MAX_GAME_COMMANDS {
 		return Err("Too many gameplay commands".into());
 	}
 	let mut output = PacketWriter::default();

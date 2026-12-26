@@ -17,6 +17,12 @@ pub const MAX_PACKET_BYTES: usize = 32 * 1024;
 pub const MAX_STATE_BYTES: usize = 4096;
 #[doc(hidden)]
 pub const MAX_COMMANDS: u32 = 32;
+/// Aggregate budget for a scene-wide gameplay step. Entity scripts retain their own limit.
+#[doc(hidden)]
+pub const MAX_GAME_COMMANDS: u32 = 1024;
+/// Room for 1024 object snapshots with 256-byte keys, materials and trigger data.
+#[doc(hidden)]
+pub const MAX_GAME_PACKET_BYTES: usize = 384 * 1024;
 #[doc(hidden)]
 pub const SET_LOCAL_POSITION_COMMAND: u8 = 4;
 pub const EXCLUDE_PARTICLES_IN_BOX_COMMAND: u8 = 5;
@@ -296,14 +302,14 @@ unsafe extern "C" {
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]
 pub fn dispatch<S: Script>() -> i32 {
-	exchange(run::<S>)
+	exchange(run::<S>, MAX_PACKET_BYTES)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn exchange(run: fn(&[u8]) -> Result<PacketWriter, String>) -> i32 {
+fn exchange(run: fn(&[u8]) -> Result<PacketWriter, String>, packet_limit: usize) -> i32 {
 	// SAFETY: a zero-capacity query only asks the host for the input size.
 	let size = unsafe { read_input(std::ptr::null_mut(), 0) };
-	if size <= 0 || size as usize > MAX_PACKET_BYTES {
+	if size <= 0 || size as usize > packet_limit {
 		return -1;
 	}
 	let mut input = vec![0; size as usize];

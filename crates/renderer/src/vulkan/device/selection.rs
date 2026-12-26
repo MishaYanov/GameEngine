@@ -8,7 +8,7 @@ impl VulkanDevice {
 	pub(crate) fn headless_physical_device(
 		instance: &Instance,
 	) -> Result<vk::PhysicalDevice, VulkanDeviceError> {
-		unsafe { instance.enumerate_physical_devices()? }
+		physical_devices(instance)?
 			.into_iter()
 			.filter(|device| find_graphics_queue_family(instance, *device).is_some())
 			.max_by_key(|device| {
@@ -20,14 +20,79 @@ impl VulkanDevice {
 	}
 }
 
-pub(super) fn select_physical_device(
+// Some switchable graphics layers return INCOMPLETE even on a count-only call.
+// Supply initialized storage directly and grow it without trusting a stale count.
+// Stop after six attempts so a faulty layer cannot hang startup.
+pub(super) fn enumerate_bounded<T: Default + Clone>(
+	mut fill: impl FnMut(&mut u32, &mut [T]) -> vk::Result,
+) -> Result<Vec<T>, vk::Result> {
+	for capacity in [8, 16, 32, 64, 128, 256] {
+		let mut values = vec![T::default(); capacity];
+		let mut count = capacity as u32;
+		match fill(&mut count, &mut values) {
+			vk::Result::INCOMPLETE => continue,
+			vk::Result::SUCCESS if count as usize > capacity => continue,
+			vk::Result::SUCCESS => {
+				values.truncate(count as usize);
+				return Ok(values);
+			}
+			error => return Err(error),
+		}
+	}
+	Err(vk::Result::INCOMPLETE)
+}
+
+pub(in crate::vulkan) fn physical_devices(
+	instance: &Instance,
+) -> Result<Vec<vk::PhysicalDevice>, vk::Result> {
+	let result = enumerate_bounded(|count, devices: &mut [vk::PhysicalDevice]| {
+		// SAFETY: count is the length of this live, writable output slice.
+		unsafe {
+			(instance.fp_v1_0().enumerate_physical_devices)(
+				instance.handle(),
+				count,
+				devices.as_mut_ptr(),
+			)
+		}
+	});
+	if !matches!(result, Err(vk::Result::INCOMPLETE)) {
+		return result;
+	}
+
+	// Vulkan 1.1+ groups include singleton devices. Try this separate entry
+	// point if a layer persistently truncates ordinary device enumeration.
+	engine_logger::warn!(target: "vulkan", "Incomplete GPU list, trying physical device groups");
+	let groups = enumerate_bounded(
+		|count, groups: &mut [vk::PhysicalDeviceGroupProperties<'_>]| {
+			// SAFETY: the engine requires Vulkan 1.3, count matches the slice,
+			// and Default initializes every group's sType and null pNext.
+			unsafe {
+				(instance.fp_v1_1().enumerate_physical_device_groups)(
+					instance.handle(),
+					count,
+					groups.as_mut_ptr(),
+				)
+			}
+		},
+	)?;
+	let mut devices = Vec::new();
+	for group in groups {
+		let members = group
+			.physical_devices
+			.get(..group.physical_device_count as usize)
+			.ok_or(vk::Result::INCOMPLETE)?;
+		devices.extend_from_slice(members);
+	}
+	Ok(devices)
+}
+
+pub(super) fn open_preferred_device(
 	instance: &Instance,
 	surface: &VulkanSurface,
-) -> Result<(vk::PhysicalDevice, QueueFamilies), VulkanDeviceError> {
-	let devices = unsafe { instance.enumerate_physical_devices()? };
-
+	mut open: impl FnMut(vk::PhysicalDevice, QueueFamilies) -> Result<VulkanDevice, VulkanDeviceError>,
+) -> Result<VulkanDevice, VulkanDeviceError> {
+	let devices = physical_devices(instance)?;
 	let mut candidates = Vec::new();
-
 	for physical_device in devices {
 		let properties = unsafe { instance.get_physical_device_properties(physical_device) };
 		if properties.api_version < vk::API_VERSION_1_3 {
@@ -36,44 +101,49 @@ pub(super) fn select_physical_device(
 		let mut dynamic_rendering = vk::PhysicalDeviceDynamicRenderingFeatures::default();
 		let mut features = vk::PhysicalDeviceFeatures2::default().push_next(&mut dynamic_rendering);
 		unsafe { instance.get_physical_device_features2(physical_device, &mut features) };
-		let Some(score) =
+		if let Some(score) =
 			presentation_device_score(&properties, dynamic_rendering.dynamic_rendering)
-		else {
-			continue;
-		};
-
-		if !supports_swapchain(instance, physical_device)? {
-			continue;
+		{
+			candidates.push((score, physical_device));
 		}
-
-		let Some(queue_families) = find_queue_families(instance, surface, physical_device)? else {
-			continue;
-		};
-
-		/*
-		 * VK_KHR_swapchain existing is not enough.
-		 *
-		 * We need at least one format and one
-		 * presentation mode for this surface.
-		 */
-		if surface.formats(physical_device)?.is_empty() {
-			continue;
-		}
-
-		if surface.present_modes(physical_device)?.is_empty() {
-			continue;
-		}
-
-		candidates.push((score, physical_device, queue_families));
 	}
 
-	candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.0));
+	try_ranked(candidates, |physical_device| {
+		if !supports_swapchain(instance, physical_device)? {
+			return Ok(None);
+		}
+		let Some(queues) = find_queue_families(instance, surface, physical_device)? else {
+			return Ok(None);
+		};
+		if surface.formats(physical_device)?.is_empty()
+			|| surface.present_modes(physical_device)?.is_empty()
+		{
+			return Ok(None);
+		}
+		let device = open(physical_device, queues)?;
+		let properties = unsafe { instance.get_physical_device_properties(physical_device) };
+		engine_logger::info!(target: "vulkan", "Selected {:?} vendor={:#06x} device={:#06x}", properties.device_type, properties.vendor_id, properties.device_id);
+		Ok(Some(device))
+	})
+}
 
-	candidates
-		.into_iter()
-		.next()
-		.map(|(_, physical_device, queue_families)| (physical_device, queue_families))
-		.ok_or(VulkanDeviceError::NoSuitablePhysicalDevice)
+pub(super) fn try_ranked<T>(
+	mut candidates: Vec<(u32, vk::PhysicalDevice)>,
+	mut probe: impl FnMut(vk::PhysicalDevice) -> Result<Option<T>, VulkanDeviceError>,
+) -> Result<T, VulkanDeviceError> {
+	candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.0));
+	let mut first_error = None;
+	for (_, device) in candidates {
+		match probe(device) {
+			Ok(Some(result)) => return Ok(result),
+			Ok(None) => continue,
+			Err(error) => {
+				engine_logger::warn!(target: "vulkan", "Skipping GPU after presentation initialization failed: {error}");
+				first_error.get_or_insert(error);
+			}
+		}
+	}
+	Err(first_error.unwrap_or(VulkanDeviceError::NoSuitablePhysicalDevice))
 }
 
 fn find_queue_families(

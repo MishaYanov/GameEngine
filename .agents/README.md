@@ -17,6 +17,12 @@ Open Codex at the repository root to use the project skills and custom subagents
 
 | Skill                                                                | Use for                                                                                     |
 |----------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
+| [blender-director](skills/blender-director/SKILL.md) | Coordinate multi-step Blender MCP tasks and reference matching |
+| [blender-modeling](skills/blender-modeling/SKILL.md) | Build and assemble static props and modular meshes in Blender. |
+| [blender-materials](skills/blender-materials/SKILL.md) | Author Blender materials and check Game Engine GLB compatibility. |
+| [blender-lighting](skills/blender-lighting/SKILL.md) | Compose Blender lighting and camera previews for game assets. |
+| [blender-animation](skills/blender-animation/SKILL.md) | Rig, animate and prepare Blender character clips for Game Engine. |
+| [blender-export](skills/blender-export/SKILL.md) | Export static or skinned Game Engine GLBs from Blender and preserve reimport identity. |
 | [game-development-support](skills/game-development-support/SKILL.md) | Authoring workflows, viewport interactions, gameplay configuration, and playable milestones |
 | [logger-agent](skills/logger-agent/SKILL.md)                         | Logging instrumentation, runtime logging modes, and dedicated error persistence             |
 | [rust-best-practices](skills/rust-best-practices/SKILL.md)           | Rust file ordering and idiomatic implementation or review                                   |

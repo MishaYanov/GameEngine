@@ -11,7 +11,8 @@ use super::{VulkanSurface, VulkanSurfaceError};
 
 mod selection;
 
-use selection::{find_graphics_queue_family, select_physical_device};
+pub(super) use selection::physical_devices;
+use selection::{find_graphics_queue_family, open_preferred_device};
 
 #[derive(Debug, Clone, Copy)]
 pub struct QueueFamilies {
@@ -188,8 +189,16 @@ impl VulkanDevice {
 		instance: &Instance,
 		surface: &VulkanSurface,
 	) -> Result<Self, VulkanDeviceError> {
-		let (physical_device, queue_families) = select_physical_device(instance, surface)?;
+		open_preferred_device(instance, surface, |device, queues| {
+			Self::open_surface_device(instance, device, queues)
+		})
+	}
 
+	fn open_surface_device(
+		instance: &Instance,
+		physical_device: vk::PhysicalDevice,
+		queue_families: QueueFamilies,
+	) -> Result<Self, VulkanDeviceError> {
 		let priority = [1.0_f32];
 
 		let mut unique_families = vec![queue_families.graphics];

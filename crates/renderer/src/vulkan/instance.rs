@@ -207,7 +207,7 @@ impl VulkanInstance {
 	}
 
 	pub fn physical_devices(&self) -> Result<Vec<PhysicalDeviceInfo>, VulkanInitError> {
-		let devices = unsafe { self.instance.enumerate_physical_devices()? };
+		let devices = super::device::physical_devices(&self.instance)?;
 
 		if devices.is_empty() {
 			return Err(VulkanInitError::NoPhysicalDevices);

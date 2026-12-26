@@ -1,22 +1,16 @@
 {
-  "last_checked_commit": "376b97e1060f8e2c541434ff7cd3e850637697f2",
-  "last_checked_date": "2026-12-17",
-  "last_documentation_update_commit": "376b97e1060f8e2c541434ff7cd3e850637697f2",
+  "last_checked_commit": "d1c50145c02ad6460d72b3f4f7cf2a5d0948cc62",
+  "last_checked_date": "2026-12-19",
+  "last_documentation_update_commit": "d1c50145c02ad6460d72b3f4f7cf2a5d0948cc62",
   "workflow": "Inspect Git history and staged, unstaged and untracked changes. Update documentation only on explicit user command. Keep engine guides in Engine Developer and user-requested game development guides in Game App Developer.",
-  "baseline_note": "Compared ca8ff965 through 376b97e1, which integrated the prior workspace guide. Reviewed the staged project gameplay SDK and examples, working tree changes to hosts, compiler and UI, and new wizard, templates and hot reload files. The current guide changes are local.",
-  "documentation_scope": "The requested Game App Developer SDK guide, related Editor link, site navigation and search verification.",
+  "baseline_note": "Compared 376b97e1 to d1c50145 plus staged, unstaged and untracked changes. The gameplay limits and guide are local changes.",
+  "documentation_scope": "Existing project gameplay SDK limits only.",
   "pending_documentation_changes": [
-    "add docs/game-app-developer/index.md",
-    "update docs/editor-workspace.md",
-    "update docs/static-site.md",
-    "update docs-site/build.mjs",
-    "update docs-site/site.test.mjs"
+    "update docs/game-app-developer/index.md for the 1,024 gameplay key and command limits"
   ],
   "verification": [
-    "Checked installed replay checkpoint options and separated test storage against apps/game/src/launch.rs, project_checkpoint.rs, player_controls.rs and portable_playtest.rs. Rebuilt the site and reran its checks with the two-process example.",
-    "Compared the guide with crates/script-sdk/src/gameplay.rs, crates/gameplay-catalog/src/project_gameplay, apps/game/src/project_checkpoint.rs, Editor setup and workspace controls and examples/project-gameplay/templates.",
-    "Compiled both guide Rust examples and the two starter templates with rustc 1.97.1 targeting wasm32-unknown-unknown. Ran the WebAssembly exports against sample SDK packets in Node and checked timer, switch, entry restoration, HUD, save request and 24 Hz counter behavior.",
-    "npm.cmd test --prefix docs-site rebuilt and link-checked 30 pages across both spaces. All nine site tests passed, including navigation, SDK search from a nested Engine Developer page and cross-page anchors."
+    "Rebuilt and link-checked 30 pages with npm test in docs-site. All nine tests passed.",
+    "Verified gameplay key and command boundaries against the SDK, catalog and EditorSession test."
   ],
   "authoring_refresh": {
     "inspected_commit": "94978861e5805981a3bc7f2d5d5272d2f7a525e8",
@@ -25,7 +19,7 @@
     "verification": "Inspected Git history, index and working tree, including untracked authoring changes. The static build generated and link-checked 30 pages. Additional test suites were excluded by request."
   },
   "verification_limits": [
-    "SDK packet checks exercise the compiled modules directly. Native Editor, distribution and Player coverage are tracked separately in project-status/tasks/project-gameplay-modules.md. Site checks used the generated HTML and JSDOM. No visual browser check or site publication was performed."
+    "The site check does not exercise the installed Editor or GPU drivers."
   ],
   "world_design_engine": {
     "baseline": "4c87fa9ef8030f01c4520c92b900ef839b4b8e5b",

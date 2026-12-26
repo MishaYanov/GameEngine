@@ -60,13 +60,13 @@ impl Settings {
 			return Err("Expected at most 32 distinct gameplay action identifiers".into());
 		}
 		let mut keys = HashSet::new();
-		if settings.objects.len() > 64
+		if settings.objects.len() > 1024
 			|| settings
 				.objects
 				.iter()
 				.any(|key| key.validate().is_err() || key.as_str().len() > 256 || !keys.insert(key))
 		{
-			return Err("Expected at most 64 distinct gameplay object keys".into());
+			return Err("Expected at most 1024 distinct gameplay object keys".into());
 		}
 		match (&settings.save_id, settings.save_version) {
 			(None, None) => {}

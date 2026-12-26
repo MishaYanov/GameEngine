@@ -744,7 +744,16 @@ impl GameApp {
 			timing.cpu_ready();
 			timing.gpu_started();
 		}
-		let renderer = WindowRenderer::new(Arc::clone(&window), size.width, size.height)?;
+		let renderer = WindowRenderer::new(Arc::clone(&window), size.width, size.height).inspect_err(|_error| {
+			#[cfg(windows)]
+			if self.standalone_runtime && !self.smoke_test && self.portable_playtest.is_none() && self.play_trace.is_none() {
+				use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+				let message = format!("Graphics initialization failed. This game needs Vulkan 1.3. Install the latest graphics driver for your GPU and try again.\n\n{_error}\0");
+				let wide: Vec<_> = message.encode_utf16().collect();
+				// Both strings are terminated and remain alive through the synchronous call.
+				unsafe { MessageBoxW(std::ptr::null_mut(), wide.as_ptr(), windows_sys::w!("Graphics unavailable"), MB_OK | MB_ICONERROR); }
+			}
+		})?;
 		let mut loaded = scene_io::load_parsed(&parsed, &asset_root, &renderer)?;
 		let mut editor = SceneEditor::for_project_scene(&loaded.scene, &loaded.camera, project.clone(), entry_scene.clone())?;
 		editor.set_module_resolver(gameplay_catalog::project_resolver(
