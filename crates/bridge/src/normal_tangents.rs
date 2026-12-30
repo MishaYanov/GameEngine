@@ -86,13 +86,9 @@ pub fn validate_normal_texture(
 	Ok(())
 }
 
-pub fn report_normal_mip_fallback(info: &gltf::material::NormalTexture<'_>) {
-	if info.texture().sampler().min_filter() == Some(gltf::texture::MinFilter::LinearMipmapLinear) {
-		engine_logger::warn!(
-			"Normal texture {} requests trilinear mipmaps; using linear filtering at the base level",
-			info.texture().index()
-		);
-	}
+/// Only an explicit trilinear request enables mipmaps on a validated normal binding.
+pub fn normal_uses_mipmaps(info: &gltf::material::NormalTexture<'_>) -> bool {
+	info.texture().sampler().min_filter() == Some(gltf::texture::MinFilter::LinearMipmapLinear)
 }
 
 pub fn valid_normal_uv(accessor: &gltf::Accessor<'_>) -> bool {

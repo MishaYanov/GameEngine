@@ -231,7 +231,6 @@ pub(super) fn decode_mesh(
 			None
 		};
 		let normal_map = if let Some(info) = material.normal_texture() {
-			normal_tangents::report_normal_mip_fallback(&info);
 			normal_tangents::validate_normal_texture(&info)?;
 			let uv = primitive
 				.get(&gltf::Semantic::TexCoords(info.tex_coord()))
@@ -293,6 +292,7 @@ pub(super) fn decode_mesh(
 			Some(SkinNormalMap {
 				image: decode_texture(info.texture(), bin, remaining, &mut image_map, &mut images)?,
 				scale: info.scale(),
+				trilinear: normal_tangents::normal_uses_mipmaps(&info),
 			})
 		} else {
 			None

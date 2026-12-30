@@ -89,13 +89,9 @@ impl GameplaySources {
 }
 
 fn compile_in(scratch: &Scratch, entry: &str, path: &str) -> Result<Vec<u8>, String> {
-	fs::write(scratch.0.join("sdk.rs"), engine_script_runtime::SDK_SOURCE)
-		.map_err(|error| error.to_string())?;
-	fs::write(
-		scratch.0.join("gameplay.rs"),
-		engine_script_runtime::GAMEPLAY_SDK_SOURCE,
-	)
-	.map_err(|error| error.to_string())?;
+	for &(name, source) in engine_script_runtime::SDK_FILES {
+		fs::write(scratch.0.join(name), source).map_err(|error| format!("{name}: {error}"))?;
+	}
 	let rustc = |arguments: &[&str]| {
 		let mut command = compiler_command();
 		command
@@ -251,6 +247,64 @@ mod tests {
 		assert_eq!(result.len() as u64, DIAGNOSTIC_LIMIT);
 		assert_eq!(input.position(), 1024 * 1024);
 		assert_eq!(read_diagnostics(&b"short"[..]).unwrap(), b"short");
+	}
+
+	#[test]
+	#[ignore = "requires the wasm32-unknown-unknown Rust standard library"]
+	fn embedded_behavior_blueprint_runs_in_a_gameplay_module() {
+		use engine_script_runtime::{GameReader, GameWriter, GameplayModule};
+
+		let root = Scratch::new().unwrap();
+		let dir = root.0.join("gameplay");
+		fs::create_dir(&dir).unwrap();
+		fs::write(
+			dir.join("sensor.rs"),
+			r#"
+			use engine_script_sdk::behavior::{Awareness, Blueprint, Intent, route};
+			pub fn pursue(step: f32) -> bool {
+				let rules = Blueprint { awareness: 3., chase: 6., near: 1., view_cos: 0.5, memory: 5 };
+				let visible = rules.visible([0.; 3], step, [0., 0., 2.], false, true);
+				let mut actor = Awareness::default();
+				let intent = rules.decide(&mut actor, visible, false, false, true);
+				let hop = route([0., 0.], [2., 0.], &[[1., 1.]], |a, b| b[0] - a[0] <= 1.);
+				intent == Intent::Pursue && hop == Some([1., 1.])
+			}
+		"#,
+		)
+		.unwrap();
+		fs::write(
+			dir.join("main.rs"),
+			r#"
+			mod sensor;
+			use engine_script_sdk::{Game, Gameplay};
+			struct Rules;
+			impl Gameplay for Rules {
+				fn update(game: &mut Game<'_>) -> Result<(), String> {
+					game.set("pursue", sensor::pursue(game.step_seconds()) as i32);
+					Ok(())
+				}
+			}
+			engine_script_sdk::export_gameplay!(Rules);
+		"#,
+		)
+		.unwrap();
+		let wasm = compile_gameplay(&root.0).unwrap();
+		let module = GameplayModule::load(&wasm).unwrap();
+		let mut input = GameWriter::default();
+		input.byte(0);
+		input.text("yard");
+		input.float(1. / 60.);
+		for _ in 0..4 {
+			input.integer(0);
+		}
+		let response = module.invoke(input).unwrap();
+		let mut output = GameReader(&response);
+		assert_eq!(output.byte().unwrap(), 0);
+		assert_eq!(output.integer().unwrap(), 1);
+		assert_eq!(output.byte().unwrap(), 0);
+		assert_eq!(output.text(64).unwrap(), "pursue");
+		assert_eq!(output.integer().unwrap(), 1);
+		assert!(output.0.is_empty());
 	}
 
 	#[test]

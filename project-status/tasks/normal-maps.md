@@ -1,5 +1,22 @@
 # Normal-map support
 
+## Trilinear normal textures · 2026-12-27
+
+Local change on `main` at `f65e4a26`. The ordinary static and skinned glTF paths now honor explicit
+`LINEAR_MIPMAP_LINEAR` normal bindings. Linear and omitted filters retain base-level sampling. Unsupported
+filters and wrapping still fail validation. The existing opt-in PBR policy is unchanged.
+
+The bridge, `engine-core/src/animation/asset.rs` and runtime glTF loader preserve the sampler per binding.
+The runtime asset manager shares the PBR tangent-normal reduction and upload code, separates cached samplers,
+and budgets each complete chain before GPU allocation.
+
+The feature launcher ran 40 focused offline Cargo tests across bridge, engine-core, runtime and renderer.
+Two headless Vulkan checks passed on an RTX 4070, including a pixel comparison of minified base-only and
+mipmapped normals on static and skinned geometry in `renderer/src/vulkan/frame/recording/surfaces.rs`.
+Installed builds were unchanged. Packaged verification remains open for the next Player build.
+
+## Original delivery
+
 **Status** · Implemented and verified on Windows for the Castle Offense pilot, November 28,
 2026. Milestones 246–256. [Verification](../verification/normal-maps.md)
 

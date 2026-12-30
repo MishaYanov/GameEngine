@@ -1,11 +1,60 @@
 use std::{collections::HashSet, path::Path, sync::Arc};
 
-use renderer::{TextureColorSpace, WindowRenderer, vulkan::Vertex};
+use renderer::{
+	MAX_MIP_UPLOAD_BYTES, Rgba8MipUpload, TextureColorSpace, WindowRenderer,
+	vulkan::{Vertex, VulkanTexture},
+};
 
 use super::{AssetManager, AssetManagerError};
-use crate::assets::{ImageAsset, MeshData, gltf_loader::ImportedPrimitive};
+use crate::assets::{
+	ImageAsset, MeshData,
+	gltf_loader::{ImportedNormalMap, ImportedPrimitive},
+	texture_mips::{MipRecipe, generate_mips, mip_layout},
+};
 
 pub(super) const MATERIAL_PREFIX: &str = "gltf-material:";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum TextureSampling {
+	Base(TextureColorSpace),
+	Mips(MipRecipe),
+}
+
+impl TextureSampling {
+	pub(super) fn normal(trilinear: bool) -> Self {
+		if trilinear {
+			Self::Mips(MipRecipe::TangentNormal)
+		} else {
+			Self::Base(TextureColorSpace::Linear)
+		}
+	}
+
+	pub(super) fn bytes(
+		self,
+		width: u32,
+		height: u32,
+		base_bytes: usize,
+	) -> Result<usize, AssetManagerError> {
+		match self {
+			Self::Base(_) => Ok(base_bytes),
+			Self::Mips(_) => mip_bytes(width, height),
+		}
+	}
+
+	pub(super) fn material_key(self, image: &ImageAsset) -> String {
+		let digest = image.content_digest();
+		match self {
+			Self::Base(space) => format!("{MATERIAL_PREFIX}{space:?}:{digest}"),
+			Self::Mips(recipe) => format!("{MATERIAL_PREFIX}mips:{recipe:?}:{digest}"),
+		}
+	}
+}
+
+pub(super) fn mip_bytes(width: u32, height: u32) -> Result<usize, AssetManagerError> {
+	let layout = mip_layout(width, height, MAX_MIP_UPLOAD_BYTES)
+		.map_err(AssetManagerError::ResourceBudget)?;
+	Ok(layout.iter().map(|level| level.bytes).sum())
+}
 
 enum PendingUpload<'a> {
 	Mesh {
@@ -51,13 +100,17 @@ impl AssetManager {
 				})?;
 				entries += 1;
 			}
-			for (id, image, _) in primitive_textures(part) {
+			for (id, image, sampling) in primitive_textures(part) {
 				if !self.image_textures.contains_key(&id) && images.insert(id) {
-					bytes = bytes
-						.checked_add(image.map_or(4, |image| image.pixels().len()))
-						.ok_or_else(|| {
-							AssetManagerError::ResourceBudget("texture byte count overflow".into())
-						})?;
+					let size = match image {
+						Some(image) => {
+							sampling.bytes(image.width(), image.height(), image.pixels().len())?
+						}
+						None => 4,
+					};
+					bytes = bytes.checked_add(size).ok_or_else(|| {
+						AssetManagerError::ResourceBudget("texture byte count overflow".into())
+					})?;
 					entries += 1;
 				}
 			}
@@ -88,13 +141,22 @@ impl AssetManager {
 					bytes: mesh_bytes(&part.mesh)?,
 				});
 			}
-			for (id, image, color_space) in primitive_textures(part) {
+			for (id, image, sampling) in primitive_textures(part) {
 				if !self.image_textures.contains_key(&id) && images.insert(id.clone()) {
-					pending.push(PendingUpload::Texture {
-						id,
-						image: image.unwrap_or(&white),
-						color_space,
-					});
+					let image = image.unwrap_or(&white);
+					// The batch API only uploads level zero. Submit full chains separately.
+					match sampling {
+						TextureSampling::Base(color_space) => {
+							pending.push(PendingUpload::Texture {
+								id,
+								image,
+								color_space,
+							})
+						}
+						TextureSampling::Mips(recipe) => {
+							self.load_mips_with_key(renderer, id, image, recipe)?;
+						}
+					}
 				}
 			}
 		}
@@ -177,39 +239,75 @@ impl AssetManager {
 		}
 		Ok(())
 	}
-}
 
-fn material_key(image: &ImageAsset, space: TextureColorSpace) -> String {
-	// Static imports all use the renderer's repeating material sampler. If
-	// sampler choices become per-image, include those settings in this key.
-	format!("{MATERIAL_PREFIX}{space:?}:{}", image.content_digest())
+	pub(super) fn load_mips_with_key(
+		&mut self,
+		renderer: &WindowRenderer,
+		id: String,
+		image: &ImageAsset,
+		recipe: MipRecipe,
+	) -> Result<Arc<VulkanTexture>, AssetManagerError> {
+		if let Some(texture) = self.image_textures.get(&id) {
+			return Ok(Arc::clone(texture));
+		}
+		let width = image.width();
+		let height = image.height();
+		let layout = mip_layout(width, height, MAX_MIP_UPLOAD_BYTES)
+			.map_err(AssetManagerError::ResourceBudget)?;
+		let bytes = layout.iter().map(|level| level.bytes).sum();
+		self.gpu_budget.admit(bytes, 1)?;
+		let mips = generate_mips(width, height, image.pixels(), recipe, bytes)
+			.map_err(AssetManagerError::ResourceBudget)?;
+		debug_assert!(
+			mips.iter()
+				.zip(&layout[1..])
+				.all(|(level, extent)| level.extent == *extent)
+		);
+		let levels: Vec<_> = std::iter::once(image.pixels())
+			.chain(mips.iter().map(|level| level.rgba8.as_slice()))
+			.collect();
+		let color_space = match recipe {
+			MipRecipe::Srgb => TextureColorSpace::Srgb,
+			MipRecipe::Linear | MipRecipe::TangentNormal => TextureColorSpace::Linear,
+		};
+		let texture = Arc::new(renderer.upload_rgba8_mips(Rgba8MipUpload {
+			width,
+			height,
+			levels: &levels,
+			color_space,
+		})?);
+		texture.set_debug_label(&id);
+		self.gpu_budget.track_texture(&texture, bytes);
+		self.image_textures.insert(id, Arc::clone(&texture));
+		Ok(texture)
+	}
 }
 
 pub(super) fn color_image_key(part: &ImportedPrimitive) -> String {
 	part.material.base_color_image.as_ref().map_or_else(
 		|| "builtin:white".to_owned(),
-		|image| material_key(image, TextureColorSpace::Srgb),
+		|image| TextureSampling::Base(TextureColorSpace::Srgb).material_key(image),
 	)
 }
 
-pub(super) fn normal_image_key(image: &ImageAsset) -> String {
-	material_key(image, TextureColorSpace::Linear)
+pub(super) fn normal_image_key(normal: &ImportedNormalMap) -> String {
+	TextureSampling::normal(normal.trilinear).material_key(&normal.image)
 }
 
 fn primitive_textures(
 	part: &ImportedPrimitive,
-) -> impl Iterator<Item = (String, Option<&ImageAsset>, TextureColorSpace)> {
+) -> impl Iterator<Item = (String, Option<&ImageAsset>, TextureSampling)> {
 	let normal = part.normal_map.as_ref().map(|normal| {
 		(
-			normal_image_key(&normal.image),
+			normal_image_key(normal),
 			Some(&normal.image),
-			TextureColorSpace::Linear,
+			TextureSampling::normal(normal.trilinear),
 		)
 	});
 	std::iter::once((
 		color_image_key(part),
 		part.material.base_color_image.as_ref(),
-		TextureColorSpace::Srgb,
+		TextureSampling::Base(TextureColorSpace::Srgb),
 	))
 	.chain(normal)
 }

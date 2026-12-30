@@ -14,6 +14,15 @@ use wasmi::{
 
 pub const SDK_SOURCE: &str = include_str!("../../script-sdk/src/lib.rs");
 pub const GAMEPLAY_SDK_SOURCE: &str = include_str!("../../script-sdk/src/gameplay.rs");
+/// The complete script SDK staged by both the object and gameplay compilers.
+pub const SDK_FILES: &[(&str, &str)] = &[
+	("sdk.rs", SDK_SOURCE),
+	("gameplay.rs", GAMEPLAY_SDK_SOURCE),
+	(
+		"behavior.rs",
+		include_str!("../../script-sdk/src/behavior.rs"),
+	),
+];
 pub use engine_script_sdk::{
 	MAX_GAME_COMMANDS, PacketReader as GameReader, PacketWriter as GameWriter,
 };

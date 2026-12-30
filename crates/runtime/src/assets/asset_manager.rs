@@ -36,7 +36,7 @@ mod upload;
 use crate::scene_load_timing::{AssetLoadBenchmark, micros};
 use gpu_budget::GpuBudget;
 use source_cache::SourceCache;
-use upload::mesh_bytes;
+use upload::{TextureSampling, mesh_bytes};
 
 pub struct AssetManager {
 	root: PathBuf,
@@ -128,52 +128,58 @@ impl AssetManager {
 			})
 			.sum();
 		let mut seen = HashSet::new();
+		let color_sampling = TextureSampling::Base(TextureColorSpace::Srgb);
 		let images = asset
 			.primitives
 			.iter()
 			.flat_map(|primitive| {
 				primitive
 					.base_color_image
-					.map(|index| (index, false))
+					.map(|index| (index, color_sampling))
 					.into_iter()
-					.chain(primitive.normal_map.map(|map| (map.image, true)))
+					.chain(
+						primitive
+							.normal_map
+							.map(|map| (map.image, TextureSampling::normal(map.trilinear))),
+					)
 			})
 			.filter(|id| seen.insert(*id));
 		let mut image_uploads = Vec::new();
-		let mut image_bytes = 0;
-		for (index, linear) in images {
+		let mut image_bytes = 0usize;
+		for (index, sampling) in images {
 			let image = asset.images.get(index).ok_or_else(|| {
 				AssetManagerError::Gltf(GltfLoaderError::InvalidImageReference(index))
 			})?;
-			let id = format!(
-				"animation:{}:{index}:{}",
-				asset.source_sha256,
-				if linear { "linear" } else { "srgb" }
-			);
+			let id = format!("animation:{}:{index}:{sampling:?}", asset.source_sha256);
 			if !self.image_textures.contains_key(&id) {
-				image_bytes += image.rgba.len();
+				let size = sampling.bytes(image.width, image.height, image.rgba.len())?;
+				image_bytes = image_bytes.checked_add(size).ok_or_else(|| {
+					AssetManagerError::ResourceBudget("texture byte count overflow".into())
+				})?;
 			}
-			image_uploads.push((id, index, linear));
+			image_uploads.push((id, index, sampling));
 		}
 		self.gpu_budget.admit(
 			bytes + image_bytes + 4,
 			asset.primitives.len() + image_uploads.len() + 1,
 		)?;
 		let mut textures = HashMap::with_capacity(image_uploads.len());
-		for (id, index, linear) in image_uploads {
+		for (id, index, sampling) in image_uploads {
 			let texture = if let Some(texture) = self.image_textures.get(&id) {
 				texture.clone()
 			} else {
 				let image = &asset.images[index];
 				let image = ImageAsset::from_rgba8(image.width, image.height, image.rgba.clone())?;
-				let color_space = if linear {
-					TextureColorSpace::Linear
-				} else {
-					TextureColorSpace::Srgb
-				};
-				self.load_image_texture_in_color_space(renderer, id, &image, color_space)?
+				match sampling {
+					TextureSampling::Base(space) => {
+						self.load_image_texture_in_color_space(renderer, id, &image, space)?
+					}
+					TextureSampling::Mips(recipe) => {
+						self.load_mips_with_key(renderer, id, &image, recipe)?
+					}
+				}
 			};
-			textures.insert((index, linear), texture);
+			textures.insert((index, sampling), texture);
 		}
 		let white = if asset
 			.primitives
@@ -223,7 +229,7 @@ impl AssetManager {
 				+ primitive.indices.len() * 4;
 			self.gpu_budget.track_mesh(&mesh, logical_bytes);
 			let texture = match primitive.base_color_image {
-				Some(index) => textures[&(index, false)].clone(),
+				Some(index) => textures[&(index, color_sampling)].clone(),
 				None => white
 					.as_ref()
 					.expect("untextured primitive preflight")
@@ -232,8 +238,8 @@ impl AssetManager {
 			let mut material =
 				VulkanMaterial::new(texture, primitive.double_sided, primitive.color);
 			if let Some(normal) = primitive.normal_map {
-				material =
-					material.with_normal_map(textures[&(normal.image, true)].clone(), normal.scale);
+				let key = (normal.image, TextureSampling::normal(normal.trilinear));
+				material = material.with_normal_map(textures[&key].clone(), normal.scale);
 			}
 			parts.push(ModelPart::new(mesh, material));
 		}
@@ -380,12 +386,7 @@ impl AssetManager {
 				.load_material(renderer, &image_key, &imported.material)?
 				.with_surface(imported.surface);
 			if let Some(normal) = &imported.normal_map {
-				let texture = self.load_image_texture_in_color_space(
-					renderer,
-					upload::normal_image_key(&normal.image),
-					&normal.image,
-					TextureColorSpace::Linear,
-				)?;
+				let texture = self.image_textures[&upload::normal_image_key(normal)].clone();
 				material = material.with_normal_map(texture, normal.scale);
 			}
 			engine_logger::debug!(

@@ -122,6 +122,8 @@ pub struct SkinPrimitive {
 pub struct SkinNormalMap {
 	pub image: usize,
 	pub scale: f32,
+	/// The sampler belongs to this binding, even if several bindings share the image.
+	pub trilinear: bool,
 }
 #[derive(Clone, Debug)]
 pub struct AnimationImage {

@@ -83,13 +83,15 @@ fn skin_normal_map_keeps_generated_frames_and_preserves_skin_influences() {
 		bin.extend_from_slice(&png);
 		doc["buffers"][0]["byteLength"] = json!(bin.len());
 		doc["images"] = json!([{"bufferView":view,"mimeType":"image/png"}]);
-		doc["textures"] = json!([{"source":0}]);
-		doc["materials"][0]["normalTexture"] = json!({"index":0,"scale":0.65});
+		doc["samplers"] = json!([{"minFilter":9987}]);
+		doc["textures"] = json!([{"source":0},{"source":0,"sampler":0}]);
+		doc["materials"][0]["normalTexture"] = json!({"index":1,"scale":0.65});
 		doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = json!({"index":0});
 	});
 	let reference = decoded();
 	let asset = animation_asset::decode(&bytes).unwrap();
 	let map = asset.primitives[0].normal_map.unwrap();
+	assert!(map.trilinear);
 	assert_eq!(map.scale, 0.65);
 	assert_eq!(asset.images.len(), 1);
 	assert_eq!(asset.primitives[0].base_color_image, Some(map.image));

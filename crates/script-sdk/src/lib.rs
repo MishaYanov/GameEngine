@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+pub mod behavior;
 mod gameplay;
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]

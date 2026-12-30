@@ -57,6 +57,7 @@ fn external_normal_uv_is_independent_and_shares_its_decoded_image_with_color() {
 	let mesh = gltf_loader::load_first_mesh(&path).unwrap();
 	let part = &mesh[0];
 	let normal = part.normal_map.as_ref().unwrap();
+	assert!(!normal.trilinear);
 	assert_eq!(normal.scale, 1.0);
 	assert_eq!(normal.image_index, 0);
 	assert_eq!(normal.image.pixels(), [204, 128, 230, 255]);
@@ -112,6 +113,29 @@ fn external_normal_uv_is_independent_and_shares_its_decoded_image_with_color() {
 			.normal_map
 			.is_none()
 	);
+}
+
+#[test]
+fn normal_minification_preserves_supported_samplers_and_rejects_substitutions() {
+	let directory = Directory::new("normal-samplers");
+	let (mut model, bytes, png) = fixture();
+	fs::write(directory.0.join("geometry.bin"), bytes).unwrap();
+	fs::write(directory.0.join("direction.png"), png).unwrap();
+	model["textures"] = json!([{"source":0},{"source":0,"sampler":0}]);
+	model["materials"][0]["normalTexture"]["index"] = json!(1);
+	for (min_filter, trilinear) in [(9729, false), (9987, true)] {
+		model["samplers"] = json!([{"minFilter":min_filter}]);
+		let parts = gltf_loader::load_first_mesh(write(&directory, &model)).unwrap();
+		assert_eq!(parts[0].normal_map.as_ref().unwrap().trilinear, trilinear);
+	}
+	for sampler in [
+		json!({"minFilter":9985}),
+		json!({"minFilter":9987,"magFilter":9728}),
+		json!({"minFilter":9987,"wrapS":33071}),
+	] {
+		model["samplers"] = json!([sampler]);
+		assert!(gltf_loader::load_first_mesh(write(&directory, &model)).is_err());
+	}
 }
 
 #[test]

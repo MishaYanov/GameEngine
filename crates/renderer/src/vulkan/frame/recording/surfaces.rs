@@ -253,6 +253,34 @@ fn surface_controls_match_shadow_coverage_blend_in_depth_order_and_feed_bloom() 
 			let (pixels, _) = draw(&[object], &directional, neutral);
 			assert_eq!(pixel(&pixels, 6, 4)[0] > 100, strength == 0.0);
 		}
+		// Each pixel spans four texels and lands at a texel center. The base
+		// alternates opposing normals. Their reduced levels use the +Z fallback.
+		let stripes = [255, 128, 128, 255, 0, 127, 127, 255].repeat(128 * 128 / 2);
+		let reduced = [64, 32, 16, 8, 4, 2, 1]
+			.map(|side| [128, 128, 255, 255].repeat(side * side));
+		let levels: Vec<_> = std::iter::once(stripes.as_slice())
+			.chain(reduced.iter().map(Vec::as_slice))
+			.collect();
+		let linear = VulkanTexture::from_rgba8_with_color_space(
+			instance, device, layout.clone(), 128, 128, &stripes, TextureColorSpace::Linear,
+		).unwrap();
+		let trilinear = VulkanTexture::from_rgba8_mips(
+			instance, device, layout.clone(), crate::Rgba8MipUpload {
+				width: 128, height: 128, levels: &levels, color_space: TextureColorSpace::Linear,
+			},
+		).unwrap();
+		for (texture, lit) in [(linear, false), (trilinear, true)] {
+			let mapped = material.clone().with_normal_map(Arc::new(texture), 1.0);
+			let identity = [glam::Mat4::IDENTITY.to_cols_array()];
+			for object in [
+				RenderObject::new(&mesh, &mapped, full(0.5)),
+				RenderObject::new(&skinned, &mapped, full(0.5)).with_skin_palette(&identity),
+			] {
+				let object = object.with_pass_visibility(true, false);
+				let (pixels, _) = draw(&[object], &directional, neutral);
+				assert_eq!(pixel(&pixels, 6, 4)[0] > 100, lit);
+			}
+		}
 		let dark = LightingUniform::from_lights(&[]).unwrap();
 		for source in [&emissive, &pbr] {
 			let point = ModelPushConstants::from_3d(

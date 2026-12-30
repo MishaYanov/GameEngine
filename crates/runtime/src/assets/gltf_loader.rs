@@ -37,6 +37,8 @@ pub struct ImportedNormalMap {
 	pub image_index: usize,
 	pub image: ImageAsset,
 	pub scale: f32,
+	/// Whether this glTF binding explicitly requests trilinear minification.
+	pub trilinear: bool,
 }
 
 #[derive(Debug)]

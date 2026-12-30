@@ -22,7 +22,6 @@ struct MeshImages<'a> {
 	resources: &'a [ImageResource],
 	shared_indices: HashSet<usize>,
 	budget: usize,
-	legacy_normal_filtering: bool,
 }
 
 pub(super) fn import_first_mesh(
@@ -66,7 +65,6 @@ pub(super) fn import_mesh_checked(
 		resources: images,
 		shared_indices: HashSet::new(),
 		budget: IMPORT_LIMIT,
-		legacy_normal_filtering: true,
 	};
 	for primitive in mesh.primitives() {
 		checkpoint()?;
@@ -118,7 +116,6 @@ pub(super) fn import_pbr_primitives(
 		resources: images,
 		shared_indices: HashSet::new(),
 		budget: remaining,
-		legacy_normal_filtering: false,
 	};
 	// Charge the same images used by the ordinary base/normal importer only
 	// once, along with the additional PBR roles, before building geometry.
@@ -511,9 +508,6 @@ fn import_primitive(
 		})
 		.collect();
 	let normal_map = if let Some(info) = material.normal_texture() {
-		if images.legacy_normal_filtering {
-			normal_tangents::report_normal_mip_fallback(&info);
-		}
 		let image_index = info.texture().source().index();
 		let Some(ImageResource::Decoded(image)) = images.resources.get(image_index) else {
 			return Err(GltfLoaderError::InvalidImageReference(image_index));
@@ -575,6 +569,7 @@ fn import_primitive(
 			image_index,
 			image: image.clone(),
 			scale: info.scale(),
+			trilinear: normal_tangents::normal_uses_mipmaps(&info),
 		})
 	} else {
 		None

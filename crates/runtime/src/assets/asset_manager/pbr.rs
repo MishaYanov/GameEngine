@@ -10,16 +10,17 @@ use engine_core::{
 	asset_catalog::AssetCatalog, asset_registry::AssetRef, material::pbr::PbrMaterialOverride,
 };
 use renderer::{
-	MAX_MIP_UPLOAD_BYTES, Rgba8MipUpload, TextureColorSpace, WindowRenderer,
+	WindowRenderer,
 	vulkan::{PbrMaterialInput, PbrWeathering, VulkanMaterial, VulkanPbrBinding, VulkanTexture},
 };
 
-use crate::assets::{
-	ImageAsset, Model,
-	texture_mips::{MipRecipe, generate_mips, mip_layout},
-};
+use crate::assets::{ImageAsset, Model, texture_mips::MipRecipe};
 
-use super::{AssetManager, AssetManagerError, ImportedPrimitive, ModelPart, gpu_budget::GpuBudget};
+use super::{
+	AssetManager, AssetManagerError, ImportedPrimitive, ModelPart,
+	gpu_budget::GpuBudget,
+	upload::{TextureSampling, mip_bytes},
+};
 use crate::assets::gltf_loader::{ImportedPbrMaterial, load_resources_in_root};
 
 #[derive(Default)]
@@ -296,11 +297,9 @@ impl AssetManager {
 		for (image, recipe) in
 			images.filter_map(|(image, recipe)| image.map(|image| (image, recipe)))
 		{
-			let id = mip_key(image, recipe);
+			let id = TextureSampling::Mips(recipe).material_key(image);
 			if !self.image_textures.contains_key(&id) && seen.insert(id) {
-				let levels = mip_layout(image.width(), image.height(), MAX_MIP_UPLOAD_BYTES)
-					.map_err(AssetManagerError::ResourceBudget)?;
-				reserve(levels.iter().map(|level| level.bytes).sum())?;
+				reserve(mip_bytes(image.width(), image.height())?)?;
 			}
 		}
 		self.gpu_budget.admit(bytes, entries)
@@ -312,40 +311,8 @@ impl AssetManager {
 		image: &ImageAsset,
 		recipe: MipRecipe,
 	) -> Result<Arc<VulkanTexture>, AssetManagerError> {
-		let id = mip_key(image, recipe);
-		if let Some(texture) = self.image_textures.get(&id) {
-			return Ok(Arc::clone(texture));
-		}
-		let width = image.width();
-		let height = image.height();
-		let layout = mip_layout(width, height, MAX_MIP_UPLOAD_BYTES)
-			.map_err(AssetManagerError::ResourceBudget)?;
-		let bytes = layout.iter().map(|level| level.bytes).sum();
-		self.gpu_budget.admit(bytes, 1)?;
-		let mips = generate_mips(width, height, image.pixels(), recipe, bytes)
-			.map_err(AssetManagerError::ResourceBudget)?;
-		debug_assert!(
-			mips.iter()
-				.zip(&layout[1..])
-				.all(|(level, extent)| level.extent == *extent)
-		);
-		let levels: Vec<_> = std::iter::once(image.pixels())
-			.chain(mips.iter().map(|level| level.rgba8.as_slice()))
-			.collect();
-		let color_space = match recipe {
-			MipRecipe::Srgb => TextureColorSpace::Srgb,
-			MipRecipe::Linear | MipRecipe::TangentNormal => TextureColorSpace::Linear,
-		};
-		let texture = Arc::new(renderer.upload_rgba8_mips(Rgba8MipUpload {
-			width,
-			height,
-			levels: &levels,
-			color_space,
-		})?);
-		texture.set_debug_label(&id);
-		self.gpu_budget.track_texture(&texture, bytes);
-		self.image_textures.insert(id, Arc::clone(&texture));
-		Ok(texture)
+		let id = TextureSampling::Mips(recipe).material_key(image);
+		self.load_mips_with_key(renderer, id, image, recipe)
 	}
 }
 
@@ -357,14 +324,6 @@ fn mesh_key(path: &Path, key: &PbrModelKey, part: &ImportedPrimitive) -> String 
 		part.primitive_index,
 		key.source_fingerprint,
 		key.external_fingerprint.as_deref().unwrap_or_default(),
-	)
-}
-
-fn mip_key(image: &ImageAsset, recipe: MipRecipe) -> String {
-	format!(
-		"{}mips:{recipe:?}:{}",
-		super::upload::MATERIAL_PREFIX,
-		image.content_digest()
 	)
 }
 
