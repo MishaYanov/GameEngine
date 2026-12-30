@@ -34,6 +34,11 @@ impl ColdOnsets {
 		self.onsets.retain(|onset| !belongs_to(onset, instance));
 	}
 
+	pub(super) fn retain_loops(&mut self, keep: impl Fn(&super::SceneAudioVoice) -> bool) {
+		self.onsets
+			.retain(|item| !item.voice.looping || keep(&item.voice));
+	}
+
 	pub(super) fn deadline(&self) -> Option<Instant> {
 		self.next_poll
 	}

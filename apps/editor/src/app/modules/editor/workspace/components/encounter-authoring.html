@@ -1,0 +1,38 @@
+<button type="button" [disabled]="disabled()" [attr.aria-expanded]="open()" (click)="open.set(!open())">Build encounter</button>
+@if (open()) {
+    <fieldset [disabled]="disabled()">
+        <legend>Sensor encounter</legend>
+        <editor-search-picker label="Encounter sensor" [value]="sensor() || null" [options]="sensors()"
+                              [disabled]="disabled()" (picked)="sensor.set($event)"/>
+        <editor-search-picker label="Triggering actor" [value]="actor() || null" [options]="actors()"
+                              [disabled]="disabled() || !sensor()" (picked)="actor.set($event)"/>
+        <label>Activation
+            <select #activation [value]="values().action" (change)="fields.action().value.set(activation.value)">
+                <option value="">Enter the sensor</option>
+                @for (action of gameActions(); track action) {
+                    <option [value]="action">Press {{action}} inside the sensor</option>
+                }
+            </select>
+        </label>
+        <label>Response
+            <select #response [value]="values().response" (change)="fields.response().value.set(response.value)">
+                <option value="open">Open a closed gate</option>
+                <option value="close">Close an open gate</option>
+                <option value="show">Reveal a hidden mesh</option>
+                <option value="hide">Hide a visible mesh</option>
+            </select>
+        </label>
+        <editor-search-picker label="Response target" [value]="target() || null" [options]="targets()"
+                              [disabled]="disabled()" (picked)="target.set($event)"/>
+        <p>The initial state sets {{gate() ? 'visibility and collision together' : 'visibility only'}} when Play starts.
+            Patrol movement continues independently.</p>
+        <label>Delay after activation (ticks)<input inputmode="numeric" [formField]="fields.delay"/></label>
+        <label>Active duration (ticks)<input inputmode="numeric" [formField]="fields.duration"/></label>
+        <p>Zero delay responds on signal delivery. Zero duration keeps the change until Play ends.
+            A positive duration restores the initial state and rearms the encounter.</p>
+        <editor-encounter-presets kind="encounter" [parameters]="values()" [disabled]="disabled()"
+                                  [canSave]="!problem()" (encounter)="values.set($event)"/>
+        <p role="status">{{problem() || 'This replaces all states and inputs in the draft. Review the table before applying.'}}</p>
+        <button type="button" [disabled]="!!problem()" (click)="stage()">Replace draft with encounter</button>
+    </fieldset>
+}

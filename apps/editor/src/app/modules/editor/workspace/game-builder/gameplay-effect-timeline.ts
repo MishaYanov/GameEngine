@@ -23,10 +23,11 @@ function materialValue(track: Track, tick: number) {
 
 // A local preview of one event. Keep original cue numbers and tie order even
 // when designers enter later ticks first. Never reorder the editable array.
-function tracksFor(cues: Cue[], event: string) {
+function tracksFor(cues: Cue[], event: string, reduced: boolean) {
     const tracks: Track[] = [];
     const latest = new Map<string, Track>();
     const ordered = cues.map((cue, index) => ({cue, index})).filter(item => item.cue.event === event)
+        .filter(({cue}) => reduced ? cue.kind !== 'lens' && cue.motion !== 'full' : cue.motion !== 'reduced')
         .sort((a, b) => Number(a.cue.tick) - Number(b.cue.tick));
     for (const {cue, index} of ordered) {
         const start = Number(cue.tick);
@@ -43,7 +44,7 @@ function tracksFor(cues: Cue[], event: string) {
             title: target ? label + ' · ' + target : label,
             from: prior && cue.kind === 'material' ? materialValue(prior, start) : materialFloat(cue.parameter)?.neutral ?? 0,
         };
-        if (cue.kind !== 'burst' && !repeated) {
+        if (cue.kind !== 'burst' && cue.kind !== 'audio' && !repeated) {
             if (prior) prior.replaced = start;
             latest.set(channel, track);
         }
@@ -58,6 +59,8 @@ function describe(track: Track, tick: number) {
     if (tick >= track.replaced) return 'Replaced';
     const cue = track.cue;
     switch (cue.kind) {
+        case 'audio': return 'Play at event position';
+        case 'feedback': return 'Set widget value to ' + cue.value;
         case 'lens': {
             const remaining = 1 - fraction(track, tick);
             return remaining ? (Number(cue.value) * remaining ** 2).toFixed(2) + '° FOV offset' : 'Recovered';
@@ -84,6 +87,8 @@ export class GameplayEffectTimeline {
     readonly frequency = input.required<number>();
     readonly generation = input.required<number>();
     readonly disabled = input(false);
+    readonly reduced = input(false);
+    readonly runtimeKeys = input<string[]>([]);
     protected readonly choices = computed(() => this.events().filter(name => this.cues().some(cue => cue.event === name)));
     protected readonly selected = linkedSignal<{choices: string[]; generation: number}, string>({
         source: () => ({choices: this.choices(), generation: this.generation()}),
@@ -95,8 +100,9 @@ export class GameplayEffectTimeline {
     });
     protected readonly tracks = computed(() => {
         const event = this.selected();
-        if (!event || this.cues().some(cue => cue.event === event && cueIssue(cue, this.events(), this.objects()))) return [];
-        return tracksFor(this.cues(), event);
+        const runtime = new Set(this.runtimeKeys());
+        if (!event || this.cues().some(cue => cue.event === event && cueIssue(cue, this.events(), this.objects(), runtime))) return [];
+        return tracksFor(this.cues(), event, this.reduced());
     });
     protected readonly end = computed(() => Math.max(0, ...this.tracks().map(track =>
         Math.min(track.replaced, track.start + track.duration))));

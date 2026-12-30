@@ -5,7 +5,7 @@ import {EditorSearchPicker} from '../../../../shared/components/search-picker/se
 import type {ComponentTarget} from '../components/component-draft';
 import {colliderLayerEnabled, normalizeColliderInteraction, parseColliderNumber} from './collider';
 
-function enabledCollider(target: ComponentTarget) {
+export function enabledCollider(target: ComponentTarget) {
     if (target.active === false || target.collision_enabled === false) return null;
     const record = (target.component_views ?? target.components)?.find(entry => entry.data.kind === 'collider');
     if (record && !record.enabled) return null;

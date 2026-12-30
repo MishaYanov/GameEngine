@@ -1,3 +1,5 @@
+<editor-encounter-authoring [entities]="entities()" [disabled]="disabled()" [gameActions]="gameActions()"
+                            (changed)="changed.emit($event)"/>
 <p>
 	Signals arrive on the next simulation step. Entry actions run once when entering a state. Apply
 	saves the entire table as one undoable change.

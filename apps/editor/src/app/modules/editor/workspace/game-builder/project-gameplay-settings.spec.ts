@@ -44,6 +44,36 @@ async function setup(raw: unknown = settings) {
 }
 
 describe('Project gameplay authoring', () => {
+    it('upgrades a checkpoint directly and rejects chained renames', async () => {
+        const {fixture, button, enter, snapshot} = await setup();
+        await enter('Save version', '3');
+        button('Add rename').click();
+        await fixture.whenStable();
+        await enter('Earlier version', '1');
+        await enter('Old key', 'coins');
+        await enter('New key', 'coins');
+        expect(button('Apply gameplay').disabled).toBe(true);
+        await enter('New key', 'gold');
+        button('Apply gameplay').click();
+        await fixture.whenStable();
+        expect(snapshot().project.gameplay_settings).toMatchObject({save_id: 'world', save_version: 3,
+            save_migrations: [{from_version: 1, rename_values: {coins: 'gold'}}]});
+        expect(button('Apply gameplay').disabled).toBe(true);
+    });
+
+    it('previews feedback and spatial audio without letting disabled motion tracks replace the alternative', async () => {
+        const {root} = await setup({...settings, runtime: ['flash'], events: ['impact', 'bell'], reduced_motion: true,
+            effects: [
+                {event: 'impact', tick: 0, motion: 'reduced', action: {kind: 'feedback', binding: 'flash', value: 2}},
+                {event: 'impact', tick: 0, motion: 'full', action: {kind: 'feedback', binding: 'flash', value: 9}},
+                {event: 'impact', tick: 0, action: {kind: 'audio', binding: 'bell'}},
+            ]});
+        const preview = root.querySelector('editor-gameplay-effect-timeline')!;
+        expect(preview.textContent).toContain('Set widget value to 2');
+        expect(preview.textContent).not.toContain('Set widget value to 9');
+        expect(preview.textContent).toContain('Play at event position');
+    });
+
     it('samples interrupted transitions and ignores duplicate material targets without extending the preview', async () => {
         const material = (tick: number, value: number) => ({event: 'restore', tick, action: {
             kind: 'material', entity: 'hero', parameter: 'saturation', value, duration_ticks: 10,
@@ -186,6 +216,27 @@ describe('Project gameplay authoring', () => {
         await fixture.whenStable();
         expect(button('Add variable')).toBeUndefined();
         expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('imports a portable effect draft and validates repeating cues and motion alternatives', async () => {
+        const {fixture, snapshot, root, field, button, enter} = await setup({...settings, events: ['spark', 'stop']});
+        const file = root.querySelector<HTMLInputElement>('input[type=file]')!;
+        const action = {kind: 'burst', count: 2, color: [1, 1, 0]};
+        const data = {schema_version: 1, effects: [{event: 'spark', tick: 0, action}]};
+        Object.defineProperty(file, 'files', {value: [{size: 180, text: async () => JSON.stringify(data)}]});
+        file.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        expect(snapshot().project.gameplay_settings).not.toHaveProperty('effects');
+        await enter('Repeat interval', '12');
+        expect(button('Apply gameplay').disabled).toBe(true);
+        await enter('Cancel pending', 'stop');
+        await enter('Motion preference', 'Reduced motion only');
+        field('Reduced motion').click();
+        await fixture.whenStable();
+        button('Apply gameplay').click();
+        await fixture.whenStable();
+        expect(snapshot().project.gameplay_settings).toMatchObject({reduced_motion: true,
+            effects: [{event: 'spark', tick: 0, action, motion: 'reduced', repeat_ticks: 12, cancel_event: 'stop'}]});
     });
 
     it('edits a lens pulse without requiring a scene object', async () => {

@@ -592,6 +592,7 @@ pub fn presentation(
 			..Default::default()
 		};
 		match value {
+			UiValue::Empty => visual.visible = Some(false),
 			UiValue::Boolean(value) => {
 				visual.value = Some(f32::from(u8::from(value)));
 				visual.text = Some(if value { "Grounded" } else { "In air" }.into());

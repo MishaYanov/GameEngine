@@ -71,6 +71,7 @@ impl WindowsSceneAudio {
 			return;
 		}
 		self.apply_entries(changes, root);
+		self.prune_loops(scene, &owner);
 		self.apply_pending(root, &owner, presentation.audible);
 		// Scene-entry reads happen after resetting the output and outside the
 		// editor lock. Reject samples for a scene that changed while collecting assets.
@@ -121,14 +122,59 @@ impl WindowsSceneAudio {
 			}) {
 			return;
 		}
-		let (queued_owner, pending) = self
-			.pending
-			.get_or_insert_with(|| (owner.clone(), Vec::new()));
-		if *queued_owner != owner {
-			*queued_owner = owner;
-			pending.clear();
+		use engine_core::scene_audio::AudioOnsetCause;
+		let mut pending = self.pending.take().filter(|(queued, _)| queued == &owner)
+			.map(|(_, items)| items).unwrap_or_default();
+		for onset in onsets {
+			if matches!(onset.cause, AudioOnsetCause::StartLoop { .. } | AudioOnsetCause::StopLoop { .. }) {
+				let stop = match &onset.cause {
+					AudioOnsetCause::StopLoop { fade_out_ms, .. } => Some(*fade_out_ms),
+					_ => None,
+				};
+				let key = &onset.voice.entity;
+				pending.retain(|item| !(item.voice.looping && item.voice.entity == *key));
+				if self.owner.as_ref() == Some(&owner) {
+					self.cold_onsets.retain_loops(|spec| spec.entity != *key);
+					self.release_loops(&owner, |spec| spec.entity == *key, stop.unwrap_or(0));
+				}
+				if stop.is_some() {
+					continue;
+				}
+			}
+			if pending.len() < MAX_SCENE_VOICES {
+				pending.push(onset);
+			}
 		}
-		pending.extend(onsets.into_iter().take(MAX_SCENE_VOICES - pending.len()));
+		self.pending = (!pending.is_empty()).then_some((owner, pending));
+	}
+
+	fn prune_loops(&mut self, scene: &SceneData, owner: &SceneAudioOwner) {
+		let live = |spec: &SceneAudioVoice| scene.entities.iter().any(|entity| {
+			entity.key == spec.entity && entity.audio_source.as_ref().is_some_and(|source| {
+				source.enabled && source.id == spec.component && source.settings.stop_event.is_some()
+					&& source.settings.clip.as_ref().is_some_and(|clip| clip.asset == spec.clip)
+			})
+		});
+		if let Some((_, items)) = &mut self.pending {
+			items.retain(|item| !item.voice.looping || live(&item.voice));
+		}
+		self.cold_onsets.retain_loops(live);
+		self.release_loops(owner, |spec| !live(spec), 0);
+	}
+
+	fn release_loops(&mut self, owner: &SceneAudioOwner, matches: impl Fn(&SceneAudioVoice) -> bool, fade_ms: u16) {
+		self.voices.retain(|voice| {
+			if voice.fade_in_ms.is_none() || !matches(&voice.spec) {
+				return true;
+			}
+			if let Playback::Mixed(id) = voice.playback {
+				if fade_ms > 0 && self.mixer.fade_loop(owner, id, fade_ms, true).is_ok() {
+					return true;
+				}
+				let _ = self.mixer.stop(owner, id);
+			}
+			false
+		});
 	}
 
 	pub(super) fn settle_sequences(&mut self, events: &[SequenceEvent]) {
@@ -272,15 +318,21 @@ impl WindowsSceneAudio {
 						.or_insert_with(|| Arc::clone(&clip));
 				}
 				use engine_core::scene_audio::AudioOnsetCause;
+				let fade_in_ms = match &cause {
+					Some(AudioOnsetCause::StartLoop { fade_in_ms, .. }) => Some(*fade_in_ms),
+					Some(AudioOnsetCause::StopLoop { .. }) => return false,
+					_ => None,
+				};
 				let (sequence, position, pitch_cents) = match cause {
 					Some(AudioOnsetCause::Sequence { instance, .. }) => (Some(instance), None, 0),
-					Some(AudioOnsetCause::ProjectEvent { position, .. }) => (None, Some(position), 0),
-					Some(AudioOnsetCause::VariedProjectEvent { position, pitch_cents, .. }) => {
+					Some(AudioOnsetCause::ProjectEvent { position, .. } | AudioOnsetCause::StartLoop { position, .. }) => (None, Some(position), 0),
+					Some(AudioOnsetCause::VariedProjectEvent { position, pitch_cents, .. } | AudioOnsetCause::Footstep { position, pitch_cents, .. }) => {
 						(None, Some(position), pitch_cents)
 					}
 					_ => (None, None, 0),
 				};
 				self.voices.push(Voice {
+					fade_in_ms,
 					pitch_cents,
 					position,
 					spec,
@@ -321,6 +373,9 @@ impl WindowsSceneAudio {
 			};
 			let result = match &voice.playback {
 				Playback::Ready(clip) => self.mixer.start_pitched(owner, Arc::clone(clip), &voice.spec, acoustics, voice.pitch_cents).map(|id| {
+					if let Some(ms) = voice.fade_in_ms.filter(|ms| *ms > 0) {
+						let _ = self.mixer.fade_loop(owner, id, ms, false);
+					}
 					voice.playback = Playback::Mixed(id);
 				}),
 				Playback::Mixed(id) => self.mixer.update(owner, *id, acoustics),
@@ -374,6 +429,8 @@ impl Drop for WindowsSceneAudio {
 }
 
 struct Voice {
+	/// Present only for loops started by an event, including instant attack.
+	fade_in_ms: Option<u16>,
 	pitch_cents: i16,
 	position: Option<[f32; 3]>,
 	spec: SceneAudioVoice,
@@ -691,6 +748,27 @@ mod tests {
 		audio.apply_pending(&root.0, &following, true);
 		assert_eq!(audio.voices[2].position, Some([5., 6., 7.]));
 		assert_eq!(audio.voices[2].pitch_cents, -95);
+
+		let mut start = onset(&next_cue, "unused");
+		start.voice.looping = true;
+		start.cause = AudioOnsetCause::StartLoop { name: "wind".into(), position: [1., 2., 3.], fade_in_ms: 100 };
+		let mut stop = start.clone();
+		stop.cause = AudioOnsetCause::StopLoop {name: "calm".into(), fade_out_ms: 0};
+		audio.queue_onsets(following.clone(), vec![start.clone(), stop.clone()]);
+		assert!(audio.pending.is_none());
+		let mut cold = start.clone();
+		cold.voice.clip = cue;
+		audio.queue_onsets(following.clone(), vec![cold]);
+		audio.apply_pending(&root.0, &following, true);
+		audio.queue_onsets(following.clone(), vec![stop.clone()]);
+		audio.queue_onsets(following.clone(), vec![start.clone(), start]);
+		audio.apply_pending(&root.0, &following, true);
+		assert_eq!(audio.voices.len(), 4);
+		assert_eq!(audio.voices[3].fade_in_ms, Some(100));
+		audio.update_voices(&following, &mut |_, _, _| VoiceObservation { stereo_gain: [1.; 2], obstructed: None });
+		audio.queue_onsets(following.clone(), vec![stop]);
+		assert_eq!(audio.voices.len(), 3);
+		assert!(audio.voices.iter().all(|voice| !voice.spec.looping));
 	}
 
 	#[test]

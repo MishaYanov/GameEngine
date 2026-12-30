@@ -2,6 +2,7 @@
 use engine_script_sdk::{Game, Gameplay, export_gameplay};
 
 mod regions;
+mod screens;
 
 struct LanternMeridian;
 
@@ -21,6 +22,15 @@ impl Gameplay for LanternMeridian {
 	fn update(game: &mut Game<'_>) -> Result<(), String> {
 		if game.pressed("retry") && game.get("ember") != 0 {
 			game.retry_checkpoint();
+			return Ok(());
+		}
+		// Apply committed world changes even when a screen takes input this tick.
+		match game.scene() {
+			"woodland" if game.events().iter().any(|e| e.name == "gather") => regions::woodland::restore(game),
+			"workshop" if game.events().iter().any(|e| e.name == "focus") => regions::workshop::restore(game),
+			_ => (),
+		}
+		if screens::update(game) {
 			return Ok(());
 		}
 		match game.scene() {

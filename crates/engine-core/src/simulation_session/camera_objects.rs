@@ -6,6 +6,7 @@ use crate::{
 use glam::{Mat4, Quat, Vec3};
 
 mod held;
+pub use held::HeldGripPreview;
 
 pub(super) struct CameraObstructionStep<'a> {
 	pub(super) exclusions: &'a mut Option<CameraExclusions>,

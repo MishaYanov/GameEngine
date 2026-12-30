@@ -96,7 +96,7 @@ describe('Audio workspace', () => {
         expect(build).toThrow('project event name');
     });
 
-    it('round-trips bounded variations only for project events', () => {
+    it('round-trips bounded project event variations', () => {
         const draft = componentDraft('audio_source', effects.id, 'guard', effects);
         Object.assign(draft.audioSource, {
             playback: 'on_event', eventKind: 'project_event', projectEvent: 'foot.rock',
@@ -125,6 +125,58 @@ describe('Audio workspace', () => {
         if (changed.data.kind !== 'audio_source') throw new Error('Expected an audio source');
         expect(changed.data.settings).not.toHaveProperty('pitch_variation_cents');
         expect(changed.data.settings).not.toHaveProperty('gain_reduction_percent');
+    });
+
+    it('keeps stop names and fades only for looping project events', () => {
+        const draft = componentDraft('audio_source', effects.id, 'guard', effects);
+        Object.assign(draft.audioSource, {playback: 'on_event', loop: true, eventKind: 'project_event',
+            projectEvent: 'wind.start', stopEvent: 'wind.stop', fadeInMs: '240', fadeOutMs: '550', pitchVariationCents: '45'});
+        const build = () => componentFromDraft(draft, {
+            kind: 'box', half_extents: [1, 1, 1], offset: [0, 0, 0],
+        }, [], []);
+        const saved = build();
+        if (saved.data.kind !== 'audio_source') throw new Error('Expected an audio source');
+        const settings = saved.data.settings;
+        expect(validAudioSourceSettings(settings)).toBe(true);
+        expect(settings).toMatchObject({loop: true, stop_event: 'wind.stop', fade_in_ms: 240, fade_out_ms: 550});
+        expect(settings).not.toHaveProperty('pitch_variation_cents');
+        expect(componentDraft('audio_source', effects.id, 'guard', saved).audioSource)
+            .toMatchObject({stopEvent: 'wind.stop', fadeInMs: '240', fadeOutMs: '550'});
+        expect(validAudioSourceSettings({...settings, loop: false})).toBe(false);
+        expect(validAudioSourceSettings({...settings, fade_out_ms: 10001})).toBe(false);
+        draft.audioSource.stopEvent = 'wind.start';
+        expect(build).toThrow('distinct stop event');
+        draft.audioSource.loop = false;
+        const single = build();
+        if (single.data.kind !== 'audio_source') throw new Error('Expected an audio source');
+        expect(single.data.settings).not.toHaveProperty('stop_event');
+        expect(single.data.settings).not.toHaveProperty('fade_in_ms');
+        expect(single.data.settings).not.toHaveProperty('fade_out_ms');
+    });
+
+    it('authors a specific support collider and a default footstep clip', () => {
+        const draft = componentDraft('audio_source', effects.id, 'guard', effects);
+        Object.assign(draft.audioSource, {playback: 'on_event', eventKind: 'footstep', footstepActor: 'guard',
+            footstepSurface: 'bridge', stepCm: '64', pitchVariationCents: '45'});
+        const build = () => componentFromDraft(draft, {
+            kind: 'box', half_extents: [1, 1, 1], offset: [0, 0, 0],
+        }, [], []);
+        const saved = build();
+        if (saved.data.kind !== 'audio_source') throw new Error('Expected an audio source');
+        expect(validAudioSourceSettings(saved.data.settings)).toBe(true);
+        expect(saved.data.settings.event).toEqual({kind: 'footstep', actor: 'guard', surface: 'bridge', step_cm: 64});
+        expect(componentDraft('audio_source', effects.id, 'guard', saved).audioSource)
+            .toMatchObject({footstepActor: 'guard', footstepSurface: 'bridge', stepCm: '64', pitchVariationCents: '45'});
+        draft.audioSource.footstepSurface = '';
+        const fallback = build();
+        if (fallback.data.kind !== 'audio_source') throw new Error('Expected an audio source');
+        expect(fallback.data.settings.event).toEqual({kind: 'footstep', actor: 'guard', step_cm: 64});
+        expect(validAudioSourceSettings({...fallback.data.settings, loop: true})).toBe(false);
+        draft.audioSource.stepCm = '501';
+        expect(build).toThrow('Footstep spacing');
+        draft.audioSource.stepCm = '60';
+        draft.audioSource.footstepActor = '';
+        expect(build).toThrow('character key');
     });
 
     it('selects the requested source, shows its spatial setup, and sends the exact saved marker to Animation', async () => {

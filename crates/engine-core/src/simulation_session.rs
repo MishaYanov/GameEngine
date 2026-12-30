@@ -21,6 +21,7 @@ use std::{collections::HashMap, sync::Arc};
 
 mod animator_graphs;
 mod camera_objects;
+pub use camera_objects::HeldGripPreview;
 mod conditional_input;
 mod control_graph;
 mod entry;
@@ -120,6 +121,7 @@ pub struct SimulationSession {
 	animation_resolver: Option<crate::animation::AnimationResolver>,
 	animator_resolver: Option<crate::animation::AnimatorResolver>,
 	characters: crate::character_controller::CharacterRuntime,
+	footsteps: crate::scene_audio::Footsteps,
 	navigation_followers: Option<navigation::NavigationFollowers>,
 	lifecycle: crate::runtime_lifecycle::RuntimeLifecycle,
 	object_scripts: object_scripts::ObjectScripts,
@@ -385,6 +387,7 @@ impl SimulationSession {
 			animation_resolver: None,
 			animator_resolver: None,
 			characters,
+			footsteps: crate::scene_audio::Footsteps::new(&world)?,
 			navigation_followers,
 			lifecycle,
 			object_scripts,
@@ -575,6 +578,9 @@ impl SimulationSession {
 		if let Some(materials) = self.materials.replay_state() {
 			state["materials"] = materials;
 		}
+		if let Some(distance) = self.footsteps.replay_state() {
+			state["footstep_distance"] = serde_json::json!(distance);
+		}
 		if self.possession.generation > 0 {
 			state["local_possession"] = self.possession.replay_state(self.inputs.awaiting_neutral);
 		}
@@ -760,6 +766,14 @@ impl SimulationSession {
 	}
 
 	pub fn character_motion(&self) -> Vec<crate::character_controller::CommittedMotion> {
+		self.committed_motion().collect()
+	}
+
+	pub(crate) fn collider_bounds(&self, key: &EntityKey) -> Option<crate::bounds::Bounds3> {
+		self.collisions.cached_bounds(key)
+	}
+
+	pub(crate) fn committed_motion(&self) -> impl Iterator<Item = crate::character_controller::CommittedMotion> + '_ {
 		self.characters
 			.keys()
 			.filter_map(|key| {
@@ -769,7 +783,6 @@ impl SimulationSession {
 						.motion(self.lifecycle.handle(key)?),
 				)
 			})
-			.collect()
 	}
 	pub fn set_character_input(
 		&mut self,
@@ -854,6 +867,11 @@ impl SimulationSession {
 		let collisions = CollisionWorld::with_matrix(&world, self.collisions.matrix())?;
 		let mut characters = self.characters.clone();
 		characters.reconcile(&world, &self.project)?;
+		let footsteps = if prepared.entities.iter().any(|entity| entity.audio_source.is_some()) {
+			Some(self.footsteps.refreshed(&world)?)
+		} else {
+			None
+		};
 		let mut lifecycle = self.lifecycle.clone();
 		lifecycle.admit(&prepared, self.tick)?;
 		let mut object_scripts = self.object_scripts.clone();
@@ -952,6 +970,9 @@ impl SimulationSession {
 		self.animation_bindings = animation_bindings;
 		self.collisions = collisions;
 		self.characters = characters;
+		if let Some(footsteps) = footsteps {
+			self.footsteps = footsteps;
+		}
 		self.lifecycle = lifecycle;
 		self.object_scripts = object_scripts;
 		self.particles.admit(&prepared.entities);
@@ -1045,6 +1066,7 @@ impl SimulationSession {
 		let mut possession = self.possession.clone();
 		let mut host_possession = self.pending_possession.take();
 		let mut characters = self.characters.clone();
+		let mut footsteps = self.footsteps.clone();
 		let mut navigation_followers = self.navigation_followers.clone();
 		let mut rigid_bodies = self.rigid_bodies.clone();
 		let mut animations = self.animations.clone();
@@ -1926,6 +1948,7 @@ impl SimulationSession {
 				}
 				// Removal or disabling of a support must be visible to later staged systems.
 				characters.prune(&self.world);
+				footsteps.step(&self.world, &characters, tick, &mut audio_onsets);
 				crate::state_machine_runtime::route_motion(
 					&self.world,
 					&mut lifecycle,
@@ -2298,6 +2321,7 @@ impl SimulationSession {
 		self.object_scripts = object_scripts;
 		retired_scripts.stop();
 		self.characters = characters;
+		self.footsteps = footsteps;
 		self.rigid_bodies = rigid_bodies;
 		self.navigation_followers = navigation_followers;
 		self.animations = animations;

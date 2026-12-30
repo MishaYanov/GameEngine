@@ -64,6 +64,7 @@ struct Settings {
 	screen_actions: BTreeMap<String, BTreeMap<String, String>>,
 	screens: BTreeMap<String, engine_core::asset_catalog::AssetId>,
 	effects: Vec<effects::Cue>,
+	reduced_motion: bool,
 	events: Vec<String>,
 	runtime: Vec<String>,
 	targeting: Option<Targeting>,
@@ -306,7 +307,7 @@ impl GameModule for Rules {
 	) -> engine_core::Camera {
 		let mut view = camera.clone();
 		if let Some(p) = progress.get::<Progress>() {
-			if let Some(blend) = p.blend {
+			if let Some(blend) = p.blend && !self.settings.reduced_motion {
 				blend.apply(&mut view);
 			}
 			p.effects.apply_lens(&self.scene, &mut view);
@@ -339,6 +340,11 @@ impl GameModule for Rules {
 			}
 		}
 		for entity in &world.data().entities {
+			if let Some(stop) = entity.audio_source.as_ref().and_then(|source| source.settings.stop_event.as_ref())
+				&& !self.settings.events.contains(stop)
+			{
+				return Err(format!("Audio source {} references undeclared stop event {stop}", entity.key.as_str()));
+			}
 			if let Some(engine_core::components::AudioEventBinding::ProjectEvent { name }) = entity
 				.audio_source
 				.as_ref()

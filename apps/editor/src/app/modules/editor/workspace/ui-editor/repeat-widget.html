@@ -19,10 +19,10 @@
             <input inputmode="decimal" [formField]="fields.distance">
         </label>
         <label>Gameplay key pattern (optional)
-            <input [formField]="fields.pattern" placeholder="slot.&#123;i&#125;.name">
+            <input [formField]="fields.pattern" placeholder="bag.item.&#123;i&#125;">
         </label>
         <p>Leave blank to keep bindings. Use &#123;i&#125; for item numbers starting at 1 and &#123;key&#125; for
-            existing gameplay keys. If none exist, the pattern replaces the selected widget’s binding.</p>
+            existing gameplay keys. Use bag.item.&#123;i&#125; to hide unused item slots and bag.count for the total. If none exist, the pattern replaces the selected widget’s binding.</p>
         @if (preview(); as result) {
             <p role="status">{{result.error || result.message}}</p>
             <button type="button" [disabled]="!!result.error" (click)="apply()">Create layout</button>

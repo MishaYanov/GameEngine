@@ -18,7 +18,8 @@
             @for (row of rows(); track row.index) {
                 <button type="button" class="track" (click)="seek(row.start)"
                     [attr.aria-current]="cursor() === row.start ? 'step' : null">
-                    <span>{{ row.index + 1 }} · {{ row.title }} · t{{ row.start }}</span>
+                    <span>{{ row.index + 1 }} · {{ row.title }} · t{{ row.start }}
+                        @if (+row.cue.repeat) { · every {{ row.cue.repeat }} ticks until {{ row.cue.cancel }} }</span>
                     <span class="detail">
                         @if (row.color) { <i [style.background]="row.color" aria-hidden="true"></i> }
                         {{ row.detail }}

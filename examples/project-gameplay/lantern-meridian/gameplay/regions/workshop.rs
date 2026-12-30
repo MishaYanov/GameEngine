@@ -16,9 +16,6 @@ pub fn step(game: &mut Game<'_>) {
 		return;
 	}
 	if game.variable("focus_point").is_some() {
-		if game.events().iter().any(|event| event.name == "focus") {
-			restore(game);
-		}
 		game.hud(
 			"Workshop | Lens charged",
 			"E to enter the observatory  /  Q to return",
@@ -36,6 +33,7 @@ pub fn step(game: &mut Game<'_>) {
 			if game.pressed("use") && game.get("ember") != 0 {
 				let point = hit.position;
 				game.emit("focus", point, 1);
+				game.set_variable("bag", Value::Items(vec![101, 202]));
 				game.set_variable("focus_point", Value::Position(point));
 				game.save();
 			}

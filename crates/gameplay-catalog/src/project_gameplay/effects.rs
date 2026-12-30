@@ -15,13 +15,30 @@ const MAX_CUES: usize = 64;
 #[serde(deny_unknown_fields)]
 pub(super) struct Cue {
 	event: String,
+	#[serde(default)]
+	cancel_event: Option<String>,
+	#[serde(default)]
+	repeat_ticks: u16,
+	#[serde(default)]
+	motion: Motion,
 	tick: u16,
 	action: Response,
+}
+
+#[derive(Default, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Motion {
+	#[default]
+	Always,
+	Full,
+	Reduced,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Response {
+	Audio { binding: String },
+	Feedback { binding: String, value: i32 },
 	Lens {
 		degrees: f32,
 		duration_ticks: u16,
@@ -61,6 +78,14 @@ impl Cue {
 impl Response {
 	fn validate(&self, settings: &Settings) -> Result<(), String> {
 		let target = match self {
+			Self::Audio { binding } => {
+				return settings.events.contains(binding).then_some(())
+					.ok_or_else(|| format!("Undeclared audio event {binding}"));
+			}
+			Self::Feedback { binding, .. } => {
+				return settings.runtime.contains(binding).then_some(())
+					.ok_or_else(|| format!("Undeclared UI runtime value {binding}"));
+			}
 			Self::Lens {
 				degrees,
 				duration_ticks,
@@ -111,8 +136,8 @@ impl Response {
 		ctx: &GameplayContext<'_>,
 	) -> Result<SimulationAction, String> {
 		Ok(match self {
-			Self::Lens { .. } => {
-				return Err("Lens pulse belongs to the presentation timeline".into());
+			Self::Lens { .. } | Self::Audio { .. } | Self::Feedback { .. } => {
+				return Err("Expected a world effect".into());
 			}
 			Self::Visible { entity, visible } => SimulationAction::SetVisible {
 				entity: entity.clone(),
@@ -175,6 +200,7 @@ struct Pending {
 
 #[derive(Clone, Copy, PartialEq)]
 struct Lens {
+	cue: usize,
 	degrees: f32,
 	duration: u16,
 	left: u16,
@@ -202,27 +228,32 @@ impl Timeline {
 	fn advance(
 		&self,
 		scene: &SceneId,
-		cues: &[Cue],
+		rules: &Settings,
 		events: &[SpatialEvent],
 		mut fire: impl FnMut(&Response, [f32; 3]) -> Result<(), String>,
 	) -> Result<Self, String> {
+		let cues = &rules.effects;
+		let cancelled = |cue: &Cue| cue.cancel_event.as_ref()
+			.is_some_and(|name| events.iter().any(|event| &event.name == name));
 		let mut next = Self::default();
 		if self.scene.as_ref() == Some(scene)
 			&& let Some(lens) = self.lens
 			&& lens.left > 1
+			&& !cancelled(&cues[lens.cue])
 		{
 			next.lens = Some(Lens {
 				left: lens.left - 1,
 				..lens
 			});
 		}
-		let mut dispatch = |action: &Response, position| {
+		let mut dispatch = |cue: usize, action: &Response, position| {
 			if let Response::Lens {
 				degrees,
 				duration_ticks,
 			} = *action
 			{
 				next.lens = Some(Lens {
+					cue,
 					degrees,
 					duration: duration_ticks,
 					left: duration_ticks,
@@ -233,14 +264,19 @@ impl Timeline {
 			}
 		};
 		for (index, cue) in cues.iter().enumerate() {
-			let mut triggers = events.iter().filter(|e| e.name == cue.event);
-			if cue.tick == 0 {
-				for trigger in triggers {
-					dispatch(&cue.action, trigger.position)?;
-				}
+			if cancelled(cue)
+				|| rules.reduced_motion && (cue.motion == Motion::Full || cue.changes_lens())
+				|| !rules.reduced_motion && cue.motion == Motion::Reduced
+			{
 				continue;
 			}
+			let mut triggers = events.iter().filter(|e| e.name == cue.event);
 			let (left, position) = if let Some(event) = triggers.next_back() {
+				if cue.tick == 0 {
+					for earlier in triggers {
+						dispatch(index, &cue.action, earlier.position)?;
+					}
+				}
 				(cue.tick, event.position)
 			} else if self.scene.as_ref() == Some(scene)
 				&& let Some(item) = self.pending.iter().find(|item| item.cue == index)
@@ -249,9 +285,13 @@ impl Timeline {
 			} else {
 				continue;
 			};
-			if left == 0 {
-				dispatch(&cue.action, position)?;
+			let left = if left == 0 {
+				dispatch(index, &cue.action, position)?;
+				cue.repeat_ticks
 			} else {
+				left
+			};
+			if left != 0 {
 				next.pending.push(Pending {
 					cue: index,
 					left,
@@ -281,6 +321,12 @@ pub(super) fn validate(settings: &Settings) -> Result<(), String> {
 		return Err(format!("Expected at most {MAX_CUES} gameplay effect cues"));
 	}
 	for (i, cue) in settings.effects.iter().enumerate() {
+		if cue.cancel_event.as_ref().is_some_and(|id| id == &cue.event || !settings.events.contains(id))
+			|| cue.repeat_ticks > 0 && cue.cancel_event.is_none()
+			|| cue.motion == Motion::Reduced && cue.changes_lens()
+		{
+			return Err(format!("Effect {} needs a distinct declared stop event for repetition and a non-lens reduced alternative", i + 1));
+		}
 		if !settings.events.contains(&cue.event) {
 			return Err(format!(
 				"Effect {} references undeclared event {}",
@@ -313,9 +359,17 @@ pub(super) fn plan(
 	}
 	let next = state.effects.advance(
 		&rules.scene,
-		&rules.settings.effects,
+		&rules.settings,
 		events,
-		|response, position| out.push(response.action(position, ctx)?),
+		|response, position| match response {
+			Response::Audio { binding } => out.push_progress::<Progress>(Change::Audio(SpatialEvent {
+				name: binding.clone(), position, value: 0,
+			})),
+			Response::Feedback { binding, value } => {
+				out.push_progress::<Progress>(Change::Runtime(binding.clone(), *value))
+			}
+			_ => out.push(response.action(position, ctx)?),
+		},
 	)?;
 	if next != state.effects {
 		out.push_progress::<Progress>(Change::Effects(next))?;
@@ -349,6 +403,19 @@ mod tests {
 	}
 
 	#[test]
+	fn audio_and_feedback_require_declared_bindings() {
+		let mut rules = settings(json!([
+			{"event":"impact","tick":0,"action":{"kind":"audio","binding":"ping"}},
+			{"event":"impact","tick":1,"action":{"kind":"feedback","binding":"flash","value":1}}
+		]));
+		assert!(validate(&rules).unwrap_err().contains("ping"));
+		rules.events.push("ping".into());
+		assert!(validate(&rules).unwrap_err().contains("flash"));
+		rules.runtime.push("flash".into());
+		validate(&rules).unwrap();
+	}
+
+	#[test]
 	fn lens_pulse_recovers_without_mutating_the_authored_camera() {
 		let rules = settings(
 			json!([{"event":"impact","tick":0,"action":{"kind":"lens","degrees":12.0,"duration_ticks":2}}]),
@@ -358,7 +425,7 @@ mod tests {
 		let mut state = Timeline::default();
 		for (events, expected) in [(vec![impact(0.)], 72.), (vec![], 63.), (vec![], 60.)] {
 			state = state
-				.advance(&scene, &rules.effects, &events, |_, _| panic!())
+				.advance(&scene, &rules, &events, |_, _| panic!())
 				.unwrap();
 			let mut camera = engine_core::Camera::default();
 			state.apply_lens(&scene, &mut camera);
@@ -374,7 +441,7 @@ mod tests {
 		let mut fired = Vec::new();
 		let mut step = |state: &Timeline, scene: &SceneId, events: &[SpatialEvent]| {
 			state
-				.advance(scene, &rules.effects, events, |action, pos| {
+				.advance(scene, &rules, events, |action, pos| {
 					let Response::Burst { count, .. } = action else {
 						panic!()
 					};
@@ -393,12 +460,38 @@ mod tests {
 	}
 
 	#[test]
+	fn repeated_tracks_stop_and_reduced_cues_replace_full_motion() {
+		let scene = SceneId::new("yard").unwrap();
+		let mut rules = settings(json!([cue(0, 1), cue(0, 2)]));
+		rules.events.push("stop".into());
+		rules.effects[0].repeat_ticks = 2;
+		assert!(validate(&rules).is_err());
+		rules.effects[0].cancel_event = Some("stop".into());
+		rules.effects[0].motion = Motion::Full;
+		rules.effects[1].motion = Motion::Reduced;
+		validate(&rules).unwrap();
+		let mut fired = vec![];
+		let mut fire = |response: &Response, _| {
+			if let Response::Burst { count, .. } = response { fired.push(*count); }
+			Ok(())
+		};
+		let mut state = Timeline::default();
+		for events in [vec![impact(0.)], vec![], vec![], vec![SpatialEvent {name: "stop".into(), ..impact(0.)}]] {
+			state = state.advance(&scene, &rules, &events, &mut fire).unwrap();
+		}
+		assert!(state.pending.is_empty());
+		rules.reduced_motion = true;
+		state.advance(&scene, &rules, &[impact(0.)], fire).unwrap();
+		assert_eq!(fired, [1, 1, 2]);
+	}
+
+	#[test]
 	fn all_pending_cues_fit_a_single_rollback_safe_action() {
 		let rules = settings(json!(vec![cue(65535, 1); MAX_CUES]));
 		validate(&rules).unwrap();
 		let scene = SceneId::new("s".repeat(256)).unwrap();
 		let state = Timeline::default()
-			.advance(&scene, &rules.effects, &[impact(4.)], |_, _| panic!())
+			.advance(&scene, &rules, &[impact(4.)], |_, _| panic!())
 			.unwrap();
 		assert_eq!(state.pending.len(), MAX_CUES);
 		ProgressAction::new::<Progress>(Change::Effects(state)).unwrap();

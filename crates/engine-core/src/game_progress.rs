@@ -38,6 +38,10 @@ pub trait GameProgress: Clone + PartialEq + Send + Sync + 'static {
 	fn ui_value(&self, _key: &str) -> Option<i32> {
 		None
 	}
+	/// A dynamic widget may hide an unoccupied slot, independently of a zero value.
+	fn widget_value(&self, key: &str) -> Option<crate::ui_document::UiValue> {
+		self.ui_value(key).map(crate::ui_document::UiValue::Integer)
+	}
 	/// Publish game-owned health for an actor's UI. Default games have no health output.
 	fn ui_health(&self, _actor: &crate::EntityKey, _local: bool) -> Option<(f32, f32)> {
 		None
@@ -66,7 +70,7 @@ trait ErasedProgress: Send + Sync {
 	fn clone_value(&self) -> Box<dyn ErasedProgress>;
 	fn equals(&self, other: &dyn ErasedProgress) -> bool;
 	fn apply_action<'a>(&mut self, action: &'a ProgressAction) -> Result<&'a [SpatialEvent], String>;
-	fn ui_value(&self, key: &str) -> Option<i32>;
+	fn widget_value(&self, key: &str) -> Option<crate::ui_document::UiValue>;
 	fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)>;
 }
 
@@ -90,8 +94,8 @@ impl<P: GameProgress> ErasedProgress for P {
 			.downcast_ref::<P>()
 			.is_some_and(|value| value == self)
 	}
-	fn ui_value(&self, key: &str) -> Option<i32> {
-		GameProgress::ui_value(self, key)
+	fn widget_value(&self, key: &str) -> Option<crate::ui_document::UiValue> {
+		GameProgress::widget_value(self, key)
 	}
 	fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)> {
 		GameProgress::ui_health(self, actor, local)
@@ -166,8 +170,8 @@ impl ProgressState {
 			current.is_finite() && maximum.is_finite() && *maximum > 0.0
 		})
 	}
-	pub(crate) fn ui_value(&self, key: &str) -> Option<i32> {
-		self.value.ui_value(key)
+	pub(crate) fn widget_value(&self, key: &str) -> Option<crate::ui_document::UiValue> {
+		self.value.widget_value(key)
 	}
 	pub(crate) fn transaction(&mut self) -> ProgressTransaction<'_> {
 		ProgressTransaction {

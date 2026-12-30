@@ -397,6 +397,19 @@ impl EditorSession {
 		self.play.as_ref().map(GameSession::active)
 	}
 
+	/// Lazy projection so a viewport can cap work without assembling a full runtime inspection.
+	pub fn play_character_motion(&self) -> impl Iterator<Item = crate::character_controller::CommittedMotion> + '_ {
+		self.play_simulation().into_iter().flat_map(|s| s.committed_motion())
+	}
+
+	pub fn play_collider_bounds(&self, key: &EntityKey) -> Option<crate::bounds::Bounds3> {
+		self.play_simulation()?.collider_bounds(key)
+	}
+
+	pub fn play_held_grip(&self) -> Option<crate::simulation_session::HeldGripPreview> {
+		self.play_simulation()?.held_grip_preview()
+	}
+
 	pub fn play_scene_id(&self) -> Option<&SceneId> {
 		self.play.as_ref().map(|play| play.active().scene_id())
 	}

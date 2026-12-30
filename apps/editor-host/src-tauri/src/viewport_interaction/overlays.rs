@@ -1,4 +1,5 @@
 use super::*;
+mod play_diagnostics;
 
 const SELECTED_BOUNDS_COLOR: [f32; 4] = [1.0, 0.72, 0.22, 0.85];
 // At most 24 lines per selection. Leave room for colliders and the active gizmo.
@@ -225,6 +226,9 @@ impl ViewportInteraction {
 			}
 		}
 		if self.settings.colliders && !excluded_selection {
+			if session.is_playing() && !self.isolating() {
+				play_diagnostics::append(session, &mut visuals, dpi);
+			}
 			self.collider_visuals.append(&mut visuals, dpi);
 			self.collider_visuals.append_terrain(&mut visuals, dpi, self.camera.pivot);
 		}

@@ -55,6 +55,40 @@ fn scoped_mixer() -> (SceneMixer, SceneAudioOwner) {
 }
 
 #[test]
+fn loop_envelope_survives_mix_changes_pause_and_release() {
+	let (mut mixer, owner) = scoped_mixer();
+	let id = mixer
+		.start(
+			&owner,
+			clip(&[16000; 20]),
+			&spec(false, true, AudioSourceBus::Effects),
+			VoiceAcoustics::default(),
+		)
+		.unwrap();
+	mixer.fade_loop(&owner, id, 32, false).unwrap();
+	let mut block = [0; BLOCK_SAMPLES];
+	mixer.render(&mut block);
+	assert!((1..100).contains(&block[0]));
+	assert_eq!(block[BLOCK_SAMPLES - 1], 8000);
+	mixer.set_paused(true);
+	mixer.render(&mut block);
+	assert_eq!(block, [0; BLOCK_SAMPLES]);
+	mixer.set_paused(false);
+	mixer.render(&mut block);
+	assert_eq!(block[BLOCK_SAMPLES - 1], 16000);
+	mixer.fade_loop(&owner, id, 32, true).unwrap();
+	mixer.render(&mut block);
+	assert_eq!(block[BLOCK_SAMPLES - 1], 8000);
+	mixer.set_mix(SceneAudioMix {
+		effects_percent: 50,
+		..Default::default()
+	});
+	assert_eq!(mixer.render(&mut block).finished_voices, 1);
+	assert_eq!(block[BLOCK_SAMPLES - 1], 0);
+	assert!(!mixer.is_playing(id));
+}
+
+#[test]
 fn pitch_interpolates_across_blocks_and_changes_duration() {
 	let source = clip(&(1..=400).map(|n| n * 50).collect::<Vec<i16>>());
 	for pitch in [-200, 0, 200] {

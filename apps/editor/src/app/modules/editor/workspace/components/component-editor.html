@@ -315,6 +315,7 @@
                                     <option value="none">Unassigned</option>
                                     <option value="gameplay_signal">Gameplay signal</option>
                                     <option value="project_event">Project event</option>
+                                    <option value="footstep">Character footsteps</option>
                                     <option value="animation_marker">Animation marker</option>
                                 </select>
                             </label>
@@ -336,6 +337,33 @@
                                 </label>
                             </editor-property>
                             <p>Use an event declared in gameplay settings. Spatial clips play at the event position.</p>
+                            @if (draft().audioSource.loop) {
+                                <editor-property property="audioSource.stopEvent" [defaultValue]="defaults().audioSource.stopEvent">
+                                    <label>Stop event name
+                                        <input type="text" [formField]="fields.audioSource.stopEvent" placeholder="wind.stop"/>
+                                    </label>
+                                </editor-property>
+                                <editor-property property="audioSource.fadeInMs" [defaultValue]="defaults().audioSource.fadeInMs">
+                                    <label>Fade in (ms)<input inputmode="numeric" [formField]="fields.audioSource.fadeInMs"/></label>
+                                </editor-property>
+                                <editor-property property="audioSource.fadeOutMs" [defaultValue]="defaults().audioSource.fadeOutMs">
+                                    <label>Fade out (ms)<input inputmode="numeric" [formField]="fields.audioSource.fadeOutMs"/></label>
+                                </editor-property>
+                                <p>Choose a different event to stop this loop. Fades can last up to 10,000 ms. Zero is immediate.</p>
+                            }
+                        } @else if (draft().audioSource.eventKind === 'footstep') {
+                            <editor-property property="audioSource.footstepActor" [defaultValue]="defaults().audioSource.footstepActor">
+                                <label>Character key<input [formField]="fields.audioSource.footstepActor" placeholder="walker"/></label>
+                            </editor-property>
+                            <editor-property property="audioSource.footstepSurface" [defaultValue]="defaults().audioSource.footstepSurface">
+                                <label>Surface collider key<input [formField]="fields.audioSource.footstepSurface" placeholder="Default for other surfaces"/></label>
+                            </editor-property>
+                            <editor-property property="audioSource.stepCm" [defaultValue]="defaults().audioSource.stepCm">
+                                <label>Step spacing (10–500 cm)<input inputmode="numeric" [formField]="fields.audioSource.stepCm"/></label>
+                            </editor-property>
+                            <p>Attach a source for each surface. Leave the collider blank on one source to cover all other ground.</p>
+                        }
+                        @if (!draft().audioSource.loop && (draft().audioSource.eventKind === 'project_event' || draft().audioSource.eventKind === 'footstep')) {
                             <editor-property property="audioSource.gainReductionPercent" [defaultValue]="defaults().audioSource.gainReductionPercent">
                                 <label>Maximum gain reduction (0–100%)
                                     <input type="text" inputmode="numeric" [formField]="fields.audioSource.gainReductionPercent"/>

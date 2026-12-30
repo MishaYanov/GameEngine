@@ -12,11 +12,15 @@ export const legacyCombatCues = ['swing', 'hit', 'hurt', 'victory', 'defeat'] as
 export type AudioGameplaySignal = typeof audioGameplaySignals[number];
 export type LegacyCombatCue = typeof legacyCombatCues[number];
 export type AudioEventBinding =
+    | {readonly kind: 'footstep'; readonly actor: string; readonly surface?: string; readonly step_cm: number}
     | {readonly kind: 'project_event'; readonly name: string}
     | {readonly kind: 'gameplay_signal'; readonly signal: AudioGameplaySignal}
     | {readonly kind: 'animation_marker'; readonly clip: string; readonly marker: string};
 
 export interface AudioSourceSettings {
+    readonly stop_event?: string;
+    readonly fade_in_ms?: number;
+    readonly fade_out_ms?: number;
     readonly gain_reduction_percent?: number;
     readonly pitch_variation_cents?: number;
     readonly clip: {readonly asset: string} | null;
@@ -81,6 +85,12 @@ function validEvent(value: unknown): value is AudioEventBinding {
     const {kind, clip, marker, signal} = value;
     const count = Object.keys(value).length;
     if (kind === 'project_event') return count === 2 && validAudioProjectEventName(value['name']);
+    if (kind === 'footstep') {
+        const {actor, surface, step_cm} = value;
+        const key = (v: unknown) => typeof v === 'string' && /^\S+$/.test(v);
+        return count === (surface === undefined ? 3 : 4) && key(actor) && (surface === undefined || key(surface)) &&
+            typeof step_cm === 'number' && Number.isInteger(step_cm) && step_cm >= 10 && step_cm <= 500;
+    }
     return kind === 'gameplay_signal'
         ? count === 2 && audioGameplaySignals.some(candidate => candidate === signal)
         : kind === 'animation_marker' && count === 3 && validAudioIdentity(clip) &&
@@ -91,14 +101,22 @@ export function validAudioSourceSettings(value: unknown): value is AudioSourceSe
     if (!record(value)) return false;
     const {clip, gain, loop, playback, bus, spatial, occlusion, event, replaces_cue} = value;
     const {gain_reduction_percent, pitch_variation_cents} = value;
-    const optionalCount = [spatial, occlusion, event, replaces_cue, gain_reduction_percent, pitch_variation_cents]
+    const {stop_event, fade_in_ms, fade_out_ms} = value;
+    const optionalCount = [spatial, occlusion, event, replaces_cue, gain_reduction_percent, pitch_variation_cents,
+        stop_event, fade_in_ms, fade_out_ms]
         .filter(entry => entry !== undefined).length;
+    if (event !== undefined && (!validEvent(event) || playback !== 'on_event' || bus !== 'effects')) return false;
+    const sustained = event?.kind === 'project_event' && loop === true;
+    if (event && loop && !sustained) return false;
+    if (sustained ? !validAudioProjectEventName(stop_event) || stop_event === event.name : stop_event !== undefined) return false;
+    const fade = (v: unknown) => v === undefined || v === 0 ||
+        (sustained && typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 10000);
     const variation = (amount: unknown, max: number) => amount === undefined || amount === 0 ||
         (typeof amount === 'number' && Number.isInteger(amount) && amount > 0 && amount <= max &&
-            record(event) && event['kind'] === 'project_event');
+            !loop && (event?.kind === 'project_event' || event?.kind === 'footstep'));
     return Object.keys(value).length === 5 + optionalCount &&
         variation(gain_reduction_percent, 100) && variation(pitch_variation_cents, 200) &&
-        (event === undefined || (validEvent(event) && playback === 'on_event' && loop === false && bus === 'effects')) &&
+        fade(fade_in_ms) && fade(fade_out_ms) &&
         (replaces_cue === undefined || (event !== undefined && clip !== null && legacyCombatCues.some(cue => cue === replaces_cue))) &&
         (spatial === undefined || validSpatial(spatial)) &&
         (occlusion === undefined || occlusion === false ||

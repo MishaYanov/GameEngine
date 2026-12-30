@@ -41,6 +41,8 @@ pub enum UiField {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UiValue {
+	/// A valid dynamic slot with no item. Suppress its authored placeholder.
+	Empty,
 	Boolean(bool),
 	Number(f32),
 	Integer(i32),

@@ -1,4 +1,5 @@
 // node examples/project-gameplay/lantern-meridian/generate.mjs <new-project-directory>
+import {screens} from './screens.mjs';
 import {createHash} from 'node:crypto';
 import {cpSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
@@ -59,11 +60,22 @@ function block(key, position, scale, color, solid = false, rotation) {
 function chamber(id, floor, sky, objects) {
     const firstPerson = id !== 'observatory';
     const entities = [block('floor', [0, -.12, 0], [14, .24, 14], floor, true)];
-    const event = {woodland: 'gather', workshop: 'focus', observatory: 'kindle'}[id];
+    const event = {woodland: 'gather', workshop: 'chime', observatory: 'kindle'}[id];
     entities.push(object('spark', [0, 0, 0], [1, 1, 1], [component('audio_source', {settings: {
         clip: {asset: sparkId}, gain: .6, loop: false, playback: 'on_event', bus: 'effects',
         spatial: {mode: 'spatial', near: 3, far: 16}, event: {kind: 'project_event', name: event}
     }})]));
+    if (id === 'woodland') {
+        entities.push(object('ward-pulse', [0, 0, 0], [1, 1, 1], [component('audio_source', {settings: {
+            clip: {asset: sparkId}, gain: .28, loop: false, playback: 'on_event', bus: 'effects',
+            spatial: {mode: 'spatial', near: 2, far: 8}, event: {kind: 'project_event', name: 'strike'}
+        }})]));
+        entities.push(object('footfalls', [0, 0, 0], [1, 1, 1], [component('audio_source', {settings: {
+            clip: {asset: sparkId}, gain: .08, loop: false, playback: 'on_event', bus: 'effects',
+            spatial: {mode: 'spatial', near: 2, far: 8},
+            event: {kind: 'footstep', actor: 'walker', surface: 'floor', step_cm: 80}
+        }})]));
+    }
     if (firstPerson) {
         if (id === 'workshop') entities.push(object('workshop-door', [0, .901, 4], [1, 1, 1], []));
         entities.push(object('walker', [id === 'workshop' ? -3 : 0, .901, 4], [1, 1, 1], [
@@ -99,6 +111,10 @@ function chamber(id, floor, sky, objects) {
 
 function woodland() {
     const objects = [
+        block('west-ward', [-1.65, 1.35, 2.2], [.34, .34, .34], cyan, false, [.7, .4, .7]),
+        block('east-ward', [1.65, .65, -1.2], [.34, .34, .34], cyan, false, [.7, .4, .7]),
+        object('west-field', [0, .9, 2.2], [1, 1, 1], [body([2, 1, .55], true)]),
+        object('east-field', [0, .9, -.45], [1, 1, 1], [body([2, 1, .45], true)]),
         block('fallen-trunk', [0, 1.98, .9], [4.2, 1.6, 1], [.31, .13, .055], true),
         block('rind', [0, 1.24, 1.42], [4.18, .07, .05], gold),
         block('ember', [0, .71, -1.7], [.38, .38, .38], gold, false, [.55, .2, .73]),
@@ -120,7 +136,21 @@ function woodland() {
         for (let i = 0; i < 9; i++)
             objects.push(block('path-' + side + '-' + i, [.75 * side, .01, 3.5 - i], [.08, .02, .48], gold));
     }
-    return chamber('woodland', moss, [.05, .21, .2], objects);
+    const scene = chamber('woodland', moss, [.05, .21, .2], objects);
+    const rig = {mode: 'first_person', settings: scene.camera.first_person};
+    delete scene.camera;
+    const eyes = object('eyes', [0, 0, 0], [1, 1, 1], [component('camera', {settings: {lens, rig}})]);
+    const handle = object('grip', [.27, -.19, -.54], [1, 1, 1], []);
+    scene.entities.push({...eyes, parent: 'walker'}, {...handle, parent: 'eyes'});
+    for (const [key, y, w, h, color] of [
+        ['lantern-base', -.075, .105, .022, brass], ['lantern-glass', 0, .076, .13, gold],
+        ['lantern-cap', .075, .105, .022, brass], ['lantern-finial', .1, .038, .03, cyan],
+    ]) {
+        scene.entities.push({...block(key, [0, y, 0], [w, h, w], color), parent: 'grip'});
+    }
+    scene.default_game_camera = 'eyes';
+    scene.bindings.first_person_held = 'grip';
+    return scene;
 }
 
 function workshop() {
@@ -160,16 +190,17 @@ export function generate(destination) {
     const root = resolve(destination);
     mkdirSync(root); // Never overwrite an existing project.
     const assets = join(root, 'assets');
-    for (const sub of ['models', 'scenes']) mkdirSync(join(assets, sub), {recursive: true});
+    for (const sub of ['models', 'scenes', 'ui']) mkdirSync(join(assets, sub), {recursive: true});
     function asset(id, path, kind, bytes) {
         writeFileSync(join(assets, path), bytes);
         return {id, path, kind, revision: 1, bytes: bytes.length,
             fingerprint: createHash('sha256').update(bytes).digest('hex')};
     }
+    const {ids: {pause, ...pages}, records} = screens(asset);
     const cube = readFileSync(resolve(import.meta.dirname, '../../../apps/editor-host/src-tauri/assets/primitives/cube.glb'));
     writeFileSync(join(assets, 'asset-catalog.json'), JSON.stringify({schema_version: 1, assets: [
         {...asset(cubeId, 'models/cube.glb', 'model', cube), meshes: [{index: 0, name: 'Cube', primitives: 1}]},
-        asset(sparkId, 'spark.wav', 'audio_clip', sparkClip())
+        asset(sparkId, 'spark.wav', 'audio_clip', sparkClip()), ...records
     ]}, null, 2));
     cpSync(join(import.meta.dirname, 'gameplay'), join(assets, 'gameplay'), {recursive: true});
     const scenes = Object.entries({woodland, workshop, observatory}).map(([id, build]) => {
@@ -177,18 +208,25 @@ export function generate(destination) {
         writeFileSync(join(assets, asset_path), JSON.stringify(build(), null, 2));
         return {id, asset_path};
     });
-    const actions = {jump: 'space', duck: 'c', retry: 'r', use: 'e', back: 'q'};
+    const actions = {jump: 'space', duck: 'c', retry: 'r', menu: 'm', inventory: 'i', book: 'b', compass: 'v', next: 'f', use: 'e', back: 'q'};
     const manifest = {
         schema_version: 1, name, fixed_hz: 60, max_catchup_steps: 8,
-        gameplay_module: 'project', gameplay_settings: {
+        game_pause_ui: pause, gameplay_module: 'project', gameplay_settings: {
+            screens: pages,
             actions: Object.keys(actions),
             entrances: [{scene: 'workshop', name: 'south', actor: 'walker', marker: 'workshop-door'}],
             objects: ['walker', 'workshop-door', 'floor', 'fallen-trunk', 'pickup', 'arch', 'ember', 'shield', 'lens', 'focus-mark',
-                'disc', 'vista', 'star-0', 'star-1', 'star-2'],
+                'west-ward', 'east-ward', 'west-field', 'east-field', 'disc', 'vista', 'star-0', 'star-1', 'star-2'],
             targeting: {center: true, distance: 15, mask: 1, exclude: 'walker'},
-            events: ['gather', 'focus', 'kindle'], runtime: ['phase', 'darkness'],
-            variables: {focus_point: {kind: 'position', persistent: true}},
+            events: ['gather', 'focus', 'kindle', 'chime', 'strike'], runtime: ['west', 'east', 'impact', 'phase', 'darkness', 'page', 'sector'],
+            variables: {bag: {kind: 'items', persistent: true}, focus_point: {kind: 'position', persistent: true}},
             effects: [
+                {event: 'strike', tick: 0, action: {kind: 'burst', color: gold, count: 8}},
+                {event: 'strike', tick: 0, motion: 'full', action: {kind: 'lens', degrees: 3, duration_ticks: 9}},
+                {event: 'strike', tick: 0, motion: 'reduced', action: {kind: 'burst', color: cyan, count: 4}},
+                {event: 'focus', tick: 1, action: {kind: 'audio', binding: 'chime'}},
+                {event: 'focus', tick: 0, action: {kind: 'feedback', binding: 'impact', value: 1}},
+                {event: 'focus', tick: 60, action: {kind: 'feedback', binding: 'impact', value: 0}},
                 {event: 'focus', tick: 0, action: {kind: 'lens', degrees: -4, duration_ticks: 18}},
                 {event: 'gather', tick: 0, action: {kind: 'burst', color: gold, count: 18}},
                 {event: 'focus', tick: 0, action: {kind: 'burst', color: cyan, count: 24}},

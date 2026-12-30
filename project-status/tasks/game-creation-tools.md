@@ -1,40 +1,33 @@
 # Game creation tools
 
-2026-12-30 Â· main Â· base 3aeea64f. Initial implementation pushed to origin/main at a7a2c20f. Follow-up changes are on main alongside this note.
+2026-12-31 · main · follows b1258578
 
-## Goal and status
+Lantern Meridian is a three-area project built with the stock editor, script SDK and Player. Generate a copy with `node examples/project-gameplay/lantern-meridian/generate.mjs <new-directory>`. The Shader Magician checkout is separate and unchanged.
 
-Move reusable work from the Shader Magician experiment into stock project gameplay, editor authoring and export. Keep the original game untouched. Partial implementation of M01â€“M13. Acceptance requires each authoring workflow, native Play and standalone runs including travel, save, retry and completion.
+## Milestone coverage
 
-## Implemented
-
-- Compiler, bridge, gameplay-catalog and script crates discover nested modules and support SDK v2 alongside compiled v1 games.
-- Engine core, runtime, headless, Editor host and Player support pointer samples and targeting, collision queries, character stance and accepted movement, typed state, spatial events, screens, effects and named arrivals.
-- Angular Game Builder edits targeting, variables, events, entrances, screen references and effect cues. Inspectors cover gameplay state and budgets, controller settings, perception candidates and undoable path placement.
-- Generate a new project with `node examples/project-gameplay/lantern-meridian/generate.mjs <new-directory>`. Woodland, Workshop and Observatory exercise crouching, blocked targeting, custom audio, restoration and travel through project-owned Rust.
-
-## Follow-up integration
-
-- Paused Play can advance one fixed tick through the toolbar. Gameplay inspection shows committed aim contacts, input priority, support slope and normal. Screen-specific action mappings use the highest priority overlay. The latest overlay wins ties.
-- The UI editor repeats editable subtrees in rows, columns or rings. The effect timeline scrubs one event using neutral material values. Navigation edits two-point patrols. Named paths are stored locally and have versioned JSON exchange.
-- Gameplay adds save key migrations, checkpoint retry, camera blends, wall clearance for held grips, and deterministic audio variations. An explicit retry can reload the current scene with a new generation. Ordinary travel still rejects self-targets.
-- The headless runner accepts --playtest-output with --project and --replay to record a stock portable trace from a packaged project. The reference route adds same-scene reload, an eight-second failed encounter and cross-scene recovery. Press R to retry after the first checkpoint.
+| Milestone | Authoring workflow and evidence |
+| --- | --- |
+| M01 | Nested Rust gameplay modules, deterministic packaging, script diagnostics and v1 compatibility. The reference game splits regions and screen handling across files. |
+| M02 | Configure camera targeting, masks and screen-specific actions in Game Builder. The Workshop replay tests an obstructed lens, reticle, absolute pointer, two aspect ratios and both overhead projections. |
+| M03 | Declare persistent or temporary typed values, runtime integers and spatial events. The inventory and focus position survive reload. Event history stays out of checkpoints. |
+| M04 | Character settings cover crouch, step height, slope, jumping and accepted motion. Woodland uses the controller body to cross two sensors and crouch beneath the trunk. |
+| M05 | Pause and step in Play. Inspect the script budget, committed variables, active input ownership, recent events and hit data. Scene view with Colliders enabled shows movement, ground support, blocking bounds, targeting and held grip lines. |
+| M06 | UI documents support named pages, editable repeats, priority overlays and scalar or list bindings. Try M for menu, I for inventory, B for the book, E to advance, V for the quarter-speed compass, pointer or F to select, E to confirm, Q to dismiss and Escape for pause. |
+| M07 | Game Builder supports reusable JSON cue sets, preview, scrubbing, repeat intervals, stop events and reduced-motion variants. Cue actions cover spatial audio, particles, material changes, light, animation, visibility, FOV and widget runtime values. Preview uses neutral material values. Check live scene effects in Play. |
+| M08 | The Woodland lantern uses the first-person camera and first_person_held binding. The Observatory blends to a second camera. Grip clearance samples a ray with a margin, so wide attachments may still intersect edges. |
+| M09 | Audio sources support project events, deterministic variations, loop start and stop, fades and distance-based grounded steps. Select a support collider or use a per-actor fallback. Sustained sounds keep the initial emission position. |
+| M10 | Inspect routes and named entrances, edit save IDs, versions and direct key migrations, and place restored objects before presentation. R retries from the last checkpoint. The route includes both same-scene and cross-scene retry. |
+| M11 | Perception volumes, patrol presets and Build encounter create editable state machines with activation, delay, response and reset. Hiding a mesh leaves its patrol running. The Woodland wards use one project behavior with independent sensors, attack clocks and positions. |
+| M12 | Arrange along path previews editable splines. Generate along path creates obstacles, level wall segments, landmarks or triggers through validated editor transactions. Regeneration updates transforms for the exact selected keys with unchanged kind and count. The current workspace remembers 64 runs. Named paths support local storage and JSON exchange. Undo preserves registered reusable primitives. |
+| M13 | The presentation fixture isolates planar reflection and weather, verifies material bindings and timed weather cues, tests invalid inputs and compares native Vulkan frames. |
 
 ## Verification
 
-- Focused compiler, controller, collision, audio, Angular inspector and Game Builder checks passed. The latest Angular run passed all 15 tests in the settings, monitor, perception and path suites. Browser contrast and physical audio device behavior need separate checks.
-- `python -B scripts/feature_build.py run node examples/project-gameplay/lantern-meridian/verify.mjs` supports a prebuilt debug directory as an optional argument. Source, absolute pointer, staged source-offline replay, revisit and restart passed with named travel.
-
-- Native verification passed with the production Angular bundle and debug custom-protocol Editor and Player builds. The frontendDist override must be relative to apps/editor-host/src-tauri. The native.mjs fixture checked the first objective and draw, live script budget, clean Stop, unchanged authored files, export and source-offline Player startup. Vulkan reported a missing external Epic overlay manifest and Galaxy layer naming warnings.
-- Final focused Rust checks passed for 11 gameplay library tests, 7 gameplay_limits tests including legacy modules and saved entrances, 6 playtest trace tests and one normalized pointer test. Full workspace and release qualification pending.
-
-- Integrated Angular verification passed 108 tests across 13 suites. The engine library passed 254 tests with three ignored, plus 43 controller, 12 engine API and six gameplay query tests. The route also passed overhead pointer targeting with both projections and aspect ratios 1 and 2. One debug packaged headless run including process launch, file I/O and trace export took 2440 ms on this Windows machine. This is not a frame-time measurement.
-
-- Native integration passed with the Angular production bundle and debug custom-protocol builds. Pause and Step, budget and targeting inspection, clean Stop, export and startup passed. Both the exported Player with source offline and Editor replay completed 864 ticks through nine transitions. This included retry in the active Workshop, defeat in Observatory, restoration from Workshop and a completed revisit. A fresh Player process replayed 60 ticks after loading the saved ending without rewriting the checkpoint. Original source documents were byte-identical.
-- Gameplay library, checkpoint migration and gameplay_limits passed all 23 tests including normally ignored Wasm builds. Player checkpoint tests passed 2/2. Runtime playtest passed five with one ignored. The presentation fixture passed source and staged checks of material packaging, weather cues and invalid inputs.
-
-## Remaining acceptance work
-
-- Complete the original authoring scenarios for a runtime data-driven inventory and radial selector, reusable effect assets, cancellation, accessibility alternatives and audio lifecycle controls. Current list and ring generation creates independent widgets. The timing preview is separate from the scene renderer.
-- Qualify full viewport diagnostics and rig previews, encounter policies beyond shuttle patrols, spline editing and general automation for generated geometry. The held-grip ray is an approximation for wide meshes.
-- Run native visual and audio qualification of the new authoring panels, reflection and weather fixture, and release performance measurements. Headless presentation checks cannot establish pixel or device behavior. Next run the generated fixtures with a release Editor and Player and compare the route and rendered frames.
+- Rust workspace passed 2,361 tests. The separate gameplay library and limits run passed 21 tests including opt-in Wasm checks. Angular passed 1,362 tests in 159 files with four workers.
+- Run `verify.mjs` and `presentation.mjs` in the example directory through `python -B scripts/feature_build.py run node` with an absolute binary directory argument. For native comparisons add `--render` to presentation and configure GAME_ENGINE_EDITOR_E2E_VULKAN_LAYER_PATH. At 1600 × 900, reflection changed 95,979 pixels and weather changed 302,400 pixels in the ground sample. The last GPU samples were 0.21–0.25 ms. These samples do not establish a frame budget.
+- Native tests use the isolated package and root variables from apps/editor-e2e. Run `authoring.mjs` to check spline generation, colliders, stable regeneration and undo. Run `native.mjs` with the binary directory to check Game Builder, Play, budget, Step, Stop, export, offline Player, replay and cold reload. The original project files are compared byte for byte.
+- Windows silent PCM checks passed with zero underruns and zero clipped samples. The 16-voice debug mixer measured p95 of 0.196 ms dry and 0.210 ms in an obstructed room. No subjective listening assessment was performed.
+- A release packaged headless route with process launch, I/O and trace export took 477 ms locally. Native replay advances on the game clock. These measurements are local baselines.
+- The native Editor and exported Player completed 912 ticks and nine transitions, including a revisit after completion. With the source moved offline the Player wrote one checkpoint with both inventory items. A fresh process restored the ending and advanced 60 ticks without rewriting the save. Native Editor replay matched the Player scene history and tick count.
+- Native Vulkan camera routes matched headless at 1280 × 720 and 1920 × 1080. The practice-yard movement, jump, orbit and restart test and native particle batch test passed. Run each native event-loop test in its own process on Windows.

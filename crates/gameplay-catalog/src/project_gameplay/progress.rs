@@ -209,6 +209,7 @@ pub enum Change {
 	Screen(Option<Screen>),
 	ReleaseScreen(String),
 	Runtime(String, i32),
+	Audio(SpatialEvent),
 	Events(SceneId, Vec<SpatialEvent>),
 	Blend(Option<super::camera_blend::Blend>),
 	Effects(super::effects::Timeline),
@@ -229,9 +230,30 @@ impl GameProgress for Progress {
 	fn spatial_events(action: &Self::Action) -> &[SpatialEvent] {
 		match action {
 			Change::Events(_, events) => events,
+			Change::Audio(event) => std::slice::from_ref(event),
 			_ => &[],
 		}
 	}
+	fn widget_value(&self, key: &str) -> Option<engine_core::ui_document::UiValue> {
+		use engine_core::ui_document::UiValue;
+		if let Some(value) = self.ui_value(key) {
+			return Some(UiValue::Integer(value));
+		}
+		let read = |id: &str| self.variables.get(id).or_else(|| self.temporary.get(id));
+		if let Some(Value::Number(value)) = read(key) {
+			return Some(UiValue::Number(*value));
+		}
+		if let Some(id) = key.strip_suffix(".count")
+			&& let Some(Value::Items(items)) = read(id)
+		{
+			return Some(UiValue::Integer(items.len() as i32));
+		}
+		let (id, slot) = key.rsplit_once(".item.")?;
+		let index = slot.parse::<usize>().ok()?.checked_sub(1)?;
+		let Value::Items(items) = read(id)? else { return None };
+		Some(items.get(index).copied().map_or(UiValue::Empty, UiValue::Integer))
+	}
+
 	fn ui_value(&self, key: &str) -> Option<i32> {
 		if let Some(Value::Flag(v)) = self.variables.get(key).or_else(|| self.temporary.get(key)) {
 			return Some(i32::from(*v));
@@ -282,6 +304,7 @@ impl GameProgress for Progress {
 				Change::Arrival(a) => a.as_ref().map_or(0, Arrival::bytes),
 				Change::Screen(_) | Change::ReleaseScreen(_) => 64,
 				Change::Retry | Change::Blend(_) => 0,
+				Change::Audio(event) => event.name.len(),
 				Change::Effects(t) => t.retained_bytes(),
 				Change::Events(scene, events) => scene.as_str().len() + events.len() * 128,
 				Change::Runtime(key, _) | Change::Set(key, _) => key.len(),
@@ -327,6 +350,8 @@ impl GameProgress for Progress {
 				self.screens.pop();
 			}
 			Change::Blend(blend) => self.blend = *blend,
+			// Audio commands reach the mixer without becoming another script event.
+			Change::Audio(_) => (),
 			Change::Effects(t) => self.effects = t.clone(),
 			Change::Events(scene, events) => {
 				self.event_scene = Some(scene.clone());

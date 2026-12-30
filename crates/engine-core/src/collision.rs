@@ -237,6 +237,10 @@ impl CollisionWorld {
 		self.records.len()
 	}
 
+	pub(crate) fn cached_bounds(&self, key: &EntityKey) -> Option<Bounds3> {
+		Some(self.records.get(*self.indices.get(key)?)?.bounds)
+	}
+
 	/// Tests a short interaction segment against synchronized solid colliders.
 	/// An exhausted query grants no interaction.
 	pub fn interaction_segment_clear(

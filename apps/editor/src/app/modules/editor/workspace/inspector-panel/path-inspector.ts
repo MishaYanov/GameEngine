@@ -4,10 +4,12 @@ import {exportPath, importPath, type NamedPath, PATH_BYTES, savedPaths, storePat
 import type {SceneEntity, Vec3} from '../../../../core/editor/editor.models';
 import {Vector3Field, type Vector3Change} from '../../../../shared/components/vector3-field/vector3-field';
 import {between, diagram, distribute, endpoints, pathSelectionProblem, type PathPlacement} from './path-placement';
+import {SceneEditingService} from '../scene-editing.service';
+import {PathGenerator} from './path-generator';
 
 @Component({
     selector: 'editor-path-inspector',
-    imports: [Vector3Field],
+    imports: [Vector3Field, PathGenerator],
     templateUrl: './path-inspector.html',
     styleUrl: './path-inspector.scss',
 })
@@ -17,6 +19,8 @@ export class PathInspector {
     readonly editable = input(false);
     readonly applied = output<readonly PathPlacement[]>();
     protected readonly open = signal(false);
+    protected readonly editing = inject(SceneEditingService, {optional: true});
+    private readonly generated = computed(() => this.editing?.pathRun()?.recipe);
     protected readonly side = signal(false);
     private readonly destroy = inject(DestroyRef);
     private readonly project = inject(WORKSPACE_LAYOUT_SCOPE, {optional: true});
@@ -39,8 +43,10 @@ export class PathInspector {
     private readonly scope = computed(() => JSON.stringify([
         this.context(), this.objects().map(object => [object.key, object.parent]),
     ]));
-    protected readonly points = linkedSignal({source: this.scope, computation: () => endpoints(untracked(this.objects))});
-    protected readonly closed = linkedSignal({source: this.scope, computation: () => false});
+    protected readonly points = linkedSignal({source: this.scope, computation: () =>
+        this.generated()?.points.slice() ?? endpoints(untracked(this.objects))});
+    protected readonly closed = linkedSignal({source: this.scope, computation: () => this.generated()?.closed ?? false});
+    protected readonly smooth = linkedSignal({source: this.scope, computation: () => this.generated()?.smooth ?? false});
     private readonly identity = computed(() => JSON.stringify([this.scope(), this.storage()]));
     protected readonly name = linkedSignal({source: this.identity, computation: () => ''});
     protected readonly selected = linkedSignal({source: this.identity, computation: () => ''});
@@ -51,7 +57,7 @@ export class PathInspector {
     protected readonly existing = computed(() => this.library().items.some(item => item.name === this.name().trim()));
     protected readonly limit = PATH_BYTES;
     private readSerial = 0;
-    protected readonly plan = computed(() => distribute(this.points(), this.closed(), this.objects().length));
+    protected readonly plan = computed(() => distribute(this.points(), this.closed(), this.objects().length, this.smooth()));
     protected readonly sketch = computed(() => {
         const plan = this.plan();
         return plan && diagram(plan.path, plan.positions, this.side());
@@ -91,6 +97,7 @@ export class PathInspector {
 
     protected reset(): void {
         this.closed.set(false);
+        this.smooth.set(false);
         this.points.set(endpoints(this.objects()));
         this.name.set('');
         this.selected.set('');
@@ -109,12 +116,13 @@ export class PathInspector {
         this.name.set(value.name);
         this.points.set(value.points);
         this.closed.set(value.closed);
+        this.smooth.set(value.smooth ?? false);
         this.failure.set('');
         this.message.set('Preview updated for the current selection. Apply placement to move objects.');
     }
 
     private draft(): NamedPath {
-        return {version: 1, name: this.name(), points: this.points(), closed: this.closed()};
+        return {version: 1, name: this.name(), points: this.points(), closed: this.closed(), smooth: this.smooth()};
     }
 
     protected save(remove = false): void {

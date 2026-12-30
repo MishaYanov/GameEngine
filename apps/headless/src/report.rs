@@ -38,6 +38,10 @@ pub(super) struct ReplayIdentity {
 
 #[derive(Serialize)]
 pub(super) struct ReplayMarker {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	screen: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	simulation_scale: Option<f32>,
 	label: String,
 	scene_id: SceneId,
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -54,7 +58,11 @@ impl ReplayMarker {
 		let session = engine.session();
 		let scene_id = session.play_scene_id().ok_or("mark requires Play mode")?;
 		let gameplay = engine.play_status().and_then(|status| status.gameplay);
+		let progress = session.play_progress::<gameplay_catalog::project_gameplay::Progress>();
+		let screen = progress.and_then(|p| p.overlays().next().map(|(id, _)| id.to_owned()));
 		Ok(Self {
+			simulation_scale: progress.filter(|_| screen.is_some()).map(|p| p.time_scale()),
+			screen,
 			label,
 			scene_id: scene_id.clone(),
 			chapter_id: None,

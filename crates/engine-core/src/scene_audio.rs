@@ -13,6 +13,9 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+mod footsteps;
+pub(crate) use footsteps::Footsteps;
+
 pub const MAX_SCENE_VOICES: usize = 16;
 const MAX_AUDIO_ONSETS_PER_STEP: usize = 64;
 
@@ -38,6 +41,21 @@ pub struct SceneAudioVoice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AudioOnsetCause {
+	StartLoop {
+		name: String,
+		position: [f32; 3],
+		fade_in_ms: u16,
+	},
+	StopLoop {
+		name: String,
+		fade_out_ms: u16,
+	},
+	Footstep {
+		actor: EntityKey,
+		surface: EntityKey,
+		position: [f32; 3],
+		pitch_cents: i16,
+	},
 	ProjectEvent {
 		name: String,
 		position: [f32; 3],
@@ -157,7 +175,16 @@ pub(crate) fn record_project_events(
 			continue;
 		};
 		if let Some(AudioEventBinding::ProjectEvent { name }) = &source.settings.event {
-			bindings.entry(name.as_str()).or_default().push(&entity.key);
+			bindings
+				.entry(name.as_str())
+				.or_default()
+				.push((&entity.key, &source.settings));
+			if let Some(stop) = &source.settings.stop_event {
+				bindings
+					.entry(stop.as_str())
+					.or_default()
+					.push((&entity.key, &source.settings));
+			}
 		}
 	}
 	for event in events {
@@ -170,21 +197,50 @@ pub(crate) fn record_project_events(
 			continue;
 		};
 		let occurrence = (MAX_AUDIO_ONSETS_PER_STEP - available_onsets(output, tick)) as u32;
-		for key in keys {
-			if available_onsets(output, tick) == 0 {
-				break;
-			}
-			record_onset(
-				world,
-				key,
-				tick,
+		for &(key, settings) in keys {
+			let cause = if settings.r#loop {
+				// Only the last command for this loop in a simulation step matters.
+				if let Some(index) = output
+					.iter()
+					.enumerate()
+					.rev()
+					.take_while(|(_, item)| item.tick == tick)
+					.find_map(|(i, item)| {
+						(item.voice.entity == *key && item.voice.looping).then_some(i)
+					}) {
+					output.remove(index);
+				}
+				if settings.stop_event.as_ref() == Some(&event.name) {
+					if available_onsets(output, tick) == 0 {
+						// Never strand an existing loop behind a burst of one-shots.
+						let index = output
+							.iter()
+							.rposition(|item| {
+								item.tick == tick
+									&& !matches!(item.cause, AudioOnsetCause::StopLoop { .. })
+							})
+							.ok_or("Too many simultaneous audio loop stops")?;
+						output.remove(index);
+					}
+					AudioOnsetCause::StopLoop {
+						name: event.name.clone(),
+						fade_out_ms: settings.fade_out_ms,
+					}
+				} else {
+					AudioOnsetCause::StartLoop {
+						name: event.name.clone(),
+						position: event.position,
+						fade_in_ms: settings.fade_in_ms,
+					}
+				}
+			} else {
 				AudioOnsetCause::ProjectEvent {
 					name: event.name.clone(),
 					position: event.position,
 					occurrence,
-				},
-				output,
-			);
+				}
+			};
+			record_onset(world, key, tick, cause, output);
 		}
 	}
 	Ok(())
@@ -210,8 +266,19 @@ pub(crate) fn record_onset(
 	let matches = match (&settings.event, &cause) {
 		(
 			Some(AudioEventBinding::ProjectEvent { name: expected }),
-			AudioOnsetCause::ProjectEvent { name, .. },
+			AudioOnsetCause::ProjectEvent { name, .. } | AudioOnsetCause::StartLoop { name, .. },
 		) => expected == name,
+		(Some(AudioEventBinding::ProjectEvent { .. }), AudioOnsetCause::StopLoop { name, .. }) => {
+			settings.stop_event.as_ref() == Some(name)
+		}
+		(
+			Some(AudioEventBinding::Footstep { actor, surface, .. }),
+			AudioOnsetCause::Footstep {
+				actor: source,
+				surface: hit,
+				..
+			},
+		) => actor == source && surface.as_ref().is_none_or(|expected| expected == hit),
 		(
 			Some(AudioEventBinding::GameplaySignal { signal: expected }),
 			AudioOnsetCause::GameplaySignal { signal },
@@ -246,14 +313,18 @@ pub(crate) fn record_onset(
 			component: source.id.clone(),
 			clip: clip.asset.clone(),
 			gain,
-			looping: false,
+			looping: settings.r#loop,
 			bus: settings.bus,
 			spatial: settings.spatial,
 			occlusion: settings.occlusion,
 		},
 		tick,
+		replaces_cue: if matches!(cause, AudioOnsetCause::StopLoop { .. }) {
+			None
+		} else {
+			settings.replaces_cue
+		},
 		cause,
-		replaces_cue: settings.replaces_cue,
 	});
 }
 
@@ -266,13 +337,12 @@ fn vary_event(
 	if settings.gain_reduction_percent == 0 && settings.pitch_variation_cents == 0 {
 		return (settings.gain, cause);
 	}
-	let AudioOnsetCause::ProjectEvent {
-		name,
-		position,
-		occurrence,
-	} = cause
-	else {
-		return (settings.gain, cause);
+	let (name, occurrence) = match &cause {
+		AudioOnsetCause::ProjectEvent {
+			name, occurrence, ..
+		} => (name.as_str(), *occurrence),
+		AudioOnsetCause::Footstep { surface, .. } => (surface.as_str(), 0),
+		_ => return (settings.gain, cause),
 	};
 	// Stable FNV-1a seed and SplitMix64 finalizer keep both draws independent
 	// of device timing, clip cache hits and the simulation's random stream.
@@ -296,11 +366,29 @@ fn vary_event(
 	let pitch_cents = ((seed >> 32) % u64::from(range * 2 + 1)) as i16 - range as i16;
 	(
 		settings.gain * (1.0 - reduction),
-		AudioOnsetCause::VariedProjectEvent {
-			name,
-			position,
-			occurrence,
-			pitch_cents,
+		match cause {
+			AudioOnsetCause::ProjectEvent {
+				name,
+				position,
+				occurrence,
+			} => AudioOnsetCause::VariedProjectEvent {
+				name,
+				position,
+				occurrence,
+				pitch_cents,
+			},
+			AudioOnsetCause::Footstep {
+				actor,
+				surface,
+				position,
+				..
+			} => AudioOnsetCause::Footstep {
+				actor,
+				surface,
+				position,
+				pitch_cents,
+			},
+			other => other,
 		},
 	)
 }
@@ -361,6 +449,65 @@ mod tests {
 		components::{AudioSourceComponent, AudioSourceSettings},
 		scene_data::{CURRENT_SCHEMA_VERSION, EntityData},
 	};
+
+	#[test]
+	fn loop_commands_coalesce_and_reject_ambiguous_stops() {
+		let mut settings = AudioSourceSettings {
+			playback: AudioSourcePlayback::OnEvent,
+			clip: Some(AudioClipRef {
+				asset: AssetId::generate(),
+			}),
+			r#loop: true,
+			event: Some(AudioEventBinding::ProjectEvent { name: "run".into() }),
+			fade_in_ms: 50,
+			fade_out_ms: 90,
+			..Default::default()
+		};
+		assert!(settings.validate().is_err());
+		settings.stop_event = Some("run".into());
+		assert!(settings.validate().is_err());
+		settings.stop_event = Some("rest".into());
+		settings.validate().unwrap();
+		let mut entity = EntityData::new(EntityKey::new("motor").unwrap(), "motor", "unused.glb");
+		entity.audio_source = Some(Box::new(AudioSourceComponent {
+			id: ComponentId::new("motor").unwrap(),
+			enabled: true,
+			settings,
+		}));
+		let world = RuntimeWorld::new(std::sync::Arc::new(SceneData {
+			schema_version: CURRENT_SCHEMA_VERSION,
+			entities: vec![entity],
+			bindings: Default::default(),
+			camera: Default::default(),
+			default_game_camera: None,
+			lights: Vec::new(),
+			organization: Default::default(),
+			navigation: None,
+			environment: Default::default(),
+		}))
+		.unwrap();
+		let event = |name: &str| crate::game_progress::SpatialEvent {
+			name: name.into(),
+			position: [1., 2., 3.],
+			value: 1,
+		};
+		let mut output = Vec::new();
+		record_project_events(&world, &[event("run")], 1, &mut output).unwrap();
+		assert!(output[0].voice.looping);
+		assert!(matches!(
+			output[0].cause,
+			AudioOnsetCause::StartLoop { fade_in_ms: 50, .. }
+		));
+		record_project_events(&world, &[event("run"), event("rest")], 2, &mut output).unwrap();
+		assert_eq!(output.len(), 2);
+		assert!(matches!(
+			output[1].cause,
+			AudioOnsetCause::StopLoop {
+				fade_out_ms: 90,
+				..
+			}
+		));
+	}
 
 	#[test]
 	fn project_event_variation_is_bounded_and_replayable() {

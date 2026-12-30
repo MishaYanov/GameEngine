@@ -19,6 +19,12 @@ await withEditor('lantern', async ({view, root, project, pid}) => {
     await view.waitFor('document.querySelector("editor-workspace") && document.body.innerText.includes(' +
         JSON.stringify(name) + ')', 'Lantern Meridian workspace');
     await view.resize(1480, 890);
+    await view.click('button[aria-label="Game Builder"]');
+    await view.click('editor-game-builder .pages button', {label: 'Gameplay'});
+    await view.waitFor(`document.querySelector('editor-project-gameplay-settings')?.innerText.includes('Checkpoint compatibility')`,
+        'gameplay authoring controls');
+    const settings = 'editor-project-gameplay-settings';
+    assert.ok(await view.evaluate(`document.querySelector('${settings} input[type="range"]') !== null`));
     await view.click('workspace-toolbar button', {label: 'Play'});
     const invoke = 'window.__TAURI_INTERNALS__.invoke';
     await view.waitFor(invoke + '("editor_viewport_editor_state").then(s => s.settings.view === "game" && ' +
@@ -36,6 +42,15 @@ await withEditor('lantern', async ({view, root, project, pid}) => {
     await view.click('workspace-toolbar button[aria-label="Step one tick"]');
     await view.waitFor(invoke + '("editor_snapshot").then(s => s.paused && s.revision > ' + paused.revision + ')',
         'step in paused Play');
+    await view.click('workspace-tabs [role="tab"]', {label: 'Scene'});
+    await view.waitFor(invoke + '("editor_viewport_editor_state").then(s => s.settings.view === "scene")',
+        'paused Scene view');
+    const options = 'editor-viewport-toolbar button.options-toggle';
+    await view.click(options);
+    await view.click('#scene-viewport-options button', {label: 'Colliders'});
+    await view.waitFor(invoke + '("editor_viewport_editor_state").then(s => s.settings.colliders)',
+        'character, targeting and held grip diagnostics');
+    await view.click(options);
     await view.click('workspace-toolbar button', {label: 'Stop'});
     await view.waitFor(invoke + '("editor_snapshot").then(s => s.mode === "edit" && !s.dirty)', 'clean Stop');
     assert.deepEqual(authored(), original);
@@ -100,7 +115,9 @@ function checkRoute(root, path, tools) {
         }
         return JSON.parse(stdout.trim().split('\n').find(line => line.includes('"elapsed_ticks"')));
     };
+    const start = performance.now();
     const report = play(trace);
+    console.log('Player replay including process launch took', Math.round(performance.now() - start), 'ms.');
     assert.equal(report.end, 'complete');
     assert.deepEqual(report.scenes.map(s => s.scene_id),
         ['woodland', 'workshop', 'workshop', 'observatory', 'workshop', 'observatory', 'workshop', 'woodland', 'workshop', 'observatory']);
@@ -111,6 +128,7 @@ function checkRoute(root, path, tools) {
     const checkpoint = JSON.parse(saved);
     assert.equal(checkpoint.scene, 'observatory');
     assert.equal(checkpoint.values.dawn, 1);
+    assert.deepEqual(checkpoint.variables.bag.items, [101, 202]);
     assert.ok(checkpoint.variables.focus_point.position[0] > .85);
     assert.ok(!('events' in checkpoint));
     const resume = JSON.parse(readFileSync(trace));

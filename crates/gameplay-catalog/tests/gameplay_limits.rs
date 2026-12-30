@@ -212,6 +212,11 @@ fn camera_hit_runtime_events_and_checkpoint_are_distinct() {
 	session.tick(0.018).unwrap();
 	let p = session.play_progress::<Progress>().unwrap();
 	assert_eq!(p.events().len(), 1);
+	use engine_core::{game_progress::GameProgress, ui_document::UiValue};
+	assert_eq!(p.widget_value("bag.count"), Some(UiValue::Integer(3)));
+	assert_eq!(p.widget_value("bag.item.2"), Some(UiValue::Integer(3)));
+	assert_eq!(p.widget_value("bag.item.4"), Some(UiValue::Empty));
+	assert_eq!(p.widget_value("bag.item.0"), None);
 	assert!(p.screen().is_some() && p.captures_controls());
 	assert_eq!(p.time_scale(), 0.25);
 	assert_eq!(p.overlays().collect::<Vec<_>>(), [("bag", 10), ("bag", 0)]);

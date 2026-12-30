@@ -4,6 +4,7 @@ import {parseF32} from '../../../../core/editor/authoring-number';
 import type {SceneEntity} from '../../../../core/editor/editor.models';
 import {type SceneNavigation, type SceneNavigationFollower, validSceneNavigation} from '../../../../core/editor/npc-navigation.models';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
+import {EncounterPresets} from '../components/encounter-presets';
 
 /** Filter the authoring choices. The native navigation bake still validates the complete body and route. */
 export function patrolActor(object: SceneEntity): boolean {
@@ -33,7 +34,7 @@ function option({key, name}: SceneEntity) {
 
 @Component({
     selector: 'editor-patrol-authoring',
-    imports: [FormField, EditorSearchPicker],
+    imports: [FormField, EditorSearchPicker, EncounterPresets],
     templateUrl: './patrol-authoring.html',
     styleUrl: './patrol-authoring.scss',
 })
@@ -49,7 +50,7 @@ export class PatrolAuthoring {
     protected readonly destination = linkedSignal(() => this.existing()?.destination ?? '');
     protected readonly destinations = computed(() => this.entities().filter(item =>
         item.key !== this.actor() && item.active !== false).map(option));
-    private readonly values = linkedSignal(() => settings(this.existing()));
+    protected readonly values = linkedSignal(() => settings(this.existing()));
     protected readonly fields = form(this.values);
     protected readonly local = computed(() => {
         const control = this.entities().find(item => item.key === this.actor())?.player_controller;

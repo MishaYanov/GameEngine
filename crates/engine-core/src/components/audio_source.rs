@@ -43,9 +43,22 @@ impl LegacyCombatCue {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AudioEventBinding {
-	ProjectEvent { name: String },
-	GameplaySignal { signal: Signal },
-	AnimationMarker { clip: AssetId, marker: MarkerId },
+	ProjectEvent {
+		name: String,
+	},
+	Footstep {
+		actor: crate::EntityKey,
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		surface: Option<crate::EntityKey>,
+		step_cm: u16,
+	},
+	GameplaySignal {
+		signal: Signal,
+	},
+	AnimationMarker {
+		clip: AssetId,
+		marker: MarkerId,
+	},
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -91,6 +104,12 @@ pub struct AudioSourceSettings {
 	pub gain_reduction_percent: u8,
 	#[serde(default, skip_serializing_if = "is_zero")]
 	pub pitch_variation_cents: u16,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub stop_event: Option<String>,
+	#[serde(default, skip_serializing_if = "is_zero")]
+	pub fade_in_ms: u16,
+	#[serde(default, skip_serializing_if = "is_zero")]
+	pub fade_out_ms: u16,
 	pub r#loop: bool,
 	pub playback: AudioSourcePlayback,
 	pub bus: AudioSourceBus,
@@ -115,6 +134,9 @@ impl Default for AudioSourceSettings {
 			gain: 1.0,
 			gain_reduction_percent: 0,
 			pitch_variation_cents: 0,
+			stop_event: None,
+			fade_in_ms: 0,
+			fade_out_ms: 0,
 			r#loop: false,
 			playback: AudioSourcePlayback::OnSceneEnter,
 			bus: AudioSourceBus::Effects,
@@ -132,9 +154,44 @@ impl AudioSourceSettings {
 			return Err("Audio variation permits up to 100% gain reduction and ±200 cents".into());
 		}
 		if (self.gain_reduction_percent != 0 || self.pitch_variation_cents != 0)
-			&& !matches!(self.event, Some(AudioEventBinding::ProjectEvent { .. }))
+			&& (self.r#loop
+				|| !matches!(
+					self.event,
+					Some(
+						AudioEventBinding::ProjectEvent { .. } | AudioEventBinding::Footstep { .. }
+					)
+				)) {
+			return Err("Audio variation requires a one-shot project event or footstep".into());
+		}
+		if let Some(AudioEventBinding::Footstep {
+			actor,
+			surface,
+			step_cm,
+		}) = &self.event
 		{
-			return Err("Audio variation requires a project event".into());
+			actor.validate()?;
+			if let Some(surface) = surface {
+				surface.validate()?;
+			}
+			if !(10..=500).contains(step_cm) {
+				return Err("Footstep spacing must be 10–500 cm".into());
+			}
+		}
+		if let Some(AudioEventBinding::ProjectEvent { name }) = &self.event
+			&& self.r#loop
+		{
+			if !self
+				.stop_event
+				.as_ref()
+				.is_some_and(|stop| stop != name && crate::game_progress::valid_value_key(stop))
+			{
+				return Err("A looping project event needs a distinct stop event".into());
+			}
+			if self.fade_in_ms > 10000 || self.fade_out_ms > 10000 {
+				return Err("Loop fades must be 0–10000 ms".into());
+			}
+		} else if self.stop_event.is_some() || self.fade_in_ms != 0 || self.fade_out_ms != 0 {
+			return Err("Stop events and fades require a looping project event".into());
 		}
 		if let Some(AudioEventBinding::ProjectEvent { name }) = &self.event
 			&& !crate::game_progress::valid_value_key(name)
@@ -149,10 +206,13 @@ impl AudioSourceSettings {
 		}
 		if self.event.is_some()
 			&& (self.playback != AudioSourcePlayback::OnEvent
-				|| self.r#loop
+				|| (self.r#loop
+					&& !matches!(self.event, Some(AudioEventBinding::ProjectEvent { .. })))
 				|| self.bus != AudioSourceBus::Effects)
 		{
-			return Err("Audio events require On Event, Effects and Loop off".into());
+			return Err(
+				"Audio events require On Event and Effects. Only project events can loop".into(),
+			);
 		}
 		if self.replaces_cue.is_some() && (self.event.is_none() || self.clip.is_none()) {
 			return Err("Replacing a legacy cue requires an event and Audio Clip".into());

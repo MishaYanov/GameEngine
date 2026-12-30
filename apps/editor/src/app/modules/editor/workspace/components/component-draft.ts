@@ -120,6 +120,8 @@ export interface ComponentDraft {
         eventKind: AudioEventBinding['kind'] | 'none'; signal: AudioGameplaySignal;
         eventClip: string; eventMarker: string; projectEvent: string; replacesCue: LegacyCombatCue | '';
         gainReductionPercent: string; pitchVariationCents: string;
+        stopEvent: string; fadeInMs: string; fadeOutMs: string;
+        footstepActor: string; footstepSurface: string; stepCm: string;
     };
     interactable: { action: string; reach: string };
 	actor: string;
@@ -190,7 +192,8 @@ export function componentDraft(
         audioSource: {clipId: '', gain: '1', loop: false, playback: 'on_scene_enter', bus: 'effects',
             spatial: 'two_d', near: '1', far: '20', occlusion: false, eventKind: 'none', signal: 'activated',
             eventClip: '', eventMarker: '', projectEvent: '', replacesCue: '',
-            gainReductionPercent: '0', pitchVariationCents: '0'},
+            gainReductionPercent: '0', pitchVariationCents: '0',
+            stopEvent: '', fadeInMs: '0', fadeOutMs: '0', footstepActor: '', footstepSurface: '', stepCm: '80'},
         interactable: {action: 'interact', reach: '1'},
 		actor: '',
 		key_trigger: '',
@@ -262,6 +265,12 @@ export function componentDraft(
             eventKind: event?.kind ?? 'none', signal: event?.kind === 'gameplay_signal' ? event.signal : 'activated',
             eventClip: event?.kind === 'animation_marker' ? event.clip : '',
             projectEvent: event?.kind === 'project_event' ? event.name : '',
+            stopEvent: value.data.settings.stop_event ?? '',
+            fadeInMs: String(value.data.settings.fade_in_ms ?? 0),
+            fadeOutMs: String(value.data.settings.fade_out_ms ?? 0),
+            footstepActor: event?.kind === 'footstep' ? event.actor : '',
+            footstepSurface: event?.kind === 'footstep' ? event.surface ?? '' : '',
+            stepCm: event?.kind === 'footstep' ? String(event.step_cm) : '80',
             gainReductionPercent: String(value.data.settings.gain_reduction_percent ?? 0),
             pitchVariationCents: String(value.data.settings.pitch_variation_cents ?? 0),
             eventMarker: event?.kind === 'animation_marker' ? event.marker : '', replacesCue: replaces_cue ?? ''};
@@ -468,7 +477,10 @@ export function componentFromDraft(
             {mode: 'spatial' as const, near: finite(near, 'Near distance', 0, 10_000),
                 far: finite(far, 'Far distance', 0, 10_000)} : undefined;
         if (distances && distances.far <= distances.near) throw new Error('Far distance must exceed near distance.');
+        const surface = draft.audioSource.footstepSurface.trim();
         const event: AudioEventBinding | undefined = playback !== 'on_event' || eventKind === 'none' ? undefined :
+            eventKind === 'footstep' ? {kind: eventKind, actor: draft.audioSource.footstepActor.trim(),
+                ...(surface ? {surface} : {}), step_cm: uint(draft.audioSource.stepCm, 'Footstep spacing', 10, 500)} :
             eventKind === 'gameplay_signal' ? {kind: eventKind, signal} :
             eventKind === 'project_event' ? {kind: eventKind, name: draft.audioSource.projectEvent.trim()} :
                 {kind: eventKind, clip: eventClip, marker: eventMarker};
@@ -476,13 +488,29 @@ export function componentFromDraft(
             throw new Error('Enter a project event name with 1–64 letters, digits, dots, dashes or underscores.');
         }
         if (event?.kind === 'animation_marker' && (!eventClip || !eventMarker)) throw new Error('Choose a saved clip and marker.');
-        if (event && (loop || bus !== 'effects')) throw new Error('Event audio uses Effects with Loop off.');
+        if (event?.kind === 'footstep' && (!/^\S+$/.test(event.actor) || /\s/.test(surface))) {
+            throw new Error('Choose a character key and an optional surface key without spaces.');
+        }
+        if (event && ((loop && event.kind !== 'project_event') || bus !== 'effects')) {
+            throw new Error('Event audio uses Effects. Only project events support Loop.');
+        }
+        const sustained = loop && event?.kind === 'project_event';
+        const stop = draft.audioSource.stopEvent.trim();
+        if (sustained && (!validAudioProjectEventName(stop) || stop === event.name)) {
+            throw new Error('Enter a distinct stop event name for this loop.');
+        }
+        const fadeIn = sustained ? uint(draft.audioSource.fadeInMs, 'Fade in', 0, 10000) : 0;
+        const fadeOut = sustained ? uint(draft.audioSource.fadeOutMs, 'Fade out', 0, 10000) : 0;
         if (event && replacesCue && !clipId) throw new Error('Assign an Audio Clip to replace a legacy cue.');
-        const reduction = event?.kind === 'project_event'
+        const varies = !loop && (event?.kind === 'project_event' || event?.kind === 'footstep');
+        const reduction = varies
             ? uint(draft.audioSource.gainReductionPercent, 'Gain reduction', 0, 100) : 0;
-        const pitch = event?.kind === 'project_event'
+        const pitch = varies
             ? uint(draft.audioSource.pitchVariationCents, 'Pitch variation', 0, 200) : 0;
         data = {kind: 'audio_source', settings: {
+            ...(sustained ? {stop_event: stop} : {}),
+            ...(fadeIn ? {fade_in_ms: fadeIn} : {}),
+            ...(fadeOut ? {fade_out_ms: fadeOut} : {}),
             ...(reduction ? {gain_reduction_percent: reduction} : {}),
             ...(pitch ? {pitch_variation_cents: pitch} : {}),
             clip: clipId ? {asset: clipId} : null, gain: finite(gain, 'Gain', 0, 1), loop, playback, bus,

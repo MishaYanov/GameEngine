@@ -31,9 +31,18 @@ function verify(path, replay, markers, trace = null) {
         '--project', path, '--replay', route, '--state-output', state, ...(trace ? ['--playtest-output', trace] : []),
     ]));
     assert.deepEqual(output.markers.map(m => [m.label, m.scene_id, m.score, m.completed]), markers);
+    assert.deepEqual(output.markers.filter(m => m.screen).map(m => [m.label, m.screen, m.simulation_scale]), [
+        ['menu', 'menu', 1], ['inventory', 'inventory', 1], ['ring', 'compass', .25],
+        ['page-one', 'book', 1], ['page-two', 'notes', 1],
+    ]);
     const onsets = output.scene_audio_events.filter(op => op.kind === 'trigger').map(op => op.onset.cause);
-    assert.deepEqual(onsets.map(cue => cue.name), ['gather', 'focus', 'kindle']);
-    assert.ok(onsets[1].position[0] > .85, 'The focus sound must land beside the shield');
+    const steps = onsets.filter(cue => cue.kind === 'footstep');
+    assert.ok(steps.length >= 3 && steps.every(cue => cue.actor === 'walker' && cue.surface === 'floor'));
+    const strikes = onsets.filter(cue => cue.name === 'strike');
+    assert.deepEqual(strikes.map(cue => Math.sign(cue.position[0])), [-1, 1]);
+    const events = onsets.filter(cue => cue.kind !== 'footstep' && cue.name !== 'strike');
+    assert.deepEqual(events.map(cue => cue.name), ['gather', 'chime', 'kindle']);
+    assert.ok(events[1].position[0] > .85, 'The focus sound must land beside the shield');
     return {hash: output.state_hash, variables: output.gameplay_variables, values: output.gameplay_values, scene: JSON.parse(readFileSync(state))};
 }
 
@@ -93,5 +102,6 @@ hold(2);
 mark('fresh', 'woodland', 0);
 const fresh = verify(packaged, actions, expected);
 assert.deepEqual(fresh.values, {});
-assert.equal(fresh.variables, undefined);
+assert.deepEqual(fresh.variables, {bag: {items: []}});
+assert.deepEqual(before.variables.bag.items, [101, 202]);
 console.log(name + ' passed source, staged replay, revisit and restart checks.');

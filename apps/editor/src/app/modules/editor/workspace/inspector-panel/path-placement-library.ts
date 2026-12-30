@@ -10,14 +10,16 @@ export interface NamedPath {
     readonly name: string;
     readonly points: Vec3[];
     readonly closed: boolean;
+    readonly smooth?: boolean;
 }
 
 function path(value: unknown): NamedPath {
     if (!value || typeof value !== 'object' || Array.isArray(value) ||
-        Object.keys(value).some(key => !['version', 'name', 'points', 'closed'].includes(key))) {
+        Object.keys(value).some(key => !['version', 'name', 'points', 'closed', 'smooth'].includes(key))) {
         throw new Error('Expected a path with a version, name, points and loop setting.');
     }
-    const {version, name, points, closed} = value as Record<string, unknown>;
+    const {version, name, points, closed, smooth} = value as Record<string, unknown>;
+    if (smooth !== undefined && typeof smooth !== 'boolean') throw new Error('Use a boolean smoothing setting.');
     if (version !== 1 || typeof closed !== 'boolean') throw new Error('Expected a version 1 path and a boolean loop setting.');
     if (typeof name !== 'string' || !name.trim() || name.length > 64 || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) {
         throw new Error('Give the path a visible, single-line name up to 64 characters.');
@@ -30,8 +32,8 @@ function path(value: unknown): NamedPath {
         }
         return [Math.fround(point[0]), Math.fround(point[1]), Math.fround(point[2])];
     });
-    if (!distribute(checked, closed, 2)) throw new Error('Use distinct adjacent points, at least two for a line or three for a loop.');
-    return {version, name: name.trim(), points: checked, closed};
+    if (!distribute(checked, closed, 2, smooth)) throw new Error('Use distinct adjacent points, at least two for a line or three for a loop.');
+    return {version, name: name.trim(), points: checked, closed, ...(smooth ? {smooth} : {})};
 }
 
 function decode(text: string, limit: number): unknown {

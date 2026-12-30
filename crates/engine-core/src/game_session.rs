@@ -234,7 +234,7 @@ impl GameSession {
 				if binding.field != UiField::Value || !crate::game_progress::valid_value_key(key) {
 					return None;
 				}
-				return self.progress.ui_value(key).map(UiValue::Integer);
+				return self.progress.widget_value(key);
 			}
 			UiSource::LocalPlayer => player?.key.clone(),
 			UiSource::Object => {

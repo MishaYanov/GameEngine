@@ -11,6 +11,7 @@ import {
 import {EditorService} from '../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../core/editor/viewport-editor.service';
 import {pathSelectionProblem, type PathPlacement} from './inspector-panel/path-placement';
+import {createPathRun, pathGeometry, PathRollbackError, type PathRecipe, type PathRun} from './inspector-panel/path-geometry';
 import {
     changeColliderInteraction, COLLIDER_NUMBER_ERROR, normalizeCollider, replaceColliderShape, sameCollider,
     type ColliderInteractionChange, type ColliderKind,
@@ -79,7 +80,14 @@ export class SceneEditingService {
     private readonly owner = signal<FieldEdit | null>(null);
     private readonly ownRequests = signal(0);
     private readonly rollbackFailed = signal(false);
-    readonly needsRecovery = this.rollbackFailed.asReadonly();
+    private readonly failedPath = signal<PathRollbackError | null>(null);
+    private readonly pathRecovery = computed(() => {
+        const failure = this.failedPath();
+        const snapshot = this.editor.snapshot();
+        return failure && failure.generation === this.editor.workspaceGeneration() && failure.scene === snapshot?.active_scene_id &&
+            failure.label === snapshot.transaction && snapshot.mode === 'edit' ? failure : null;
+    });
+    readonly needsRecovery = computed(() => this.rollbackFailed() || !!this.pathRecovery());
     private readonly transitioning = signal(false);
     private readonly errorState = signal<string | null>(null);
     readonly error = this.errorState.asReadonly();
@@ -104,6 +112,22 @@ export class SceneEditingService {
         return snapshot.document.entities.filter(entity => selected.has(entity.key));
     });
     readonly ownsTransaction = computed(() => this.owner() !== null);
+    private readonly pathRuns = signal<readonly PathRun[]>([]);
+    readonly pathRun = computed(() => {
+        const objects = this.batchSelection();
+        const generation = this.editor.workspaceGeneration();
+        const scene = this.editor.snapshot()?.active_scene_id;
+        return this.pathRuns().find(run => run.generation === generation && run.scene === scene &&
+            run.keys.length === objects.length && objects.every((item, i) => item.key === run.keys[i] && !item.parent)) ?? null;
+    });
+
+    private rememberPath(run: PathRun): void {
+        // Reused native keys after undo must displace the previous recipe.
+        const keys = new Set(run.keys);
+        this.pathRuns.update(history => [run, ...history.filter(item => item.generation === run.generation &&
+            (item.scene !== run.scene || !item.keys.some(key => keys.has(key))))].slice(0, 64));
+    }
+
     readonly hasChanges = computed(() => this.draft()?.edit.changed ?? false);
     readonly ready = computed(() => {
         const snapshot = this.editor.snapshot();
@@ -131,7 +155,7 @@ export class SceneEditingService {
     }
 
     dismissError(message: string | null): void {
-        if (!this.rollbackFailed() && this.errorState() === message) this.errorState.set(null);
+        if (!this.needsRecovery() && this.errorState() === message) this.errorState.set(null);
     }
 
     begin(field: InspectorField): void {
@@ -254,6 +278,38 @@ export class SceneEditingService {
         });
     }
 
+    generatePath(recipe: PathRecipe, regenerate: boolean): Promise<boolean> {
+        const captured = this.editor.snapshot();
+        const generation = this.editor.workspaceGeneration();
+        const run = this.pathRun();
+        if (!captured || !this.editable()) return Promise.resolve(false);
+        return this.withCommittedEdit(async () => {
+            const current = this.editor.snapshot();
+            const objects = this.batchSelection();
+            if (!current || current.active_scene_id !== captured.active_scene_id || generation !== this.editor.workspaceGeneration() ||
+                current.revision !== captured.revision || current.mode !== 'edit' || current.transaction !== null ||
+                current.selection.length !== captured.selection.length || current.selection.some((key, i) => key !== captured.selection[i]) ||
+                pathSelectionProblem(objects) || objects.some(item => item.parent)) {
+                throw new Error('Review the path with the same scene root selection.');
+            }
+            const geometry = pathGeometry(recipe);
+            if (typeof geometry === 'string') throw new Error(geometry);
+            if (regenerate) {
+                if (!run || run !== this.pathRun() || run.recipe.kind !== recipe.kind || run.keys.length !== recipe.count) {
+                    throw new Error('Select one generated run and keep its type and count to regenerate in place.');
+                }
+                const edits = run.keys.map((key, i) => ({key, transform: geometry.transforms[i]}));
+                await this.execute(CommandBuilder.transforms(edits), generation);
+                this.rememberPath({...run, recipe});
+            } else {
+                const created = await createPathRun(this.editor, current, generation, recipe, geometry.transforms,
+                    () => this.destroyed || this.blocked());
+                this.rememberPath(created);
+            }
+            this.errorState.set(null);
+        });
+    }
+
     setupSelectedMeshes(edit: MeshSetupEdit): Promise<boolean> {
         const captured = this.editor.snapshot();
         const generation = this.editor.workspaceGeneration();
@@ -308,7 +364,7 @@ export class SceneEditingService {
     /** Finish queued preview updates before Save, Play, Undo, or selection changes. */
     commit(): Promise<boolean> {
         const edit = this.active;
-        if (!edit) return this.enqueue(async () => !this.owner()?.failed);
+        if (!edit) return this.enqueue(async () => !this.owner()?.failed && !this.pathRecovery());
         this.active = null;
         if (edit.field === 'name' && (!edit.entity.name.trim() || /\p{Cc}/u.test(edit.entity.name) ||
             new TextEncoder().encode(edit.entity.name).length > 1024)) edit.cancelled = true;
@@ -336,7 +392,12 @@ export class SceneEditingService {
     cancel(): Promise<boolean> {
         const edit = this.active ?? this.draft()?.edit ?? this.owner();
         const message = this.errorState();
+        const recovery = this.pathRecovery();
         if (!edit) return this.enqueue(async () => {
+            if (recovery && recovery === this.pathRecovery()) {
+                await this.execute(CommandBuilder.cancel(), recovery.generation);
+                this.failedPath.set(null);
+            }
             this.dismissError(message);
             return true;
         });
@@ -573,6 +634,7 @@ export class SceneEditingService {
     }
 
     private report(error: unknown): void {
+        if (error instanceof PathRollbackError) this.failedPath.set(error);
         this.errorState.set(error instanceof Error ? error.message : String(error));
     }
 

@@ -195,6 +195,32 @@ impl SceneMixer {
 		Ok(())
 	}
 
+	/// Loop gain has a separate envelope so changes in listener or bus gain
+	/// cannot restart a fade or keep a released voice alive.
+	pub(crate) fn fade_loop(
+		&mut self,
+		owner: &SceneAudioOwner,
+		id: VoiceId,
+		duration_ms: u16,
+		release: bool,
+	) -> Result<(), MixerError> {
+		self.check_owner(owner)?;
+		let voice = self
+			.voices
+			.iter_mut()
+			.flatten()
+			.find(|v| v.id == id && v.looping && !v.finished())
+			.ok_or(MixerError::UnknownVoice)?;
+		let frames = AUDIO_CLIP_SAMPLE_RATE_HZ * u32::from(duration_ms) / 1000;
+		if release {
+			voice.envelope.retarget_frames([0.], frames);
+		} else {
+			voice.envelope = Ramp::new([0.]);
+			voice.envelope.retarget_frames([1.], frames);
+		}
+		Ok(())
+	}
+
 	pub(crate) fn set_mix(&mut self, mix: SceneAudioMix) {
 		if self.mix.master_percent == mix.master_percent
 			&& self.mix.music_percent == mix.music_percent
@@ -321,6 +347,7 @@ struct Voice {
 	room_eligible: bool,
 	looping: bool,
 	gain_filter: Ramp<3>,
+	envelope: Ramp<1>,
 	previous_filtered: f32,
 }
 
@@ -352,6 +379,7 @@ impl Voice {
 			acoustics,
 			room_eligible,
 			looping: spec.looping,
+			envelope: Ramp::new([1.]),
 			gain_filter: Ramp::new(Self::coefficients(
 				spec.bus,
 				spec.gain,
@@ -365,6 +393,7 @@ impl Voice {
 
 	fn finished(&self) -> bool {
 		self.cursor == self.clip.pcm_bytes().len()
+			|| self.envelope.remaining == 0 && self.envelope.target == [0.]
 	}
 
 	fn apply_mix(&mut self, mix: SceneAudioMix) {
@@ -383,8 +412,9 @@ impl Voice {
 			let [left, right, alpha] = self.gain_filter.next();
 			let filtered = self.previous_filtered * (1.0 - alpha) + sample * alpha;
 			self.previous_filtered = normal_or_zero(filtered);
-			out[0] += filtered * left;
-			out[1] += filtered * right;
+			let [gain] = self.envelope.next();
+			out[0] += filtered * gain * left;
+			out[1] += filtered * gain * right;
 		};
 		if self.frame_step != FRAME_UNIT {
 			// One-shots interpolate adjacent mono frames. Carry the fractional
@@ -573,7 +603,7 @@ struct Ramp<const CHANNELS: usize> {
 	current: [f32; CHANNELS],
 	target: [f32; CHANNELS],
 	step: [f32; CHANNELS],
-	remaining: u16,
+	remaining: u32,
 }
 
 impl<const CHANNELS: usize> Ramp<CHANNELS> {
@@ -587,12 +617,17 @@ impl<const CHANNELS: usize> Ramp<CHANNELS> {
 	}
 
 	fn retarget(&mut self, target: [f32; CHANNELS]) {
-		if target != self.target {
+		self.retarget_frames(target, u32::from(RAMP_FRAMES));
+	}
+
+	fn retarget_frames(&mut self, target: [f32; CHANNELS], frames: u32) {
+		if frames == 0 {
+			*self = Self::new(target);
+		} else if target != self.target {
 			self.target = target;
-			self.step = std::array::from_fn(|index| {
-				(target[index] - self.current[index]) / f32::from(RAMP_FRAMES)
-			});
-			self.remaining = RAMP_FRAMES;
+			self.step =
+				std::array::from_fn(|index| (target[index] - self.current[index]) / frames as f32);
+			self.remaining = frames;
 		}
 	}
 

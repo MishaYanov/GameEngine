@@ -38,6 +38,10 @@ function initialSnapshot(): EditorSnapshot {
 
 /** Minimal transaction-capable bridge; individual requests can stall or fail. */
 class EditorBridge {
+    readonly authoringScope = async () => ({revision: this.snapshot().revision});
+    readonly ensurePrimitive = vi.fn(async (kind: string) => ({
+        asset: {path: kind + '.glb', asset_id: 'asset-' + kind}, snapshot: this.snapshot(),
+    }));
     readonly nativeAvailable = true;
     readonly workspaceGeneration = signal(1);
     readonly snapshot = signal(initialSnapshot());
@@ -78,6 +82,18 @@ class EditorBridge {
             }
             const previous = this.snapshot();
             switch (command.type) {
+                case 'create_empty':
+                case 'spawn': {
+                    const key = 'generated-' + previous.document.entities.length;
+                    const entity = command.type === 'spawn' ? command.entity : null;
+                    const item: SceneEntity = {
+                        key, name: entity?.name ?? 'Empty', model_path: entity?.model_path ?? '', renderable: !!entity,
+                        transform: entity?.transform ?? {position: [0,0,0], rotation: [0,0,0], scale: [1,1,1]},
+                    };
+                    this.snapshot.set({...previous, selection: [key], revision: previous.revision + 1,
+                        document: {...previous.document, entities: [...previous.document.entities, item]}});
+                    break;
+                }
                 case 'begin_transaction':
                     this.original = previous.document;
                     this.snapshot.set({...previous, transaction: command.label});
@@ -166,6 +182,79 @@ describe('SceneEditingService', () => {
         fixture = TestBed.createComponent(EditingHost);
         editing = fixture.componentInstance.editing;
         await fixture.whenStable();
+    });
+
+    const recipe = {kind: 'obstacle', count: 3, width: 1, height: 2, closed: false, smooth: false,
+        points: [[0,0,0],[8,0,0]]} as const;
+
+    it('creates solid geometry as one edit and only regenerates the same selected identities', async () => {
+        bridge.snapshot.update(s => ({...s, selection: ['left', 'right']}));
+        const before = bridge.snapshot().document;
+        expect(await editing.generatePath(recipe, false)).toBe(true);
+        expect(bridge.history).toEqual([before]);
+        const keys = bridge.snapshot().selection;
+        expect(keys).toEqual(['generated-2', 'generated-3', 'generated-4']);
+        expect(bridge.snapshot().document.entities[3]).toMatchObject({model_path: 'cube.glb',
+            transform: {position: [4,0,0], scale: [1,2,1]}, collider: {kind: 'oriented_box'}});
+        expect(await editing.generatePath({...recipe, width: 3}, true)).toBe(true);
+        expect(bridge.snapshot().document.entities[3]).toMatchObject({key: keys[1], transform: {scale: [3,2,3]}});
+        expect(bridge.types().at(-1)).toBe('set_transforms');
+        expect(bridge.ensurePrimitive).toHaveBeenCalledOnce();
+        bridge.snapshot.update(s => ({...s, selection: ['left', keys[1], keys[2]]}));
+        expect(await editing.generatePath(recipe, true)).toBe(false);
+        expect(bridge.history).toHaveLength(2);
+    });
+
+    it('regenerates an earlier run without changing later landmarks', async () => {
+        bridge.snapshot.update(s => ({...s, selection: ['left', 'right']}));
+        expect(await editing.generatePath(recipe, false)).toBe(true);
+        const selection = bridge.snapshot().selection;
+        expect(await editing.generatePath({...recipe, kind: 'landmark'}, false)).toBe(true);
+        const landmarks = bridge.snapshot().document.entities.slice(-3);
+        bridge.snapshot.update(s => ({...s, selection}));
+        expect(await editing.generatePath({...recipe, height: 5}, true)).toBe(true);
+        expect(bridge.snapshot().document.entities.slice(-3)).toEqual(landmarks);
+        expect(bridge.snapshot().document.entities[3].transform.scale).toEqual([1, 5, 1]);
+    });
+
+    it('creates non-rendering trigger volumes and landmarks without solid colliders', async () => {
+        bridge.snapshot.update(s => ({...s, selection: ['left', 'right']}));
+        expect(await editing.generatePath({...recipe, kind: 'trigger', width: 4}, false)).toBe(true);
+        expect(bridge.ensurePrimitive).not.toHaveBeenCalled();
+        expect(bridge.snapshot().document.entities[3]).toMatchObject({renderable: false, name: 'Trigger 2',
+            transform: {position: [4,0,0], scale: [4,4,4]}, collider: {kind: 'sphere', interaction: {sensor: true}}});
+        expect(await editing.generatePath({...recipe, kind: 'landmark'}, false)).toBe(true);
+        expect(bridge.snapshot().document.entities[6].model_path).toBe('sphere.glb');
+        expect(bridge.snapshot().document.entities[6].collider).toBeUndefined();
+    });
+
+    it('rolls back the whole generated run when a collider command fails', async () => {
+        bridge.snapshot.update(s => ({...s, selection: ['left', 'right']}));
+        const before = bridge.snapshot().document;
+        bridge.failNext('set_collider', 'invalid collider');
+        expect(await editing.generatePath(recipe, false)).toBe(false);
+        expect(bridge.snapshot().document).toBe(before);
+        expect(bridge.types().at(-1)).toBe('cancel_transaction');
+        expect(bridge.history).toEqual([]);
+        expect(editing.error()).toContain('invalid collider');
+    });
+
+    it('lets Discard edit retry cancellation when a generated run fails to roll back', async () => {
+        bridge.snapshot.update(s => ({...s, selection: ['left', 'right']}));
+        const before = bridge.snapshot().document;
+        const held = bridge.holdNext('set_collider');
+        const pending = editing.generatePath(recipe, false);
+        await held.started;
+        bridge.failNext('cancel_transaction', 'busy');
+        editing.blocked.set(true);
+        held.release();
+        expect(await pending).toBe(false);
+        expect(editing.needsRecovery()).toBe(true);
+        expect(await editing.commit()).toBe(false);
+        expect(await editing.cancel()).toBe(true);
+        expect(editing.needsRecovery()).toBe(false);
+        expect(bridge.snapshot().document).toBe(before);
+        expect(bridge.types().slice(-2)).toEqual(['cancel_transaction', 'cancel_transaction']);
     });
 
     it('commits a whole path in a single position edit and skips repeat placement', async () => {

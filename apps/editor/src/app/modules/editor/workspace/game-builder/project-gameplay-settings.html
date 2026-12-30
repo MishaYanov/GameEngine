@@ -45,11 +45,16 @@
         </section>
         <section>
             <h3>Event effects</h3>
+            <label><input type="checkbox" [formField]="fields.reduced"/>Reduced motion</label>
+            <p>Reduced motion cuts between cameras and disables lens pulses. Choose alternatives per cue.</p>
+            <label>Import effect asset<input type="file" accept=".json" #asset (change)="importEffects(asset)"/></label>
+            <button type="button" [disabled]="!fields.cues().value().length || !!problem()"
+                    (click)="exportEffects()">Export effect asset</button>
             <p>Declare an event above, then add cues. Tick 0 runs on delivery. Later ticks count from that event.
                 Retriggering restarts pending cues. Cues at the same tick run in list order.</p>
             @if (fields.cues().value().length) {
                 <editor-gameplay-effect-timeline [cues]="fields.cues().value()" [events]="events()" [objects]="objects()"
-                    [frequency]="frequency()" [generation]="generation()" [disabled]="inactive() || !!blocked()"/>
+                    [runtimeKeys]="runtimeKeys()" [reduced]="fields.reduced().value()" [frequency]="frequency()" [generation]="generation()" [disabled]="inactive() || !!blocked()"/>
             }
             @for (cue of fields.cues; track cue; let i = $index) {
                 <fieldset class="row">
@@ -61,13 +66,39 @@
                         </select>
                     </label>
                     <label>Tick<input inputmode="numeric" [formField]="cue.tick"/></label>
+                    <label>Repeat interval in ticks (0 for once)<input inputmode="numeric" [formField]="cue.repeat"/></label>
+                    <label>Cancel pending and repeating cues
+                        <select [formField]="cue.cancel">
+                            <option value="">None</option>
+                            @for (id of events(); track id) { <option [value]="id">{{id}}</option> }
+                        </select>
+                    </label>
+                    <label>Motion preference
+                        <select [formField]="cue.motion">
+                            <option value="always">Both modes</option>
+                            <option value="full">Full motion only</option>
+                            <option value="reduced">Reduced motion only</option>
+                        </select>
+                    </label>
                     <label>Effect
                         <select [formField]="cue.kind">
                             @for (kind of kinds; track kind.id) { <option [value]="kind.id">{{kind.label}}</option> }
                         </select>
                     </label>
                     @let kind = cue.kind().value();
-                    @if (kind !== 'burst' && kind !== 'lens') {
+                    @if (kind === 'audio' || kind === 'feedback') {
+                        <label>{{kind === 'audio' ? 'Audio source event' : 'Widget runtime key'}}
+                            <select [formField]="cue.entity">
+                                <option value="">Choose binding</option>
+                                @for (key of kind === 'audio' ? events() : runtimeKeys(); track key) {
+                                    <option [value]="key">{{key}}</option>
+                                }
+                            </select>
+                        </label>
+                        @if (kind === 'feedback') {
+                            <label>Widget value<input inputmode="numeric" [formField]="cue.value"/></label>
+                        }
+                    } @else if (kind !== 'burst' && kind !== 'lens') {
                         <label>Object
                             <select [formField]="cue.entity">
                                 <option value="">Choose object</option>
@@ -117,7 +148,26 @@
             <button type="button" [disabled]="!events().length || fields.cues().value().length >= 64" (click)="addCue()">Add cue</button>
         </section>
         <section>
+            <h3>Checkpoint compatibility</h3>
+            <p>Keep the ID stable across releases. Changing it starts a separate save. Clear both fields to disable saves.</p>
+            <label>Save ID<input [formField]="fields.save.id"/></label>
+            <label>Save version<input inputmode="numeric" [formField]="fields.save.version"/></label>
+            <p>Rename keys directly from each supported earlier version to the current one.</p>
+            @for (row of fields.save.renames; track row; let i = $index) {
+                <fieldset class="row">
+                    <legend>Rename {{i + 1}}</legend>
+                    <label>Earlier version<input inputmode="numeric" [formField]="row.version"/></label>
+                    <label>Old key<input [formField]="row.before"/></label>
+                    <label>New key<input [formField]="row.after"/></label>
+                    <label><input type="checkbox" [formField]="row.typed"/>Typed variable</label>
+                    <button type="button" (click)="removeRename(i)">Remove rename</button>
+                </fieldset>
+            }
+            <button type="button" (click)="addRename()">Add rename</button>
             <h3>Scene entrances</h3>
+            @for (route of routes(); track route.id) {
+                <p>{{route.id}} · {{route.from}} → {{route.to}} at {{route.arrival}}</p>
+            }
             <p>Game.travel_to(scene, entrance) places the actor at the marker before the first camera update.</p>
             @for (entry of fields.entrances; track entry; let i = $index) {
                 <fieldset class="row">

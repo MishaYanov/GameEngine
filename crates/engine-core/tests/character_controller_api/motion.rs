@@ -121,6 +121,14 @@ fn held_grip_retracts_near_a_wall_without_moving_the_eye() {
 		tick(&mut held);
 		assert_eq!(held.camera().position, fixed.camera().position);
 		let hand = &held.world().data().entities[4].transform;
+		assert!(fixed.held_grip_preview().is_none());
+		let preview = held.held_grip_preview().unwrap();
+		assert_eq!(preview.eye, held.camera().position);
+		assert_eq!(preview.reach_scale, hand.scale[0]);
+		let distance = |p: [f32; 3]| glam::Vec3::from(p).distance(preview.eye.into());
+		let rest = fixed.world().world_matrices()[4].w_axis.truncate();
+		assert!(rest.abs_diff_eq(preview.rest.into(), 0.0001));
+		assert!((distance(preview.current) - distance(preview.rest) * preview.reach_scale).abs() < 0.0001);
 		assert!(hand.position[2] > -0.8);
 		assert!((hand.position[2] + 0.8 * hand.scale[0]).abs() < 0.0001);
 	}

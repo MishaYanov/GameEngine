@@ -3,6 +3,7 @@ import {form, FormField} from '@angular/forms/signals';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {validCatalogAssetId} from '../../../../core/editor/asset-identity.models';
 import {MATERIAL_FLOATS} from '../../../../core/editor/material-float.models';
+import {readSave, saveProblem, writeSave} from './gameplay-saves';
 import {cueIssue, encodeCue, kinds, newCue, readCues} from './gameplay-effects';
 import {GameplayEffectTimeline} from './gameplay-effect-timeline';
 
@@ -45,7 +46,10 @@ function isEntrance(value: unknown): value is Entrance {
 function read(raw: unknown) {
     if (raw == null) raw = {};
     if (!record(raw)) return null;
-    const {screen_actions = {}, actions = [], entrances = [], runtime = [], events = [], objects = [], targeting, screens = {}, effects = [], variables = {}} = raw;
+    const {reduced_motion = false, screen_actions = {}, actions = [], entrances = [], runtime = [], events = [], objects = [], targeting, screens = {}, effects = [], variables = {}} = raw;
+    if (typeof reduced_motion !== 'boolean') return null;
+    const save = readSave(raw);
+    if (!save) return null;
     const typed = declarations(variables);
     if (!Array.isArray(entrances) || entrances.length > 128 || !entrances.every(isEntrance)) return null;
     if (!typed) return null;
@@ -66,6 +70,7 @@ function read(raw: unknown) {
     return {
         raw, objects, target, actions,
         draft: {
+            save, reduced: reduced_motion,
             entrances: entrances.map(({scene, name, actor, marker}) => ({scene, name, actor, marker})),
             enabled: targeting != null, mask: String(target['mask'] ?? 4294967295),
             distance: String(target['distance'] ?? 100), center: target['center'] === true,
@@ -130,9 +135,11 @@ function issue(draft: Draft, objects: string[], scenes: string[]): string {
         if (!variableKinds.some(item => item.id === kind)) return 'Choose a variable type.';
         names.add(name);
     }
+    const problem = saveProblem(draft.save, draft.variables, runtime);
+    if (problem) return problem;
     const events = list(draft.events);
     for (const [index, cue] of draft.cues.entries()) {
-        const message = cueIssue(cue, events, objects);
+        const message = cueIssue(cue, events, objects, runtime);
         if (message) return 'Cue ' + (index + 1) + ' — ' + message;
     }
     if (new Set(draft.screens.map(screen => screen.name)).size !== draft.screens.length) return 'Use distinct screen IDs.';
@@ -155,6 +162,7 @@ export class ProjectGameplaySettings {
     private readonly destroy = inject(DestroyRef);
     private readonly snapshot = this.editor.snapshot;
     private readonly settings = computed(() => read(this.snapshot()?.project.gameplay_settings));
+    protected readonly routes = computed(() => this.snapshot()?.project.scene_routes ?? []);
     protected readonly scenes = computed(() => this.snapshot()?.project.scenes.map(scene => scene.id) ?? []);
     protected readonly actions = computed(() => this.settings()?.actions ?? []);
     protected readonly objects = computed(() => this.settings()?.objects ?? []);
@@ -180,6 +188,7 @@ export class ProjectGameplaySettings {
     protected readonly kinds = kinds;
     protected readonly variableKinds = variableKinds;
     protected readonly materials = MATERIAL_FLOATS;
+    protected readonly runtimeKeys = computed(() => list(this.edits().draft.runtime));
     protected readonly events = computed(() => [...new Set(list(this.edits().draft.events))]);
     protected readonly documents = computed(() => this.editor.catalogueFiles().filter(file =>
         file.kind === 'ui_document' && validCatalogAssetId(file.asset_id)));
@@ -198,6 +207,14 @@ export class ProjectGameplaySettings {
     protected readonly notice = linkedSignal({source: this.revision, computation: () => ''});
     protected readonly inactive = computed(() => this.disabled() || !!this.pending());
 
+    protected addRename(): void {
+        this.fields.save.renames().value.update(rows => [...rows, {version: '', typed: false, before: '', after: ''}]);
+    }
+
+    protected removeRename(index: number): void {
+        this.fields.save.renames().value.update(rows => rows.filter((_, i) => i !== index));
+    }
+
     protected addVariable(): void {
         const variables = this.fields.variables().value;
         if (variables().length < 32) variables.update(items => [...items, {name: '', kind: 'flag', persistent: false}]);
@@ -205,6 +222,40 @@ export class ProjectGameplaySettings {
 
     protected removeVariable(index: number): void {
         this.fields.variables().value.update(items => items.filter((_, i) => i !== index));
+    }
+
+    protected exportEffects(): void {
+        if (this.problem() || this.inactive()) return;
+        const effects = this.edits().draft.cues.map(encodeCue);
+        const data = JSON.stringify({schema_version: 1, effects}, null, 2);
+        const url = URL.createObjectURL(new Blob([data], {type: 'application/json'}));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'gameplay.effects.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    protected async importEffects(input: HTMLInputElement): Promise<void> {
+        const file = input.files?.[0];
+        input.value = '';
+        if (!file || this.inactive()) return;
+        const before = this.edits();
+        try {
+            if (file.size > 128 * 1024) throw new Error('Effect assets may contain up to 128 KiB.');
+            const raw: unknown = JSON.parse(await file.text());
+            if (this.destroy.destroyed || this.inactive() || this.edits() !== before) return;
+            const cues = record(raw) && raw['schema_version'] === 1 && Object.keys(raw).length === 2
+                ? readCues(raw['effects']) : null;
+            if (!cues?.length || before.draft.cues.length + cues.length > 64) {
+                throw new Error('Use a version 1 effect asset and keep the combined timeline within 64 cues.');
+            }
+            this.fields.cues().value.update(items => [...items, ...cues]);
+            this.error.set('');
+            this.notice.set('Imported cues into the draft. Check event and object bindings before applying.');
+        } catch (error) {
+            if (this.edits() === before) this.error.set(error instanceof Error ? error.message : String(error));
+        }
     }
 
     protected addCue(): void {
@@ -257,6 +308,8 @@ export class ProjectGameplaySettings {
             || this.blocked() || !settings || !this.dirty() || this.problem()) return;
         const {draft, saved} = this.edits();
         const next = {...settings.raw};
+        if (JSON.stringify(draft.save) !== JSON.stringify(saved.draft.save)) writeSave(next, draft.save);
+        if (draft.reduced !== saved.draft.reduced) next['reduced_motion'] = draft.reduced;
         if (JSON.stringify(draft.variables) !== JSON.stringify(saved.draft.variables)) {
             next['variables'] = Object.fromEntries(draft.variables.map(({name, kind, persistent}) =>
                 [name, persistent ? {kind, persistent} : {kind}]));

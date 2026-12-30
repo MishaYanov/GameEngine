@@ -15,11 +15,11 @@ use engine_script_runtime::{GameReader, GameWriter, MAX_GAME_COMMANDS};
 
 #[derive(Clone, serde::Serialize)]
 pub struct TargetRay {
-	origin: [f32; 3],
-	end: [f32; 3],
-	normal: Option<[f32; 3]>,
-	entity: Option<EntityKey>,
-	distance: f32,
+	pub origin: [f32; 3],
+	pub end: [f32; 3],
+	pub normal: Option<[f32; 3]>,
+	pub entity: Option<EntityKey>,
+	pub distance: f32,
 }
 
 fn routed<'a>(rules: &'a Rules, state: &Progress, id: &'a str) -> &'a str {

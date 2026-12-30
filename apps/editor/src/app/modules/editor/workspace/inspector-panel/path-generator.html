@@ -1,0 +1,46 @@
+<details #panel (toggle)="open.set(panel.open)">
+    <summary>Generate along path</summary>
+    @if (open()) {
+        <fieldset [disabled]="!editable()">
+            <legend>New scene objects</legend>
+            <label>Geometry
+                <select #kind [value]="options().kind" (change)="choose(kind.value)">
+                    <option value="obstacle">Solid obstacles</option>
+                    <option value="wall">Wall segments</option>
+                    <option value="landmark">Sphere landmarks</option>
+                    <option value="trigger">Sphere triggers</option>
+                </select>
+            </label>
+            <label>Count<input inputmode="numeric" [formField]="fields.count"></label>
+            @if (options().kind === 'obstacle' || options().kind === 'wall') {
+                <label>Width<input inputmode="decimal" [formField]="fields.width"></label>
+                <label>Height<input inputmode="decimal" [formField]="fields.height"></label>
+                <p>Centred boxes with matching solid colliders. Walls span consecutive samples on a level path.</p>
+            } @else {
+                <label>Diameter<input inputmode="decimal" [formField]="fields.width"></label>
+                @if (options().kind === 'trigger') {
+                    <p>Invisible sensors on the trigger layer or layer 1 if unavailable. All masks start enabled.</p>
+                } @else { <p>Visible spheres without collision.</p> }
+            }
+            @if (preview(); as result) {
+                @if (result.error) { <p role="alert">{{result.error}}</p> }
+                @else {
+                    @if (result.sketch; as preview) {
+                        <svg viewBox="0 0 240 120" role="img" [attr.aria-label]="recipe().count + ' generated object centres'">
+                            <polyline [attr.points]="preview.line"/>
+                            @for (mark of preview.markers; track $index) {
+                                <circle [attr.cx]="mark.x" [attr.cy]="mark.y" r="3"/>
+                            }
+                        </svg>
+                    } @else { <p>Switch the path view to see these objects.</p> }
+                    <p>Create keeps the original objects and selects the new ones. Undo removes the new objects and keeps registered assets.</p>
+                    @if (editing.pathRun()) {
+                        <p>Regenerate this selection with the same count and type to update transforms and keep object references.</p>
+                        <button type="button" [disabled]="!canRegenerate()" (click)="editing.generatePath(recipe(), true)">Regenerate selection</button>
+                    }
+                    <button type="button" (click)="editing.generatePath(recipe(), false)">Create {{recipe().count}} new objects</button>
+                }
+            }
+        </fieldset>
+    }
+</details>

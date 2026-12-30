@@ -1,6 +1,36 @@
 use super::*;
 use glam::EulerRot;
 
+/// World-space endpoints from the committed first-person pose.
+#[derive(Debug, Clone, Copy)]
+pub struct HeldGripPreview {
+	pub eye: [f32; 3],
+	pub rest: [f32; 3],
+	pub current: [f32; 3],
+	pub reach_scale: f32,
+}
+
+impl SimulationSession {
+	pub fn held_grip_preview(&self) -> Option<HeldGripPreview> {
+		let rig = self.first_person_state()?;
+		let key = self.world.binding_key("first_person_held")?;
+		let index = self.world.entity_index(key)?;
+		let entity = &self.world.data().entities[index];
+		let active = self.camera_objects.active.as_ref()?;
+		if rig.target_lost || entity.parent.as_ref() != Some(&active.key) || entity.collider.is_some() {
+			return None;
+		}
+		let motion = self.camera_objects.held.as_ref().filter(|m| &m.key == key);
+		let rest = motion.map_or(&entity.transform, |m| &m.rest);
+		Some(HeldGripPreview {
+			eye: self.camera().position,
+			rest: self.world.parent_matrix(index).ok()?.transform_point3(rest.position.into()).to_array(),
+			current: self.world.world_matrices()[index].w_axis.truncate().to_array(),
+			reach_scale: motion.map_or(1.0, |m| m.reach_scale),
+		})
+	}
+}
+
 /// Bind a direct camera child to `first_person_held` to move that group with
 /// each stride. The authored grip is the reference for every sample, so resting
 /// restores the exact local transform, including arbitrary rotation and scale.

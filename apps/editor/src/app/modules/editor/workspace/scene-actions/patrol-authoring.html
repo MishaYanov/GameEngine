@@ -26,6 +26,8 @@
     <label>Wait at each end (s)<input inputmode="decimal" [formField]="fields.wait"/></label>
     <label>Pause near player (m)<input inputmode="decimal" [formField]="fields.pause"/></label>
     <p>Set pause distance to 0 to ignore player proximity.</p>
+    <editor-encounter-presets kind="patrol" [parameters]="values()" [disabled]="disabled()" [canSave]="!problem()"
+                              (patrol)="values.set($event)"/>
     @if (local()) { <p>Patrol pauses while this actor is under local player control.</p> }
     @if (problem()) {
         <p role="status">{{problem()}}</p>

@@ -31,11 +31,36 @@ export function endpoints(objects: readonly SceneEntity[]): Vec3[] {
     return [start, distance(start, end) ? end : [start[0] + objects.length - 1, start[1], start[2]]];
 }
 
+/** Sample a Catmull–Rom spline before building the distance table. Keep double precision until placement. */
+function smoothPath(points: readonly Vec3[], closed: boolean): Vec3[] {
+    const path: Vec3[] = [];
+    const n = points.length;
+    const at = (i: number) => points[closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i))];
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+        const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+        path.push(b);
+        for (let j = 1; j < 32; j++) {
+            const t = j / 32;
+            const axis = (k: number) => {
+                const delta = c[k] - b[k], start = (c[k] - a[k]) / 2, end = (d[k] - b[k]) / 2;
+                return b[k] + t * (start + t * (3 * delta - 2 * start - end + t * (start + end - 2 * delta)));
+            };
+            const sample: Vec3 = [axis(0), axis(1), axis(2)];
+            if (distance(path[path.length - 1], sample) && distance(sample, c)) path.push(sample);
+        }
+    }
+    path.push(closed ? points[0] : points[n - 1]);
+    return path;
+}
+
 /** Arc length includes elevation. A closed route omits the duplicate endpoint. */
-export function distribute(points: readonly Vec3[], closed: boolean, count: number) {
-    if (points.length < (closed ? 3 : 2) || count < 2 || count > 4096 ||
+export function distribute(points: readonly Vec3[], closed: boolean, count: number, smooth = false) {
+    if (points.length < (closed ? 3 : 2) || points.length > 64 || !Number.isInteger(count) || count < 2 || count > 4096 ||
         points.some(point => !point.every(value => Number.isFinite(Math.fround(value))))) return null;
-    const path = closed ? [...points, points[0]] : points;
+    const line = closed ? [...points, points[0]] : points;
+    if (line.some((point, i) => i > 0 && !distance(line[i - 1], point))) return null;
+    const path = smooth && points.length > 2 ? smoothPath(points, closed) : line;
+    if (path.some(point => point.some(value => !Number.isFinite(Math.fround(value))))) return null;
     const cumulative = [0];
     for (let i = 1; i < path.length; i++) {
         const length = distance(path[i - 1], path[i]);

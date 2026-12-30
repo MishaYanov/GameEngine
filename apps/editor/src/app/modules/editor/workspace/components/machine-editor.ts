@@ -15,10 +15,11 @@ import { MachineReferencePicker } from './machine-reference-picker';
 import { MachineActionEditor } from './machine-action-editor';
 import {EditorSearchPicker} from '../../../../shared/components/search-picker/search-picker';
 import {sceneReferenceOptions} from '../scene-reference-options';
+import {EncounterAuthoring} from './encounter-authoring';
 
 @Component({
 	selector: 'editor-machine-editor',
-    imports: [MachineReferencePicker, MachineActionEditor, EditorSearchPicker],
+    imports: [MachineReferencePicker, MachineActionEditor, EditorSearchPicker, EncounterAuthoring],
 	templateUrl: './machine-editor.html',
 	styleUrl: './machine-editor.scss',
 })

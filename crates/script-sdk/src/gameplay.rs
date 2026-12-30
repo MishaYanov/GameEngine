@@ -100,6 +100,17 @@ impl<'a> Game<'a> {
 	pub fn pointer(&self) -> Option<[f32; 2]> {
 		self.pointer
 	}
+	/// Clockwise sector starting at twelve o'clock. Axis coordinates point right and down.
+	/// The caller supplies a stick or a pointer relative to the menu center.
+	pub fn radial_sector(axis: [f32; 2], count: u8, dead_zone: f32) -> Option<u8> {
+		let [x, y] = axis;
+		if count < 2 || !x.is_finite() || !y.is_finite() || !dead_zone.is_finite()
+			|| dead_zone < 0. || x.hypot(y) <= dead_zone {
+			return None;
+		}
+		let sector = x.atan2(-y) / std::f32::consts::TAU * f32::from(count);
+		Some(((sector + 0.5).floor() as i32).rem_euclid(i32::from(count)) as u8)
+	}
 	pub fn pointer_delta(&self) -> [f32; 2] {
 		self.delta
 	}

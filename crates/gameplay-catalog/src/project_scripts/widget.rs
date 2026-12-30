@@ -69,7 +69,7 @@ impl WidgetInstance {
 				("current_hp".into(), Setting::Number(current)),
 				("max_hp".into(), Setting::Number(maximum)),
 			]),
-			None => BTreeMap::new(),
+			None | Some(UiValue::Empty) => BTreeMap::new(),
 		};
 		let context = ScriptContext {
 			tick: 0,
