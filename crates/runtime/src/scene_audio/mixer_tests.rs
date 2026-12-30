@@ -55,6 +55,34 @@ fn scoped_mixer() -> (SceneMixer, SceneAudioOwner) {
 }
 
 #[test]
+fn pitch_interpolates_across_blocks_and_changes_duration() {
+	let source = clip(&(1..=400).map(|n| n * 50).collect::<Vec<i16>>());
+	for pitch in [-200, 0, 200] {
+		let (mut mixer, owner) = scoped_mixer();
+		let id = mixer
+			.start_pitched(
+				&owner,
+				source.clone(),
+				&spec(false, false, AudioSourceBus::Effects),
+				VoiceAcoustics::default(),
+				pitch,
+			)
+			.unwrap();
+		let mut block = [0; BLOCK_SAMPLES];
+		assert_eq!(mixer.render(&mut block).active_voices, 1);
+		assert_eq!(mixer.render(&mut block).finished_voices, 1);
+		assert!(!mixer.is_playing(id));
+		let rate = 2_f64.powf(f64::from(pitch) / 1200.);
+		assert!((f64::from(block[0]) - (256. * rate + 1.) * 50.).abs() < 1.);
+		assert_eq!(block[0], block[1]);
+		assert_eq!(
+			block.iter().take_while(|&&v| v != 0).count() / 2,
+			(400. / rate).ceil() as usize - BLOCK_FRAMES
+		);
+	}
+}
+
+#[test]
 fn dry_nonspatial_playback_matches_pcm_and_releases_clips_on_control_path() {
 	let (mut mixer, owner) = scoped_mixer();
 	let clip = clip(&[i16::MIN, -1037, 1, i16::MAX]);

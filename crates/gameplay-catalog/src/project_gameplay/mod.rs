@@ -14,17 +14,24 @@ use engine_core::{
 };
 use engine_script_runtime::GameplayModule;
 use serde::Deserialize;
-use std::{collections::HashSet, path::Path, sync::Arc};
+use std::{
+	collections::{BTreeMap, HashSet},
+	path::Path,
+	sync::Arc,
+};
 
 mod arrivals;
+mod camera_blend;
 mod effects;
+mod migrations;
 mod progress;
 mod variables;
 pub use variables::Value;
 mod protocol;
 mod reload;
 pub use progress::{Checkpoint, Progress, SpatialEvent};
-pub use reload::{reload_status, script_budget, tick_editor};
+pub use protocol::TargetRay;
+pub use reload::{finish_step, reload_status, script_budget, target_ray, tick_editor};
 
 pub const ID: &str = "project";
 pub const ARTIFACT: &str = "gameplay/main.wasm";
@@ -54,7 +61,8 @@ pub fn descriptor() -> GameplayModuleDescriptorDto {
 struct Settings {
 	entrances: Vec<arrivals::Entrance>,
 	variables: variables::Schema,
-	screens: std::collections::BTreeMap<String, engine_core::asset_catalog::AssetId>,
+	screen_actions: BTreeMap<String, BTreeMap<String, String>>,
+	screens: BTreeMap<String, engine_core::asset_catalog::AssetId>,
 	effects: Vec<effects::Cue>,
 	events: Vec<String>,
 	runtime: Vec<String>,
@@ -63,6 +71,7 @@ struct Settings {
 	objects: Vec<EntityKey>,
 	save_id: Option<String>,
 	save_version: Option<u32>,
+	save_migrations: Vec<migrations::Migration>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +134,16 @@ impl Settings {
 		{
 			return Err("Expected at most 32 distinct gameplay action identifiers".into());
 		}
+		for (screen, bindings) in &settings.screen_actions {
+			if !settings.screens.contains_key(screen)
+				|| bindings.iter().any(|(key, source)| {
+					!settings.actions.contains(key) || !settings.actions.contains(source)
+				}) {
+				return Err(format!(
+					"Screen {screen} must map declared gameplay actions"
+				));
+			}
+		}
 		let mut keys = HashSet::new();
 		if settings.objects.len() > 1024
 			|| settings
@@ -140,6 +159,7 @@ impl Settings {
 			_ => return Err("Use a gameplay save_id and a positive save_version together".into()),
 		}
 		arrivals::validate(&settings, project)?;
+		migrations::validate(&settings)?;
 		effects::validate(&settings)?;
 		Ok(settings)
 	}
@@ -240,12 +260,12 @@ impl Rules {
 	) -> Result<Vec<SimulationAction>, String> {
 		let state = progress.get::<Progress>().ok_or("Missing gameplay state")?;
 		let run = |module: &GameplayModule, context: Option<&GameplayContext<'_>>| {
-			let packet = protocol::input(self, world, state, context, module.version())?;
+			let (packet, ray) = protocol::input(self, world, state, context, module.version())?;
 			let (output, used, limit) = module.invoke_metered(packet)?;
 			if let Program::Editor(live) = &self.module
 				&& context.is_some()
 			{
-				live.sample(used, limit);
+				live.sample(used, limit, ray);
 			}
 			protocol::actions(
 				self,
@@ -286,6 +306,9 @@ impl GameModule for Rules {
 	) -> engine_core::Camera {
 		let mut view = camera.clone();
 		if let Some(p) = progress.get::<Progress>() {
+			if let Some(blend) = p.blend {
+				blend.apply(&mut view);
+			}
 			p.effects.apply_lens(&self.scene, &mut view);
 		}
 		view
@@ -330,7 +353,7 @@ impl GameModule for Rules {
 		}
 		self.invoke(world, progress, None)
 			.map(Some)
-			.map_err(|e| format!("Gameplay entry {}: {e}", self.scene.as_str()))
+			.map_err(|e| format!("gameplay/main.rs entry in {}: {e}", self.scene.as_str()))
 	}
 	fn route_flag(&self, key: &str, progress: ProgressView<'_>) -> Option<bool> {
 		progress::valid_id(key).then(|| {
@@ -353,9 +376,21 @@ impl GameModule for Rules {
 	) -> Result<(), String> {
 		let actions = self
 			.invoke(ctx.world, ctx.progress, Some(&ctx))
-			.map_err(|e| format!("Gameplay update {}: {e}", self.scene.as_str()))?;
+			.map_err(|e| format!("gameplay/main.rs update in {}: {e}", self.scene.as_str()))?;
+		if let Some(blend) = ctx.progress.get::<Progress>().and_then(|p| p.blend) {
+			out.push_progress::<Progress>(progress::Change::Blend(blend.next()))?;
+		}
+		let travel = actions.iter().any(|action| {
+			matches!(
+				action,
+				SimulationAction::RequestScene { .. } | SimulationAction::ReloadScene
+			)
+		});
 		for action in actions {
 			out.push(action)?;
+		}
+		if travel {
+			return Ok(());
 		}
 		effects::plan(self, &ctx, out)
 	}

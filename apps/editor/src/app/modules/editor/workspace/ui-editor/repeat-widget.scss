@@ -1,0 +1,21 @@
+:host, fieldset, label {
+    display: grid;
+    min-width: 0;
+    gap: .4rem;
+}
+:host {
+    margin-bottom: .75rem;
+}
+fieldset {
+    margin: 0;
+    padding: .5rem;
+    border: 1px solid var(--color-pane-edge);
+}
+input, select, button {
+    min-width: 0;
+    max-width: 100%;
+}
+p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}

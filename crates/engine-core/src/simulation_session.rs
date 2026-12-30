@@ -547,6 +547,10 @@ impl SimulationSession {
 	pub fn paused(&self) -> bool {
 		self.paused
 	}
+	pub(crate) fn presentation_clock_required(&self) -> bool {
+		self.presentation_clock_required
+	}
+
 	/// Keep advancing fixed time while a native presentation needs it.
 	pub fn require_presentation_clock(&mut self, required: bool) {
 		self.presentation_clock_required = required;
@@ -1710,6 +1714,15 @@ impl SimulationSession {
 							view_attachments.push(entity);
 							continue;
 						}
+						SimulationAction::ReloadScene => {
+							if !scene_request_pending {
+								if requested_scene.as_ref().is_some_and(|other| other != &self.scene_id) {
+									return Err("Conflicting runtime scene requests in one step".into());
+								}
+								requested_scene = Some(self.scene_id.clone());
+							}
+							continue;
+						}
 						SimulationAction::RequestScene { scene_id } => {
 							if scene_id == self.scene_id {
 								return Err("Cannot request the current runtime scene".into());
@@ -1735,6 +1748,7 @@ impl SimulationSession {
 					};
 					let entity = match &action {
 						SimulationAction::Progress(_)
+						| SimulationAction::ReloadScene
 						| SimulationAction::RequestScene { .. }
 						| SimulationAction::AcceptAction { .. }
 						| SimulationAction::PlayAnimation { .. }
@@ -1779,6 +1793,7 @@ impl SimulationSession {
 					);
 					let change = match action {
 						SimulationAction::Progress(_)
+						| SimulationAction::ReloadScene
 						| SimulationAction::RequestScene { .. }
 						| SimulationAction::AcceptAction { .. }
 						| SimulationAction::PlayAnimation { .. }
@@ -2014,7 +2029,7 @@ impl SimulationSession {
 								.into(),
 						);
 					}
-					let pose = camera.camera();
+					let pose = self.module.presentation_camera(camera.camera(), progress_transaction.view());
 					let rotation = glam::Quat::from_rotation_y(-pose.yaw)
 						* glam::Quat::from_rotation_x(pose.pitch);
 					let (x, y, z) = rotation.to_euler(glam::EulerRot::XYZ);

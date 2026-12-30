@@ -1,5 +1,6 @@
 import {signal} from '@angular/core';
 import {ComponentFixture, TestBed} from '@angular/core/testing';
+import axe from 'axe-core';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {type UiDocument, type UiDocumentAsset, type UiDocumentRecord} from '../../../../core/editor/ui-document.models';
 import {ContextMenuService} from '../../../../shared/components/context-menu/context-menu.service';
@@ -59,6 +60,82 @@ function button(fixture: ComponentFixture<UiEditor>, text: string): HTMLButtonEl
 }
 
 describe('Game UI Editor', () => {
+    it('creates clockwise gameplay labels and restores stable IDs in one undo and redo', async () => {
+        const {fixture, workspace} = setup();
+        await fixture.whenStable();
+        await workspace.startNew();
+        workspace.add('label');
+        const original = workspace.document();
+        await fixture.whenStable();
+        button(fixture, 'Repeat widget').click();
+        await fixture.whenStable();
+        const panel = (fixture.nativeElement as HTMLElement).querySelector('editor-repeat-widget')!;
+        const mode = panel.querySelector('select')!;
+        mode.value = 'radial';
+        mode.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+        const [, radius, pattern] = panel.querySelectorAll('input');
+        expect(radius.value).toBe('248');
+        radius.value = '180';
+        radius.dispatchEvent(new Event('input'));
+        pattern.value = 'slot.{i}.name';
+        pattern.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        expect(panel.textContent).toContain('slot.2.name');
+        const report = await axe.run(panel, {rules: {'color-contrast': {enabled: false}}});
+        expect(report.violations.map(issue => issue.id)).toEqual([]);
+        button(fixture, 'Create layout').click();
+        const next = workspace.document()!;
+        expect(next.widgets.map(item => item.offset)).toEqual([[0, -180], [180, 0], [0, 180], [-180, 0]]);
+        expect(next.widgets.map(item => item.id)).toEqual(['label', 'label-2', 'label-3', 'label-4']);
+        expect(next.widgets.map(item => item.binding?.target)).toEqual(['slot.1.name', 'slot.2.name', 'slot.3.name', 'slot.4.name']);
+        workspace.undo();
+        expect(workspace.document()).toBe(original);
+        workspace.redo();
+        expect(workspace.document()).toBe(next);
+    });
+
+    it('keeps panel children local, remaps their keys and avoids existing IDs', async () => {
+        const {fixture, workspace} = setup();
+        await fixture.whenStable();
+        await workspace.startNew();
+        workspace.add('panel');
+        workspace.add('label');
+        workspace.updateWidget('label', {offset: [12, 4], binding: {source: 'gameplay', field: 'value', target: 'name'}});
+        workspace.add('label');
+        workspace.selection.set('panel');
+        const panel = workspace.selected()!;
+        const draft = {mode: 'horizontal', count: '2', distance: '248', pattern: 'row.{i}.{key}'};
+        workspace.repeat(panel, draft);
+        expect(workspace.document()?.widgets).toMatchObject([
+            {id: 'panel', offset: [0, 0]}, {id: 'label', parent: 'panel', binding: {target: 'row.1.name'}},
+            {id: 'label-2'}, {id: 'panel-2', offset: [248, 0]},
+            {id: 'label-3', parent: 'panel-2', offset: [12, 4], binding: {target: 'row.2.name'}},
+        ]);
+        workspace.undo();
+        workspace.repeat(panel, {...draft, mode: 'vertical', distance: '45', pattern: ''});
+        expect(workspace.document()?.widgets.at(-2)?.offset).toEqual([0, 45]);
+        expect(workspace.document()?.widgets.at(-1)?.binding?.target).toBe('name');
+    });
+
+    it('rejects invalid batches without changing the draft or history', async () => {
+        const {fixture, workspace} = setup();
+        await fixture.whenStable();
+        await workspace.startNew();
+        workspace.add('panel');
+        workspace.add('label');
+        workspace.selection.set('panel');
+        const before = workspace.document();
+        for (const changes of [{pattern: 'slot'}, {pattern: 'bad key.{i}'}, {distance: '9000'},
+            {count: '129'}, {count: '1.1'}, {distance: 'NaN'}]) {
+            workspace.repeat(workspace.selected()!, {mode: 'vertical', count: '3', distance: '22', pattern: '', ...changes});
+            expect(workspace.error()).toBeTruthy();
+            expect(workspace.document()).toBe(before);
+        }
+        workspace.undo();
+        expect(workspace.document()?.widgets).toHaveLength(1);
+    });
+
     it('binds a gameplay key and resets the field when switching back to a scene source', async () => {
         const {fixture, workspace} = setup();
         await fixture.whenStable();

@@ -284,7 +284,7 @@ pub(super) fn finish(
 	Ok(summary)
 }
 
-fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
 	let mut file = OpenOptions::new()
 		.write(true)
 		.create_new(true)

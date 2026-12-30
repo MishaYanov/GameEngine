@@ -9,6 +9,7 @@ export interface CharacterControllerSettings {
 	readonly jump_speed: number;
 	readonly ground_probe: number;
 	readonly step_height: number;
+	readonly max_slope_degrees?: number;
 	readonly coyote_ticks: number;
 	readonly jump_buffer_ticks: number;
 	readonly jump_action: string;
@@ -35,6 +36,9 @@ export type ControllerNumberKey = (typeof CONTROLLER_FIELDS)[number]['key'];
 export function validControllerSettings(value: unknown): value is CharacterControllerSettings {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
 	const settings = value as Record<string, unknown>;
+	const limit = settings['max_slope_degrees'];
+	if (limit !== undefined && (typeof limit !== 'number' || !Number.isFinite(limit) || limit < 0 || limit > 89))
+		return false;
 	const crouch = settings['crouch'];
 	if (crouch !== undefined) {
 		if (typeof crouch !== 'object' || crouch === null || Array.isArray(crouch)) return false;

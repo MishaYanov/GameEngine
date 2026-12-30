@@ -44,6 +44,93 @@ async function setup(raw: unknown = settings) {
 }
 
 describe('Project gameplay authoring', () => {
+    it('samples interrupted transitions and ignores duplicate material targets without extending the preview', async () => {
+        const material = (tick: number, value: number) => ({event: 'restore', tick, action: {
+            kind: 'material', entity: 'hero', parameter: 'saturation', value, duration_ticks: 10,
+        }});
+        const {root, fixture, button} = await setup({...settings, events: ['restore'],
+            effects: [material(0, 0), material(5, 1), material(8, 1)]});
+        const slider = root.querySelector<HTMLInputElement>('[aria-label="Preview tick"]')!;
+        expect(slider.max).toBe('15');
+        slider.value = '10';
+        slider.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        expect(root.textContent).toContain('Replaced');
+        expect(root.textContent).toContain('Saturation 0.750');
+        expect(root.textContent).toContain('Same target');
+        expect(button('Apply gameplay').disabled).toBe(true);
+    });
+
+    it('scrubs a single event in chronological order without changing cue storage or dirtying gameplay', async () => {
+        const effects = [
+            {event: 'hit', tick: 6, action: {kind: 'visible', entity: 'hero', visible: false}},
+            {event: 'hit', tick: 0, action: {kind: 'lens', degrees: -8, duration_ticks: 12}},
+            {event: 'hit', tick: 0, action: {kind: 'material', entity: 'door', parameter: 'saturation', value: 0, duration_ticks: 12}},
+            {event: 'cast', tick: 3, action: {kind: 'burst', count: 5, color: [1, 0, 0]}},
+        ];
+        const original = structuredClone(effects);
+        const {fixture, root, snapshot, enter, execute, button} = await setup({...settings, events: ['hit', 'cast'], effects});
+        const scrub = root.querySelector<HTMLInputElement>('[aria-label="Preview tick"]')!;
+        const tracks = () => [...root.querySelectorAll<HTMLButtonElement>('.track')];
+        expect(tracks().map(node => node.textContent.trim()[0])).toEqual(['2', '3', '1']);
+        expect(scrub.max).toBe('12');
+        scrub.value = '6';
+        scrub.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        expect(root.textContent).toContain('-2.00° FOV offset');
+        expect(root.textContent).toContain('Saturation 0.500');
+        expect(root.textContent).toContain('Hidden');
+        expect(root.textContent).toContain('0.100 s');
+        await enter('Preview event', 'cast');
+        expect(scrub.value).toBe('0');
+        expect(tracks()).toHaveLength(1);
+        tracks()[0].click();
+        await fixture.whenStable();
+        expect(scrub.value).toBe('3');
+        expect(root.textContent).toContain('Emit 5 particles');
+        expect(button('Apply gameplay').disabled).toBe(true);
+        expect(execute).not.toHaveBeenCalled();
+        expect(snapshot().project.gameplay_settings).toMatchObject({effects: original});
+    });
+
+    it('samples the preview clock at project frequency and cancels frames on destruction', async () => {
+        const {fixture, root, button} = await setup({...settings, events: ['hit'], effects: [
+            {event: 'hit', tick: 0, action: {kind: 'lens', degrees: 8, duration_ticks: 60}},
+        ]});
+        let frame: FrameRequestCallback | undefined;
+        const request = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => {
+            frame = callback;
+            return 11;
+        });
+        const cancel = vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+        try {
+            button('Play preview').click();
+            frame!(100);
+            frame!(600);
+            fixture.detectChanges();
+            expect(root.textContent).toContain('30 / 60 ticks');
+            expect(root.textContent).toContain('2.00° FOV offset');
+            fixture.destroy();
+            expect(cancel).toHaveBeenCalledWith(11);
+        } finally {
+            request.mockRestore();
+            cancel.mockRestore();
+        }
+    });
+
+    it('routes a gameplay action through the active screen and keeps the map on rename', async () => {
+        const {enter, fixture, button, snapshot} = await setup({
+            ...settings, screens: {inventory: menu}, actions: ['use', 'confirm'],
+        });
+        await enter('Source for use', 'confirm');
+        await enter('Screen ID', 'items');
+        button('Apply gameplay').click();
+        await fixture.whenStable();
+        expect(snapshot().project.gameplay_settings).toMatchObject({
+            screens: {items: menu}, screen_actions: {items: {use: 'confirm'}},
+        });
+    });
+
     it('requires distinct actor and marker keys and applies a named entrance', async () => {
         const {fixture, enter, snapshot, button} = await setup();
         button('Add entrance').click();

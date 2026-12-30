@@ -175,6 +175,19 @@ describe('Workspace Toolbar presentation', () => {
         expect(execute).toHaveBeenCalledWith({type: 'undo'});
     });
 
+    it('only offers a single simulation tick while paused', async () => {
+        const {fixture, root, snapshot, execute} = await setup(async () => true);
+        const step = () => root.querySelector<HTMLButtonElement>('[aria-label="Step one tick"]');
+        snapshot.update(current => ({...current, mode: 'play', paused: false}));
+        await fixture.whenStable();
+        expect(step()).toBeNull();
+        snapshot.update(current => ({...current, paused: true}));
+        await fixture.whenStable();
+        step()!.click();
+        await fixture.whenStable();
+        expect(execute).toHaveBeenCalledWith({type: 'step_play'}, 2, snapshot().revision);
+    });
+
     it('keeps one preview control while switching between Play and Stop', async () => {
         const {fixture, root, snapshot, execute} = await setup(async () => true);
         const button = root.querySelector<HTMLButtonElement>('.play-action')!;

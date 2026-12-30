@@ -468,6 +468,17 @@ describe('state-machine authoring', () => {
 });
 
 describe('character-controller authoring', () => {
+	it('keeps the surface limit by default and preserves zero as a flat-only restriction', () => {
+		const draft = componentDraft('character_controller', 'controller', 'actor');
+		expect(componentFromDraft(draft, box, [], []).data).not.toHaveProperty('settings.max_slope_degrees');
+		draft.controller.max_slope_degrees = '90';
+		expect(() => componentFromDraft(draft, box, [], [])).toThrow('Maximum slope');
+		draft.controller.max_slope_degrees = '0';
+		const record = componentFromDraft(draft, box, [], []);
+		expect(validComponentViews([record])).toBe(true);
+		expect(record.data).toMatchObject({settings: {max_slope_degrees: 0}});
+		expect(componentDraft('character_controller', 'controller', 'actor', record).controller.max_slope_degrees).toBe('0');
+	});
 	it('round-trips optional crouch, validates its action and height, and removes disabled settings', () => {
 		const draft = componentDraft('character_controller', 'controller', 'actor');
 		draft.controller.crouch = true;

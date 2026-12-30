@@ -187,6 +187,7 @@
                             <button type="button" (click)="workspace.delete(widget)">Delete</button>
                         </div>
                     </fieldset>
+                    <editor-repeat-widget [widget]="widget" [disabled]="dragging()"/>
                     <fieldset [disabled]="workspace.pending()">
                         <legend>Appearance</legend>
                         <label class="check">Visible

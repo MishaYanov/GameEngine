@@ -13,13 +13,31 @@ use engine_core::{
 };
 use engine_script_runtime::{GameReader, GameWriter, MAX_GAME_COMMANDS};
 
+#[derive(Clone, serde::Serialize)]
+pub struct TargetRay {
+	origin: [f32; 3],
+	end: [f32; 3],
+	normal: Option<[f32; 3]>,
+	entity: Option<EntityKey>,
+	distance: f32,
+}
+
+fn routed<'a>(rules: &'a Rules, state: &Progress, id: &'a str) -> &'a str {
+	state
+		.overlays()
+		.next()
+		.and_then(|(name, _)| rules.settings.screen_actions.get(name))
+		.and_then(|bindings| bindings.get(id))
+		.map_or(id, String::as_str)
+}
+
 pub(super) fn input(
 	rules: &Rules,
 	world: &RuntimeWorld,
 	state: &Progress,
 	tick: Option<&GameplayContext<'_>>,
 	version: i32,
-) -> Result<GameWriter, String> {
+) -> Result<(GameWriter, Option<TargetRay>), String> {
 	let mut w = GameWriter::default();
 	w.byte(tick.is_none().into());
 	w.text(rules.scene.as_str());
@@ -32,8 +50,14 @@ pub(super) fn input(
 	w.integer(rules.settings.actions.len() as u32);
 	for id in &rules.settings.actions {
 		w.text(id);
-		w.byte(tick.is_some_and(|t| t.input.action_pressed(id)).into());
-		w.byte(tick.is_some_and(|t| t.input.action_held(id)).into());
+		w.byte(
+			tick.is_some_and(|t| t.input.action_pressed(routed(rules, state, id)))
+				.into(),
+		);
+		w.byte(
+			tick.is_some_and(|t| t.input.action_held(routed(rules, state, id)))
+				.into(),
+		);
 	}
 	let edges = tick.map_or(&[][..], |t| t.triggers);
 	w.integer(edges.len() as u32);
@@ -63,10 +87,12 @@ pub(super) fn input(
 			}
 		}
 	}
-	if version >= 2 {
-		extension(&mut w, rules, state, tick)?;
-	}
-	Ok(w)
+	let ray = if version >= 2 {
+		extension(&mut w, rules, state, tick)?
+	} else {
+		None
+	};
+	Ok((w, ray))
 }
 
 fn progress(change: Change) -> Result<Action, String> {
@@ -125,23 +151,42 @@ pub(super) fn actions(
 				.ok_or_else(|| format!("Missing live gameplay object {key:?}"))
 		};
 		let command = match tag {
-			19 if version >= 2 => {
+			26 if version >= 2 && key.is_empty() && count == 1 => {
+				let scene_id = tick
+					.and_then(|ctx| ctx.progress.get::<Progress>())
+					.and_then(Progress::retry_scene)
+					.ok_or("No checkpoint to retry")?
+					.clone();
+				out.push(progress(Change::Retry)?);
+				if scene_id == rules.scene {
+					Action::ReloadScene
+				} else {
+					Action::RequestScene { scene_id }
+				}
+			}
+			19 | 23 if version >= 2 => {
 				let asset = rules
 					.settings
 					.screens
 					.get(key)
 					.ok_or_else(|| format!("Undeclared gameplay screen {key}"))?
 					.clone();
+				let priority = if tag == 23 { r.byte()? } else { 0 };
 				let capture = r.boolean()?;
 				let scale = r.float()?;
 				if !(0.05..=1.).contains(&scale) {
 					return Err("Gameplay screen time scale must be between 0.05 and 1".into());
 				}
 				progress(Change::Screen(Some(super::progress::Screen {
+					name: key.into(),
+					priority,
 					asset,
 					capture,
 					scale,
 				})))?
+			}
+			24 if version >= 2 && rules.settings.screens.contains_key(key) => {
+				progress(Change::ReleaseScreen(key.into()))?
 			}
 			20 if version >= 2 && key.is_empty() => progress(Change::Screen(None))?,
 			21 if version >= 2 => {
@@ -154,13 +199,22 @@ pub(super) fn actions(
 				movement_xz: [r.float()?, r.float()?],
 				jump_held: r.boolean()?,
 			},
-			13 if version >= 2 => Action::SelectCamera {
-				entity: if key.is_empty() {
-					None
+			13 | 25 if version >= 2 => {
+				let blend = if tag == 25 {
+					let ctx = tick.ok_or("Camera blend requires a live scene")?;
+					Some(super::camera_blend::Blend::start(ctx.camera, r.integer()?)?)
 				} else {
-					Some(entity()?)
-				},
-			},
+					None
+				};
+				out.push(progress(Change::Blend(blend))?);
+				Action::SelectCamera {
+					entity: if key.is_empty() {
+						None
+					} else {
+						Some(entity()?)
+					},
+				}
+			}
 			14 if version >= 2 => Action::AttachToView { entity: entity()? },
 			15 if version >= 2 => Action::PlayAnimation {
 				entity: entity()?,
@@ -308,7 +362,7 @@ fn extension(
 	rules: &Rules,
 	state: &Progress,
 	tick: Option<&GameplayContext<'_>>,
-) -> Result<(), String> {
+) -> Result<Option<TargetRay>, String> {
 	w.integer((state.variables().len() + state.temporary.len()) as u32);
 	for (id, value) in state.variables().iter().chain(&state.temporary) {
 		w.text(id);
@@ -334,7 +388,7 @@ fn extension(
 		.settings
 		.actions
 		.iter()
-		.filter_map(|id| Some((id, tick?.input.action_vector(id)?)))
+		.filter_map(|id| Some((id, tick?.input.action_vector(routed(rules, state, id))?)))
 		.collect();
 	w.integer(vectors.len() as u32);
 	for (id, [x, y]) in vectors {
@@ -369,7 +423,7 @@ fn extension(
 	}
 	let Some((ctx, settings)) = tick.zip(rules.settings.targeting.as_ref()) else {
 		w.byte(0);
-		return Ok(());
+		return Ok(None);
 	};
 	let (origin, direction) = if settings.center {
 		let p = glam::Vec3::from_array(ctx.camera.position);
@@ -389,7 +443,7 @@ fn extension(
 		)
 	} else {
 		w.byte(0);
-		return Ok(());
+		return Ok(None);
 	};
 	w.byte(1);
 	w.vector(origin.to_array());
@@ -405,11 +459,20 @@ fn extension(
 		},
 	)?;
 	w.byte(hit.is_some().into());
-	if let Some(hit) = hit {
+	if let Some(hit) = &hit {
 		w.text(hit.entity.as_str());
 		w.vector(hit.position);
 		w.vector(hit.normal);
 		w.float(hit.distance);
 	}
-	Ok(())
+	Ok(Some(TargetRay {
+		origin: origin.to_array(),
+		end: hit.as_ref().map_or_else(
+			|| (origin + direction * settings.distance).to_array(),
+			|h| h.position,
+		),
+		distance: hit.as_ref().map_or(settings.distance, |h| h.distance),
+		normal: hit.as_ref().map(|h| h.normal),
+		entity: hit.map(|h| h.entity),
+	}))
 }

@@ -9,6 +9,7 @@ pub(super) struct HeldMotion {
 	key: EntityKey,
 	rest: TransformData,
 	wave: Vec3,
+	reach_scale: f32,
 }
 
 impl HeldMotion {
@@ -68,17 +69,55 @@ impl CameraObjects {
 			let weight = (advance / (seconds * 9.0)).min(1.0);
 			target = weight * Vec3::new(phase.sin(), (2.0 * phase - 0.6).sin(), phase.cos());
 		}
-		if self.held.is_none() && target == Vec3::ZERO {
+		// Probe the authored grip, never the retracted pose. The latter would
+		// alternate between collision and clear on successive stationary ticks.
+		let mut limit = 1.0_f32;
+		if binding == Some(key)
+			&& let Some(active) = &self.active
+			&& entity.parent.as_ref() == Some(&active.key)
+			&& let Some(rig) = camera.first_person_state()
+			&& !rig.target_lost
+			&& entity.collider.is_none()
+		{
+			let rest = self.held.as_ref().map_or(&entity.transform, |m| &m.rest);
+			let grip = world
+				.parent_matrix(index)?
+				.transform_vector3(rest.position.into());
+			let length = grip.length();
+			if length > 0.001
+				&& let Some(hit) = collisions.raycast(
+					camera.camera().position,
+					grip.to_array(),
+					length + 0.1,
+					crate::collision::QueryFilter {
+						exclude: Some(&rig.target.key),
+						..Default::default()
+					},
+				)? {
+				limit = (hit.distance / (length + 0.1)).clamp(0.1, 1.);
+			}
+		}
+		if self.held.is_none() && target == Vec3::ZERO && limit == 1. {
 			return Ok(WorldChange::default());
 		}
 		let motion = self.held.get_or_insert_with(|| HeldMotion {
 			key: entity.key.clone(),
 			rest: entity.transform.clone(),
 			wave: Vec3::ZERO,
+			reach_scale: 1.,
 		});
-		let transform = motion.sample(target, seconds);
-		if motion.wave == Vec3::ZERO {
+		let mut transform = motion.sample(target, seconds);
+		// Move immediately out of a wall and ease back into the authored grip.
+		motion.reach_scale = limit.min(motion.reach_scale + seconds * 5.);
+		if motion.reach_scale < 1. {
+			transform.position = transform.position.map(|v| v * motion.reach_scale);
+			transform.scale = transform.scale.map(|v| v * motion.reach_scale);
+		}
+		if motion.wave == Vec3::ZERO && motion.reach_scale == 1. {
 			self.held = None;
+		}
+		if transform == entity.transform {
+			return Ok(WorldChange::default());
 		}
 		let key = entity.key.clone();
 		before.entry(key.clone()).or_insert_with(|| entity.clone());

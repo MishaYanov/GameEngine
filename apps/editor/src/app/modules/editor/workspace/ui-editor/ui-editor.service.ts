@@ -1,5 +1,6 @@
 import {computed, DestroyRef, effect, inject, Injectable, signal, untracked} from '@angular/core';
 import {EditorService} from '../../../../core/editor/editor.service';
+import {freeId, type LayoutDraft, repeatLayout, subtree} from './widget-layout';
 import {EMPTY_UI_DOCUMENT, type UiDocument, type UiDocumentAsset, type UiDocumentRecord, type UiWidget,
     type UiSlot, type UiWidgetKind} from '../../../../core/editor/ui-document.models';
 
@@ -88,7 +89,7 @@ export class UiEditorService {
         const current = this.selected();
         const widgets = this.draft()?.widgets ?? [];
         if (!current) return [];
-        const descendants = this.subtree(current.id, widgets);
+        const descendants = subtree(current.id, widgets);
         return widgets.filter(widget => widget.kind === 'panel' && !descendants.has(widget.id));
     });
 
@@ -238,24 +239,36 @@ export class UiEditorService {
     add(kind: UiWidgetKind): void {
         const doc = this.draft();
         if (!doc || !this.canAdd()) return;
-        const id = this.freeId(kind.replace('_', '-'), new Set(doc.widgets.map(widget => widget.id)));
+        const id = freeId(kind.replace('_', '-'), new Set(doc.widgets.map(widget => widget.id)));
         const widget = makeWidget(id, kind);
         const parent = this.selected()?.kind === 'panel' && kind !== 'crosshair' ? this.selected()?.id : undefined;
         this.commit({...doc, widgets: [...doc.widgets, {...widget, parent}]});
         this.selection.set(id);
     }
 
+    repeat(widget: UiWidget, draft: LayoutDraft): void {
+        const doc = this.draft();
+        if (!doc || widget !== this.selected() || !this.available() || this.pending()) return;
+        const next = repeatLayout(doc, widget, draft);
+        if (typeof next === 'string') {
+            this.error.set(next);
+            return;
+        }
+        this.error.set(null);
+        this.commit(next);
+    }
+
     duplicate(widget: UiWidget): void {
         const doc = this.draft();
         if (!doc) return;
         const ids = new Set(doc.widgets.map(item => item.id));
-        const selectedTree = this.subtree(widget.id, doc.widgets);
+        const selectedTree = subtree(widget.id, doc.widgets);
         if (doc.widgets.length + selectedTree.size > 256) {
             this.error.set('The UI Document can contain up to 256 widgets.');
             return;
         }
         const replacements = new Map<string, string>();
-        for (const item of selectedTree) replacements.set(item, this.freeId(item, ids));
+        for (const item of selectedTree) replacements.set(item, freeId(item, ids));
         const copies = doc.widgets.filter(item => selectedTree.has(item.id)).map(item => ({
             ...item,
             id: replacements.get(item.id) ?? item.id,
@@ -269,7 +282,7 @@ export class UiEditorService {
     delete(widget: UiWidget): void {
         const doc = this.draft();
         if (!doc) return;
-        const removed = this.subtree(widget.id, doc.widgets);
+        const removed = subtree(widget.id, doc.widgets);
         this.commit({...doc, widgets: doc.widgets.filter(item => !removed.has(item.id))});
         this.ensureSelection();
     }
@@ -373,29 +386,6 @@ export class UiEditorService {
         this.draft.set(null);
         this.selection.set(null);
         this.history.set({past: [], future: []});
-    }
-
-    private freeId(stem: string, used: Set<string>): string {
-        const base = stem.slice(0, 24);
-        let candidate = base;
-        for (let suffix = 2; used.has(candidate); suffix++) candidate = base + '-' + suffix;
-        used.add(candidate);
-        return candidate;
-    }
-
-    private subtree(id: string, widgets: readonly UiWidget[]): Set<string> {
-        const result = new Set([id]);
-        for (let i = 0; i < widgets.length; i++) {
-            let added = false;
-            for (const widget of widgets) {
-                if (!result.has(widget.id) && widget.parent && result.has(widget.parent)) {
-                    added = true;
-                    result.add(widget.id);
-                }
-            }
-            if (!added) break;
-        }
-        return result;
     }
 
     private commit(document: UiDocument): void {

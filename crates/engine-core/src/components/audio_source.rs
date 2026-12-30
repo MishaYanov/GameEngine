@@ -87,6 +87,10 @@ impl AudioSourceSpatial {
 pub struct AudioSourceSettings {
 	pub clip: Option<AudioClipRef>,
 	pub gain: f32,
+	#[serde(default, skip_serializing_if = "is_zero")]
+	pub gain_reduction_percent: u8,
+	#[serde(default, skip_serializing_if = "is_zero")]
+	pub pitch_variation_cents: u16,
 	pub r#loop: bool,
 	pub playback: AudioSourcePlayback,
 	pub bus: AudioSourceBus,
@@ -100,11 +104,17 @@ pub struct AudioSourceSettings {
 	pub replaces_cue: Option<LegacyCombatCue>,
 }
 
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+	*value == T::default()
+}
+
 impl Default for AudioSourceSettings {
 	fn default() -> Self {
 		Self {
 			clip: None,
 			gain: 1.0,
+			gain_reduction_percent: 0,
+			pitch_variation_cents: 0,
 			r#loop: false,
 			playback: AudioSourcePlayback::OnSceneEnter,
 			bus: AudioSourceBus::Effects,
@@ -118,6 +128,14 @@ impl Default for AudioSourceSettings {
 
 impl AudioSourceSettings {
 	pub fn validate(&self) -> Result<(), String> {
+		if self.gain_reduction_percent > 100 || self.pitch_variation_cents > 200 {
+			return Err("Audio variation permits up to 100% gain reduction and ±200 cents".into());
+		}
+		if (self.gain_reduction_percent != 0 || self.pitch_variation_cents != 0)
+			&& !matches!(self.event, Some(AudioEventBinding::ProjectEvent { .. }))
+		{
+			return Err("Audio variation requires a project event".into());
+		}
 		if let Some(AudioEventBinding::ProjectEvent { name }) = &self.event
 			&& !crate::game_progress::valid_value_key(name)
 		{

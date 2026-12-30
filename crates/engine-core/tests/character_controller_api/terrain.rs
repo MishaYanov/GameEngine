@@ -19,6 +19,55 @@ fn strip(values: &[f32], slope: f32) -> EntityData {
 }
 
 #[test]
+fn controller_slope_limit_only_tightens_the_surface_and_reports_the_support_angle() {
+	for (cap, surface, passes) in [(25., 45., false), (45., 25., false), (45., 45., true)] {
+		let mut actor = player();
+		actor
+			.character_controller
+			.as_mut()
+			.unwrap()
+			.settings
+			.max_slope_degrees = Some(cap);
+		let land = strip(&[0., 0., 0., 0.5, 1., 1.5, 2., 2.], surface);
+		let mut run = session(scene(vec![actor, land]));
+		run.set_character_input(&key("player"), [1., 0.], false)
+			.unwrap();
+		for _ in 0..44 {
+			tick(&mut run);
+		}
+		let motion = &run.character_motion()[0];
+		if passes {
+			assert!(position(&run)[0] > 2.);
+			assert_eq!(motion.support, Some(key("field")));
+			assert!((motion.support_slope_degrees.unwrap() - 26.565).abs() < 0.01);
+			assert!(motion.support_normal.unwrap()[1] > 0.89);
+			run.set_character_input(&key("player"), [0., 0.], true)
+				.unwrap();
+			tick(&mut run);
+			assert_eq!(run.character_motion()[0].support_normal, None);
+		} else {
+			assert!(position(&run)[0] <= 1.02);
+			assert_eq!(motion.blocked_by, Some(key("field")));
+		}
+	}
+}
+
+#[test]
+fn controller_slope_defaults_to_surface_and_rejects_invalid_angles() {
+	let mut settings = CharacterControllerSettings::default();
+	assert!(
+		serde_json::to_value(&settings)
+			.unwrap()
+			.get("max_slope_degrees")
+			.is_none()
+	);
+	for angle in [-1., 90., f32::NAN] {
+		settings.max_slope_degrees = Some(angle);
+		assert!(settings.validate().is_err());
+	}
+}
+
+#[test]
 fn terrain_follows_triangles_in_both_directions_and_supports_jumping() {
 	let land = strip(&[0., 0., 0., 0.5, 1., 1.5, 2., 2., 2., 2.], 45.);
 	let mut session = session(scene(vec![player(), land]));

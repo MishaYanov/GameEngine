@@ -47,6 +47,10 @@
             <h3>Event effects</h3>
             <p>Declare an event above, then add cues. Tick 0 runs on delivery. Later ticks count from that event.
                 Retriggering restarts pending cues. Cues at the same tick run in list order.</p>
+            @if (fields.cues().value().length) {
+                <editor-gameplay-effect-timeline [cues]="fields.cues().value()" [events]="events()" [objects]="objects()"
+                    [frequency]="frequency()" [generation]="generation()" [disabled]="inactive() || !!blocked()"/>
+            }
             @for (cue of fields.cues; track cue; let i = $index) {
                 <fieldset class="row">
                     <legend>Cue {{i + 1}}</legend>
@@ -158,6 +162,18 @@
                             @for (doc of documents(); track doc.asset_id) { <option [value]="doc.asset_id">{{doc.path}}</option> }
                         </select>
                     </label>
+                    @if (actions().length) {
+                        <details>
+                            <summary>Input while this screen has priority</summary>
+                            @for (binding of screen.bindings; track binding) {
+                                <label>Source for {{binding.id().value()}}
+                                    <select [formField]="binding.source">
+                                        @for (id of actions(); track id) { <option [value]="id">{{id}}</option> }
+                                    </select>
+                                </label>
+                            }
+                        </details>
+                    }
                     <button type="button" (click)="removeScreen(i)">Remove screen {{i + 1}}</button>
                 </fieldset>
             }

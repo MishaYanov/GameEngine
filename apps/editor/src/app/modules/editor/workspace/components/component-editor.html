@@ -336,6 +336,17 @@
                                 </label>
                             </editor-property>
                             <p>Use an event declared in gameplay settings. Spatial clips play at the event position.</p>
+                            <editor-property property="audioSource.gainReductionPercent" [defaultValue]="defaults().audioSource.gainReductionPercent">
+                                <label>Maximum gain reduction (0–100%)
+                                    <input type="text" inputmode="numeric" [formField]="fields.audioSource.gainReductionPercent"/>
+                                </label>
+                            </editor-property>
+                            <editor-property property="audioSource.pitchVariationCents" [defaultValue]="defaults().audioSource.pitchVariationCents">
+                                <label>Pitch variation (±0–200 cents)
+                                    <input type="text" inputmode="numeric" [formField]="fields.audioSource.pitchVariationCents"/>
+                                </label>
+                            </editor-property>
+                            <p>Play varies each occurrence repeatably. Pitch also changes clip length. Preview Audio uses the original clip.</p>
                         } @else if (draft().audioSource.eventKind === 'animation_marker') {
                             <editor-audio-marker-fields [clipId]="draft().audioSource.eventClip" [markerId]="draft().audioSource.eventMarker"
                                 [navigationEnabled]="!focusedComponent()"
@@ -731,6 +742,11 @@
 							/></label>
 						</editor-property>
 					}
+					<editor-property property="controller.max_slope_degrees" [defaultValue]="defaults().controller.max_slope_degrees">
+						<label>Maximum slope (degrees)<input [formField]="fields.controller.max_slope_degrees"
+							placeholder="Use surface limit" inputmode="decimal" /></label>
+					</editor-property>
+					<p>Leave blank to use the surface limit. Enter 0–89 degrees to restrict this character further.</p>
 					<editor-property property="controller.jump_action" [defaultValue]="defaults().controller.jump_action">
 					    <label>Jump action ID<input [formField]="fields.controller.jump_action" /></label>
 					</editor-property>

@@ -177,7 +177,7 @@ export function generate(destination) {
         writeFileSync(join(assets, asset_path), JSON.stringify(build(), null, 2));
         return {id, asset_path};
     });
-    const actions = {jump: 'space', duck: 'c', use: 'e', back: 'q'};
+    const actions = {jump: 'space', duck: 'c', retry: 'r', use: 'e', back: 'q'};
     const manifest = {
         schema_version: 1, name, fixed_hz: 60, max_catchup_steps: 8,
         gameplay_module: 'project', gameplay_settings: {
@@ -186,7 +186,7 @@ export function generate(destination) {
             objects: ['walker', 'workshop-door', 'floor', 'fallen-trunk', 'pickup', 'arch', 'ember', 'shield', 'lens', 'focus-mark',
                 'disc', 'vista', 'star-0', 'star-1', 'star-2'],
             targeting: {center: true, distance: 15, mask: 1, exclude: 'walker'},
-            events: ['gather', 'focus', 'kindle'], runtime: ['phase'],
+            events: ['gather', 'focus', 'kindle'], runtime: ['phase', 'darkness'],
             variables: {focus_point: {kind: 'position', persistent: true}},
             effects: [
                 {event: 'focus', tick: 0, action: {kind: 'lens', degrees: -4, duration_ticks: 18}},

@@ -375,7 +375,7 @@ impl TraceCursor {
 			} => {
 				if *tick != self.tick
 					|| *scene_generation != self.scene_generation + 1
-					|| scene_id == self.scene_id.as_ref()
+					|| (scene_id == self.scene_id.as_ref() && *tick == self.scene_entry_tick)
 				{
 					return Err("Playtest transition must advance scene generation after its committed tick".into());
 				}

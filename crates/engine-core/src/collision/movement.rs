@@ -135,19 +135,25 @@ impl CollisionWorld {
 		})
 	}
 
-	pub(crate) fn terrain_grade(&self, contact: &MovementContact) -> Option<(bool, f32)> {
+	pub(crate) fn terrain_grade(
+		&self,
+		contact: &MovementContact,
+		min_up: f32,
+	) -> Option<(bool, f32)> {
 		let normal = Vec3::from_array(contact.normal);
-		match &self.records[*self.indices.get(&contact.entity)?].shape {
+		let (walkable, grade) = match &self.records[*self.indices.get(&contact.entity)?].shape {
 			Shape::Heightfield(surface) => Some((surface.walkable(normal), surface.max_grade())),
 			Shape::ConvexHull(_) | Shape::StaticTriMesh(_) if normal.y < -0.01 => Some(mesh_slope(normal)),
 			_ => None,
-		}
+		}?;
+		Some((walkable && -normal.y + 1e-6 >= min_up, grade))
 	}
 	pub(crate) fn slide_body(
 		&self,
 		world: &crate::world::RuntimeWorld,
 		key: &EntityKey,
 		delta: Vec3,
+		min_up: f32,
 		remaining: &mut usize,
 	) -> Result<(Vec3, Vec<MovementContact>), String> {
 		let mut applied = Vec3::ZERO;
@@ -164,7 +170,7 @@ impl CollisionWorld {
 			};
 			rest -= cast.applied;
 			let normal = Vec3::from_array(contact.normal);
-			let terrain = self.terrain_grade(&contact);
+			let terrain = self.terrain_grade(&contact, min_up);
 			contacts.push(contact);
 			if let Some((walkable, _)) = terrain {
 				if walkable {

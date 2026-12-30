@@ -664,6 +664,7 @@ impl EditorSession {
 			} => {
 				self.apply_play_transforms(&run_id, scene_revision, keys)?;
 			}
+			Command::StepPlay => { self.step_play()?; }
 			Command::SetPaused { paused } => self.set_paused(paused)?,
 			Command::RequestSceneRoute { route_id } => self.test_manual_scene_route(&route_id)?,
 			Command::RetrySceneRoute {

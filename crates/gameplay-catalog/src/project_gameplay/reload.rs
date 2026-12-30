@@ -91,9 +91,9 @@ impl Live {
 		}
 	}
 
-	pub(super) fn sample(&self, used: u64, limit: u64) {
+	pub(super) fn sample(&self, used: u64, limit: u64, ray: Option<super::TargetRay>) {
 		if let Ok(mut state) = self.0.lock() {
-			state.sample = Some([used, limit]);
+			state.sample = Some(([used, limit], ray));
 		}
 	}
 	fn finish(&self, error: Option<String>) {
@@ -129,11 +129,26 @@ pub fn script_budget(session: &EditorSession) -> Option<[u64; 2]> {
 		.lock()
 		.ok()?
 		.committed
+		.as_ref()
+		.map(|s| s.0)
 }
 
+pub fn target_ray(session: &EditorSession) -> Option<super::TargetRay> {
+	let live = session.play_module_tools::<Live>()?;
+	live.0.lock().ok()?.committed.as_ref()?.1.clone()
+}
+
+pub fn finish_step(session: &EditorSession, error: Option<String>) {
+	if let Some(live) = session.play_module_tools::<Live>() {
+		live.finish(error);
+	}
+}
+
+type Sample = ([u64; 2], Option<super::TargetRay>);
+
 struct State {
-	sample: Option<[u64; 2]>,
-	committed: Option<[u64; 2]>,
+	sample: Option<Sample>,
+	committed: Option<Sample>,
 	initial: Option<(PathBuf, GameplaySources)>,
 	active: GameplayModule,
 	pending: Pending,

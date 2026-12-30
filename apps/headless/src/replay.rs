@@ -352,6 +352,39 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 					project_manifest_sha256,
 				});
 		}
+		if options.playtest_output.is_some() {
+			use engine_core::playtest_trace::{PlaytestFingerprint, PlaytestIdentity};
+			if !matches!(replay.actions.first(), Some(ReplayAction::Command {command, ..}) if matches!(command.as_ref(), EditorCommandDto::StartPlay))
+				|| replay.actions.iter().skip(1).any(|action| {
+					!matches!(
+						action,
+						ReplayAction::Mark { .. }
+							| ReplayAction::Tick { .. }
+							| ReplayAction::KeyboardInput { .. }
+							| ReplayAction::PointerInput { .. }
+							| ReplayAction::CameraInput(_)
+							| ReplayAction::ControllerInput { .. }
+							| ReplayAction::PhysicalControllerInput { .. }
+					)
+				}) {
+				return Err(
+					"Portable recording needs Start Play followed by input, ticks and markers"
+						.into(),
+				);
+			}
+			let project = engine.session().project();
+			let entry = project.startup_scene_id.clone();
+			let identity = PlaytestIdentity {
+				entry_scene_path: project.scene_path(&entry)?.to_owned(),
+				entry_scene_id: entry,
+				fixed_hz: project.fixed_hz,
+				playable_fingerprint: PlaytestFingerprint(compiler::packaged_playable_fingerprint(
+					project,
+					&asset_root,
+				)?),
+			};
+			engine.arm_playtest_recording(identity)?;
+		}
 		let mut controls = ReplayControls::default();
 		for action in replay.actions {
 			check_budget(started, budget)?;
@@ -545,6 +578,13 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 		)?;
 	}
 	check_budget(started, budget)?;
+	if let Some(path) = &options.playtest_output {
+		let trace = engine.finish_playtest_recording()?;
+		if trace.end != engine_core::playtest_trace::PlaytestEnd::Complete {
+			return Err("Portable recording exceeded the playtest limits".into());
+		}
+		report::write_new(path, trace.to_json()?.as_bytes())?;
+	}
 	report::finish(
 		&engine,
 		&options,

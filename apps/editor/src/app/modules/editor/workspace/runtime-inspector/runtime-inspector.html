@@ -115,6 +115,12 @@
 								@if (movement.support) {
 									<dt>Standing on</dt><dd>{{ movement.support }}</dd>
 								}
+								@if (movement.support_slope_degrees != null) {
+									<dt>Ground slope</dt><dd>{{ movement.support_slope_degrees.toFixed(1) }}°</dd>
+								}
+								@if (movement.support_normal; as normal) {
+									<dt>Ground normal</dt><dd>{{ normal.join(', ') }}</dd>
+								}
 								@if (movement.crouched !== undefined) {
 									<dt>Stance</dt><dd>{{ movement.crouched ? 'Crouched' : 'Standing' }}</dd>
 								}

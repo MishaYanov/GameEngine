@@ -235,6 +235,11 @@ impl<'a> Game<'a> {
 			self.commands.byte(completed.into());
 		}
 	}
+	/// Restore the last committed save, including its scene and named entrance.
+	/// Issue as the only command on a step after saving or loading a checkpoint.
+	pub fn retry_checkpoint(&mut self) {
+		self.command(26, "");
+	}
 	/// Request a Player checkpoint after this step commits. Requires a configured save slot.
 	pub fn save(&mut self) {
 		self.command(7, "");
@@ -262,6 +267,12 @@ impl<'a> Game<'a> {
 	/// Select a declared camera or restore the authored default.
 	pub fn select_camera(&mut self, key: Option<&str>) {
 		self.command(13, key.unwrap_or_default());
+	}
+	/// Smoothly follow a camera or the default view over 1–3600 fixed ticks.
+	pub fn blend_camera(&mut self, key: Option<&str>, duration_ticks: u32) {
+		if self.command(25, key.unwrap_or_default()) {
+			self.commands.integer(duration_ticks);
+		}
 	}
 	/// Follow the final view pose for this step.
 	pub fn attach_to_view(&mut self, key: &str) {
@@ -307,6 +318,18 @@ impl<'a> Game<'a> {
 			self.commands.byte(capture.into());
 			self.commands.float(scale);
 		}
+	}
+	/// The highest priority overlay owns controls and time scale. Ties prefer the newest.
+	pub fn push_priority_overlay(&mut self, name: &str, priority: u8, capture: bool, scale: f32) {
+		if self.command(23, name) {
+			self.commands.byte(priority);
+			self.commands.byte(capture.into());
+			self.commands.float(scale);
+		}
+	}
+	/// Release the highest priority instance of this screen, even under another overlay.
+	pub fn release_overlay(&mut self, name: &str) {
+		self.command(24, name);
 	}
 	/// Return to the previous gameplay screen, or to the default HUD.
 	pub fn pop_screen(&mut self) {

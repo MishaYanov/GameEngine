@@ -449,6 +449,7 @@ export type EditorCommand =
     | { readonly type: 'stop_play' }
     | { readonly type: 'apply_play_transforms'; readonly run_id: string; readonly scene_revision: number;
         readonly keys: readonly EntityKey[] }
+    | { readonly type: 'step_play' }
     | { readonly type: 'set_paused'; readonly paused: boolean }
     | { readonly type: 'set_play_input'; readonly movement: Vec3 }
     | PlayCameraInputCommand

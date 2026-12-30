@@ -48,6 +48,7 @@ pub enum SimulationAction {
 		enabled: bool,
 	},
 	Progress(ProgressAction),
+	ReloadScene,
 	RequestScene {
 		scene_id: SceneId,
 	},

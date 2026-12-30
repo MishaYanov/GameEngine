@@ -6,11 +6,15 @@
             {{ playAction() === 'stop' ? 'Stop' : 'Play' }}
         </button>
         @if (editorService.playing()) {
-            <button type="button" (click)="togglePause()" [disabled]="!canRunAction()"
+            <button type="button" (click)="controlPlay(false)" [disabled]="!canRunAction()"
                     [attr.aria-label]="editorService.snapshot()?.paused ? 'Resume' : 'Pause'"
                     [title]="editorService.snapshot()?.paused ? 'Resume' : 'Pause'">
                 <editor-icon [name]="editorService.snapshot()?.paused ? 'play' : 'pause'"/>
             </button>
+            @if (editorService.snapshot()?.paused) {
+                <button type="button" (click)="controlPlay(true)" [disabled]="!canRunAction()"
+                        title="Advance one simulation tick" aria-label="Step one tick">Step</button>
+            }
         }
     </div>
     @for (group of editGroups; track group.label) {

@@ -1,4 +1,7 @@
 details { margin: var(--space-2); }
+details details { margin-inline: 0; }
+select, input:not([type=checkbox]), textarea { min-width: 0; max-width: 100%; flex: 1 1 8rem; }
+textarea { flex-basis: 100%; resize: vertical; }
 summary { cursor: pointer; padding-block: var(--space-2); }
 fieldset { min-width: 0; margin: 0; padding: var(--space-2); }
 p { margin-block: var(--space-2); line-height: 1.45; overflow-wrap: anywhere; }

@@ -14,7 +14,7 @@ export function newCue(event: string, entity: string) {
     };
 }
 
-type Cue = ReturnType<typeof newCue>;
+export type Cue = ReturnType<typeof newCue>;
 
 export function encodeCue(cue: Cue) {
     const {event, kind, entity, visible, looping, enabled, parameter} = cue;

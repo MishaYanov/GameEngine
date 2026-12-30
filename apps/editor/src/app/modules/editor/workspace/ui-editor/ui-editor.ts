@@ -4,6 +4,7 @@ import {ContextActionBuilder} from '../../../../shared/actions/context-action';
 import {ContextMenuBuilder, type ContextMenuItem} from '../../../../shared/builder/context-menu-builder';
 import {EditorContextMenuTrigger} from '../../../../shared/components/context-menu/context-menu-trigger';
 import {UiEditorService} from './ui-editor.service';
+import {RepeatWidget} from './repeat-widget';
 import {UI_WIDGET_KINDS, validGameplayKey, type UiBindingField, type UiBindingSource, type UiWidget, type UiWidgetPreview} from '../../../../core/editor/ui-document.models';
 import {EditorSearchPicker, type SearchPickerOption} from '../../../../shared/components/search-picker/search-picker';
 import type {Vec2, Vec4} from '../../../../core/editor/editor.models';
@@ -43,7 +44,7 @@ const LAYOUT_FIELDS: readonly {key: LayoutField; name: string; min: number; max:
 
 @Component({
     selector: 'editor-ui-workspace',
-    imports: [DecimalInput, EditorContextMenuTrigger, EditorSearchPicker],
+    imports: [DecimalInput, EditorContextMenuTrigger, EditorSearchPicker, RepeatWidget],
     templateUrl: './ui-editor.html',
     styleUrl: './ui-editor.scss',
     host: {'(keydown)': 'workspaceKey($event)'},

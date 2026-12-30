@@ -15,10 +15,15 @@ pub(super) use engine_core::game_progress::valid_value_key as valid_id;
 pub struct Checkpoint {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	arrival: Option<Arrival>,
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[serde(
+		default,
+		skip_serializing_if = "BTreeMap::is_empty",
+		deserialize_with = "super::migrations::unique_map"
+	)]
 	variables: Values,
 	version: u32,
 	scene: SceneId,
+	#[serde(deserialize_with = "super::migrations::unique_map")]
 	values: BTreeMap<String, i32>,
 }
 
@@ -30,12 +35,19 @@ impl Checkpoint {
 		serde_json::to_vec(self).map_err(|e| e.to_string())
 	}
 	pub fn decode(bytes: &[u8], version: u32) -> Result<Self, String> {
+		let save = Self::parse(bytes)?;
+		if version == 0 || save.version != version {
+			return Err("Incompatible gameplay save version".into());
+		}
+		Ok(save)
+	}
+	fn parse(bytes: &[u8]) -> Result<Self, String> {
 		if bytes.len() > 16384 {
 			return Err("Gameplay save exceeds 16 KiB".into());
 		}
 		let save: Self =
 			serde_json::from_slice(bytes).map_err(|e| format!("Invalid gameplay save: {e}"))?;
-		if version == 0 || save.version != version {
+		if save.version == 0 {
 			return Err("Incompatible gameplay save version".into());
 		}
 		if save
@@ -47,10 +59,61 @@ impl Checkpoint {
 		}
 		validate_values(&save.values)?;
 		variables::validate(&save.variables)?;
+		if save.values.keys().any(|id| save.variables.contains_key(id)) {
+			return Err("Ambiguous gameplay save key".into());
+		}
+		Ok(save)
+	}
+	/// Load into memory without writing to the slot. Only an explicitly declared
+	/// older version can be upgraded, and only by renaming persistent keys.
+	pub fn decode_for_project(
+		bytes: &[u8],
+		project: &engine_core::project::ProjectData,
+	) -> Result<Self, String> {
+		if project.gameplay_module.as_deref() != Some(super::ID) {
+			return Err("Project gameplay is required to restore a save".into());
+		}
+		let settings = super::Settings::parse(project)?;
+		let version = settings
+			.save_version
+			.ok_or("No gameplay save slot configured")?;
+		let mut save = Self::parse(bytes)?;
+		project.scene_path(&save.scene)?;
+		if let Some(arrival) = &save.arrival {
+			arrival.resolve(&settings)?;
+		}
+		if save.version != version {
+			super::migrations::upgrade(
+				&settings,
+				save.version,
+				&mut save.values,
+				&mut save.variables,
+			)?;
+			save.version = version;
+			if save.encode()?.len() > 16384 {
+				return Err("Migrated gameplay save exceeds 16 KiB".into());
+			}
+		}
+		for key in save.values.keys() {
+			if settings.runtime.contains(key) || settings.variables.contains_key(key) {
+				return Err(format!(
+					"Saved gameplay value {key} conflicts with a declared key"
+				));
+			}
+		}
+		for (key, value) in &save.variables {
+			if !variables::persistent(&settings.variables, key, value)? {
+				return Err(format!(
+					"Saved gameplay variable {key} is no longer persistent"
+				));
+			}
+		}
 		Ok(save)
 	}
 	pub fn into_progress(self) -> Progress {
 		Progress {
+			checkpoint: Some(Arc::new(self.clone())),
+			loaded_checkpoint: true,
 			arrival: self.arrival,
 			variables: self.variables,
 			values: self.values,
@@ -62,6 +125,8 @@ impl Checkpoint {
 pub use engine_core::game_progress::SpatialEvent;
 #[derive(Clone, PartialEq)]
 pub struct Screen {
+	pub(super) name: String,
+	pub(super) priority: u8,
 	pub(super) asset: engine_core::asset_catalog::AssetId,
 	pub(super) capture: bool,
 	pub(super) scale: f32,
@@ -76,11 +141,13 @@ pub struct Progress {
 	pub(super) runtime: BTreeMap<String, i32>,
 	pub(super) events: Vec<SpatialEvent>,
 	event_scene: Option<SceneId>,
+	pub(super) blend: Option<super::camera_blend::Blend>,
 	pub(super) effects: super::effects::Timeline,
 	history: std::collections::VecDeque<SpatialEvent>,
 	pub(super) values: BTreeMap<String, i32>,
 	pub(super) hud: Option<GameplayStatus>,
 	checkpoint: Option<Arc<Checkpoint>>,
+	loaded_checkpoint: bool,
 }
 
 impl Progress {
@@ -95,6 +162,12 @@ impl Progress {
 		&self.values
 	}
 
+	pub fn overlays(&self) -> impl Iterator<Item = (&str, u8)> {
+		self.screens
+			.iter()
+			.rev()
+			.map(|s| (s.name.as_str(), s.priority))
+	}
 	pub fn screen(&self) -> Option<&engine_core::asset_catalog::AssetId> {
 		self.screens.last().map(|s| &s.asset)
 	}
@@ -122,16 +195,22 @@ impl Progress {
 		self.history.iter().rev()
 	}
 	pub fn checkpoint(&self) -> Option<&Arc<Checkpoint>> {
-		self.checkpoint.as_ref()
+		self.checkpoint.as_ref().filter(|_| !self.loaded_checkpoint)
+	}
+	pub(super) fn retry_scene(&self) -> Option<&SceneId> {
+		Some(self.checkpoint.as_ref()?.scene())
 	}
 }
 
 pub enum Change {
+	Retry,
 	Arrival(Option<Arrival>),
 	Variable(String, Value, bool),
 	Screen(Option<Screen>),
+	ReleaseScreen(String),
 	Runtime(String, i32),
 	Events(SceneId, Vec<SpatialEvent>),
+	Blend(Option<super::camera_blend::Blend>),
 	Effects(super::effects::Timeline),
 	Set(String, i32),
 	Hud(GameplayStatus),
@@ -184,7 +263,7 @@ impl GameProgress for Progress {
 				.as_ref()
 				.and_then(|s| s.arrival.as_ref())
 				.map_or(0, Arrival::bytes)
-			+ self.screens.capacity() * 80
+			+ self.screens.capacity() * (size_of::<Screen>() + 64)
 			+ self.effects.retained_bytes()
 			+ self
 				.event_scene
@@ -201,7 +280,8 @@ impl GameProgress for Progress {
 			+ match action {
 				Change::Variable(_, v, _) => v.bytes(),
 				Change::Arrival(a) => a.as_ref().map_or(0, Arrival::bytes),
-				Change::Screen(_) => 64,
+				Change::Screen(_) | Change::ReleaseScreen(_) => 64,
+				Change::Retry | Change::Blend(_) => 0,
 				Change::Effects(t) => t.retained_bytes(),
 				Change::Events(scene, events) => scene.as_str().len() + events.len() * 128,
 				Change::Runtime(key, _) | Change::Set(key, _) => key.len(),
@@ -211,9 +291,16 @@ impl GameProgress for Progress {
 	}
 	fn apply(&mut self, change: &Change) -> Result<(), String> {
 		match change {
+			Change::Retry => {
+				let checkpoint = self.checkpoint.as_deref().ok_or("No checkpoint to retry")?;
+				let loaded = self.loaded_checkpoint;
+				*self = checkpoint.clone().into_progress();
+				self.loaded_checkpoint = loaded;
+			}
 			Change::Arrival(a) => {
 				self.arrival = a.clone();
 				self.screens.clear();
+				self.blend = None;
 				self.effects = Default::default();
 			}
 			Change::Variable(key, v, persistent) => {
@@ -228,11 +315,18 @@ impl GameProgress for Progress {
 				if self.screens.len() >= 8 {
 					return Err("Gameplay screen stack exceeds eight screens".into());
 				}
-				self.screens.push(id.clone());
+				let index = self.screens.partition_point(|s| s.priority <= id.priority);
+				self.screens.insert(index, id.clone());
+			}
+			Change::ReleaseScreen(name) => {
+				if let Some(index) = self.screens.iter().rposition(|s| &s.name == name) {
+					self.screens.remove(index);
+				}
 			}
 			Change::Screen(None) => {
 				self.screens.pop();
 			}
+			Change::Blend(blend) => self.blend = *blend,
 			Change::Effects(t) => self.effects = t.clone(),
 			Change::Events(scene, events) => {
 				self.event_scene = Some(scene.clone());
@@ -262,6 +356,7 @@ impl GameProgress for Progress {
 				if checkpoint.encode()?.len() > 16384 {
 					return Err("Gameplay save exceeds 16 KiB".into());
 				}
+				self.loaded_checkpoint = false;
 				self.checkpoint = Some(Arc::new(checkpoint));
 			}
 		}

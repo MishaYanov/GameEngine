@@ -129,13 +129,13 @@ export class WorkspaceToolbar {
         this.actionError.set(null);
     }
 
-    protected async togglePause(): Promise<void> {
+    protected async controlPlay(step: boolean): Promise<void> {
         const snapshot = this.editorService.snapshot();
-        if (!snapshot || !this.editorService.playing() || !this.canRunAction()) return;
+        if (!snapshot || (step && !snapshot.paused) || !this.editorService.playing() || !this.canRunAction()) return;
         this.pendingAction.set(true);
         this.actionError.set(null);
         try {
-            await this.editorService.execute({type: 'set_paused', paused: !snapshot.paused},
+            await this.editorService.execute(step ? {type: 'step_play'} : {type: 'set_paused', paused: !snapshot.paused},
                 this.editorService.workspaceGeneration(), snapshot.revision);
         } catch (error) {
             this.actionError.set(error instanceof Error ? error.message : String(error));

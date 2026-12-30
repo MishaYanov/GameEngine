@@ -32,7 +32,7 @@ pub fn step(game: &mut Game<'_>) {
 		}
 	} else if game.events().iter().any(|event| event.name == "kindle") || phase > 0 {
 		if phase == 0 {
-			game.select_camera(Some("vista"));
+			game.blend_camera(Some("vista"), 45);
 		}
 		let next = phase + 1;
 		game.set_runtime("phase", next);
@@ -47,14 +47,27 @@ pub fn step(game: &mut Game<'_>) {
 			game.set("dawn", 1);
 			game.save();
 		}
+	} else if game.runtime("darkness") >= 480 {
+		game.hud(
+			"Observatory | Lost to the dark",
+			"R to retry from the charged lens",
+			0,
+			false,
+		);
 	} else {
+		let elapsed = game.runtime("darkness");
+		game.set_runtime("darkness", elapsed + 1);
 		game.hud(
 			"Observatory | Restore dawn",
-			"E to kindle the sun  /  Q to return",
+			&format!(
+				"E to kindle the sun within {} s  /  Q to return",
+				8 - elapsed / 60
+			),
 			2,
 			false,
 		);
 		if game.pressed("back") {
+			game.set_runtime("darkness", 0);
 			game.travel("workshop");
 		} else if game.pressed("use") && game.variable("focus_point").is_some() {
 			game.emit("kindle", game.local_position("disc").unwrap(), 1);

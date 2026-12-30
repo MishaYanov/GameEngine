@@ -405,7 +405,9 @@ impl GameSession {
 		scene_id: SceneId,
 		mut document: Arc<SceneData>,
 	) -> Result<PreparedScene, String> {
-		if self.active.scene_id() == &scene_id {
+		if self.active.scene_id() == &scene_id
+			&& !self.pending_transition().is_some_and(|attempt| attempt.scene_id() == &scene_id)
+		{
 			return Err("Cannot prepare active scene".into());
 		}
 

@@ -71,6 +71,7 @@ describe('RuntimeInspector', () => {
 		const panel = await setup();
 		const motion = {
 			entity: page.entities[0].handle, tick: 12, grounded: true, support: 'stone-floor',
+			support_normal: [0, 1, 0] as const, support_slope_degrees: 0,
 			crouched: true, stand_blocked_by: 'low-beam', blocked_by: 'door',
 			applied_delta: [0.01, 0, 0] as const, planar_speed: 0.6, vertical_speed: 0,
 			jumped_at_tick: null, landed_at_tick: null,
@@ -82,7 +83,7 @@ describe('RuntimeInspector', () => {
 		panel.inspectRuntime.mockResolvedValue(result);
 		panel.button('Refresh Runtime').click();
 		await panel.fixture.whenStable();
-		for (const value of ['Crouched', 'low-beam', 'stone-floor', '0.01, 0, 0', 'door']) {
+		for (const value of ['Crouched', 'low-beam', 'stone-floor', '0.0°', '0, 1, 0', '0.01, 0, 0', 'door']) {
 			expect(panel.root.textContent).toContain(value);
 		}
 	});

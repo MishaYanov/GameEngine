@@ -1,0 +1,38 @@
+<fieldset [disabled]="disabled()">
+    <legend>Patrol routes</legend>
+    <p>The actor walks from its initial position to a live destination and back over the baked navigation cells.</p>
+    @for (route of followers(); track route.actor) {
+        <div class="route">
+            <strong>{{route.actor}} {{route.patrol ? '↔' : '→'}} {{route.destination}}</strong>
+            @if (route.patrol; as policy) {
+                <p>Wait {{policy.wait_seconds}} s · Pause within {{policy.pause_distance}} m</p>
+            }
+            <div class="actions">
+                <button type="button" [attr.aria-label]="'Edit route for ' + route.actor" (click)="actor.set(route.actor)">Edit</button>
+                @if (route.patrol) {
+                    <button type="button" [disabled]="!actor()" [attr.aria-label]="'Copy timing from ' + route.actor"
+                            (click)="copyTiming(route)">Copy timing</button>
+                }
+                <button type="button" [attr.aria-label]="'Remove route for ' + route.actor" (click)="remove(route.actor)">Remove</button>
+            </div>
+        </div>
+    }
+    <editor-search-picker label="Patrol actor" placeholder="Find a character…" [value]="actor() || null"
+                          [options]="actors()" [resultLimit]="32" [disabled]="disabled()" (picked)="actor.set($event)"/>
+    <editor-search-picker label="Patrol destination" placeholder="Find a destination…" [value]="destination() || null"
+                          [options]="destinations()" [resultLimit]="32" [disabled]="disabled() || !actor()" (picked)="destination.set($event)"/>
+    <p>Copy timing from another patrol to reuse its radius, wait and pause distance while keeping your destination.</p>
+    <label>Arrival radius (m)<input inputmode="decimal" [formField]="fields.arrival"/></label>
+    <label>Wait at each end (s)<input inputmode="decimal" [formField]="fields.wait"/></label>
+    <label>Pause near player (m)<input inputmode="decimal" [formField]="fields.pause"/></label>
+    <p>Set pause distance to 0 to ignore player proximity.</p>
+    @if (local()) { <p>Patrol pauses while this actor is under local player control.</p> }
+    @if (problem()) {
+        <p role="status">{{problem()}}</p>
+    } @else {
+        <p role="status">{{actor()}} ↔ {{destination()}} · Review the draft before baking.</p>
+    }
+    <button type="button" [disabled]="!!problem()" (click)="stage()">
+        {{existing() ? existing()?.patrol ? 'Update draft patrol' : 'Convert follower to patrol' : 'Add patrol to draft'}}
+    </button>
+</fieldset>

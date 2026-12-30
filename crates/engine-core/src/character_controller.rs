@@ -30,6 +30,9 @@ pub struct CharacterControllerSettings {
 	pub jump_speed: f32,
 	pub ground_probe: f32,
 	pub step_height: f32,
+	/// Optional upper bound on walkable slopes. Surface limits still apply.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_slope_degrees: Option<f32>,
 	pub coyote_ticks: u32,
 	pub jump_buffer_ticks: u32,
 	pub jump_action: String,
@@ -47,6 +50,7 @@ impl Default for CharacterControllerSettings {
 			jump_speed: 7.,
 			ground_probe: 0.02,
 			step_height: 0.25,
+			max_slope_degrees: None,
 			coyote_ticks: 5,
 			jump_buffer_ticks: 5,
 			jump_action: "jump".into(),
@@ -55,7 +59,18 @@ impl Default for CharacterControllerSettings {
 	}
 }
 impl CharacterControllerSettings {
+	fn min_up(&self) -> f32 {
+		self.max_slope_degrees
+			.map_or(0., |angle| angle.to_radians().cos())
+	}
+
 	pub fn validate(&self) -> Result<(), String> {
+		if self
+			.max_slope_degrees
+			.is_some_and(|angle| !(0.0..=89.0).contains(&angle))
+		{
+			return Err("Character slope limit must be between 0 and 89 degrees".into());
+		}
 		let values = [
 			(self.walk_speed, 0., 100.),
 			(self.ground_acceleration, 0.01, 1000.),
@@ -151,6 +166,9 @@ pub struct CharacterState {
 	pub velocity: [f32; 3],
 	pub grounded: bool,
 	pub support: Option<EntityKey>,
+	/// Outward normal of the committed supporting surface, pointing toward the actor.
+	#[serde(skip)]
+	pub support_normal: Option<[f32; 3]>,
 	pub planar_speed: f32,
 	pub tick: u64,
 	pub jumped_at_tick: Option<u64>,
@@ -168,6 +186,8 @@ pub struct CommittedMotion {
 	pub applied_delta: [f32; 3],
 	pub blocked_by: Option<EntityKey>,
 	pub support: Option<EntityKey>,
+	pub support_normal: Option<[f32; 3]>,
+	pub support_slope_degrees: Option<f32>,
 	pub entity: crate::runtime_lifecycle::RuntimeEntityHandle,
 	pub tick: u64,
 	pub grounded: bool,
@@ -188,6 +208,10 @@ impl CharacterState {
 			applied_delta: self.applied_delta,
 			blocked_by: self.blocked_by.clone(),
 			support: self.support.clone(),
+			support_normal: self.support_normal,
+			support_slope_degrees: self
+				.support_normal
+				.map(|normal| normal[1].clamp(0., 1.).acos().to_degrees()),
 			entity,
 			tick: self.tick,
 			grounded: self.grounded,
@@ -442,6 +466,7 @@ impl CharacterRuntime {
 					.is_none_or(|index| !world.data().entities[index].collision_enabled)
 			}) {
 				state.support = None;
+				state.support_normal = None;
 				state.grounded = false;
 			}
 		}

@@ -464,7 +464,8 @@ impl GameApp {
 			.editor
 			.play_scene_id()
 			.ok_or("Play mode is not active")?;
-		if !new_game && current == &scene_id {
+		// A checkpoint retry explicitly requests a fresh generation of the same scene.
+		if !new_game && current == &scene_id && self.editor.pending_play_scene() != Some(current) {
 			return Ok(());
 		}
 		self.scene_load_timing = None;

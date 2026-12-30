@@ -16,6 +16,7 @@ pub(crate) const BLOCK_SAMPLES: usize = BLOCK_FRAMES * 2;
 const SAMPLE_RATE: f32 = AUDIO_CLIP_SAMPLE_RATE_HZ as f32;
 const RAMP_FRAMES: u16 = (AUDIO_CLIP_SAMPLE_RATE_HZ / 20) as u16;
 const PCM_AMPLITUDE: f32 = 32768.0;
+const FRAME_UNIT: u32 = 1 << 16;
 const ROOM_DELAYS: [usize; 4] = [379, 601, 503, 691];
 const NO_ROOM: RoomAcoustics = RoomAcoustics {
 	dry_gain: 1.0,
@@ -121,13 +122,25 @@ impl SceneMixer {
 		}
 	}
 
-	/// Starts immediately at the supplied mix and panning. Later changes ramp.
+	#[cfg(test)]
 	pub(crate) fn start(
 		&mut self,
 		owner: &SceneAudioOwner,
 		clip: Arc<AudioClip>,
 		spec: &SceneAudioVoice,
 		acoustics: VoiceAcoustics,
+	) -> Result<VoiceId, MixerError> {
+		self.start_pitched(owner, clip, spec, acoustics, 0)
+	}
+
+	/// Starts immediately at the supplied mix and panning. Later changes ramp.
+	pub(crate) fn start_pitched(
+		&mut self,
+		owner: &SceneAudioOwner,
+		clip: Arc<AudioClip>,
+		spec: &SceneAudioVoice,
+		acoustics: VoiceAcoustics,
+		pitch_cents: i16,
 	) -> Result<VoiceId, MixerError> {
 		self.check_owner(owner)?;
 		acoustics.validate()?;
@@ -147,7 +160,7 @@ impl SceneMixer {
 			.next_id
 			.checked_add(1)
 			.ok_or(MixerError::VoiceIdsExhausted)?;
-		self.voices[index] = Some(Voice::new(id, clip, spec, acoustics, self.mix));
+		self.voices[index] = Some(Voice::new(id, clip, spec, acoustics, self.mix, pitch_cents));
 		Ok(id)
 	}
 
@@ -300,6 +313,8 @@ struct Voice {
 	id: VoiceId,
 	clip: Arc<AudioClip>,
 	cursor: usize,
+	frame_step: u32,
+	fraction: u32,
 	bus: AudioSourceBus,
 	gain: f32,
 	acoustics: VoiceAcoustics,
@@ -316,6 +331,7 @@ impl Voice {
 		spec: &SceneAudioVoice,
 		acoustics: VoiceAcoustics,
 		mix: SceneAudioMix,
+		pitch_cents: i16,
 	) -> Self {
 		let room_eligible = spec.bus == AudioSourceBus::Effects
 			&& matches!(spec.spatial, AudioSourceSpatial::Spatial { .. });
@@ -323,6 +339,14 @@ impl Voice {
 			id,
 			clip,
 			cursor: 0,
+			frame_step: if pitch_cents == 0 || spec.looping {
+				FRAME_UNIT
+			} else {
+				(f64::from(FRAME_UNIT)
+					* 2_f64.powf(f64::from(pitch_cents.clamp(-200, 200)) / 1200.))
+				.round() as u32
+			},
+			fraction: 0,
 			bus: spec.bus,
 			gain: spec.gain,
 			acoustics,
@@ -355,6 +379,32 @@ impl Voice {
 
 	fn render(&mut self, output: &mut [[f32; 2]; BLOCK_FRAMES]) {
 		let clip = self.clip.pcm_bytes();
+		let mut mix = |out: &mut [f32; 2], sample: f32| {
+			let [left, right, alpha] = self.gain_filter.next();
+			let filtered = self.previous_filtered * (1.0 - alpha) + sample * alpha;
+			self.previous_filtered = normal_or_zero(filtered);
+			out[0] += filtered * left;
+			out[1] += filtered * right;
+		};
+		if self.frame_step != FRAME_UNIT {
+			// One-shots interpolate adjacent mono frames. Carry the fractional
+			// position across blocks and hold the final sample to the clip end.
+			let read = |i: usize| f32::from(i16::from_le_bytes([clip[i], clip[i + 1]]));
+			for out in output {
+				let a = read(self.cursor);
+				let b = read((self.cursor + 2).min(clip.len() - 2));
+				let t = self.fraction as f32 / FRAME_UNIT as f32;
+				mix(out, (a + (b - a) * t) / PCM_AMPLITUDE);
+				self.fraction += self.frame_step;
+				self.cursor += (self.fraction / FRAME_UNIT) as usize * 2;
+				self.fraction %= FRAME_UNIT;
+				if self.cursor >= clip.len() {
+					self.cursor = clip.len();
+					break;
+				}
+			}
+			return;
+		}
 		let mut remaining = output.as_mut_slice();
 		while !remaining.is_empty() {
 			let count = remaining.len().min((clip.len() - self.cursor) / 2);
@@ -365,11 +415,7 @@ impl Voice {
 				.zip(clip[self.cursor..end].chunks_exact(2))
 			{
 				let sample = f32::from(i16::from_le_bytes([bytes[0], bytes[1]])) / PCM_AMPLITUDE;
-				let [left, right, alpha] = self.gain_filter.next();
-				let filtered = self.previous_filtered * (1.0 - alpha) + sample * alpha;
-				self.previous_filtered = normal_or_zero(filtered);
-				out[0] += filtered * left;
-				out[1] += filtered * right;
+				mix(out, sample);
 			}
 			self.cursor = end;
 			if end == clip.len() {

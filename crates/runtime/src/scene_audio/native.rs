@@ -272,12 +272,16 @@ impl WindowsSceneAudio {
 						.or_insert_with(|| Arc::clone(&clip));
 				}
 				use engine_core::scene_audio::AudioOnsetCause;
-				let (sequence, position) = match cause {
-					Some(AudioOnsetCause::Sequence { instance, .. }) => (Some(instance), None),
-					Some(AudioOnsetCause::ProjectEvent { position, .. }) => (None, Some(position)),
-					_ => (None, None),
+				let (sequence, position, pitch_cents) = match cause {
+					Some(AudioOnsetCause::Sequence { instance, .. }) => (Some(instance), None, 0),
+					Some(AudioOnsetCause::ProjectEvent { position, .. }) => (None, Some(position), 0),
+					Some(AudioOnsetCause::VariedProjectEvent { position, pitch_cents, .. }) => {
+						(None, Some(position), pitch_cents)
+					}
+					_ => (None, None, 0),
 				};
 				self.voices.push(Voice {
+					pitch_cents,
 					position,
 					spec,
 					sequence,
@@ -316,7 +320,7 @@ impl WindowsSceneAudio {
 				low_pass_hz: obstructed.then_some(OCCLUDED_CUTOFF_HZ),
 			};
 			let result = match &voice.playback {
-				Playback::Ready(clip) => self.mixer.start(owner, Arc::clone(clip), &voice.spec, acoustics).map(|id| {
+				Playback::Ready(clip) => self.mixer.start_pitched(owner, Arc::clone(clip), &voice.spec, acoustics, voice.pitch_cents).map(|id| {
 					voice.playback = Playback::Mixed(id);
 				}),
 				Playback::Mixed(id) => self.mixer.update(owner, *id, acoustics),
@@ -370,6 +374,7 @@ impl Drop for WindowsSceneAudio {
 }
 
 struct Voice {
+	pitch_cents: i16,
 	position: Option<[f32; 3]>,
 	spec: SceneAudioVoice,
 	sequence: Option<EntityKey>,
@@ -674,6 +679,18 @@ mod tests {
 		audio.apply_pending(&root.0, &following, true);
 		assert_eq!(audio.voices[1].position, Some([2., 3., 4.]));
 		assert_eq!(audio.voices[1].sequence, None);
+		assert_eq!(audio.voices[1].pitch_cents, 0);
+		let mut varied = onset(&next_cue, "unused");
+		varied.cause = AudioOnsetCause::VariedProjectEvent {
+			name: "impact".into(),
+			position: [5., 6., 7.],
+			occurrence: 1,
+			pitch_cents: -95,
+		};
+		audio.queue_onsets(following.clone(), vec![varied]);
+		audio.apply_pending(&root.0, &following, true);
+		assert_eq!(audio.voices[2].position, Some([5., 6., 7.]));
+		assert_eq!(audio.voices[2].pitch_cents, -95);
 	}
 
 	#[test]

@@ -77,6 +77,24 @@ impl EditorSession {
 		Ok(())
 	}
 
+	/// Advance a paused run while preserving its clock owner and pause state.
+	pub(crate) fn step_play(&mut self) -> Result<TickOutcome, String> {
+		let play = self.play.as_ref().ok_or("Play mode is not active")?;
+		if !play.active().paused() || play.pending_transition().is_some() {
+			return Err("Pause Play and finish scene travel before stepping".into());
+		}
+		self.ensure_revision_capacity()?;
+		self.revision.checked_add(2).ok_or("Stepping requires two available pause revisions")?;
+		let required = play.active().presentation_clock_required();
+		let elapsed = 1.0 / f64::from(self.project.fixed_hz);
+		self.set_paused(false)?;
+		self.require_presentation_clock(true);
+		let outcome = self.tick(elapsed);
+		self.require_presentation_clock(required);
+		self.set_paused(true)?;
+		outcome
+	}
+
 	/// Register a presentation clock requirement on the active Play scene.
 	pub fn require_presentation_clock(&mut self, required: bool) {
 		if let Some(play) = &mut self.play {

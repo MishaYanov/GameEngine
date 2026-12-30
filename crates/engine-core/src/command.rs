@@ -371,6 +371,7 @@ pub enum EditorCommandDto {
 		scene_revision: u64,
 		keys: Vec<EntityKey>,
 	},
+	StepPlay,
 	SetPaused {
 		paused: bool,
 	},

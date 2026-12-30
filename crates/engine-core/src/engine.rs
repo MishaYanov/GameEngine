@@ -259,6 +259,21 @@ impl Engine {
 		let result = CommandFactory::validate(&request.command)
 			.map_err(|message| self.error(BackendErrorCode::InvalidCommand, message))
 			.and_then(|()| {
+				if matches!(request.command, crate::command::EditorCommandDto::StepPlay) {
+					let mut step = None;
+					let receipt = self.mutate_session(|session| {
+						step = Some(session.step_play()?);
+						Ok(())
+					})?;
+					if let Some(outcome) = step {
+						self.publish_runtime(BackendEventKind::SimulationAdvanced {
+							tick: outcome.tick,
+							changes: outcome.changes,
+							camera_status_changed: outcome.camera_status_changed,
+						})?;
+					}
+					return Ok(receipt);
+				}
 				self.mutate_session(|session| session.execute_validated_command(request))
 			});
 		result.inspect_err(|error| {

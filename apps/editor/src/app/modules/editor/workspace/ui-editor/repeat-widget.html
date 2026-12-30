@@ -1,0 +1,31 @@
+<button type="button" [attr.aria-expanded]="open()" (click)="open.set(!open())">Repeat widget</button>
+@if (open()) {
+    <fieldset [disabled]="disabled() || workspace.pending()">
+        <legend>Repeat selection and children</legend>
+        <label>Layout
+            <select #layout [value]="draft().mode" (change)="chooseMode(layout.value)">
+                <option value="vertical">Vertical list</option>
+                <option value="horizontal">Horizontal list</option>
+                <option value="radial">Radial</option>
+            </select>
+        </label>
+        <label>Items including selection<input inputmode="numeric" [formField]="fields.count"></label>
+        @if (draft().mode === 'radial') {
+            <p>The current pivot becomes the centre. Items start at the top and run clockwise.</p>
+        } @else {
+            <p>The first item stays in place. Spacing is measured from pivot to pivot.</p>
+        }
+        <label>{{draft().mode === 'radial' ? 'Radius' : 'Spacing'}} (px)
+            <input inputmode="decimal" [formField]="fields.distance">
+        </label>
+        <label>Gameplay key pattern (optional)
+            <input [formField]="fields.pattern" placeholder="slot.&#123;i&#125;.name">
+        </label>
+        <p>Leave blank to keep bindings. Use &#123;i&#125; for item numbers starting at 1 and &#123;key&#125; for
+            existing gameplay keys. If none exist, the pattern replaces the selected widget’s binding.</p>
+        @if (preview(); as result) {
+            <p role="status">{{result.error || result.message}}</p>
+            <button type="button" [disabled]="!!result.error" (click)="apply()">Create layout</button>
+        }
+    </fieldset>
+}

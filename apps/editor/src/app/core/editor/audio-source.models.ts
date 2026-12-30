@@ -17,6 +17,8 @@ export type AudioEventBinding =
     | {readonly kind: 'animation_marker'; readonly clip: string; readonly marker: string};
 
 export interface AudioSourceSettings {
+    readonly gain_reduction_percent?: number;
+    readonly pitch_variation_cents?: number;
     readonly clip: {readonly asset: string} | null;
     readonly gain: number;
     readonly loop: boolean;
@@ -88,8 +90,14 @@ function validEvent(value: unknown): value is AudioEventBinding {
 export function validAudioSourceSettings(value: unknown): value is AudioSourceSettings {
     if (!record(value)) return false;
     const {clip, gain, loop, playback, bus, spatial, occlusion, event, replaces_cue} = value;
-    const optionalCount = [spatial, occlusion, event, replaces_cue].filter(entry => entry !== undefined).length;
+    const {gain_reduction_percent, pitch_variation_cents} = value;
+    const optionalCount = [spatial, occlusion, event, replaces_cue, gain_reduction_percent, pitch_variation_cents]
+        .filter(entry => entry !== undefined).length;
+    const variation = (amount: unknown, max: number) => amount === undefined || amount === 0 ||
+        (typeof amount === 'number' && Number.isInteger(amount) && amount > 0 && amount <= max &&
+            record(event) && event['kind'] === 'project_event');
     return Object.keys(value).length === 5 + optionalCount &&
+        variation(gain_reduction_percent, 100) && variation(pitch_variation_cents, 200) &&
         (event === undefined || (validEvent(event) && playback === 'on_event' && loop === false && bus === 'effects')) &&
         (replaces_cue === undefined || (event !== undefined && clip !== null && legacyCombatCues.some(cue => cue === replaces_cue))) &&
         (spatial === undefined || validSpatial(spatial)) &&

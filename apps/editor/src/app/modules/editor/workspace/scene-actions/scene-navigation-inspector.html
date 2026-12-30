@@ -29,6 +29,17 @@
             <button type="button" (click)="deriveFloorCells()" [disabled]="!floorSelection() || floorSelection() > 256">Add Selected Floors</button>
             <button type="button" (click)="deriveFloorCells(true)" [disabled]="!floorSelection() || floorSelection() > 256">Replace Draft Cells from Collision</button>
         </div>
+        <button type="button" [attr.aria-expanded]="editingPatrol()" (click)="editingPatrol.set(!editingPatrol())">
+            {{editingPatrol() ? 'Close patrol editor' : 'Edit patrol routes'}}
+        </button>
+        @if (editingPatrol()) {
+            @if (patrolDraft(); as route) {
+                <editor-patrol-authoring [entities]="objects()" [navigation]="route" [disabled]="!canEdit()"
+                                         (changed)="stagePatrol($event)"/>
+            } @else {
+                <p role="status">Correct the navigation JSON before editing patrols.</p>
+            }
+        }
         @if (status(); as result) {
             <p role="status" [class.error]="result.failed">{{ result.text }}</p>
         }

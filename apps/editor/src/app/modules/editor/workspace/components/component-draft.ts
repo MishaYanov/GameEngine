@@ -92,6 +92,7 @@ export interface ComponentDraft {
 	machine: MachineDefinition;
 	controller: Record<ControllerNumberKey, string> & {
 		jump_action: string;
+		max_slope_degrees: string;
 		crouch: boolean;
 		crouch_action: string;
 		crouch_height: string;
@@ -118,6 +119,7 @@ export interface ComponentDraft {
         spatial: 'two_d' | 'spatial'; near: string; far: string; occlusion: boolean;
         eventKind: AudioEventBinding['kind'] | 'none'; signal: AudioGameplaySignal;
         eventClip: string; eventMarker: string; projectEvent: string; replacesCue: LegacyCombatCue | '';
+        gainReductionPercent: string; pitchVariationCents: string;
     };
     interactable: { action: string; reach: string };
 	actor: string;
@@ -172,6 +174,7 @@ export function componentDraft(
 				CONTROLLER_FIELDS.map((field) => [field.key, String(field.initial)]),
 			) as Record<ControllerNumberKey, string>),
 			jump_action: 'jump',
+			max_slope_degrees: '',
 			crouch: false,
 			crouch_action: 'crouch',
 			crouch_height: '1',
@@ -186,7 +189,8 @@ export function componentDraft(
 			? value.data.settings : {...DEFAULT_PARTICLE_EMITTER, simulation_space: 'world'}),
         audioSource: {clipId: '', gain: '1', loop: false, playback: 'on_scene_enter', bus: 'effects',
             spatial: 'two_d', near: '1', far: '20', occlusion: false, eventKind: 'none', signal: 'activated',
-            eventClip: '', eventMarker: '', projectEvent: '', replacesCue: ''},
+            eventClip: '', eventMarker: '', projectEvent: '', replacesCue: '',
+            gainReductionPercent: '0', pitchVariationCents: '0'},
         interactable: {action: 'interact', reach: '1'},
 		actor: '',
 		key_trigger: '',
@@ -238,6 +242,7 @@ export function componentDraft(
 				]),
 			) as Record<ControllerNumberKey, string>),
 			jump_action: value.data.settings.jump_action,
+			max_slope_degrees: String(value.data.settings.max_slope_degrees ?? ''),
 			crouch: !!value.data.settings.crouch,
 			crouch_action: value.data.settings.crouch?.action ?? draft.controller.crouch_action,
 			crouch_height: String(value.data.settings.crouch?.height ?? draft.controller.crouch_height),
@@ -257,6 +262,8 @@ export function componentDraft(
             eventKind: event?.kind ?? 'none', signal: event?.kind === 'gameplay_signal' ? event.signal : 'activated',
             eventClip: event?.kind === 'animation_marker' ? event.clip : '',
             projectEvent: event?.kind === 'project_event' ? event.name : '',
+            gainReductionPercent: String(value.data.settings.gain_reduction_percent ?? 0),
+            pitchVariationCents: String(value.data.settings.pitch_variation_cents ?? 0),
             eventMarker: event?.kind === 'animation_marker' ? event.marker : '', replacesCue: replaces_cue ?? ''};
 	} else if (value.data.kind === 'camera') {
 		draft.camera = cameraComponentDraft(value.data.settings);
@@ -471,7 +478,13 @@ export function componentFromDraft(
         if (event?.kind === 'animation_marker' && (!eventClip || !eventMarker)) throw new Error('Choose a saved clip and marker.');
         if (event && (loop || bus !== 'effects')) throw new Error('Event audio uses Effects with Loop off.');
         if (event && replacesCue && !clipId) throw new Error('Assign an Audio Clip to replace a legacy cue.');
+        const reduction = event?.kind === 'project_event'
+            ? uint(draft.audioSource.gainReductionPercent, 'Gain reduction', 0, 100) : 0;
+        const pitch = event?.kind === 'project_event'
+            ? uint(draft.audioSource.pitchVariationCents, 'Pitch variation', 0, 200) : 0;
         data = {kind: 'audio_source', settings: {
+            ...(reduction ? {gain_reduction_percent: reduction} : {}),
+            ...(pitch ? {pitch_variation_cents: pitch} : {}),
             clip: clipId ? {asset: clipId} : null, gain: finite(gain, 'Gain', 0, 1), loop, playback, bus,
             ...(distances ? {spatial: distances} : {}), ...(event ? {event} : {}),
             ...(occlusion && distances && bus === 'effects' ? {occlusion: true} : {}),
@@ -546,6 +559,9 @@ export function componentFromDraft(
 			settings: {
 				...numbers,
 				jump_action: draft.controller.jump_action,
+				...(draft.controller.max_slope_degrees.trim() ? {
+					max_slope_degrees: finite(draft.controller.max_slope_degrees, 'Maximum slope', 0, 89),
+				} : {}),
 				...(crouch ? {crouch} : {}),
 			} as unknown as CharacterControllerSettings,
 		};

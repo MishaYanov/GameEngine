@@ -18,7 +18,7 @@ function actor(key: string, membership: number, mask: number): ComponentTarget {
 }
 const player = actor('player', 9, 2 ** 31);
 
-function setup() {
+function setup(extra: ComponentTarget[] = []) {
     const policy = signal(layers);
     TestBed.configureTestingModule({providers: [{provide: EditorService, useValue: {
         snapshot: () => ({project: {physics_layers: policy()}}),
@@ -27,7 +27,7 @@ function setup() {
     fixture.componentRef.setInput('ownerKey', 'watch');
     fixture.componentRef.setInput('editable', true);
     fixture.componentRef.setInput('targets', [
-        {key: 'watch', name: 'Watch'}, player, actor('companion', 8, 2 ** 31), actor('crate', 1, 2 ** 31),
+        {key: 'watch', name: 'Watch'}, player, actor('companion', 8, 2 ** 31), actor('crate', 1, 2 ** 31), ...extra,
     ]);
     fixture.componentRef.setInput('collider', {kind: 'box', half_extents: [1, 1, 1], offset: [0, 1, 0]});
     const changes: Collider[] = [];
@@ -43,6 +43,21 @@ function setup() {
 }
 
 describe('Perception zone', () => {
+    it('reuses a sensor with the new local offset and reciprocal detection mask', async () => {
+        const {root, fixture, button, changes} = setup([{key: 'template', name: 'Template', collider: {
+            kind: 'sphere', radius: 11, offset: [99, 0, 0], interaction: {layers: 2 ** 31, mask: 123, sensor: true},
+        }}]);
+        const picker = root.querySelector('editor-perception-zone editor-search-picker')!;
+        picker.querySelector('input')!.click();
+        await fixture.whenStable();
+        picker.querySelector<HTMLElement>('[role=option]')!.click();
+        await fixture.whenStable();
+        expect(changes).toEqual([]);
+        button('Apply zone').click();
+        expect(changes).toEqual([{kind: 'sphere', radius: 11, offset: [0, 1, 0],
+            interaction: {sensor: true, layers: 2 ** 31, mask: 8}}]);
+    });
+
     it('uses reciprocal masks and the actual matrix, including unsigned high bits', () => {
         expect(perceptionMask(31, player, layers)).toBe(8);
         expect(perceptionMask(3, player, layers)).toBe(0);

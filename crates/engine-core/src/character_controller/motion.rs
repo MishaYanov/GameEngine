@@ -21,8 +21,17 @@ fn approach(current: Vec3, target: Vec3, maximum: f32) -> Vec3 {
 		current + difference * (maximum / length)
 	}
 }
-fn supported(cast: &crate::collision::BodyCast, body: crate::Bounds3, offset: Vec3) -> bool {
+fn supported(
+	cast: &crate::collision::BodyCast,
+	body: crate::Bounds3,
+	offset: Vec3,
+	min_up: f32,
+) -> bool {
 	cast.flat_support
+		&& cast
+			.contact
+			.as_ref()
+			.is_some_and(|c| -c.normal[1] + 1e-6 >= min_up)
 		&& cast.obstacle_bounds.is_some_and(|top| {
 			[0, 2].into_iter().all(|axis| {
 				(body.max()[axis] + offset[axis]).min(top.max()[axis])
@@ -82,11 +91,12 @@ impl CollisionWorld {
 		let drop = (across.y - offset.y) + height + settings.ground_probe;
 		let down = self.cast_body(world, key, across, -Vec3::Y * drop, budget)?;
 		let landing = across + down.applied;
-		let support = supported(&down, self.body_bounds(key)?, landing)
+		let min_up = settings.min_up();
+		let support = supported(&down, self.body_bounds(key)?, landing, min_up)
 			|| down
 				.contact
 				.as_ref()
-				.and_then(|c| self.terrain_grade(c))
+				.and_then(|c| self.terrain_grade(c, min_up))
 				.is_some_and(|g| g.0);
 		Ok(support.then_some((origin + landing).to_array()))
 	}
@@ -110,7 +120,8 @@ pub(super) fn solve(
 	let mut next = old.clone();
 	let body = collisions.body_bounds(key)?;
 	let pre = collisions.cast_body(world, key, Vec3::ZERO, -Vec3::Y * s.ground_probe, budget)?;
-	let grounded = old.velocity[1] <= 0. && supported(&pre, body, Vec3::ZERO);
+	let min_up = s.min_up();
+	let grounded = old.velocity[1] <= 0. && supported(&pre, body, Vec3::ZERO, min_up);
 	if grounded {
 		next.jump_available = true;
 		next.coyote_until = Some(deadline(tick, s.coyote_ticks)?);
@@ -160,7 +171,7 @@ pub(super) fn solve(
 	let terrain_grade = pre
 		.contact
 		.as_ref()
-		.and_then(|c| collisions.terrain_grade(c))
+		.and_then(|c| collisions.terrain_grade(c, min_up))
 		.filter(|g| g.0);
 	if grounded
 		&& !jump
@@ -172,13 +183,13 @@ pub(super) fn solve(
 	}
 	let requested_movement = region_movement.clamp(body, requested);
 	requested = requested_movement.delta;
-	let (applied, contacts) = collisions.slide_body(world, key, requested, budget)?;
+	let (applied, contacts) = collisions.slide_body(world, key, requested, min_up, budget)?;
 	let accepted_movement = region_movement.clamp(body, applied);
 	let mut applied = accepted_movement.delta;
 	let wall = contacts.iter().any(|c| c.normal[1].abs() < 0.01);
 	for contact in &contacts {
 		let normal = Vec3::from_array(contact.normal);
-		if let Some((walkable, _)) = collisions.terrain_grade(contact) {
+		if let Some((walkable, _)) = collisions.terrain_grade(contact, min_up) {
 			if walkable {
 				if velocity.y <= 0. {
 					velocity.y = 0.;
@@ -207,13 +218,13 @@ pub(super) fn solve(
 				)?;
 				let candidate = raised + down.applied;
 				if !region_movement.clamp(body, candidate).blocked()
-					&& supported(&down, body, candidate)
+					&& supported(&down, body, candidate, min_up)
 					&& candidate.y <= s.step_height + 0.0002
 					&& candidate.y >= -s.ground_probe - 0.0002
 					&& candidate.dot(planar.normalize()) > applied.dot(planar.normalize()) + 0.0002
 				{
 					applied = candidate;
-					step_support = down.contact.map(|c| c.entity);
+					step_support = down.contact;
 					velocity = horizontal;
 				}
 			}
@@ -221,16 +232,20 @@ pub(super) fn solve(
 	}
 	next.grounded = false;
 	next.support = None;
+	next.support_normal = None;
 	next.blocked_by = contacts
 		.iter()
 		.find(|contact| {
-			contact.normal[1] > -0.999 && !collisions.terrain_grade(contact).is_some_and(|g| g.0)
+			collisions
+				.terrain_grade(contact, min_up)
+				.map_or(contact.normal[1] > -0.999, |g| !g.0)
 		})
 		.map(|contact| contact.entity.clone());
 	if let Some(support) = step_support {
 		next.blocked_by = None;
 		next.grounded = true;
-		next.support = Some(support);
+		next.support_normal = Some(support.normal.map(|axis| -axis));
+		next.support = Some(support.entity);
 	} else if !jump && velocity.y <= 0. {
 		let follow = if grounded {
 			terrain_grade.map_or(0., |(_, grade)| grade * planar.length())
@@ -247,14 +262,15 @@ pub(super) fn solve(
 		if !region_movement
 			.clamp(body, applied + post.applied)
 			.blocked()
-			&& supported(&post, body, applied)
+			&& supported(&post, body, applied, min_up)
 			&& (grounded
 				|| contacts.iter().any(|c| {
-					c.normal[1] < -0.999 || collisions.terrain_grade(c).is_some_and(|g| g.0)
+					c.normal[1] < -0.999 || collisions.terrain_grade(c, min_up).is_some_and(|g| g.0)
 				}) || !old.initialized)
 		{
 			applied += post.applied;
 			next.grounded = true;
+			next.support_normal = post.contact.as_ref().map(|c| c.normal.map(|axis| -axis));
 			next.support = post.contact.map(|c| c.entity);
 			velocity.y = 0.;
 		}

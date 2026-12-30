@@ -2,7 +2,7 @@ use std::{collections::VecDeque, ffi::OsString, path::PathBuf};
 
 use super::replay::MAX_TICK_CALLS;
 
-pub(super) const HELP: &str = "engine-headless --project <project.json> [--asset-root <assets>]\n  or: engine-headless --scene <scene.json> [--asset-root <assets>]\nOptions:\n  --steps <0..100000>     Tick calls (default 60, or 0 with replay).\n  --dt <seconds>          Elapsed time per call; default project's fixed interval.\n  --replay <replay.json>  Replay v1-v5. Camera input needs v2, keyboard_input v3, controller_input v4, and mark v5.\n  --budget-ms <1..300000> Budget checked between actions; default 30000.\n  --output <json>         Write summary to a new file as well as stdout.\n  --state-output <json>   Write final render scene to a new file.\n  --help                 Show help.\nProject scenes resolve beneath the asset root (default project folder/assets).\nStandalone scenes have no implicit behaviors. --steps starts Play; replay owns\nits mode transitions. Outputs must not exist. No GPU or window is loaded. Animated assets are decoded on the CPU.\nReplay asset_metadata actions supply optional CPU bounds for picking/framing.\nReplay keyboard_input uses a complete held set of physical key and mouse codes (e.g. KeyE or MouseLeft).\nReplay controller_input uses complete left_x, left_y, jump, and interact samples.\nReplay mark reports a named snapshot in Play without advancing a fixed step.\nNative component hashes cover lifecycle, controller and animation state; opaque\ngame-module state, scheduler state and render-only data are excluded.\nThe camera_runtime_v1 hash covers the resolved camera, orbit state and pending\nintent. Compare it across the same build and platform at equal replay boundaries.\n";
+pub(super) const HELP: &str = "engine-headless --project <project.json> [--asset-root <assets>]\n  or: engine-headless --scene <scene.json> [--asset-root <assets>]\nOptions:\n  --steps <0..100000>     Tick calls (default 60, or 0 with replay).\n  --dt <seconds>          Elapsed time per call; default project's fixed interval.\n  --replay <replay.json>  Replay v1-v7. Camera input needs v2, keyboard_input v3, controller_input v4, and mark v5.\n  --budget-ms <1..300000> Budget checked between actions; default 30000.\n  --output <json>         Write summary to a new file as well as stdout.\n  --playtest-output <json>  Record portable input from a packaged project replay.\n  --state-output <json>   Write final render scene to a new file.\n  --help                 Show help.\nProject scenes resolve beneath the asset root (default project folder/assets).\nStandalone scenes have no implicit behaviors. --steps starts Play; replay owns\nits mode transitions. Outputs must not exist. No GPU or window is loaded. Animated assets are decoded on the CPU.\nReplay asset_metadata actions supply optional CPU bounds for picking/framing.\nReplay keyboard_input uses a complete held set of physical key and mouse codes (e.g. KeyE or MouseLeft).\nReplay controller_input uses complete left_x, left_y, jump, and interact samples.\nReplay mark reports a named snapshot in Play without advancing a fixed step.\nNative component hashes cover lifecycle, controller and animation state; opaque\ngame-module state, scheduler state and render-only data are excluded.\nThe camera_runtime_v1 hash covers the resolved camera, orbit state and pending\nintent. Compare it across the same build and platform at equal replay boundaries.\n";
 
 #[derive(Default)]
 pub(super) struct Options {
@@ -11,6 +11,7 @@ pub(super) struct Options {
 	pub(super) asset_root: Option<PathBuf>,
 	pub(super) replay: Option<PathBuf>,
 	pub(super) output: Option<PathBuf>,
+	pub(super) playtest_output: Option<PathBuf>,
 	pub(super) state_output: Option<PathBuf>,
 	pub(super) steps: Option<u32>,
 	pub(super) dt: Option<f64>,
@@ -34,6 +35,11 @@ pub(super) fn parse_options() -> Result<Options, String> {
 			}
 			"--replay" => unique_path(&mut options.replay, value(&mut arguments, flag)?, flag)?,
 			"--output" => unique_path(&mut options.output, value(&mut arguments, flag)?, flag)?,
+			"--playtest-output" => unique_path(
+				&mut options.playtest_output,
+				value(&mut arguments, flag)?,
+				flag,
+			)?,
 			"--state-output" => unique_path(
 				&mut options.state_output,
 				value(&mut arguments, flag)?,
@@ -76,6 +82,10 @@ pub(super) fn parse_options() -> Result<Options, String> {
 			"--help" | "-h" => options.help = true,
 			_ => return Err(format!("Unknown argument {flag:?}; use --help")),
 		}
+	}
+	if options.playtest_output.is_some() && (options.project.is_none() || options.replay.is_none())
+	{
+		return Err("--playtest-output requires --project and --replay".into());
 	}
 	if !options.help && (options.project.is_some() == options.scene.is_some()) {
 		return Err("Provide exactly one --project or --scene; use --help".into());

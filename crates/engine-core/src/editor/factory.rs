@@ -472,6 +472,7 @@ impl CommandFactory {
 			| EditorCommandDto::Redo
 			| EditorCommandDto::StartPlay
 			| EditorCommandDto::StopPlay
+			| EditorCommandDto::StepPlay
 			| EditorCommandDto::SetPaused { .. }
 			| EditorCommandDto::RequestSceneRoute { .. } => {}
 		}

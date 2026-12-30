@@ -136,7 +136,16 @@ fn camera_hit_runtime_events_and_checkpoint_are_distinct() {
 	];
 	let mut project = ProjectData::for_scene("Aim", "scenes/main.json", &scene).unwrap();
 	project.gameplay_module = Some(project_gameplay::ID.into());
+	project.input_profile = Some(
+		serde_json::from_value(serde_json::json!({
+			"schema_version":1,
+			"movement":{"negative_x":"a","positive_x":"d","negative_y":"s","positive_y":"w"},
+			"actions":[{"id":"confirm","key":"e"},{"id":"use","key":"q"}]
+		}))
+		.unwrap(),
+	);
 	project.gameplay_settings = Some(serde_json::json!({
+	"actions":["use","confirm"], "screen_actions":{"bag":{"use":"confirm"}},
 	"targeting":{"mask":1,"distance":10},
 	"events":["impact"], "runtime":["phase"], "save_id":"aim", "save_version":1,
 	"screens":{"bag":"76b9fb74-c6b4-418e-aa27-4f91cfaa4370"},
@@ -160,15 +169,18 @@ fn camera_hit_runtime_events_and_checkpoint_are_distinct() {
                         g.set("score", 2);
                         g.set_variable("bag", Value::Items(vec![2, 3, 5]));
                         g.set_variable("aim", Value::Position(point));
-                        g.push_overlay("bag", true, 0.25);
+                        g.push_priority_overlay("bag", 10, true, 0.25);
+                        g.push_overlay("bag", false, 1.0);
                         g.save();
                     }
                     1 => {
+                        assert!(g.pressed("use"));
                         assert_eq!(g.events().len(), 1);
                         assert_eq!(g.events()[0].value, 7);
                         assert_eq!(g.pointer_delta(), [0.25, 0.]);
                         assert_eq!(g.variable("bag"), Some(&Value::Items(vec![2, 3, 5])));
                         assert!(matches!(g.variable("aim"), Some(Value::Position(_))));
+                        g.release_overlay("bag");
                         g.pop_screen();
                     }
                     _ => {
@@ -202,6 +214,7 @@ fn camera_hit_runtime_events_and_checkpoint_are_distinct() {
 	assert_eq!(p.events().len(), 1);
 	assert!(p.screen().is_some() && p.captures_controls());
 	assert_eq!(p.time_scale(), 0.25);
+	assert_eq!(p.overlays().collect::<Vec<_>>(), [("bag", 10), ("bag", 0)]);
 	let saved = p.checkpoint().unwrap().encode().unwrap();
 	let restored = Checkpoint::decode(&saved, 1).unwrap().into_progress();
 	assert_eq!(restored.values()["score"], 2);
@@ -211,6 +224,9 @@ fn camera_hit_runtime_events_and_checkpoint_are_distinct() {
 	);
 	assert!(restored.temporary_variables().is_empty() && restored.screen().is_none());
 	assert!(restored.runtime().is_empty() && restored.events().is_empty());
+	session
+		.set_game_controls_from_codes(&["KeyE".to_owned()].into(), Default::default())
+		.unwrap();
 	session.submit_play_pointer(Some([0.75, 0.5, 1.])).unwrap();
 	session.tick(0.034).unwrap();
 	let p = session.play_progress::<Progress>().unwrap();
@@ -231,7 +247,10 @@ fn saved_entrance_must_belong_to_the_saved_scene() {
 		project_gameplay::Checkpoint::decode(&serde_json::to_vec(save).unwrap(), 1)
 	};
 	let encoded = decode(&save).unwrap().encode().unwrap();
-	assert_eq!(serde_json::from_slice::<serde_json::Value>(&encoded).unwrap(), save);
+	assert_eq!(
+		serde_json::from_slice::<serde_json::Value>(&encoded).unwrap(),
+		save
+	);
 	save["arrival"]["scene"] = serde_json::json!("hill");
 	assert!(decode(&save).is_err());
 	save["arrival"]["scene"] = serde_json::json!("yard");

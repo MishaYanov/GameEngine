@@ -24,7 +24,15 @@ pub enum Starter {
 }
 
 #[derive(Serialize)]
+struct Overlay {
+	name: String,
+	priority: u8,
+}
+
+#[derive(Serialize)]
 pub struct Inspection {
+	ray: Option<gameplay_catalog::project_gameplay::TargetRay>,
+	overlays: Vec<Overlay>,
 	active: bool,
 	run_id: Option<String>,
 	values: BTreeMap<String, i32>,
@@ -147,6 +155,10 @@ impl EditorWorkspace {
 		let (reload_state, reload_count, reload_error) = self.gameplay_reload_status();
 		let progress = session.play_progress::<Progress>();
 		Ok(Inspection {
+			ray: gameplay_catalog::project_gameplay::target_ray(session),
+			overlays: progress.map(|p| p.overlays().map(|(name, priority)| Overlay {
+				name: name.to_owned(), priority,
+			}).collect()).unwrap_or_default(),
 			variables: progress
 				.map(|p| {
 					p.variables()

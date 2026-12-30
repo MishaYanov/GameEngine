@@ -2,6 +2,7 @@ import {DecimalInput} from '../../../../shared/decimal-input';
 import {Component, computed, DestroyRef, inject, input, linkedSignal, signal} from '@angular/core';
 import {form, FormField, maxLength} from '@angular/forms/signals';
 import {EditorService} from '../../../../core/editor/editor.service';
+import {PatrolAuthoring} from './patrol-authoring';
 import {
     MAX_NAVIGATION_BYTES, SCENE_NAVIGATION_COMMAND, type SceneNavigation, validSceneNavigation,
 } from '../../../../core/editor/npc-navigation.models';
@@ -15,7 +16,7 @@ const startingDraft: SceneNavigation = {
 
 @Component({
     selector: 'editor-scene-navigation-inspector',
-    imports: [DecimalInput, FormField],
+    imports: [DecimalInput, FormField, PatrolAuthoring],
     templateUrl: './scene-navigation-inspector.html',
     styleUrl: './scene-navigation-inspector.scss',
 })
@@ -45,6 +46,28 @@ export class SceneNavigationInspector {
         computation: (): {text: string; failed: boolean} | null => null,
     });
     protected readonly canEdit = computed(() => this.editable() && !this.pending());
+    protected readonly editingPatrol = linkedSignal({source: this.scope, computation: () => false});
+    protected readonly objects = computed(() => this.editor.snapshot()?.document.entities ?? []);
+    protected readonly patrolDraft = computed(() => {
+        if (!this.editingPatrol()) return null;
+        try {
+            return this.parse(this.draft().text);
+        } catch {
+            return null;
+        }
+    });
+
+    protected stagePatrol(next: SceneNavigation): void {
+        if (!this.canEdit() || !this.patrolDraft()) return;
+        try {
+            const text = JSON.stringify(next, null, 2);
+            this.parse(text);
+            this.draft.set({text});
+            this.status.set({text: 'Routes updated in the draft. Bake navigation to apply.', failed: false});
+        } catch (error) {
+            this.showError(error);
+        }
+    }
 
     protected async bake(): Promise<void> {
         if (!this.canEdit()) return;

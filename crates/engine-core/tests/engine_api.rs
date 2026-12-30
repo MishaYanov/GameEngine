@@ -35,6 +35,33 @@ fn run(engine: &mut Engine, command: Command) -> engine_core::CommandReceipt {
 }
 
 #[test]
+fn step_play_requires_pause_and_advances_exactly_one_tick() {
+	let mut engine = fixture();
+	let reject = |engine: &mut Engine| {
+		assert!(
+			engine
+				.execute(EditorCommandRequest {
+					expected_revision: engine.session().revision(),
+					command: Command::StepPlay,
+				})
+				.is_err()
+		);
+	};
+	reject(&mut engine);
+	run(&mut engine, Command::StartPlay);
+	reject(&mut engine);
+	run(&mut engine, Command::SetPaused { paused: true });
+	for expected in 1..=3 {
+		run(&mut engine, Command::StepPlay);
+		assert!(engine.session().is_paused());
+		assert_eq!(engine.tick(1.0).unwrap().steps, 0);
+		assert_eq!(engine.session().simulation_stats().unwrap().0, expected);
+	}
+	run(&mut engine, Command::StopPlay);
+	assert!(!engine.session().is_dirty());
+}
+
+#[test]
 fn builder_validates_authored_scene_project_and_resource_limits_without_graphics() {
 	let data = scene(vec![entity("actor", [0.0; 3])]);
 	let mut invalid = ProjectData::for_scene("Project", "scenes/main.json", &data).unwrap();
@@ -264,7 +291,10 @@ fn idle_play_advances_presentation_on_fixed_steps_and_preserves_pause() {
 	run(&mut engine, Command::SetPaused { paused: false });
 	assert!(engine.session().needs_tick());
 	assert_eq!(engine.tick(step).unwrap().steps, 1);
-	assert_eq!(engine.session().surface_weather().elapsed_seconds, 2.0 * step);
+	assert_eq!(
+		engine.session().surface_weather().elapsed_seconds,
+		2.0 * step
+	);
 
 	engine.require_presentation_clock(false);
 	assert!(!engine.session().needs_tick());

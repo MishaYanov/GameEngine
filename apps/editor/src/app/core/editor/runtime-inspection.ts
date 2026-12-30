@@ -72,6 +72,8 @@ export interface AnimatorInspection {
 export interface CharacterMotion {
 	readonly crouched?: boolean;
 	readonly stand_blocked_by?: string | null;
+	readonly support_normal?: readonly [number, number, number] | null;
+	readonly support_slope_degrees?: number | null;
 	readonly support?: string | null;
 	readonly applied_delta?: readonly [number, number, number];
 	readonly blocked_by?: string | null;
@@ -99,6 +101,10 @@ function motion(value: unknown): boolean {
 	if (!record(value) || !record(value['entity'])) return false;
 	const entity = value['entity'],
 		tick = value['tick'];
+	const slope = value['support_slope_degrees'];
+	if (slope != null && (typeof slope !== 'number' || !Number.isFinite(slope) || slope < 0 || slope > 180)) return false;
+	const normal = value['support_normal'];
+	if (normal != null && (!Array.isArray(normal) || normal.length !== 3 || !normal.every(Number.isFinite))) return false;
 	const delta = value['applied_delta'];
 	if (delta !== undefined && (!Array.isArray(delta) || delta.length !== 3 || !delta.every(Number.isFinite))) return false;
 	if (value['crouched'] !== undefined && typeof value['crouched'] !== 'boolean') return false;

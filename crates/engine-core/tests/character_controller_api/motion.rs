@@ -107,6 +107,26 @@ fn first_person_children_follow_the_final_eye_on_spawn_look_and_stairs() {
 }
 
 #[test]
+fn held_grip_retracts_near_a_wall_without_moving_the_eye() {
+	let mut data = first_person_room();
+	data.entities[4].transform.position[2] = -0.8;
+	data.entities
+		.push(box_at("wall", [0., 1.5, -0.38], [2., 1.3, 0.02]));
+	let mut fixed = session(data.clone());
+	data.bindings
+		.insert("first_person_held".into(), key("hand"));
+	let mut held = session(data);
+	for _ in 0..8 {
+		tick(&mut fixed);
+		tick(&mut held);
+		assert_eq!(held.camera().position, fixed.camera().position);
+		let hand = &held.world().data().entities[4].transform;
+		assert!(hand.position[2] > -0.8);
+		assert!((hand.position[2] + 0.8 * hand.scale[0]).abs() < 0.0001);
+	}
+}
+
+#[test]
 fn held_group_moves_with_footfalls_without_changing_aim_and_returns_exactly_to_rest() {
 	let mut data = first_person_room();
 	data.entities

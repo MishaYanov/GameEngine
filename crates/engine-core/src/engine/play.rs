@@ -362,7 +362,7 @@ impl Engine {
 			.set_game_controls_from_codes(held_codes, gamepad)
 	}
 
-	fn publish_runtime(&mut self, event: BackendEventKind) -> Result<(), BackendError> {
+	pub(super) fn publish_runtime(&mut self, event: BackendEventKind) -> Result<(), BackendError> {
 		let scene_id = self
 			.session
 			.play_scene_id()

@@ -43,6 +43,12 @@ pub enum AudioOnsetCause {
 		position: [f32; 3],
 		occurrence: u32,
 	},
+	VariedProjectEvent {
+		name: String,
+		position: [f32; 3],
+		occurrence: u32,
+		pitch_cents: i16,
+	},
 	GameplaySignal {
 		signal: Signal,
 	},
@@ -191,13 +197,7 @@ pub(crate) fn record_onset(
 	cause: AudioOnsetCause,
 	output: &mut Vec<CommittedAudioOnset>,
 ) {
-	if available_onsets(output, tick) == 0
-		|| output
-			.iter()
-			.rev()
-			.take_while(|onset| onset.tick == tick)
-			.any(|onset| onset.voice.entity == *key && onset.cause == cause)
-	{
+	if available_onsets(output, tick) == 0 {
 		return;
 	}
 	let Some(entity) = world.entity_index(key).map(|i| &world.data().entities[i]) else {
@@ -231,12 +231,21 @@ pub(crate) fn record_onset(
 	if settings.playback != AudioSourcePlayback::OnEvent || !matches {
 		return;
 	}
+	let (gain, cause) = vary_event(settings, key, tick, cause);
+	if output
+		.iter()
+		.rev()
+		.take_while(|onset| onset.tick == tick)
+		.any(|onset| onset.voice.entity == *key && onset.cause == cause)
+	{
+		return;
+	}
 	output.push(CommittedAudioOnset {
 		voice: SceneAudioVoice {
 			entity: key.clone(),
 			component: source.id.clone(),
 			clip: clip.asset.clone(),
-			gain: settings.gain,
+			gain,
 			looping: false,
 			bus: settings.bus,
 			spatial: settings.spatial,
@@ -246,6 +255,54 @@ pub(crate) fn record_onset(
 		cause,
 		replaces_cue: settings.replaces_cue,
 	});
+}
+
+fn vary_event(
+	settings: &crate::components::AudioSourceSettings,
+	key: &EntityKey,
+	tick: u64,
+	cause: AudioOnsetCause,
+) -> (f32, AudioOnsetCause) {
+	if settings.gain_reduction_percent == 0 && settings.pitch_variation_cents == 0 {
+		return (settings.gain, cause);
+	}
+	let AudioOnsetCause::ProjectEvent {
+		name,
+		position,
+		occurrence,
+	} = cause
+	else {
+		return (settings.gain, cause);
+	};
+	// Stable FNV-1a seed and SplitMix64 finalizer keep both draws independent
+	// of device timing, clip cache hits and the simulation's random stream.
+	let seed = key
+		.as_str()
+		.bytes()
+		.chain([0])
+		.chain(name.bytes())
+		.chain(tick.to_le_bytes())
+		.chain(occurrence.to_le_bytes())
+		.fold(0xcbf29ce484222325_u64, |hash, byte| {
+			(hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+		});
+	let seed = (seed ^ (seed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+	let seed = (seed ^ (seed >> 27)).wrapping_mul(0x94d049bb133111eb);
+	let seed = seed ^ (seed >> 31);
+	let reduction = f32::from(seed as u16) / f32::from(u16::MAX)
+		* f32::from(settings.gain_reduction_percent.min(100))
+		/ 100.0;
+	let range = settings.pitch_variation_cents.min(200);
+	let pitch_cents = ((seed >> 32) % u64::from(range * 2 + 1)) as i16 - range as i16;
+	(
+		settings.gain * (1.0 - reduction),
+		AudioOnsetCause::VariedProjectEvent {
+			name,
+			position,
+			occurrence,
+			pitch_cents,
+		},
+	)
 }
 
 pub fn entry_voices(scene: &SceneData) -> Vec<SceneAudioVoice> {
@@ -304,6 +361,54 @@ mod tests {
 		components::{AudioSourceComponent, AudioSourceSettings},
 		scene_data::{CURRENT_SCHEMA_VERSION, EntityData},
 	};
+
+	#[test]
+	fn project_event_variation_is_bounded_and_replayable() {
+		let key = EntityKey::new("footstep").unwrap();
+		let mut settings = AudioSourceSettings {
+			gain: 0.8,
+			playback: AudioSourcePlayback::OnEvent,
+			event: Some(AudioEventBinding::ProjectEvent {
+				name: "step".into(),
+			}),
+			..Default::default()
+		};
+		let event = |occurrence| AudioOnsetCause::ProjectEvent {
+			name: "step".into(),
+			position: [1., 2., 3.],
+			occurrence,
+		};
+		assert_eq!(vary_event(&settings, &key, 3, event(0)), (0.8, event(0)));
+		let legacy = serde_json::to_value(&settings).unwrap();
+		assert!(legacy.get("pitch_variation_cents").is_none());
+		assert!(legacy.get("gain_reduction_percent").is_none());
+		assert_eq!(
+			serde_json::from_value::<AudioSourceSettings>(legacy).unwrap(),
+			settings
+		);
+		settings.pitch_variation_cents = 200;
+		settings.gain_reduction_percent = 25;
+		settings.validate().unwrap();
+		let sample = |tick, index| vary_event(&settings, &key, tick, event(index));
+		for i in 0..32 {
+			let (gain, cause) = sample(3, i);
+			assert!((0.6..=0.8).contains(&gain));
+			assert!(
+				matches!(cause, AudioOnsetCause::VariedProjectEvent {pitch_cents: -200..=200, occurrence, ..} if occurrence == i)
+			);
+			assert_eq!(sample(3, i), (gain, cause));
+		}
+		assert_ne!(sample(3, 0).0, sample(3, 1).0);
+		assert_ne!(sample(3, 0).1, sample(4, 0).1);
+		settings.pitch_variation_cents = 201;
+		assert!(settings.validate().is_err());
+		settings.pitch_variation_cents = 0;
+		settings.gain_reduction_percent = 101;
+		assert!(settings.validate().is_err());
+		settings.gain_reduction_percent = 10;
+		settings.event = None;
+		assert!(settings.validate().is_err());
+	}
 
 	#[test]
 	fn scene_entries_are_capped_ordered_and_reset_with_the_owner() {

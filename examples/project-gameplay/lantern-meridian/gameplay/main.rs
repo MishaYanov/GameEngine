@@ -19,6 +19,10 @@ impl Gameplay for LanternMeridian {
 	}
 
 	fn update(game: &mut Game<'_>) -> Result<(), String> {
+		if game.pressed("retry") && game.get("ember") != 0 {
+			game.retry_checkpoint();
+			return Ok(());
+		}
 		match game.scene() {
 			"woodland" => regions::woodland::step(game),
 			"workshop" => regions::workshop::step(game),

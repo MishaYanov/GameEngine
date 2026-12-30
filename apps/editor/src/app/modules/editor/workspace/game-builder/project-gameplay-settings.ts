@@ -4,6 +4,7 @@ import {EditorService} from '../../../../core/editor/editor.service';
 import {validCatalogAssetId} from '../../../../core/editor/asset-identity.models';
 import {MATERIAL_FLOATS} from '../../../../core/editor/material-float.models';
 import {cueIssue, encodeCue, kinds, newCue, readCues} from './gameplay-effects';
+import {GameplayEffectTimeline} from './gameplay-effect-timeline';
 
 type Settings = Record<string, unknown>;
 const variableKinds = [
@@ -44,13 +45,18 @@ function isEntrance(value: unknown): value is Entrance {
 function read(raw: unknown) {
     if (raw == null) raw = {};
     if (!record(raw)) return null;
-    const {entrances = [], runtime = [], events = [], objects = [], targeting, screens = {}, effects = [], variables = {}} = raw;
+    const {screen_actions = {}, actions = [], entrances = [], runtime = [], events = [], objects = [], targeting, screens = {}, effects = [], variables = {}} = raw;
     const typed = declarations(variables);
     if (!Array.isArray(entrances) || entrances.length > 128 || !entrances.every(isEntrance)) return null;
     if (!typed) return null;
     const cues = readCues(effects);
     if (!cues || !record(screens) || Object.keys(screens).length > 16
         || !Object.values(screens).every(validCatalogAssetId)) return null;
+    if (!names(actions) || actions.length > 32 || !record(screen_actions)) return null;
+    for (const [name, bindings] of Object.entries(screen_actions)) {
+        if (!Object.hasOwn(screens, name) || !record(bindings) || Object.entries(bindings).some(([id, source]) =>
+            !actions.includes(id) || typeof source !== 'string' || !actions.includes(source))) return null;
+    }
     if (!names(runtime) || !names(events) || !names(objects)) return null;
     if (targeting != null && (!record(targeting) || typeof targeting['mask'] !== 'number'
         || typeof targeting['distance'] !== 'number'
@@ -58,13 +64,16 @@ function read(raw: unknown) {
         || (targeting['exclude'] != null && typeof targeting['exclude'] !== 'string'))) return null;
     const target = record(targeting) ? targeting : {};
     return {
-        raw, objects, target,
+        raw, objects, target, actions,
         draft: {
             entrances: entrances.map(({scene, name, actor, marker}) => ({scene, name, actor, marker})),
             enabled: targeting != null, mask: String(target['mask'] ?? 4294967295),
             distance: String(target['distance'] ?? 100), center: target['center'] === true,
             exclude: String(target['exclude'] ?? ''), runtime: runtime.join('\n'), events: events.join('\n'),
-            cues, variables: typed, screens: Object.entries(screens).map(([name, asset]) => ({name, asset: String(asset)})),
+            cues, variables: typed, screens: Object.entries(screens).map(([name, asset]) => ({
+                name, asset: String(asset),
+                bindings: actions.map(id => ({id, source: String((screen_actions[name] as Settings | undefined)?.[id] ?? id)})),
+            })),
         },
     };
 }
@@ -136,7 +145,7 @@ function issue(draft: Draft, objects: string[], scenes: string[]): string {
 
 @Component({
     selector: 'editor-project-gameplay-settings',
-    imports: [FormField],
+    imports: [FormField, GameplayEffectTimeline],
     templateUrl: './project-gameplay-settings.html',
     styleUrls: ['./builder-fields.scss', './project-gameplay-settings.scss'],
 })
@@ -147,6 +156,7 @@ export class ProjectGameplaySettings {
     private readonly snapshot = this.editor.snapshot;
     private readonly settings = computed(() => read(this.snapshot()?.project.gameplay_settings));
     protected readonly scenes = computed(() => this.snapshot()?.project.scenes.map(scene => scene.id) ?? []);
+    protected readonly actions = computed(() => this.settings()?.actions ?? []);
     protected readonly objects = computed(() => this.settings()?.objects ?? []);
     protected readonly blocked = computed(() => {
         if (this.snapshot()?.project.gameplay_module !== 'project') return 'Select Project gameplay in Scene settings.';
@@ -165,6 +175,8 @@ export class ProjectGameplaySettings {
         },
     });
     protected readonly fields = form(this.edits).draft;
+    protected readonly frequency = computed(() => this.snapshot()?.project.fixed_hz ?? 60);
+    protected readonly generation = this.editor.workspaceGeneration;
     protected readonly kinds = kinds;
     protected readonly variableKinds = variableKinds;
     protected readonly materials = MATERIAL_FLOATS;
@@ -217,7 +229,7 @@ export class ProjectGameplaySettings {
 
     protected addScreen(): void {
         const screens = this.fields.screens().value;
-        if (screens().length < 16) screens.update(items => [...items, {name: '', asset: ''}]);
+        if (screens().length < 16) screens.update(items => [...items, {name: '', asset: '', bindings: this.actions().map(id => ({id, source: id}))}]);
     }
 
     protected removeScreen(index: number): void {
@@ -254,6 +266,11 @@ export class ProjectGameplaySettings {
         }
         if (draft.cues.length || saved.draft.cues.length) next['effects'] = draft.cues.map(encodeCue);
         if (draft.screens.length || saved.draft.screens.length) {
+            const routes = draft.screens.map(screen => [screen.name, Object.fromEntries(
+                screen.bindings.filter(row => row.id !== row.source).map(row => [row.id, row.source]),
+            )] as const).filter(([, bindings]) => Object.keys(bindings).length);
+            if (routes.length) next['screen_actions'] = Object.fromEntries(routes);
+            else delete next['screen_actions'];
             next['screens'] = Object.fromEntries(draft.screens.map(screen => [screen.name, screen.asset]));
         }
         for (const field of ['events', 'runtime'] as const) {

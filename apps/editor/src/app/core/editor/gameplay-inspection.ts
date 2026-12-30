@@ -1,6 +1,26 @@
 import {validGameplayKey} from './ui-document.models';
 
+interface TargetRay {
+    readonly origin: readonly number[];
+    readonly end: readonly number[];
+    readonly normal: readonly number[] | null;
+    readonly entity: string | null;
+    readonly distance: number;
+}
+
+function vector(value: unknown): boolean {
+    return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
+}
+
+function validRay(ray: TargetRay): boolean {
+    return vector(ray.origin) && vector(ray.end) && Number.isFinite(ray.distance) && ray.distance >= 0 &&
+        (ray.entity === null ? ray.normal === null :
+            typeof ray.entity === 'string' && ray.entity.length > 0 && ray.entity.length <= 256 && vector(ray.normal));
+}
+
 export interface GameplayInspection {
+    readonly ray?: TargetRay | null;
+    readonly overlays?: readonly {name: string; priority: number}[];
     readonly active: boolean;
     readonly run_id: string | null;
     readonly values: Readonly<Record<string, number>>;
@@ -27,6 +47,10 @@ export function readGameplayInspection(input: unknown): GameplayInspection {
         !(data.reload_error === null || typeof data.reload_error === 'string') ||
         !Number.isSafeInteger(data.reload_count) || (data.reload_count ?? -1) < 0 ||
         !['idle', 'compiling', 'applied', 'error'].includes(data.reload_state ?? '') ||
+        (data.ray != null && !validRay(data.ray)) ||
+        (data.overlays !== undefined && (!Array.isArray(data.overlays) || data.overlays.length > 8 ||
+            !data.overlays.every(item => item && typeof item.name === 'string' && validGameplayKey(item.name) &&
+                Number.isInteger(item.priority) && item.priority >= 0 && item.priority <= 255))) ||
         (data.budget != null && (!Array.isArray(data.budget) || data.budget.length !== 2 ||
             !data.budget.every(Number.isSafeInteger) || data.budget[0] < 0 || data.budget[0] > data.budget[1] || data.budget[1] <= 0)) ||
         (data.controls_captured !== undefined && typeof data.controls_captured !== 'boolean') ||

@@ -1,4 +1,5 @@
 // python -B scripts/feature_build.py run node examples/project-gameplay/lantern-meridian/verify.mjs
+import {journey} from './route.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync} from 'node:fs';
@@ -20,50 +21,14 @@ const stage = join(dir, 'stage');
 mkdirSync(stage);
 execFileSync(exe('compiler'), ['--stage', manifest, stage], {stdio: 'inherit'});
 
-const actions = [{type: 'command', command: {type: 'start_play'}}];
-const expected = [];
-function mark(label, scene, score, completed = false) {
-    actions.push({type: 'mark', label});
-    expected.push([label, scene, score, completed]);
-}
-function hold(count, ...keys) {
-    actions.push({type: 'keyboard_input', keys: keys.map(key => 'Key' + key)}, {type: 'tick', count});
-}
-function press(key) {
-    hold(1, key);
-    hold(3);
-}
-hold(2);
-hold(80, 'W');
-mark('blocked-by-log', 'woodland', 0);
-hold(114, 'W', 'C');
-hold(5);
-mark('gathered', 'woodland', 1);
-press('E');
-press('E');
-mark('blocked-by-shield', 'workshop', 1);
-hold(28, 'D');
-hold(10);
-press('E');
-mark('focused', 'workshop', 2);
-press('E');
-press('E');
-mark('aligning', 'observatory', 2);
-hold(95);
-mark('dawn', 'observatory', 3, true);
-press('Q');
-press('Q');
-mark('return', 'woodland', 1);
-press('E');
-press('E');
-mark('restored', 'observatory', 3, true);
+const {actions, expected, hold, mark} = journey();
 
-function verify(path, replay, markers) {
+function verify(path, replay, markers, trace = null) {
     const route = join(dir, 'route.json');
     const state = join(mkdtempSync(join(dir, 'result-')), 'state.json');
     writeFileSync(route, JSON.stringify({schema_version: 7, actions: replay}));
     const output = JSON.parse(execFileSync(exe('engine-headless'), [
-        '--project', path, '--replay', route, '--state-output', state,
+        '--project', path, '--replay', route, '--state-output', state, ...(trace ? ['--playtest-output', trace] : []),
     ]));
     assert.deepEqual(output.markers.map(m => [m.label, m.scene_id, m.score, m.completed]), markers);
     const onsets = output.scene_audio_events.filter(op => op.kind === 'trigger').map(op => op.onset.cause);
@@ -86,11 +51,43 @@ const pointed = actions.flatMap(action => action.type === 'keyboard_input' && ac
     ? [{type: 'pointer_input', sample: [.5, .5, 1.5]}, action] : [action]);
 const pointerResult = verify(manifest, pointed, expected);
 assert.ok(Math.abs(pointerResult.variables.focus_point.position[0] - before.variables.focus_point.position[0]) < .001);
+// Switch to an overhead rig and place the shield between camera and lens.
+// A change in aspect must move the pixel target without changing its world position.
+const room = join(source, 'assets', 'scenes', 'workshop.json');
+const scene = JSON.parse(readFileSync(room));
+const shield = scene.entities.find(entity => entity.key === 'shield');
+shield.transform.position = [0, 3.2, -2.9];
+shield.transform.scale = [1.7, .4, .9];
+const pitch = -Math.atan(5.725);
+scene.camera = {position: [0, 8, -2], near: .06, far: 80, pitch, yaw: 0, vertical_fov: 1.02};
+for (const ortho of [false, true]) {
+    if (ortho) scene.camera.projection = {mode: 'orthographic', vertical_height: 8};
+    writeFileSync(room, JSON.stringify(scene));
+    const height = ortho ? 8 : 2 * Math.hypot(1, 5.725) * Math.tan(.51);
+    for (const aspect of [1, 2]) {
+        let clear = false;
+        const overhead = actions.flatMap(action => {
+            if (action.type !== 'keyboard_input') return [action];
+            if (action.keys.includes('KeyD')) clear = true;
+            if (!action.keys.includes('KeyE')) return [action];
+            const x = clear ? .5 + 1.5 / (height * aspect) : .5;
+            return [{type: 'pointer_input', sample: [x, .5, aspect]}, action];
+        });
+        const hit = verify(manifest, overhead, expected).variables.focus_point.position;
+        assert.ok(Math.abs(hit[0] - 1.5) < .002 && Math.abs(hit[2] + 3) < .002, JSON.stringify(hit));
+    }
+}
 renameSync(source, source + '-offline');
 const staged = join(stage, name);
 assert.ok(!readdirSync(staged, {recursive: true}).some(path => path.endsWith('.rs')));
 const packaged = join(staged, 'project.json');
-assert.deepEqual(verify(packaged, actions, expected), before);
+const trace = join(dir, 'portable.json');
+const start = performance.now();
+assert.deepEqual(verify(packaged, actions, expected, trace), before);
+const records = JSON.parse(readFileSync(trace)).records;
+assert.deepEqual(records.filter(r => r.type === 'transition').map(r => r.scene_id),
+    ['workshop', 'workshop', 'observatory', 'workshop', 'observatory', 'workshop', 'woodland', 'workshop', 'observatory']);
+console.log('Packaged replay and trace export took ' + Math.round(performance.now() - start) + ' ms.');
 actions.push({type: 'restart_run'});
 hold(2);
 mark('fresh', 'woodland', 0);

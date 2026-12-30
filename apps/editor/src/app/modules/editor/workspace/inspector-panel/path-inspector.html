@@ -5,7 +5,49 @@
             <p role="status">{{problem()}}</p>
         } @else {
             <p>Space {{objects().length}} objects in scene order, from {{objects()[0].name}} to {{objects().at(-1)?.name}}.
-                Points use the shared local space. Changing selection clears this draft.</p>
+                Points use the shared local space. Save the path before changing selection to reuse it.</p>
+            <fieldset [disabled]="!editable()">
+                <legend>Reusable paths</legend>
+                @if (library().error; as problem) { <p role="status">{{problem}}</p> }
+                @if (library().items.length) {
+                    <label>Saved path
+                        <select #picker [value]="selected()" (change)="selected.set(picker.value)">
+                            <option value="">Choose a path</option>
+                            @for (item of library().items; track item.name) {
+                                <option [value]="item.name" [selected]="selected() === item.name">{{item.name}}</option>
+                            }
+                        </select>
+                    </label>
+                    @if (saved(); as path) {
+                        <div class="actions">
+                            <button type="button" (click)="load(path)">Preview saved path</button>
+                            <button type="button" (click)="save(true)">Remove saved path</button>
+                        </div>
+                    }
+                }
+                <label>Path name<input #title type="text" [value]="name()" maxlength="64"
+                                      (input)="name.set(title.value)" placeholder="Lantern trail"/></label>
+                <div class="actions">
+                    <button type="button" [disabled]="!plan() || !name().trim() || !!library().error" (click)="save()">
+                        {{existing() ? 'Replace named path' : 'Save path'}}
+                    </button>
+                    <button type="button" (click)="reload()">Refresh list</button>
+                </div>
+                <details>
+                    <summary>Import or export JSON</summary>
+                    <p>Transfer named points without object references. Import changes the preview only.</p>
+                    <label>Read file<input type="file" accept=".json,application/json" #source (change)="readFile(source)"/></label>
+                    <label>Path JSON<textarea #text rows="4" [maxLength]="limit" [value]="transfer()"
+                                               spellcheck="false" (input)="transfer.set(text.value)"></textarea></label>
+                    <div class="actions">
+                        <button type="button" [disabled]="!transfer()" (click)="importJson()">Import to preview</button>
+                        <button type="button" [disabled]="!plan() || !name().trim()" (click)="exportJson()">Export JSON</button>
+                        <button type="button" [disabled]="!transfer()" (click)="download()">Download JSON</button>
+                    </div>
+                </details>
+                @if (failure()) { <p role="alert">{{failure()}}</p> }
+                @if (message()) { <p role="status">{{message()}}</p> }
+            </fieldset>
             <fieldset [disabled]="!editable()">
                 <legend>Path preview</legend>
                 <div class="actions">

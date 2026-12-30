@@ -20,6 +20,36 @@ import type {GameplayInspection} from '../../../../core/editor/gameplay-inspecti
                 @if (data.time_scale) {
                     <p>{{ data.controls_captured ? 'Overlay controls' : 'Game controls' }} · {{ data.time_scale }}×</p>
                 }
+                @if (data.overlays?.length) {
+                    <ol aria-label="Input priority, highest first">
+                        @for (overlay of data.overlays; track $index) {
+                            <li>{{ overlay.name }} · priority {{ overlay.priority }}</li>
+                        }
+                    </ol>
+                }
+                @if (data.ray; as ray) {
+                    <h4>Targeting ray</h4>
+                    <p>{{ ray.entity ?? 'No hit' }} · {{ ray.distance.toFixed(2) }} m</p>
+                    <svg viewBox="0 0 280 110" role="img" aria-label="Ray direction from above and from the side">
+                        @for (axis of [2, 1]; track axis) {
+                            <g [attr.transform]="axis === 2 ? 'translate(70 48)' : 'translate(210 48)'">
+                                <circle r="43" fill="none" stroke="currentColor" opacity="0.4"/>
+                                <line x1="-43" x2="43" stroke="currentColor" opacity="0.4"/>
+                                <line y1="-43" y2="43" stroke="currentColor" opacity="0.4"/>
+                                <line [attr.x2]="offset(ray, 0)" [attr.y2]="offset(ray, axis)"
+                                      stroke="currentColor" stroke-width="2"/>
+                                <circle [attr.cx]="offset(ray, 0)" [attr.cy]="offset(ray, axis)"
+                                        r="4" stroke="currentColor" [attr.fill]="ray.entity ? 'currentColor' : 'none'"/>
+                                <text y="60" text-anchor="middle" fill="currentColor">{{ axis === 2 ? 'Top XZ' : 'Side XY' }}</text>
+                            </g>
+                        }
+                    </svg>
+                    <dl>
+                        <dt>Origin</dt><dd>{{ coords(ray.origin) }}</dd>
+                        <dt>End</dt><dd>{{ coords(ray.end) }}</dd>
+                        @if (ray.normal) { <dt>Normal</dt><dd>{{ coords(ray.normal) }}</dd> }
+                    </dl>
+                }
                 @if (variables().length) {
                     <dl aria-label="Typed variables">
                         @for (row of variables(); track row[0]) {
@@ -67,6 +97,13 @@ export class GameplayMonitor {
     readonly runId = input.required<string>();
     private readonly editor = inject(EditorService);
     protected readonly variables = computed(() => Object.entries(this.inspection()?.variables ?? {}));
+    protected coords(values: readonly number[]): string {
+        return values.map(value => value.toFixed(2)).join(', ');
+    }
+    protected offset(ray: NonNullable<GameplayInspection['ray']>, axis: number): number {
+        const sign = axis === 1 ? -1 : 1;
+        return sign * 40 * (ray.end[axis] - ray.origin[axis]) / Math.max(ray.distance, 0.0001);
+    }
     protected percent([used, limit]: readonly [number, number]): string {
         return (used * 100 / limit).toFixed(1);
     }

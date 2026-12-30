@@ -90,8 +90,41 @@ describe('Audio workspace', () => {
         expect(validAudioSourceSettings(saved.data.settings)).toBe(true);
         expect(saved.data.settings.event).toEqual({kind: 'project_event', name: 'foot.rock'});
         expect(componentDraft('audio_source', effects.id, 'guard', saved).audioSource.projectEvent).toBe('foot.rock');
+        expect(saved.data.settings).not.toHaveProperty('pitch_variation_cents');
+        expect(saved.data.settings).not.toHaveProperty('gain_reduction_percent');
         draft.audioSource.projectEvent = 'bad name';
         expect(build).toThrow('project event name');
+    });
+
+    it('round-trips bounded variations only for project events', () => {
+        const draft = componentDraft('audio_source', effects.id, 'guard', effects);
+        Object.assign(draft.audioSource, {
+            playback: 'on_event', eventKind: 'project_event', projectEvent: 'foot.rock',
+            pitchVariationCents: '200', gainReductionPercent: '25',
+        });
+        const build = () => componentFromDraft(draft, {
+            kind: 'box', half_extents: [1, 1, 1], offset: [0, 0, 0],
+        }, [], []);
+        const saved = build();
+        if (saved.data.kind !== 'audio_source') throw new Error('Expected an audio source');
+        const settings = saved.data.settings;
+        expect(settings).toMatchObject({pitch_variation_cents: 200, gain_reduction_percent: 25});
+        expect(validAudioSourceSettings(settings)).toBe(true);
+        expect(componentDraft('audio_source', effects.id, 'guard', saved).audioSource)
+            .toMatchObject({pitchVariationCents: '200', gainReductionPercent: '25'});
+        expect(validAudioSourceSettings({...settings, pitch_variation_cents: 201})).toBe(false);
+        expect(validAudioSourceSettings({...settings, gain_reduction_percent: 5.1})).toBe(false);
+        expect(validAudioSourceSettings({...settings, event: {kind: 'gameplay_signal', signal: 'jumped'}})).toBe(false);
+        draft.audioSource.gainReductionPercent = '101';
+        expect(build).toThrow('Gain reduction');
+        draft.audioSource.gainReductionPercent = '1';
+        draft.audioSource.pitchVariationCents = '-2';
+        expect(build).toThrow('Pitch variation');
+        draft.audioSource.eventKind = 'gameplay_signal';
+        const changed = build();
+        if (changed.data.kind !== 'audio_source') throw new Error('Expected an audio source');
+        expect(changed.data.settings).not.toHaveProperty('pitch_variation_cents');
+        expect(changed.data.settings).not.toHaveProperty('gain_reduction_percent');
     });
 
     it('selects the requested source, shows its spatial setup, and sends the exact saved marker to Animation', async () => {

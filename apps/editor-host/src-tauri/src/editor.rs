@@ -578,7 +578,12 @@ impl EditorWorkspace {
 		})?;
 		let pauses = matches!(&request.command, Command::SetPaused { paused: true });
 		let stopping_replay = self.playtest_replaying() && matches!(&request.command, Command::StopPlay);
-		let receipt = self.backend.execute(request)?;
+		let stepping = matches!(&request.command, Command::StepPlay);
+		let result = self.backend.execute(request);
+		if stepping {
+			gameplay_catalog::project_gameplay::finish_step(self.backend.session(), result.as_ref().err().map(ToString::to_string));
+		}
+		let receipt = result?;
 		self.clear_playtest_receipts_if_started();
 		let receipt = if stopping_replay { self.finish_external_replay_stop(receipt)? } else { receipt };
 		self.discard_stale_camera_preview();

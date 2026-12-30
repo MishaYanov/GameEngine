@@ -1,6 +1,11 @@
 <fieldset>
     <legend>Perception zone</legend>
     <p>Use a separate object or child for the sensor. Applying replaces its collider with a non-blocking sphere and keeps the local offset.</p>
+    @if (templates().length) {
+        <editor-search-picker label="Reuse a sensor" placeholder="Copy radius and layer…" [options]="templates()"
+                              [value]="null" (picked)="reuse($event)" [resultLimit]="32"/>
+        <p>The mask follows the body chosen below and the current physics matrix.</p>
+    }
     <editor-search-picker label="Detect a body" placeholder="Find a collider…" [options]="options()"
         [value]="selected() || null" (picked)="selected.set($event)" [resultLimit]="32"/>
     <label>Sensor layer
