@@ -196,6 +196,9 @@ impl GameSession {
 	pub fn progress<P: GameProgress>(&self) -> Option<&P> {
 		self.progress.view().get::<P>()
 	}
+	pub(crate) fn presentation_camera(&self) -> crate::Camera {
+		self.active.presentation_camera(self.progress.view())
+	}
 	pub fn progress_revision(&self) -> u64 {
 		self.progress.view().revision()
 	}

@@ -16,14 +16,28 @@ use engine_script_runtime::GameplayModule;
 use serde::Deserialize;
 use std::{collections::HashSet, path::Path, sync::Arc};
 
+mod arrivals;
+mod effects;
 mod progress;
+mod variables;
+pub use variables::Value;
 mod protocol;
 mod reload;
-pub use progress::{Checkpoint, Progress};
-pub use reload::{reload_status, tick_editor};
+pub use progress::{Checkpoint, Progress, SpatialEvent};
+pub use reload::{reload_status, script_budget, tick_editor};
 
 pub const ID: &str = "project";
 pub const ARTIFACT: &str = "gameplay/main.wasm";
+
+/// Assets for script-selected UI must be captured even when no HUD is configured.
+pub fn screen_assets(
+	project: &ProjectData,
+) -> Result<Vec<engine_core::asset_catalog::AssetId>, String> {
+	if project.gameplay_module.as_deref() != Some(ID) {
+		return Ok(Vec::new());
+	}
+	Ok(Settings::parse(project)?.screens.into_values().collect())
+}
 
 pub fn descriptor() -> GameplayModuleDescriptorDto {
 	GameplayModuleDescriptorDto {
@@ -38,10 +52,27 @@ pub fn descriptor() -> GameplayModuleDescriptorDto {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Settings {
+	entrances: Vec<arrivals::Entrance>,
+	variables: variables::Schema,
+	screens: std::collections::BTreeMap<String, engine_core::asset_catalog::AssetId>,
+	effects: Vec<effects::Cue>,
+	events: Vec<String>,
+	runtime: Vec<String>,
+	targeting: Option<Targeting>,
 	actions: Vec<String>,
 	objects: Vec<EntityKey>,
 	save_id: Option<String>,
 	save_version: Option<u32>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Targeting {
+	mask: u32,
+	distance: f32,
+	#[serde(default)]
+	center: bool,
+	#[serde(default)]
+	exclude: Option<EntityKey>,
 }
 impl Settings {
 	fn parse(project: &ProjectData) -> Result<Self, String> {
@@ -50,6 +81,41 @@ impl Settings {
 			Some(value) => serde_json::from_value(value.clone())
 				.map_err(|e| format!("Project gameplay settings: {e}"))?,
 		};
+		if settings.screens.len() > 16 || settings.screens.keys().any(|id| !progress::valid_id(id))
+		{
+			return Err("Expected up to 16 named gameplay screens".into());
+		}
+		for names in [&settings.events, &settings.runtime] {
+			let mut ids = HashSet::new();
+			if names.len() > 64
+				|| names
+					.iter()
+					.any(|name| !progress::valid_id(name) || !ids.insert(name))
+			{
+				return Err("Expected at most 64 distinct runtime or event identifiers".into());
+			}
+		}
+		if let Some(t) = &settings.targeting
+			&& (t.mask == 0
+				|| !t.distance.is_finite()
+				|| t.distance <= 0.
+				|| t.distance > 100000.
+				|| t.exclude
+					.as_ref()
+					.is_some_and(|key| !settings.objects.contains(key)))
+		{
+			return Err("Targeting requires a nonzero mask, positive distance up to 100000 and a declared exclusion".into());
+		}
+		if settings.variables.len() > 32
+			|| settings
+				.variables
+				.keys()
+				.any(|id| !progress::valid_id(id) || settings.runtime.contains(id))
+		{
+			return Err(
+				"Expected up to 32 distinct gameplay variables outside runtime keys".into(),
+			);
+		}
 		let mut seen = HashSet::new();
 		if settings.actions.len() > 32
 			|| settings
@@ -73,6 +139,8 @@ impl Settings {
 			(Some(id), Some(1..)) if progress::valid_id(id) => {}
 			_ => return Err("Use a gameplay save_id and a positive save_version together".into()),
 		}
+		arrivals::validate(&settings, project)?;
+		effects::validate(&settings)?;
 		Ok(settings)
 	}
 }
@@ -172,9 +240,21 @@ impl Rules {
 	) -> Result<Vec<SimulationAction>, String> {
 		let state = progress.get::<Progress>().ok_or("Missing gameplay state")?;
 		let run = |module: &GameplayModule, context: Option<&GameplayContext<'_>>| {
-			let packet = protocol::input(self, world, state, context)?;
-			let output = module.invoke(packet)?;
-			protocol::actions(self, world, &output, context.is_none())
+			let packet = protocol::input(self, world, state, context, module.version())?;
+			let (output, used, limit) = module.invoke_metered(packet)?;
+			if let Program::Editor(live) = &self.module
+				&& context.is_some()
+			{
+				live.sample(used, limit);
+			}
+			protocol::actions(
+				self,
+				world,
+				&output,
+				context,
+				module.version(),
+				!state.events.is_empty(),
+			)
 		};
 		match &self.module {
 			Program::Fixed(module) => run(module, tick),
@@ -184,6 +264,37 @@ impl Rules {
 }
 
 impl GameModule for Rules {
+	fn arrival(
+		&self,
+		progress: ProgressView<'_>,
+	) -> Result<Option<(EntityKey, EntityKey)>, String> {
+		progress
+			.get::<Progress>()
+			.and_then(|s| s.arrival.as_ref())
+			.filter(|a| a.scene == self.scene)
+			.map(|a| a.resolve(&self.settings))
+			.transpose()
+	}
+	fn owns_projection(&self) -> bool {
+		self.settings.targeting.is_some()
+			|| self.settings.effects.iter().any(effects::Cue::changes_lens)
+	}
+	fn presentation_camera(
+		&self,
+		camera: &engine_core::Camera,
+		progress: ProgressView<'_>,
+	) -> engine_core::Camera {
+		let mut view = camera.clone();
+		if let Some(p) = progress.get::<Progress>() {
+			p.effects.apply_lens(&self.scene, &mut view);
+		}
+		view
+	}
+	fn captures_controls(&self, progress: ProgressView<'_>) -> bool {
+		progress
+			.get::<Progress>()
+			.is_some_and(Progress::captures_controls)
+	}
 	fn authoring_tools(&self) -> Option<&dyn std::any::Any> {
 		match &self.module {
 			Program::Editor(live) => Some(live),
@@ -195,16 +306,44 @@ impl GameModule for Rules {
 		world: &RuntimeWorld,
 		progress: ProgressView<'_>,
 	) -> Result<Option<Vec<SimulationAction>>, String> {
+		if let Some(state) = progress.get::<Progress>() {
+			for (id, value) in state.variables() {
+				if !variables::persistent(&self.settings.variables, id, value)? {
+					return Err(format!(
+						"Saved gameplay variable {id} is no longer persistent"
+					));
+				}
+			}
+		}
+		for entity in &world.data().entities {
+			if let Some(engine_core::components::AudioEventBinding::ProjectEvent { name }) = entity
+				.audio_source
+				.as_ref()
+				.and_then(|source| source.settings.event.as_ref())
+				&& !self.settings.events.contains(name)
+			{
+				return Err(format!(
+					"Audio source {} references undeclared project event {name}",
+					entity.key.as_str()
+				));
+			}
+		}
 		self.invoke(world, progress, None)
 			.map(Some)
 			.map_err(|e| format!("Gameplay entry {}: {e}", self.scene.as_str()))
 	}
 	fn route_flag(&self, key: &str, progress: ProgressView<'_>) -> Option<bool> {
 		progress::valid_id(key).then(|| {
-			progress
-				.get::<Progress>()
-				.and_then(|p| p.values.get(key))
-				.is_some_and(|v| *v != 0)
+			progress.get::<Progress>().is_some_and(|p| {
+				matches!(
+					p.variables().get(key).or_else(|| p.temporary.get(key)),
+					Some(Value::Flag(true))
+				) || p
+					.runtime
+					.get(key)
+					.or_else(|| p.values.get(key))
+					.is_some_and(|v| *v != 0)
+			})
 		})
 	}
 	fn plan_with_progress(
@@ -218,7 +357,7 @@ impl GameModule for Rules {
 		for action in actions {
 			out.push(action)?;
 		}
-		Ok(())
+		effects::plan(self, &ctx, out)
 	}
 	fn needs_tick(&self, _: &InputFrame) -> bool {
 		true

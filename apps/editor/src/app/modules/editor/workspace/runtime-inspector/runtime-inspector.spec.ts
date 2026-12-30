@@ -67,6 +67,25 @@ async function setup() {
 }
 
 describe('RuntimeInspector', () => {
+	it('shows the contact that prevents standing and rejects malformed movement', async () => {
+		const panel = await setup();
+		const motion = {
+			entity: page.entities[0].handle, tick: 12, grounded: true, support: 'stone-floor',
+			crouched: true, stand_blocked_by: 'low-beam', blocked_by: 'door',
+			applied_delta: [0.01, 0, 0] as const, planar_speed: 0.6, vertical_speed: 0,
+			jumped_at_tick: null, landed_at_tick: null,
+		};
+		const result = {...page, character_motion: [motion]};
+		expect(readRuntimeInspection(result, 32)).toBe(result);
+		expect(() => readRuntimeInspection({...page, character_motion: [{...motion, applied_delta: [1]}]}, 32))
+			.toThrow('inspection page');
+		panel.inspectRuntime.mockResolvedValue(result);
+		panel.button('Refresh Runtime').click();
+		await panel.fixture.whenStable();
+		for (const value of ['Crouched', 'low-beam', 'stone-floor', '0.01, 0, 0', 'door']) {
+			expect(panel.root.textContent).toContain(value);
+		}
+	});
 	it('only requests a bounded read-only page on explicit refresh and exposes lifecycle state', async () => {
 		const panel = await setup();
 		expect(panel.inspectRuntime).not.toHaveBeenCalled();

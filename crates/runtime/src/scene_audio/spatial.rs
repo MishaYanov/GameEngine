@@ -29,14 +29,25 @@ pub fn scene_stereo_gains(
 	key: &EntityKey,
 	spatial: AudioSourceSpatial,
 ) -> [f32; 2] {
+	scene_stereo_gains_at(world, camera, key, spatial, None)
+}
+
+pub fn scene_stereo_gains_at(
+	world: &RuntimeWorld,
+	camera: &Camera,
+	key: &EntityKey,
+	spatial: AudioSourceSpatial,
+	position: Option<[f32; 3]>,
+) -> [f32; 2] {
 	let AudioSourceSpatial::Spatial { near, far } = spatial else {
 		return [1.0; 2];
 	};
-	let Some(position) = world
-		.entity_index(key)
-		.and_then(|index| world.world_matrices().get(index))
-		.map(|matrix| matrix.w_axis.truncate().to_array())
-	else {
+	let Some(position) = position.or_else(|| {
+		world
+			.entity_index(key)
+			.and_then(|index| world.world_matrices().get(index))
+			.map(|matrix| matrix.w_axis.truncate().to_array())
+	}) else {
 		return [0.0; 2];
 	};
 	spatial_gains(

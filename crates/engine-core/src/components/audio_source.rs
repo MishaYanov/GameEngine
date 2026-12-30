@@ -43,6 +43,7 @@ impl LegacyCombatCue {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AudioEventBinding {
+	ProjectEvent { name: String },
 	GameplaySignal { signal: Signal },
 	AnimationMarker { clip: AssetId, marker: MarkerId },
 }
@@ -117,6 +118,14 @@ impl Default for AudioSourceSettings {
 
 impl AudioSourceSettings {
 	pub fn validate(&self) -> Result<(), String> {
+		if let Some(AudioEventBinding::ProjectEvent { name }) = &self.event
+			&& !crate::game_progress::valid_value_key(name)
+		{
+			return Err(
+				"Project event names require 1–64 letters, digits, dots, dashes or underscores"
+					.into(),
+			);
+		}
 		if self.occlusion && (self.spatial.is_two_d() || self.bus != AudioSourceBus::Effects) {
 			return Err("Audio occlusion requires a spatial Effects source".into());
 		}

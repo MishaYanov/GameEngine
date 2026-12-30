@@ -89,7 +89,7 @@ impl OrientedBox {
 		})
 	}
 
-	pub(super) fn from_bounds(bounds: Bounds3) -> Self {
+	pub(in crate::collision) fn from_bounds(bounds: Bounds3) -> Self {
 		let min = Vec3::from_array(bounds.min()).as_dvec3();
 		let max = Vec3::from_array(bounds.max()).as_dvec3();
 		Self {

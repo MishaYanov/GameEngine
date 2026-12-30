@@ -168,6 +168,34 @@ describe('SceneEditingService', () => {
         await fixture.whenStable();
     });
 
+    it('commits a whole path in a single position edit and skips repeat placement', async () => {
+        bridge.setVector('rotation', [1, 2, 3]);
+        bridge.setVector('scale', [4, 5, 6]);
+        bridge.snapshot.update(s => ({...s, selection: ['right', 'left']}));
+        const before = bridge.snapshot().document;
+        const placements = [{key: 'left', position: [1, 0, 2]}, {key: 'right', position: [7, 3, 6]}] as const;
+        expect(await editing.placeAlongPath(placements)).toBe(true);
+        expect(await editing.placeAlongPath(placements)).toBe(true);
+        expect(bridge.commands).toEqual([{
+            type: 'set_transforms', space: 'local', snap: false,
+            edits: placements.map(({key, position}, i) => ({key, transform: {...before.entities[i].transform, position}})),
+        }]);
+        expect(bridge.history).toEqual([before]);
+        expect(bridge.snapshot().document.entities.map(item => item.key)).toEqual(['left', 'right']);
+    });
+
+    it('refuses a stale path, a non-finite point and placement during Play', async () => {
+        bridge.snapshot.update(s => ({...s, selection: ['left', 'right']}));
+        const placements = [{key: 'left', position: [1, 0, 2]}, {key: 'right', position: [7, 3, 6]}] as const;
+        const pending = editing.placeAlongPath(placements);
+        bridge.snapshot.update(s => ({...s, revision: s.revision + 1}));
+        expect(await pending).toBe(false);
+        expect(await editing.placeAlongPath([{key: 'left', position: [0, Infinity, 0]}, placements[1]])).toBe(false);
+        bridge.snapshot.update(s => ({...s, mode: 'play'}));
+        expect(await editing.placeAlongPath(placements)).toBe(false);
+        expect(bridge.commands).toEqual([]);
+    });
+
     it('overlays compact native previews without replacing the authored scene snapshot', () => {
         const original = bridge.snapshot();
         const preview = {...original.document.entities[0].transform, position: [9, 2, 3] as const};

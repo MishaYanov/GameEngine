@@ -230,6 +230,10 @@
     }
     <editor-blueprint-library [active]="active() && page() === 'Blueprints'" [hidden]="page() !== 'Blueprints'"
                              [draft]="draft()" (changed)="change($event)" (configure)="navigate('Setup')" (capture)="capture()"/>
+    @if (showGameplay()) {
+        <editor-project-gameplay-settings [hidden]="page() !== 'Gameplay'"
+                                          [disabled]="page() !== 'Gameplay' || busy() || unavailable()"/>
+    }
     @if (showExpedition() && expedition(); as module) {
         <editor-expedition-settings [module]="module" [hidden]="page() !== 'Expedition'"
                                     [disabled]="page() !== 'Expedition' || busy() || unavailable()"

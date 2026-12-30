@@ -232,6 +232,23 @@ impl EditorSession {
 			.is_some_and(|play| play.owns_camera_input(owner))
 	}
 
+	pub fn submit_play_pointer(&mut self, sample: Option<[f32; 3]>) -> Result<(), String> {
+		if self.project().gameplay_settings.as_ref()
+			.and_then(|settings| settings.get("targeting")).is_none()
+		{
+			return Ok(());
+		}
+		crate::playtest_trace::validate_pointer(sample)?;
+		let Some(play) = self.play.as_mut() else { return Ok(()) };
+		if play.active_mut().sample_pointer(sample) {
+			self.playtest.record(
+				super::playtest::scope(play),
+				crate::playtest_trace::PlaytestRecord::Pointer { sample },
+			);
+		}
+		Ok(())
+	}
+
 	pub fn submit_camera_input(
 		&mut self,
 		run_id: &str,

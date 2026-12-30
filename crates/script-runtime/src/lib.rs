@@ -99,6 +99,7 @@ pub struct ScriptState(Vec<u8>);
 pub struct ScriptModule(Arc<Program>);
 
 struct Program {
+	version: i32,
 	packet_limit: usize,
 	fuel: u64,
 	engine: Engine,
@@ -145,6 +146,14 @@ impl GameplayModule {
 		.map(Self)
 	}
 
+	pub fn version(&self) -> i32 {
+		self.0.version
+	}
+
+	/// Report Wasm fuel consumed and the configured ceiling to an authoring host.
+	pub fn invoke_metered(&self, input: GameWriter) -> Result<(Vec<u8>, u64, u64), String> {
+		self.0.call_metered(input.0, Self::CALL)
+	}
 	pub fn invoke(&self, input: GameWriter) -> Result<Vec<u8>, String> {
 		self.0.call(input.0, Self::CALL)
 	}
@@ -172,7 +181,8 @@ impl Program {
 			.func_wrap("game_engine", "write_output", write_output)
 			.map_err(message)?;
 		let gameplay = call_export == GameplayModule::CALL;
-		let program = Program {
+		let mut program = Program {
+			version: expected,
 			packet_limit: if gameplay {
 				engine_script_sdk::MAX_GAME_PACKET_BYTES
 			} else {
@@ -191,13 +201,22 @@ impl Program {
 		instance
 			.get_typed_func::<(), i32>(&store, call_export)
 			.map_err(message)?;
-		if version.call(&mut store, ()).map_err(message)? != expected {
+		program.version = version.call(&mut store, ()).map_err(message)?;
+		if program.version != expected && !(gameplay && program.version == 1) {
 			return Err("Script was built for a different engine scripting API".into());
 		}
 		Ok(Arc::new(program))
 	}
 
 	fn call(&self, input: Vec<u8>, call_export: &str) -> Result<Vec<u8>, String> {
+		self.call_metered(input, call_export)
+			.map(|(output, _, _)| output)
+	}
+	fn call_metered(
+		&self,
+		input: Vec<u8>,
+		call_export: &str,
+	) -> Result<(Vec<u8>, u64, u64), String> {
 		if input.len() > self.packet_limit {
 			return Err("Script input exceeds its byte budget".into());
 		}
@@ -208,11 +227,13 @@ impl Program {
 		if run.call(&mut store, ()).map_err(message)? != 0 {
 			return Err("Script hook returned an invalid response".into());
 		}
-		store
+		let used = self.fuel.saturating_sub(store.get_fuel().map_err(message)?);
+		let output = store
 			.data_mut()
 			.output
 			.take()
-			.ok_or_else(|| "Script hook did not return a response".into())
+			.ok_or("Script hook did not return a response")?;
+		Ok((output, used, self.fuel))
 	}
 }
 

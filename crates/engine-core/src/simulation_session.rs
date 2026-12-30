@@ -328,6 +328,12 @@ impl SimulationSession {
 			.and_then(|lighting| lighting.local_shadow_light.clone());
 		let mut entry_progress_revision = None;
 		if let Some(progress) = progress
+			&& let Some((actor, marker)) = module.arrival(progress)?
+		{
+			entry::place_character(&mut world, &characters, &actor, &marker)?;
+			entry_progress_revision = Some(progress.revision());
+		}
+		if let Some(progress) = progress
 			&& let Some(actions) = module.prepare_entry(&world, progress)?
 		{
 			entry::apply(
@@ -476,11 +482,25 @@ impl SimulationSession {
 			listener,
 		)
 	}
+	pub(crate) fn event_occlusion(&self, position: [f32; 3], listener: [f32; 3]) -> Option<bool> {
+		self.collisions.solid_segment_occluded(
+			position,
+			listener,
+			[
+				self.local_player().map(|handle| &handle.key),
+				self.active_camera_object().map(|handle| &handle.key),
+				None,
+			],
+		)
+	}
 	/// Samples only particles from the committed runtime step.
 	pub fn particles(&self) -> impl Iterator<Item = ParticleSample> + '_ {
 		self.particles.samples(self.project.fixed_hz)
 	}
 
+	pub(crate) fn presentation_camera(&self, progress: crate::game_progress::ProgressView<'_>) -> crate::Camera {
+		self.module.presentation_camera(self.camera(), progress)
+	}
 	pub fn camera(&self) -> &crate::Camera {
 		self.camera.camera()
 	}
@@ -757,6 +777,18 @@ impl SimulationSession {
 			return Ok(());
 		}
 		self.characters.set_input(key, movement_xz, jump_held)
+	}
+	/// Hold or release the stance request. Releasing under a ceiling waits for clearance.
+	pub fn set_character_crouch(&mut self, key: &EntityKey, held: bool) -> Result<(), String> {
+		if self.paused {
+			return Ok(());
+		}
+		self.world
+			.entity_index(key)
+			.and_then(|index| self.world.data().entities[index].character_controller.as_ref())
+			.and_then(|controller| controller.settings.crouch.as_ref())
+			.ok_or("Character has no crouch configuration")?;
+		self.characters.set_crouch(key, held)
 	}
 	pub fn reject_runtime_spawn(&mut self, id: u64, error: &str) {
 		self.lifecycle.reject_request(id, error);
@@ -1136,14 +1168,16 @@ impl SimulationSession {
 					camera_delta.yaw_delta = 0.0;
 					camera_delta.pitch_delta = 0.0;
 				}
-				let controls = if sequence_gates_input
+				let overlay = !sequence_gates_input && self.module.captures_controls(progress_transaction.view());
+				let gate_controls = sequence_gates_input || overlay;
+				let controls = if gate_controls
 					|| self.inputs.possession_managed && self.inputs.local_player().is_none()
 				{
 					None
 				} else {
 					self.evaluate_control_graph(camera_delta)
 				};
-				let routed = if sequence_gates_input {
+				let routed = if gate_controls {
 					camera_delta = CameraIntent::default();
 					Some(sequence::neutral_gameplay_input(&self.inputs))
 				} else {
@@ -1159,7 +1193,7 @@ impl SimulationSession {
 					crate::state_machine_runtime::SensorSample {
 						events: &trigger_events[event_start..],
 						overlaps: triggers.view(),
-						controls: (!sequence_gates_input && !scene_request_pending).then_some(step_input),
+						controls: (!gate_controls && !scene_request_pending).then_some(step_input),
 					},
 					&mut gameplay_deliveries,
 					&mut audio_onsets,
@@ -1236,9 +1270,10 @@ impl SimulationSession {
 				self.module.plan_with_progress(
 					GameplayContext {
 						world: &self.world,
+						characters: &characters,
 						collisions: &self.collisions,
-						input: step_input,
-						camera: camera.camera(),
+						input: if overlay { &self.inputs } else { step_input },
+						camera: &self.module.presentation_camera(camera.camera(), progress_transaction.view()),
 						step_seconds: report.step_seconds,
 						progress: progress_transaction.view(),
 						triggers: &trigger_events[event_start..],
@@ -1253,6 +1288,9 @@ impl SimulationSession {
 						actions: &mut self.actions,
 					},
 				)?;
+				if overlay && !self.inputs.possession_managed {
+					characters.clear_input();
+				}
 				player_control::apply_local_player(
 					&self.world,
 					&mut characters,
@@ -1279,7 +1317,8 @@ impl SimulationSession {
 				// rolls back its actions and clears all input on pause.
 				let mut step_actions = std::mem::take(&mut self.inputs.action_presses);
 				self.inputs.control_sample.finish_step();
-				if sequence_gates_input {
+				self.inputs.pointer_delta = [0.; 2];
+				if gate_controls {
 					step_actions.clear();
 				} else if controls.is_some() {
 					step_actions = acknowledged;
@@ -1635,7 +1674,13 @@ impl SimulationSession {
 							continue;
 						}
 						SimulationAction::Progress(action) => {
-							progress_transaction.apply(&action)?;
+							let events = progress_transaction.apply(&action)?;
+							crate::scene_audio::record_project_events(
+								&self.world,
+								events,
+								tick,
+								&mut audio_onsets,
+							)?;
 							continue;
 						}
 						SimulationAction::AcceptAction { .. } => continue,
@@ -1921,6 +1966,7 @@ impl SimulationSession {
 						),
 					)?
 				};
+				camera.apply_character_stance(&self.world, &characters)?;
 				if clear_camera_input {
 					camera_input.clear();
 					camera_exclusions = None;

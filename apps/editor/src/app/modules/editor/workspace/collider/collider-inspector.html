@@ -121,4 +121,12 @@
             }
         </details>
     }
+    @if (canCreateZone()) {
+        @if (reviewingZone()) {
+            <editor-perception-zone [owner]="ownerKey()" [collider]="collider()" [entities]="targets()"
+                [policy]="layerPolicy()" (applied)="applyZone($event)" (cancelled)="reviewingZone.set(false)"/>
+        } @else {
+            <button type="button" (click)="reviewingZone.set(true)">Preview perception zone</button>
+        }
+    }
 </section>

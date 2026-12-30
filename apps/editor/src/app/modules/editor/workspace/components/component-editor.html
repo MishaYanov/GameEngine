@@ -314,6 +314,7 @@
                                 <select [formField]="fields.audioSource.eventKind">
                                     <option value="none">Unassigned</option>
                                     <option value="gameplay_signal">Gameplay signal</option>
+                                    <option value="project_event">Project event</option>
                                     <option value="animation_marker">Animation marker</option>
                                 </select>
                             </label>
@@ -328,6 +329,13 @@
                                     </select>
                                 </label>
                             </editor-property>
+                        } @else if (draft().audioSource.eventKind === 'project_event') {
+                            <editor-property property="audioSource.projectEvent" [defaultValue]="defaults().audioSource.projectEvent">
+                                <label>Project event name
+                                    <input type="text" [formField]="fields.audioSource.projectEvent" placeholder="foot.rock"/>
+                                </label>
+                            </editor-property>
+                            <p>Use an event declared in gameplay settings. Spatial clips play at the event position.</p>
                         } @else if (draft().audioSource.eventKind === 'animation_marker') {
                             <editor-audio-marker-fields [clipId]="draft().audioSource.eventClip" [markerId]="draft().audioSource.eventMarker"
                                 [navigationEnabled]="!focusedComponent()"
@@ -512,6 +520,7 @@
 				@case ('collider') {
 					<editor-collider-inspector
 						[collider]="collider()"
+                        [ownerKey]="ownerKey()" [targets]="machineTargets()"
                         [bakeMeshKey]="terrainMeshKey()"
 						[editable]="available()"
 						[contextKey]="contextKey() + ':' + draft().id"
@@ -725,8 +734,22 @@
 					<editor-property property="controller.jump_action" [defaultValue]="defaults().controller.jump_action">
 					    <label>Jump action ID<input [formField]="fields.controller.jump_action" /></label>
 					</editor-property>
+					<label class="check"><input type="checkbox" [formField]="fields.controller.crouch" />Enable crouch</label>
+					@if (draft().controller.crouch) {
+						<editor-property property="controller.crouch_action" [defaultValue]="defaults().controller.crouch_action">
+							<label>Crouch action ID<input [formField]="fields.controller.crouch_action" /></label>
+						</editor-property>
+						<editor-property property="controller.crouch_height" [defaultValue]="defaults().controller.crouch_height">
+							<label>Crouch height (m)<input [formField]="fields.controller.crouch_height" inputmode="decimal" /></label>
+						</editor-property>
+						<editor-property property="controller.crouch_speed" [defaultValue]="defaults().controller.crouch_speed">
+							<label>Crouch speed (m/s)<input [formField]="fields.controller.crouch_speed" inputmode="decimal" /></label>
+						</editor-property>
+						<p>Hold the crouch action to shorten the box. Use a height below the full standing height.
+							When released, the character waits for headroom before standing.</p>
+					}
 					<p>
-						Add this action in Game Input and bind it to your chosen key. Movement uses the XZ
+						Bind each action in Game Input. Movement uses the XZ
 						ground plane.
 					</p>
 				}

@@ -5,6 +5,7 @@ import type {
 	AudioSourcePlayback,
 	LegacyCombatCue
 } from '../../../../core/editor/audio-source.models';
+import {validAudioProjectEventName} from '../../../../core/editor/audio-source.models';
 import {
 	type ComponentData,
 	type ComponentRecord,
@@ -89,7 +90,13 @@ export interface ComponentDraft {
 	pbr: PbrMaterialDraft;
     behavior_kind: NativeBehaviorSpec['kind'];
 	machine: MachineDefinition;
-	controller: Record<ControllerNumberKey, string> & { jump_action: string };
+	controller: Record<ControllerNumberKey, string> & {
+		jump_action: string;
+		crouch: boolean;
+		crouch_action: string;
+		crouch_height: string;
+		crouch_speed: string;
+	};
 	playerController: {input: InputActionsRef; space: PlayerMovementSpace; control_graph?: string};
 	animation: AnimationSettings | null;
 	camera: CameraComponentDraft;
@@ -110,7 +117,7 @@ export interface ComponentDraft {
         clipId: string; gain: string; loop: boolean; playback: AudioSourcePlayback; bus: AudioSourceBus;
         spatial: 'two_d' | 'spatial'; near: string; far: string; occlusion: boolean;
         eventKind: AudioEventBinding['kind'] | 'none'; signal: AudioGameplaySignal;
-        eventClip: string; eventMarker: string; replacesCue: LegacyCombatCue | '';
+        eventClip: string; eventMarker: string; projectEvent: string; replacesCue: LegacyCombatCue | '';
     };
     interactable: { action: string; reach: string };
 	actor: string;
@@ -165,6 +172,10 @@ export function componentDraft(
 				CONTROLLER_FIELDS.map((field) => [field.key, String(field.initial)]),
 			) as Record<ControllerNumberKey, string>),
 			jump_action: 'jump',
+			crouch: false,
+			crouch_action: 'crouch',
+			crouch_height: '1',
+			crouch_speed: '2',
 		},
 		playerController: {input: {kind: 'project_default'}, space: 'camera_relative'},
 		animation: null,
@@ -175,7 +186,7 @@ export function componentDraft(
 			? value.data.settings : {...DEFAULT_PARTICLE_EMITTER, simulation_space: 'world'}),
         audioSource: {clipId: '', gain: '1', loop: false, playback: 'on_scene_enter', bus: 'effects',
             spatial: 'two_d', near: '1', far: '20', occlusion: false, eventKind: 'none', signal: 'activated',
-            eventClip: '', eventMarker: '', replacesCue: ''},
+            eventClip: '', eventMarker: '', projectEvent: '', replacesCue: ''},
         interactable: {action: 'interact', reach: '1'},
 		actor: '',
 		key_trigger: '',
@@ -227,6 +238,10 @@ export function componentDraft(
 				]),
 			) as Record<ControllerNumberKey, string>),
 			jump_action: value.data.settings.jump_action,
+			crouch: !!value.data.settings.crouch,
+			crouch_action: value.data.settings.crouch?.action ?? draft.controller.crouch_action,
+			crouch_height: String(value.data.settings.crouch?.height ?? draft.controller.crouch_height),
+			crouch_speed: String(value.data.settings.crouch?.speed ?? draft.controller.crouch_speed),
 		};
 	} else if (value.data.kind === 'animation') {
 		draft.animation = structuredClone(value.data.settings);
@@ -241,6 +256,7 @@ export function componentDraft(
             occlusion: occlusion ?? false,
             eventKind: event?.kind ?? 'none', signal: event?.kind === 'gameplay_signal' ? event.signal : 'activated',
             eventClip: event?.kind === 'animation_marker' ? event.clip : '',
+            projectEvent: event?.kind === 'project_event' ? event.name : '',
             eventMarker: event?.kind === 'animation_marker' ? event.marker : '', replacesCue: replaces_cue ?? ''};
 	} else if (value.data.kind === 'camera') {
 		draft.camera = cameraComponentDraft(value.data.settings);
@@ -447,7 +463,11 @@ export function componentFromDraft(
         if (distances && distances.far <= distances.near) throw new Error('Far distance must exceed near distance.');
         const event: AudioEventBinding | undefined = playback !== 'on_event' || eventKind === 'none' ? undefined :
             eventKind === 'gameplay_signal' ? {kind: eventKind, signal} :
+            eventKind === 'project_event' ? {kind: eventKind, name: draft.audioSource.projectEvent.trim()} :
                 {kind: eventKind, clip: eventClip, marker: eventMarker};
+        if (event?.kind === 'project_event' && !validAudioProjectEventName(event.name)) {
+            throw new Error('Enter a project event name with 1–64 letters, digits, dots, dashes or underscores.');
+        }
         if (event?.kind === 'animation_marker' && (!eventClip || !eventMarker)) throw new Error('Choose a saved clip and marker.');
         if (event && (loop || bus !== 'effects')) throw new Error('Event audio uses Effects with Loop off.');
         if (event && replacesCue && !clipId) throw new Error('Assign an Audio Clip to replace a legacy cue.');
@@ -511,11 +531,22 @@ export function componentFromDraft(
 		);
 		if (!/^[A-Za-z0-9_-]{1,64}$/.test(draft.controller.jump_action))
 			throw new Error('Choose the jump action ID from Game Input.');
+		let crouch: CharacterControllerSettings['crouch'];
+		if (draft.controller.crouch) {
+			const action = draft.controller.crouch_action;
+			if (!validGameActionId(action) || action === draft.controller.jump_action)
+				throw new Error('Choose a crouch action ID distinct from jump in Game Input.');
+			const height = finite(draft.controller.crouch_height, 'Crouch height', 0, Number.MAX_VALUE);
+			if (height <= Math.max(numbers['step_height'], 2 * numbers['ground_probe']))
+				throw new Error('Crouch height must exceed the step height and twice the ground probe.');
+			crouch = {action, height, speed: finite(draft.controller.crouch_speed, 'Crouch speed', 0, 100)};
+		}
 		data = {
 			kind: 'character_controller',
 			settings: {
 				...numbers,
 				jump_action: draft.controller.jump_action,
+				...(crouch ? {crouch} : {}),
 			} as unknown as CharacterControllerSettings,
 		};
 	} else if (draft.kind === 'player_controller') {

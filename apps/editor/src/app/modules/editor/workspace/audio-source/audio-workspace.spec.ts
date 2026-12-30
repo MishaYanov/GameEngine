@@ -2,6 +2,8 @@ import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {vi} from 'vitest';
 import type {ComponentRecord} from '../../../../core/editor/editor-components';
+import {validAudioSourceSettings} from '../../../../core/editor/audio-source.models';
+import {componentDraft, componentFromDraft} from '../components/component-draft';
 import {EditorService} from '../../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../../core/editor/viewport-editor.service';
 import {AnimationWorkspaceService} from '../animation/animation-workspace.service';
@@ -75,6 +77,23 @@ function setup() {
 }
 
 describe('Audio workspace', () => {
+    it('round-trips a named project event and rejects invalid event names', () => {
+        const draft = componentDraft('audio_source', effects.id, 'guard', effects);
+        draft.audioSource.playback = 'on_event';
+        draft.audioSource.eventKind = 'project_event';
+        draft.audioSource.projectEvent = 'foot.rock';
+        const build = () => componentFromDraft(draft, {
+            kind: 'box', half_extents: [1, 1, 1], offset: [0, 0, 0],
+        }, [], []);
+        const saved = build();
+        if (saved.data.kind !== 'audio_source') throw new Error('Expected an audio source');
+        expect(validAudioSourceSettings(saved.data.settings)).toBe(true);
+        expect(saved.data.settings.event).toEqual({kind: 'project_event', name: 'foot.rock'});
+        expect(componentDraft('audio_source', effects.id, 'guard', saved).audioSource.projectEvent).toBe('foot.rock');
+        draft.audioSource.projectEvent = 'bad name';
+        expect(build).toThrow('project event name');
+    });
+
     it('selects the requested source, shows its spatial setup, and sends the exact saved marker to Animation', async () => {
         const {session, openMarker, audition} = setup();
         expect(await session.open('audio-workspace', sceneSubject, music.id)).toBe(true);

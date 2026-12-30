@@ -110,6 +110,15 @@ impl GameApp {
 		let pad = self.logical_gamepad();
 		let physical = self.physical_gamepad();
 		let was_paused = self.editor.simulation_paused();
+		if !self.replaying_playtest() {
+			let sample = self.cursor_position.zip(self.window.as_ref())
+				.filter(|_| !self.mouse_captured && !self.player_controls.is_open())
+				.and_then(|(point, window)| {
+					let size = window.inner_size();
+					GameContentRect::fit(size.width, size.height)?.pointer_sample(point)
+				});
+			self.editor.submit_play_pointer(sample)?;
+		}
 		#[cfg(feature = "native-examples")]
 		let mut prior_combat = self.combat_sound_facts();
 		#[cfg(feature = "native-examples")]
@@ -118,11 +127,13 @@ impl GameApp {
 		let input = pointer_input.as_ref().unwrap_or(&self.input);
 		#[cfg(not(feature = "native-examples"))]
 		let input = &self.input;
+		let scale = self.editor.play_progress::<engine_gameplay_catalog::project_gameplay::Progress>()
+			.map_or(1.0, |progress| progress.time_scale());
 		let mut outcome = self.editor.update_play_with_draw(
 			&mut self.scene,
 			input,
 			(pad, physical),
-			delta_seconds,
+			delta_seconds * scale,
 			self.renderer.as_ref(),
 		)?;
 		let paused = self.editor.simulation_paused();

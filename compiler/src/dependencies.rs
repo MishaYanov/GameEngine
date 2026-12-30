@@ -138,7 +138,8 @@ impl<'a> Closure<'a> {
 						));
 					}
 					sources.push(PackageAsset {
-						relative: key,
+						// Keep the module spelling used by rustc and by subsequent discovery.
+						relative: relative.to_owned(),
 						bytes: bytes.len() as u64,
 						fingerprint: Sha256::digest(bytes).into(),
 					});
@@ -644,7 +645,8 @@ pub(super) fn prepare(
 	let mut closure = Closure::new(project, root, catalog);
 	closure.scripts = scripts;
 	closure.record_visibility(&project.visibility)?;
-	for id in project.game_hud.iter().chain(&project.game_pause_ui) {
+	let screens=project_gameplay::screen_assets(project)?;
+ for id in project.game_hud.iter().chain(&project.game_pause_ui).chain(&screens) {
 		closure.record_expected(id, AssetKind::UiDocument)?;
 	}
 	for assignment in &project.biome_assignments {

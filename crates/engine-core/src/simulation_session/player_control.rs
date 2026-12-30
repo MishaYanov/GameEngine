@@ -18,7 +18,7 @@ pub(super) struct PlayerControllerIntent {
 pub type InputActionsResolver =
 	Arc<dyn Fn(&SceneData) -> Result<Option<InputActionMap>, String> + Send + Sync>;
 
-/// Validate sensor presses against the input source that will actually supply the
+/// Validate sensor and stance buttons against the input source that supplies the
 /// local player's buttons. An asset is resolved after simulation construction.
 pub(super) fn validate_machine_actions(
 	scene: &SceneData,
@@ -35,6 +35,29 @@ pub(super) fn validate_machine_actions(
 		&& local.is_some_and(|c| matches!(c.settings.input, InputActionsRef::Asset { .. }))
 	{
 		return Ok(());
+	}
+	if let Some(map) = map
+		&& let Some(crouch) = scene
+			.local_player()
+			.and_then(|actor| actor.character_controller.as_ref())
+			.and_then(|controller| controller.settings.crouch.as_ref())
+	{
+		let bound = |map: &InputActionMap| {
+			map.actions.iter().any(|action| {
+				action.id == crouch.action
+					&& action.value == InputActionKind::Button
+					&& !action.bindings.is_empty()
+			})
+		};
+		if !layouts.map_or_else(
+			|| bound(map),
+			|layouts| layouts.any_layout_matches(scene_id, bound),
+		) {
+			return Err(format!(
+				"Crouch requires a bound button {:?} in Input Actions",
+				crouch.action
+			));
+		}
 	}
 	for owner in &scene.entities {
 		for component in &owner.native_behaviors {
@@ -121,6 +144,11 @@ pub(super) fn apply_local_player(
 		intent.movement,
 		intent.jump_held,
 		intent.jump_pressed,
+		motor
+			.settings
+			.crouch
+			.as_ref()
+			.is_some_and(|c| inputs.action_held(&c.action)),
 	)
 }
 
@@ -363,7 +391,7 @@ impl SimulationSession {
 		} else {
 			[0.0; 2]
 		};
-		if self.control_graph.is_some() {
+		if !self.inputs.awaiting_neutral {
 			self.inputs.control_sample.update_axes(frame);
 		}
 		Ok(())

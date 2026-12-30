@@ -112,6 +112,21 @@
 							<dl>
 								<dt>Support</dt>
 								<dd>{{ movement.grounded ? 'Grounded' : 'Airborne' }}</dd>
+								@if (movement.support) {
+									<dt>Standing on</dt><dd>{{ movement.support }}</dd>
+								}
+								@if (movement.crouched !== undefined) {
+									<dt>Stance</dt><dd>{{ movement.crouched ? 'Crouched' : 'Standing' }}</dd>
+								}
+								@if (movement.stand_blocked_by) {
+									<dt>Headroom blocked by</dt><dd>{{ movement.stand_blocked_by }}</dd>
+								}
+								@if (movement.applied_delta; as delta) {
+									<dt>Movement (m)</dt><dd>{{ delta.join(', ') }}</dd>
+								}
+								@if (movement.blocked_by) {
+									<dt>Movement blocked by</dt><dd>{{ movement.blocked_by }}</dd>
+								}
 								<dt>Planar speed</dt>
 								<dd>{{ movement.planar_speed }}</dd>
 								<dt>Vertical speed</dt>

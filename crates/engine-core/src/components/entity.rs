@@ -94,6 +94,9 @@ impl EntityData {
 			bytes = bytes
 				.saturating_add(component.id.as_str().len())
 				.saturating_add(component.settings.jump_action.capacity());
+			if let Some(crouch) = &component.settings.crouch {
+				bytes = bytes.saturating_add(crouch.action.capacity());
+			}
 		}
 		if let Some(component) = &self.animation {
 			bytes = bytes

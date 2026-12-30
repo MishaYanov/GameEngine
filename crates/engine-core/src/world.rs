@@ -195,6 +195,29 @@ impl RuntimeWorld {
 			..WorldChange::default()
 		})
 	}
+	pub(crate) fn resize_character_box(
+		&mut self,
+		key: &EntityKey,
+		half_height: f32,
+		offset_y: f32,
+	) -> Result<WorldChange, String> {
+		let index = self.entity_index(key).ok_or("Missing character")?;
+		let Some(ColliderData::Box {
+			half_extents,
+			offset,
+			..
+		}) = &mut Arc::make_mut(&mut self.document).entities[index].collider
+		else {
+			return Err("Character body requires a box collider".into());
+		};
+		half_extents[1] = half_height;
+		offset[1] = offset_y;
+		Ok(WorldChange {
+			changed_entities: vec![key.clone()],
+			..WorldChange::default()
+		})
+	}
+
 	pub fn set_collision_enabled(
 		&mut self,
 		key: &EntityKey,

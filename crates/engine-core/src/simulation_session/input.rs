@@ -17,6 +17,8 @@ pub enum MovementTarget {
 
 #[derive(Clone, Default)]
 pub struct InputFrame {
+	pub(super) pointer: Option<[f32; 3]>,
+	pub(super) pointer_delta: [f32; 2],
 	pub(super) movement: HashMap<EntityKey, [f32; 3]>,
 	pub(super) game_actions: HeldGameActions,
 	pub(super) action_presses: HashSet<String>,
@@ -68,6 +70,19 @@ impl InputFrame {
 			&& self.controller_movement == [0.0; 2]
 			&& self.controller_look == [0.0; 2]
 	}
+	pub fn pointer_sample(&self) -> Option<[f32; 3]> {
+		self.pointer
+	}
+	pub fn pointer_delta(&self) -> [f32; 2] {
+		self.pointer_delta
+	}
+	pub fn action_vector(&self, id: &str) -> Option<[f32; 2]> {
+		self.control_sample
+			.vectors
+			.get(id)
+			.or_else(|| self.control_sample.look_rates.get(id))
+			.copied()
+	}
 	pub fn action_held(&self, id: &str) -> bool {
 		self.game_actions.ids.contains(id)
 	}
@@ -82,6 +97,20 @@ impl InputFrame {
 }
 
 impl SimulationSession {
+	pub(crate) fn sample_pointer(&mut self, point: Option<[f32; 3]>) -> bool {
+		if self.paused || self.inputs.awaiting_neutral || self.inputs.pointer == point {
+			return false;
+		}
+		if let (Some(old), Some(new)) = (self.inputs.pointer, point) {
+			for i in 0..2 {
+				self.inputs.pointer_delta[i] += new[i] - old[i];
+			}
+		} else {
+			self.inputs.pointer_delta = [0.; 2];
+		}
+		self.inputs.pointer = point;
+		true
+	}
 	pub fn clear_input(&mut self) {
 		let awaiting_neutral = self.inputs.awaiting_neutral
 			|| self.possession.managed

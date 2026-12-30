@@ -38,7 +38,7 @@ impl Worker {
 				.as_ref()
 				.is_some_and(|(owner, _, _, _, _)| self.interaction.acoustics_bypass(&owner.run_id)),
 		);
-		self.scene_audio.synchronize(
+		self.scene_audio.synchronize_at(
 			next,
 			SceneAudioPresentation {
 				audible,
@@ -57,7 +57,7 @@ impl Worker {
 						})
 				})
 			},
-			|voice, check_occlusion| {
+			|voice, position, check_occlusion| {
 				shared
 					.lock()
 					.ok()
@@ -68,14 +68,18 @@ impl Worker {
 							return None;
 						}
 						Some(VoiceObservation {
-							stereo_gain: runtime::scene_audio::scene_stereo_gains(
+							stereo_gain: runtime::scene_audio::scene_stereo_gains_at(
 								session.render_world()?,
 								camera,
 								&voice.entity,
 								voice.spatial,
+								position,
 							),
 							obstructed: if check_occlusion {
-								session.audio_occlusion(&voice.entity, camera.position)
+								match position {
+									Some(point) => session.event_occlusion(point, camera.position),
+									None => session.audio_occlusion(&voice.entity, camera.position),
+								}
 							} else {
 								None
 							},
@@ -202,7 +206,10 @@ impl Worker {
 					}
 				}
 			} else {
-				(elapsed, false)
+				let scale = workspace.backend.session()
+					.play_progress::<gameplay_catalog::project_gameplay::Progress>()
+					.map_or(1.0, |progress| progress.time_scale());
+				(elapsed * f64::from(scale), false)
 			};
 			// Water also moves on fractional environment steps, but stays idle at scale zero.
 			let surface_before = surface_clock.then(|| workspace.backend.session().surface_weather().elapsed_seconds);

@@ -174,6 +174,7 @@ impl GameApp {
 					self.editor
 						.apply_playtest_controls(&replay.held, replay.controller)?;
 				}
+				ReplayAction::Pointer(sample) => self.editor.submit_play_pointer(sample)?,
 				ReplayAction::Look(intent) => self.editor.apply_playtest_camera(intent)?,
 				ReplayAction::Pause(paused) => {
 					self.editor.set_play_paused(paused)?;

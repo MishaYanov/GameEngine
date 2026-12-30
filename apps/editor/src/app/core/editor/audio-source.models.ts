@@ -12,6 +12,7 @@ export const legacyCombatCues = ['swing', 'hit', 'hurt', 'victory', 'defeat'] as
 export type AudioGameplaySignal = typeof audioGameplaySignals[number];
 export type LegacyCombatCue = typeof legacyCombatCues[number];
 export type AudioEventBinding =
+    | {readonly kind: 'project_event'; readonly name: string}
     | {readonly kind: 'gameplay_signal'; readonly signal: AudioGameplaySignal}
     | {readonly kind: 'animation_marker'; readonly clip: string; readonly marker: string};
 
@@ -69,10 +70,15 @@ function validSpatial(value: unknown): value is AudioSourceSpatial {
         Number.isFinite(near) && Number.isFinite(far) && near >= 0 && far > near && far <= 10_000;
 }
 
+export function validAudioProjectEventName(name: unknown): name is string {
+    return typeof name === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(name);
+}
+
 function validEvent(value: unknown): value is AudioEventBinding {
     if (!record(value)) return false;
     const {kind, clip, marker, signal} = value;
     const count = Object.keys(value).length;
+    if (kind === 'project_event') return count === 2 && validAudioProjectEventName(value['name']);
     return kind === 'gameplay_signal'
         ? count === 2 && audioGameplaySignals.some(candidate => candidate === signal)
         : kind === 'animation_marker' && count === 3 && validAudioIdentity(clip) &&

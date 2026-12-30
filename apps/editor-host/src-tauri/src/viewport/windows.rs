@@ -450,6 +450,7 @@ struct Worker {
 	redraw_retry: Option<Instant>,
 	prepared_extent: Option<[u32; 2]>,
 	cursor: [f64; 2],
+	cursor_inside: bool,
 	modifiers: ModifiersState,
 	pending_motion: Option<[f64; 2]>,
 	pending_fly_motion: [f64; 2],
@@ -511,6 +512,7 @@ impl Worker {
 			redraw_retry: None,
 			prepared_extent: None,
 			cursor: [0.0; 2],
+			cursor_inside: false,
 			modifiers: ModifiersState::empty(),
 			pending_motion: None,
 			pending_fly_motion: [0.0; 2],
@@ -1390,6 +1392,7 @@ impl ApplicationHandler<Wake> for Worker {
 				}
 			}
 			WindowEvent::CursorMoved { position, .. } => {
+				self.cursor_inside = true;
 				self.cursor = [position.x, position.y];
 				if (!self.interaction.is_flying() || self.interaction.tracking_context_press())
 					&& self.game_camera_capture.is_none()
@@ -1398,6 +1401,7 @@ impl ApplicationHandler<Wake> for Worker {
 				}
 			}
 			WindowEvent::CursorLeft { .. } => {
+				self.cursor_inside = false;
 				self.pending_motion = None;
 				self.process_input("pointer_leave", None, None, false, None);
 				self.emit_input("pointer_leave", None, None, false, None);
@@ -1610,7 +1614,7 @@ impl ApplicationHandler<Wake> for Worker {
 				.replace(now)
 				.map_or(0.0, |last| now.duration_since(last).as_secs_f64());
 			let profile_tick = renderer::frame_profile_enabled().then(Instant::now);
-			if let Err(error) = self.tick_play(elapsed) {
+			if let Err(error) = self.sample_game_pointer().and_then(|()| self.tick_play(elapsed)) {
 				self.fail("simulation_tick", error);
 			}
 			if let Some(started) = profile_tick {

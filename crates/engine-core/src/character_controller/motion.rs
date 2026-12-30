@@ -122,9 +122,14 @@ pub(super) fn solve(
 		&& (grounded || live(next.coyote_until, tick))
 		&& live(next.jump_buffer_until, tick);
 	let mut velocity = Vec3::from_array(old.velocity);
+	let speed = s
+		.crouch
+		.as_ref()
+		.filter(|_| old.crouched)
+		.map_or(s.walk_speed, |c| c.speed);
 	let horizontal = approach(
 		Vec3::new(velocity.x, 0., velocity.z),
-		Vec3::new(movement[0], 0., movement[1]) * s.walk_speed,
+		Vec3::new(movement[0], 0., movement[1]) * speed,
 		if grounded && !jump {
 			s.ground_acceleration * dt
 		} else {
@@ -216,7 +221,14 @@ pub(super) fn solve(
 	}
 	next.grounded = false;
 	next.support = None;
+	next.blocked_by = contacts
+		.iter()
+		.find(|contact| {
+			contact.normal[1] > -0.999 && !collisions.terrain_grade(contact).is_some_and(|g| g.0)
+		})
+		.map(|contact| contact.entity.clone());
 	if let Some(support) = step_support {
+		next.blocked_by = None;
 		next.grounded = true;
 		next.support = Some(support);
 	} else if !jump && velocity.y <= 0. {
@@ -266,6 +278,7 @@ pub(super) fn solve(
 	requested_movement.stop_velocity(&mut velocity);
 	accepted_movement.stop_velocity(&mut velocity);
 	next.velocity = velocity.to_array();
+	next.applied_delta = applied.to_array();
 	next.planar_speed = Vec3::new(applied.x, 0., applied.z).length() / dt;
 	next.initialized = true;
 	next.tick = tick;

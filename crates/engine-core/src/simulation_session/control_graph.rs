@@ -30,8 +30,8 @@ pub type ControlGraphResolver = Arc<
 #[derive(Clone, Default)]
 pub(super) struct ControlSample {
 	pub releases: HashSet<String>,
-	vectors: BTreeMap<String, [f32; 2]>,
-	look_rates: BTreeMap<String, [f32; 2]>,
+	pub(super) vectors: BTreeMap<String, [f32; 2]>,
+	pub(super) look_rates: BTreeMap<String, [f32; 2]>,
 	needs_step: bool,
 }
 

@@ -1,0 +1,49 @@
+<details #panel (toggle)="open.set(panel.open)">
+    <summary>Arrange along path</summary>
+    @if (open()) {
+        @if (problem()) {
+            <p role="status">{{problem()}}</p>
+        } @else {
+            <p>Space {{objects().length}} objects in scene order, from {{objects()[0].name}} to {{objects().at(-1)?.name}}.
+                Points use the shared local space. Changing selection clears this draft.</p>
+            <fieldset [disabled]="!editable()">
+                <legend>Path preview</legend>
+                <div class="actions">
+                    <button type="button" [attr.aria-pressed]="!side()" (click)="side.set(false)">Top (XZ)</button>
+                    <button type="button" [attr.aria-pressed]="side()" (click)="side.set(true)">Side (XY)</button>
+                </div>
+                @if (plan(); as layout) {
+                    @if (sketch(); as preview) {
+                        <svg viewBox="0 0 240 120" role="img" [attr.aria-label]="'Path with ' + layout.positions.length + ' object positions'">
+                            <polyline [attr.points]="preview.line"/>
+                            @for (mark of preview.markers; track $index) {
+                                <circle [attr.cx]="mark.x" [attr.cy]="mark.y" [attr.r]="$first ? 5 : 3"/>
+                            }
+                        </svg>
+                    } @else { <p>Switch views to see this path.</p> }
+                    <p>{{layout.total.toFixed(2)}} units total · {{layout.step.toFixed(2)}} units apart</p>
+                } @else { <p role="alert">Separate adjacent points and use finite coordinates.</p> }
+                <label><input #loop type="checkbox" [disabled]="points().length < 3"
+                              [checked]="closed()" (change)="closed.set(loop.checked)"/>Close loop (3+ points)</label>
+                @for (point of points(); track $index; let i = $index) {
+                    <editor-vector3-field [label]="'Point ' + (i + 1)" [value]="point" [disabled]="!editable()"
+                                          [compactNumbers]="false" (editStarted)="start(point)"
+                                          (valueChanged)="move(i, $event)" (editCancelled)="cancel(i)"/>
+                    <div class="actions">
+                        @if (!$last || closed()) {
+                            <button type="button" [disabled]="points().length >= 64" (click)="insert(i)">Insert after {{i + 1}}</button>
+                        }
+                        @if (points().length > (closed() ? 3 : 2)) {
+                            <button type="button" (click)="remove(i)">Remove point {{i + 1}}</button>
+                        }
+                    </div>
+                }
+                <div class="actions">
+                    <button type="button" [disabled]="!changed()" (click)="apply()">Apply placement</button>
+                    <button type="button" (click)="reset()">Reset path</button>
+                </div>
+                <p>Apply moves existing objects in one undoable edit. Rotation and scale stay unchanged.</p>
+            </fieldset>
+        }
+    }
+</details>

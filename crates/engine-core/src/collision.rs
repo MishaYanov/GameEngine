@@ -12,6 +12,8 @@ pub(crate) use heightfield::TerrainSurface;
 mod matrix;
 mod movement;
 mod projectile;
+mod queries;
+pub use queries::{QueryFilter, RayHit};
 mod particles;
 pub(crate) use particles::ParticleQueries;
 

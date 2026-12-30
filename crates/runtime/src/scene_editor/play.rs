@@ -124,6 +124,9 @@ impl SceneEditor {
 	pub fn audio_occlusion(&self, emitter: &EntityKey, listener: [f32; 3]) -> Option<bool> {
 		self.session.as_ref()?.audio_occlusion(emitter, listener)
 	}
+	pub fn event_occlusion(&self, position: [f32; 3], listener: [f32; 3]) -> Option<bool> {
+		self.session.as_ref()?.event_occlusion(position, listener)
+	}
 
 	pub fn scene_audio_scope(&self) -> Option<(&str, u64)> {
 		self.session.as_ref()?.scene_audio_scope()

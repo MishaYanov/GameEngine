@@ -171,6 +171,18 @@ impl TerrainSurface {
 		Vec3::new(a.x * 0.5 + b.x * 0.5, a.y, a.z * 0.5 + b.z * 0.5)
 	}
 
+	/// Uses the same exposed side and triangle-plane padding as the swept probe.
+	pub(super) fn penetrates_sphere(&self, center: DVec3, radius: f64) -> bool {
+		let p = self.grid_point(center);
+		if p.min_element() < 0. || p.cmpgt(self.dimensions()).any() {
+			return false;
+		}
+		let (x, z) = self.cell(p);
+		let (height, gradient) = self.plane(x, z, p);
+		let gap = center.y - height;
+		gap >= 0. && gap < radius * (1. + gradient.length_squared()).sqrt()
+	}
+
 	pub(super) fn overlap(&self, bounds: Bounds3) -> Option<(Vec3, f32)> {
 		let foot = Self::foot(bounds);
 		let y = self.height(foot.x, foot.z)?;

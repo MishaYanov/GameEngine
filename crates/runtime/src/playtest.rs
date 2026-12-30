@@ -29,6 +29,7 @@ const TRANSITION_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReplayAction {
+	Pointer(Option<[f32; 3]>),
 	Buttons(Vec<InputButton>),
 	Controller(PhysicalGamepadSample),
 	Look(CameraIntent),
@@ -194,6 +195,7 @@ impl PlaytestReplay {
 					elapsed: f64::from(self.trace.identity.fixed_hz).recip(),
 				});
 			}
+			PlaytestRecord::Pointer { sample } => ReplayAction::Pointer(*sample),
 			PlaytestRecord::Buttons { held } => ReplayAction::Buttons(held.clone()),
 			PlaytestRecord::Look {
 				yaw_delta,

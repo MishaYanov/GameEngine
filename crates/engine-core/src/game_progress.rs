@@ -4,6 +4,14 @@ pub const MAX_PROGRESS_BYTES: usize = 64 * 1024;
 pub const MAX_PROGRESS_ACTION_BYTES: usize = 4096;
 pub const MAX_PROGRESS_ACTIONS: usize = 64;
 
+/// A project-defined occurrence at a world position in one simulation step.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct SpatialEvent {
+	pub name: String,
+	pub position: [f32; 3],
+	pub value: i32,
+}
+
 /// Gameplay bindings name stable scalar keys, independent of scene object identities.
 pub fn valid_value_key(key: &str) -> bool {
 	!key.is_empty()
@@ -22,6 +30,10 @@ pub trait GameProgress: Clone + PartialEq + Send + Sync + 'static {
 	fn retained_bytes(&self) -> usize;
 	fn action_bytes(action: &Self::Action) -> usize;
 	fn apply(&mut self, action: &Self::Action) -> Result<(), String>;
+	/// Only occurrences emitted by this action, never retained event history.
+	fn spatial_events(_action: &Self::Action) -> &[SpatialEvent] {
+		&[]
+	}
 	/// Return a committed scalar for a gameplay widget. None keeps its authored fallback.
 	fn ui_value(&self, _key: &str) -> Option<i32> {
 		None
@@ -53,7 +65,7 @@ trait ErasedProgress: Send + Sync {
 	fn as_any(&self) -> &dyn Any;
 	fn clone_value(&self) -> Box<dyn ErasedProgress>;
 	fn equals(&self, other: &dyn ErasedProgress) -> bool;
-	fn apply_action(&mut self, action: &ProgressAction) -> Result<(), String>;
+	fn apply_action<'a>(&mut self, action: &'a ProgressAction) -> Result<&'a [SpatialEvent], String>;
 	fn ui_value(&self, key: &str) -> Option<i32>;
 	fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)>;
 }
@@ -84,7 +96,7 @@ impl<P: GameProgress> ErasedProgress for P {
 	fn ui_health(&self, actor: &crate::EntityKey, local: bool) -> Option<(f32, f32)> {
 		GameProgress::ui_health(self, actor, local)
 	}
-	fn apply_action(&mut self, action: &ProgressAction) -> Result<(), String> {
+	fn apply_action<'a>(&mut self, action: &'a ProgressAction) -> Result<&'a [SpatialEvent], String> {
 		if action.state_type != TypeId::of::<P>() {
 			return Err("Game progress action belongs to another progress type".into());
 		}
@@ -93,7 +105,8 @@ impl<P: GameProgress> ErasedProgress for P {
 			.downcast_ref::<P::Action>()
 			.ok_or("Game progress action type does not match")?;
 		self.apply(value)?;
-		validate_progress(self)
+		validate_progress(self)?;
+		Ok(P::spatial_events(value))
 	}
 }
 
@@ -182,7 +195,7 @@ impl ProgressTransaction<'_> {
 			revision: self.committed.revision,
 		}
 	}
-	pub fn apply(&mut self, action: &ProgressAction) -> Result<(), String> {
+	pub fn apply<'a>(&mut self, action: &'a ProgressAction) -> Result<&'a [SpatialEvent], String> {
 		if self.actions == MAX_PROGRESS_ACTIONS {
 			return Err("Game progress action budget exceeded".into());
 		}

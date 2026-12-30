@@ -61,6 +61,10 @@ pub enum PlaytestEnd {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PlaytestRecord {
+	/// Normalized game x, y and recorded aspect ratio, or a cursor exit.
+	Pointer {
+		sample: Option<[f32; 3]>,
+	},
 	Buttons {
 		#[serde(deserialize_with = "deserialize_buttons")]
 		held: Vec<InputButton>,
@@ -309,6 +313,20 @@ impl PlaytestRecord {
 	}
 }
 
+/// Validate normalized Game content coordinates and their recorded projection aspect.
+pub fn validate_pointer(sample: Option<[f32; 3]>) -> Result<(), String> {
+	if let Some([x, y, a]) = sample
+		&& (!(0.0..=1.).contains(&x)
+			|| !(0.0..=1.).contains(&y)
+			|| !a.is_finite()
+			|| a <= 0.
+			|| a > crate::game_camera::MAX_GAME_ASPECT as f32)
+	{
+		return Err("Invalid playtest pointer sample".into());
+	}
+	Ok(())
+}
+
 impl TraceCursor {
 	fn new(identity: &PlaytestIdentity) -> Self {
 		Self {
@@ -326,6 +344,10 @@ impl TraceCursor {
 			PlaytestRecord::Buttons { held } => {
 				self.require_running()?;
 				validate_buttons(held)?;
+			}
+			PlaytestRecord::Pointer { sample } => {
+				self.require_running()?;
+				validate_pointer(*sample)?;
 			}
 			PlaytestRecord::Look { .. } => {
 				self.require_running()?;
@@ -531,6 +553,10 @@ mod tests {
 	#[test]
 	fn schema_round_trip_uses_portable_typed_controls_and_fingerprint() {
 		let sample = trace(vec![
+			PlaytestRecord::Pointer {
+				sample: Some([0.75, 0.25, 1.5]),
+			},
+			PlaytestRecord::Pointer { sample: None },
 			PlaytestRecord::Buttons {
 				held: vec![Key::W.into(), crate::MouseButton::Left.into()],
 			},

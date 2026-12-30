@@ -83,6 +83,13 @@ impl SceneEditor {
 			.is_some_and(|session| session.owns_camera_input(owner))
 	}
 
+	pub fn submit_play_pointer(&mut self, sample: Option<[f32; 3]>) -> Result<(), String> {
+		if let Some(session) = &mut self.session {
+			session.submit_play_pointer(sample)?;
+		}
+		Ok(())
+	}
+
 	pub fn submit_camera_input(
 		&mut self,
 		owner: &CameraInputOwner,

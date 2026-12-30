@@ -1,0 +1,40 @@
+<fieldset>
+    <legend>Perception zone</legend>
+    <p>Use a separate object or child for the sensor. Applying replaces its collider with a non-blocking sphere and keeps the local offset.</p>
+    <editor-search-picker label="Detect a body" placeholder="Find a collider…" [options]="options()"
+        [value]="selected() || null" (picked)="selected.set($event)" [resultLimit]="32"/>
+    <label>Sensor layer
+        <select #membership (change)="sensorBit.set(+membership.value)">
+            @for (layer of layers(); track layer.bit) {
+                <option [value]="layer.bit" [selected]="sensorBit() === layer.bit">{{ layer.label }}</option>
+            }
+        </select>
+    </label>
+    <label>Detection radius (local m)
+        <input #range type="text" inputmode="decimal" [value]="radius()" (input)="radius.set(range.value)"
+            [attr.aria-invalid]="distance() === null"/>
+    </label>
+    <div role="status">
+        @if (!target()) {
+            <p>Choose another enabled collider to detect.</p>
+        } @else if (distance() === null) {
+            <p>Enter a positive, finite radius.</p>
+        } @else if (!zone()) {
+            <p>This layer cannot detect the chosen body. Check its mask and the project physics matrix, or choose a different sensor layer.</p>
+        } @else {
+            <p>Matching colliders by layer and mask ({{ matches().length }})</p>
+            <ul>
+                @for (item of matches().slice(0, 5); track item.key) {
+                    <li>{{ item.name }} · {{ item.key }}</li>
+                }
+            </ul>
+            @if (matches().length > 5) { <p>And {{ matches().length - 5 }} more</p> }
+            <p>Overlap triggers on entry, even through walls. Check the chosen pair in gameplay with</p>
+            <code>{{ condition() }}</code>
+        }
+    </div>
+    <div class="actions">
+        <button type="button" [disabled]="!zone()" (click)="apply()">Apply zone</button>
+        <button type="button" (click)="cancelled.emit()">Cancel</button>
+    </div>
+</fieldset>

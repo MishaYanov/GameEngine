@@ -106,7 +106,24 @@ pub fn create_authoring_project_from_template(
 	prepared.validate_inputs()?;
 	let manifest_json = project_json(&prepared.project)?;
 	write_project(path, |path| {
-		copy_prepared_project(&prepared, path, &manifest_json)
+		copy_prepared_project(&prepared, path, &manifest_json)?;
+		// The export copy contains only the compiled module. An editable
+		// template must also retain the original Rust hierarchy for Play.
+		if prepared.project.gameplay_module.as_deref()
+			== Some(gameplay_catalog::project_gameplay::ID)
+		{
+			let sources: Vec<_> = prepared
+				.source_files
+				.iter()
+				.filter(|file| {
+					file.relative.starts_with("gameplay")
+						&& file.relative.extension().is_some_and(|ext| ext == "rs")
+				})
+				.cloned()
+				.collect();
+			super::copy_prepared_assets(&prepared.asset_root, &path.join("assets"), &sources)?;
+		}
+		Ok(())
 	})
 }
 

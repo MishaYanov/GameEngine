@@ -52,7 +52,7 @@ impl WindowsSceneAudio {
 		next: Option<(SceneAudioOwner, &SceneData, &Path)>,
 		presentation: SceneAudioPresentation,
 		is_current: impl Fn(&SceneAudioOwner) -> bool,
-		mut observe: impl FnMut(&SceneAudioVoice, bool) -> VoiceObservation,
+		mut observe: impl FnMut(&SceneAudioVoice, Option<[f32; 3]>, bool) -> VoiceObservation,
 	) {
 		let next = next.filter(|(owner, _, _)| is_current(owner));
 		let changes = self.state.sync(
@@ -258,7 +258,7 @@ impl WindowsSceneAudio {
 	fn admit_clip(
 		&mut self,
 		spec: SceneAudioVoice,
-		sequence: Option<EntityKey>,
+		cause: Option<engine_core::scene_audio::AudioOnsetCause>,
 		clip: Result<Arc<AudioClip>, String>,
 	) -> bool {
 		if self.voices.len() == MAX_SCENE_VOICES {
@@ -271,7 +271,14 @@ impl WindowsSceneAudio {
 						.entry(spec.clip.clone())
 						.or_insert_with(|| Arc::clone(&clip));
 				}
+				use engine_core::scene_audio::AudioOnsetCause;
+				let (sequence, position) = match cause {
+					Some(AudioOnsetCause::Sequence { instance, .. }) => (Some(instance), None),
+					Some(AudioOnsetCause::ProjectEvent { position, .. }) => (None, Some(position)),
+					_ => (None, None),
+				};
 				self.voices.push(Voice {
+					position,
 					spec,
 					sequence,
 					playback: Playback::Ready(clip),
@@ -289,7 +296,7 @@ impl WindowsSceneAudio {
 	fn update_voices(
 		&mut self,
 		owner: &SceneAudioOwner,
-		observe: &mut impl FnMut(&SceneAudioVoice, bool) -> VoiceObservation,
+		observe: &mut impl FnMut(&SceneAudioVoice, Option<[f32; 3]>, bool) -> VoiceObservation,
 	) {
 		let now = Instant::now();
 		self.reap();
@@ -298,7 +305,7 @@ impl WindowsSceneAudio {
 				&& voice.spec.bus == AudioSourceBus::Effects
 				&& matches!(voice.spec.spatial, AudioSourceSpatial::Spatial { .. });
 			let request = occlusion_enabled && voice.occlusion.should_check(now);
-			let observed = observe(&voice.spec, request);
+			let observed = observe(&voice.spec, voice.position, request);
 			if request {
 				voice.occlusion.observe(now, observed.obstructed);
 			}
@@ -363,6 +370,7 @@ impl Drop for WindowsSceneAudio {
 }
 
 struct Voice {
+	position: Option<[f32; 3]>,
 	spec: SceneAudioVoice,
 	sequence: Option<EntityKey>,
 	playback: Playback,
@@ -530,14 +538,14 @@ mod tests {
 					..Default::default()
 				},
 				|candidate| candidate == &owner,
-				|_, _| unreachable!("This fixture renders the mixer directly"),
+				|_, _, _| unreachable!("This fixture renders the mixer directly"),
 			);
 			audio.mixer.set_paused(false);
 		};
 		set_listener(&mut audio, [8.0, 0.0, 0.0]);
 		assert_eq!(audio.clips.len(), 1);
 		let mut requested = Vec::new();
-		audio.update_voices(&owner, &mut |voice, check_occlusion| {
+		audio.update_voices(&owner, &mut |voice, _, check_occlusion| {
 			if check_occlusion {
 				requested.push(voice.entity.clone());
 			}
@@ -578,7 +586,7 @@ mod tests {
 		assert!(audio.mixer.render(&mut block).room_tail);
 		audio.set_acoustics_bypass(true);
 		set_listener(&mut audio, [8.0, 0.0, 2.0]);
-		audio.update_voices(&owner, &mut |voice, check_occlusion| {
+		audio.update_voices(&owner, &mut |voice, _, check_occlusion| {
 			assert!(!check_occlusion);
 			VoiceObservation {
 				stereo_gain: if voice.occlusion {
@@ -656,6 +664,16 @@ mod tests {
 		assert_eq!(audio.voices[0].sequence, Some(instance("current")));
 		assert_eq!(audio.voices[0].spec.clip, next_cue);
 		assert!(audio.refill_deadline().is_none());
+		let mut event = onset(&next_cue, "unused");
+		event.cause = AudioOnsetCause::ProjectEvent {
+			name: "impact".into(),
+			position: [2., 3., 4.],
+			occurrence: 0,
+		};
+		audio.queue_onsets(following.clone(), vec![event]);
+		audio.apply_pending(&root.0, &following, true);
+		assert_eq!(audio.voices[1].position, Some([2., 3., 4.]));
+		assert_eq!(audio.voices[1].sequence, None);
 	}
 
 	#[test]
@@ -700,7 +718,7 @@ mod tests {
 				Ok(Arc::clone(&warm)),
 			);
 		}
-		let mut observe = |_: &SceneAudioVoice, _| VoiceObservation::default();
+		let mut observe = |_: &SceneAudioVoice, _, _| VoiceObservation::default();
 		audio.update_voices(&owner, &mut observe);
 		audio.refill(Instant::now());
 		audio.queue_onsets(

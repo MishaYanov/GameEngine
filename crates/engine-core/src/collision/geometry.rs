@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 mod oriented;
 pub use oriented::OrientedBoxSurface;
-use oriented::OrientedBox;
+pub(super) use oriented::OrientedBox;
 mod mesh;
 pub(super) use mesh::slope as mesh_slope;
 use mesh::MeshGeometry;

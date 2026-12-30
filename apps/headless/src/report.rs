@@ -99,6 +99,14 @@ pub(super) struct Summary {
 	play_status: Option<PlayStatusDto>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	gameplay_values: Option<std::collections::BTreeMap<String, i32>>,
+	#[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+	gameplay_variables:
+		std::collections::BTreeMap<String, gameplay_catalog::project_gameplay::Value>,
+	#[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+	gameplay_temporary:
+		std::collections::BTreeMap<String, gameplay_catalog::project_gameplay::Value>,
+	#[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+	gameplay_runtime: std::collections::BTreeMap<String, i32>,
 	revision: u64,
 	scene_revision: u64,
 	change_cursor: u64,
@@ -212,6 +220,21 @@ pub(super) fn finish(
 		active_scene_id: engine.session().active_scene_id().clone(),
 		play_scene_id: engine.session().play_scene_id().cloned(),
 		play_status: engine.play_status(),
+		gameplay_variables: engine
+			.session()
+			.play_progress::<gameplay_catalog::project_gameplay::Progress>()
+			.map(|p| p.variables().clone())
+			.unwrap_or_default(),
+		gameplay_temporary: engine
+			.session()
+			.play_progress::<gameplay_catalog::project_gameplay::Progress>()
+			.map(|p| p.temporary_variables().clone())
+			.unwrap_or_default(),
+		gameplay_runtime: engine
+			.session()
+			.play_progress::<gameplay_catalog::project_gameplay::Progress>()
+			.map(|p| p.runtime().clone())
+			.unwrap_or_default(),
 		gameplay_values: engine
 			.session()
 			.play_progress::<gameplay_catalog::project_gameplay::Progress>()

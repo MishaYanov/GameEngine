@@ -35,9 +35,14 @@ pub struct SceneAudioVoice {
 	pub occlusion: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AudioOnsetCause {
+	ProjectEvent {
+		name: String,
+		position: [f32; 3],
+		occurrence: u32,
+	},
 	GameplaySignal {
 		signal: Signal,
 	},
@@ -129,6 +134,56 @@ pub(crate) fn available_onsets(output: &[CommittedAudioOnset], tick: u64) -> usi
 	)
 }
 
+/// Called only while applying new actions in a tick candidate. A rejected
+/// candidate drops its onsets together with all other simulation outputs.
+pub(crate) fn record_project_events(
+	world: &RuntimeWorld,
+	events: &[crate::game_progress::SpatialEvent],
+	tick: u64,
+	output: &mut Vec<CommittedAudioOnset>,
+) -> Result<(), String> {
+	if events.is_empty() {
+		return Ok(());
+	}
+	let mut bindings = std::collections::BTreeMap::<_, Vec<_>>::new();
+	for entity in &world.data().entities {
+		let Some(source) = entity.audio_source.as_ref().filter(|source| source.enabled) else {
+			continue;
+		};
+		if let Some(AudioEventBinding::ProjectEvent { name }) = &source.settings.event {
+			bindings.entry(name.as_str()).or_default().push(&entity.key);
+		}
+	}
+	for event in events {
+		if !crate::game_progress::valid_value_key(&event.name)
+			|| !event.position.iter().all(|v| v.is_finite())
+		{
+			return Err("Invalid spatial gameplay event".into());
+		}
+		let Some(keys) = bindings.get(event.name.as_str()) else {
+			continue;
+		};
+		let occurrence = (MAX_AUDIO_ONSETS_PER_STEP - available_onsets(output, tick)) as u32;
+		for key in keys {
+			if available_onsets(output, tick) == 0 {
+				break;
+			}
+			record_onset(
+				world,
+				key,
+				tick,
+				AudioOnsetCause::ProjectEvent {
+					name: event.name.clone(),
+					position: event.position,
+					occurrence,
+				},
+				output,
+			);
+		}
+	}
+	Ok(())
+}
+
 pub(crate) fn record_onset(
 	world: &RuntimeWorld,
 	key: &EntityKey,
@@ -153,6 +208,10 @@ pub(crate) fn record_onset(
 	};
 	let settings = &source.settings;
 	let matches = match (&settings.event, &cause) {
+		(
+			Some(AudioEventBinding::ProjectEvent { name: expected }),
+			AudioOnsetCause::ProjectEvent { name, .. },
+		) => expected == name,
 		(
 			Some(AudioEventBinding::GameplaySignal { signal: expected }),
 			AudioOnsetCause::GameplaySignal { signal },

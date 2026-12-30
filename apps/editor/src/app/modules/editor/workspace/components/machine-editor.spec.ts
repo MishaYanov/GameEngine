@@ -468,6 +468,24 @@ describe('state-machine authoring', () => {
 });
 
 describe('character-controller authoring', () => {
+	it('round-trips optional crouch, validates its action and height, and removes disabled settings', () => {
+		const draft = componentDraft('character_controller', 'controller', 'actor');
+		draft.controller.crouch = true;
+		draft.controller.crouch_action = 'jump';
+		expect(() => componentFromDraft(draft, box, [], [])).toThrow('distinct from jump');
+		draft.controller.crouch_action = 'duck';
+		draft.controller.crouch_height = '0.1';
+		expect(() => componentFromDraft(draft, box, [], [])).toThrow('step height');
+		draft.controller.crouch_height = '0.75';
+		const record = componentFromDraft(draft, box, [], []);
+		expect(validComponentViews([record])).toBe(true);
+		expect(record.data).toMatchObject({settings: {crouch: {action: 'duck', height: 0.75, speed: 2}}});
+		const restored = componentDraft('character_controller', 'controller', 'actor', record);
+		expect(restored.controller.crouch_action).toBe('duck');
+		expect(restored.controller.crouch_height).toBe('0.75');
+		restored.controller.crouch = false;
+		expect(componentFromDraft(restored, box, [], []).data).not.toHaveProperty('settings.crouch');
+	});
 	it('validates finite tuning and integer windows, preserves disabled settings, and rejects a second singleton', () => {
 		const draft = componentDraft('character_controller', 'controller', 'actor');
 		draft.enabled = false;
@@ -493,6 +511,11 @@ describe('character-controller authoring', () => {
 		await fixture.whenStable();
 		expect(root.textContent).toContain('Unpack and detachment');
 		change(root, 'Jump action ID', 'vault');
+		const enable = [...root.querySelectorAll('label')].find(label => label.textContent?.includes('Enable crouch'));
+		enable!.querySelector('input')!.click();
+		await fixture.whenStable();
+		change(root, 'Crouch action ID', 'duck');
+		change(root, 'Crouch height (m)', '0.75');
 		await fixture.whenStable();
 		button(root, 'Apply Component').click();
 		expect(intents).toHaveLength(1);
@@ -500,5 +523,6 @@ describe('character-controller authoring', () => {
 		if (intent.kind !== 'add' || intent.component.data.kind !== 'character_controller')
 			throw new Error('Expected controller Add');
 		expect(intent.component.data.settings.jump_action).toBe('vault');
+		expect(intent.component.data.settings.crouch).toEqual({action: 'duck', height: 0.75, speed: 2});
 	});
 });

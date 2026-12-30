@@ -3,7 +3,9 @@ import {formatDecimalInput, roundDecimalInput} from '../../../../core/editor/aut
 import {MAX_COLLIDER_PARTS} from '../../../../core/editor/editor-components';
 import type {Collider, ColliderPart, CompoundCollider, MeshCollider} from '../../../../core/editor/editor.models';
 import {EditorService} from '../../../../core/editor/editor.service';
-import {PHYSICS_LAYER_COUNT} from '../../../../core/editor/physics-layers.models';
+import {EMPTY_PHYSICS_LAYERS, PHYSICS_LAYER_COUNT} from '../../../../core/editor/physics-layers.models';
+import type {ComponentTarget} from '../components/component-draft';
+import {PerceptionZone} from './perception-zone';
 import {
     changeColliderNumber,
     changePartNumber,
@@ -46,12 +48,15 @@ let nextColliderId = 0;
 
 @Component({
     selector: 'editor-collider-inspector',
+    imports: [PerceptionZone],
     templateUrl: './collider-inspector.html',
     styleUrl: './collider-inspector.scss',
 })
 export class ColliderInspector {
     readonly collider = input<Collider | null>(null);
     readonly contextKey = input('');
+    readonly ownerKey = input('');
+    readonly targets = input<readonly ComponentTarget[]>([]);
     readonly bakeMeshKey = input('');
     readonly editable = input(false);
     readonly editStarted = output<void>();
@@ -69,7 +74,14 @@ export class ColliderInspector {
     protected readonly bakeMessage = signal('');
     protected readonly interaction = computed(() => normalizeColliderInteraction(this.collider()?.interaction));
     private readonly editor = inject(EditorService, {optional: true});
-    private readonly projectLayers = computed(() => this.editor?.snapshot?.()?.project.physics_layers?.layers ?? []);
+    protected readonly layerPolicy = computed(() => this.editor?.snapshot?.()?.project.physics_layers ?? EMPTY_PHYSICS_LAYERS);
+    private readonly projectLayers = computed(() => this.layerPolicy().layers);
+    protected readonly reviewingZone = signal(false);
+    protected readonly canCreateZone = computed(() => {
+        if (!this.editable() || !this.ownerKey() || !['box', 'sphere', 'oriented_box', 'none'].includes(this.kind())) return false;
+        const owner = this.targets().find(entity => entity.key === this.ownerKey());
+        return !!owner && !owner.character_controller && !owner.player_controller && !owner.boundRigidBody;
+    });
     protected readonly namedLayers = computed(() => this.projectLayers().filter(layer => !layer.archived));
     protected readonly selectedLayer = computed(() => this.namedLayers().find(layer =>
         this.interaction().layers === 2 ** layer.bit) ?? null);
@@ -133,6 +145,8 @@ export class ColliderInspector {
             this.editable();
             this.triggerLayer();
             this.reviewingTrigger.set(false);
+            this.ownerKey();
+            this.reviewingZone.set(false);
         });
     }
 
@@ -252,6 +266,14 @@ export class ColliderInspector {
         if (!layer || !this.editable() || !this.collider() || !this.reviewingTrigger()) return;
         this.reviewingTrigger.set(false);
         this.interactionChanged.emit({kind: 'preset', layers: 2 ** layer.bit, sensor: true});
+    }
+
+    protected applyZone(collider: Collider): void {
+        if (!this.canCreateZone() || !this.reviewingZone()) return;
+        this.reviewingZone.set(false);
+        this.editStarted.emit();
+        this.colliderChanged.emit(collider);
+        this.editCommitted.emit();
     }
 
     protected layerEnabled(field: 'layers' | 'mask', bit: number): boolean {

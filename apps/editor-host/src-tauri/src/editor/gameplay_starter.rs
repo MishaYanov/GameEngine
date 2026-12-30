@@ -28,6 +28,12 @@ pub struct Inspection {
 	active: bool,
 	run_id: Option<String>,
 	values: BTreeMap<String, i32>,
+	runtime: BTreeMap<String, i32>,
+	variables: BTreeMap<String, String>,
+	budget: Option<[u64; 2]>,
+	controls_captured: bool,
+	time_scale: f32,
+	recent_events: Vec<gameplay_catalog::project_gameplay::SpatialEvent>,
 	reload_state: &'static str,
 	reload_count: u32,
 	reload_error: Option<String>,
@@ -139,9 +145,34 @@ impl EditorWorkspace {
 		}
 		let session = self.backend.session();
 		let (reload_state, reload_count, reload_error) = self.gameplay_reload_status();
+		let progress = session.play_progress::<Progress>();
 		Ok(Inspection {
+			variables: progress
+				.map(|p| {
+					p.variables()
+						.iter()
+						.map(|(k, v)| (k.clone(), format!("Saved · {v:?}")))
+						.chain(
+							p.temporary_variables()
+								.iter()
+								.map(|(k, v)| (k.clone(), format!("Run · {v:?}"))),
+						)
+						.collect()
+				})
+				.unwrap_or_default(),
+			budget: gameplay_catalog::project_gameplay::script_budget(session),
+			controls_captured: progress.is_some_and(Progress::captures_controls),
+			time_scale: progress.map_or(1., Progress::time_scale),
 			active: session.project().gameplay_module.as_deref() == Some(ID),
 			run_id: session.scene_audio_scope().map(|(id, _)| id.to_owned()),
+			runtime: session
+				.play_progress::<Progress>()
+				.map(|p| p.runtime().clone())
+				.unwrap_or_default(),
+			recent_events: session
+				.play_progress::<Progress>()
+				.map(|p| p.recent_events().cloned().collect())
+				.unwrap_or_default(),
 			values: session
 				.play_progress::<Progress>()
 				.map(|p| p.values().clone())

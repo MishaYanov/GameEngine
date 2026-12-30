@@ -10,6 +10,7 @@ import {
 } from '../../../core/editor/editor.models';
 import {EditorService} from '../../../core/editor/editor.service';
 import {ViewportEditorService} from '../../../core/editor/viewport-editor.service';
+import {pathSelectionProblem, type PathPlacement} from './inspector-panel/path-placement';
 import {
     changeColliderInteraction, COLLIDER_NUMBER_ERROR, normalizeCollider, replaceColliderShape, sameCollider,
     type ColliderInteractionChange, type ColliderKind,
@@ -219,6 +220,34 @@ export class SceneEditingService {
                 const edited: [number, number, number] = [...vector];
                 edited[change.axis] = value;
                 return [{key: object.key, transform: {...object.transform, [change.field]: edited}}];
+            });
+            if (edits.length) await this.execute(CommandBuilder.transforms(edits, 'local'), generation);
+            this.errorState.set(null);
+        });
+    }
+
+    placeAlongPath(placements: readonly PathPlacement[]): Promise<boolean> {
+        const captured = this.editor.snapshot();
+        const generation = this.editor.workspaceGeneration();
+        if (!captured || !this.editable() || placements.length < 2) return Promise.resolve(false);
+        return this.withCommittedEdit(async () => {
+            const current = this.editor.snapshot();
+            const objects = this.batchSelection();
+            if (!current || this.editor.workspaceGeneration() !== generation || current.mode !== 'edit' ||
+                current.transaction !== null || current.active_scene_id !== captured.active_scene_id ||
+                current.revision !== captured.revision || current.selection.length !== placements.length ||
+                objects.length !== placements.length || objects.some(({key}, i) => key !== placements[i].key)) {
+                throw new Error('The scene or selection changed. Review the path placement again.');
+            }
+            const problem = pathSelectionProblem(objects);
+            if (problem) throw new Error(problem);
+            const edits = objects.flatMap(({key, transform}, i) => {
+                const position = placements[i].position;
+                if (!position.every(value => Number.isFinite(Math.fround(value)))) {
+                    throw new Error('Path points must fit finite 32-bit coordinates.');
+                }
+                if (position.every((value, axis) => Math.fround(value) === Math.fround(transform.position[axis]))) return [];
+                return [{key, transform: {...transform, position}}];
             });
             if (edits.length) await this.execute(CommandBuilder.transforms(edits, 'local'), generation);
             this.errorState.set(null);

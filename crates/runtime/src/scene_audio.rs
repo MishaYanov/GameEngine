@@ -5,7 +5,7 @@ use std::{path::Path, time::Instant};
 use engine_core::{SceneData, scene_audio::SceneAudioVoice};
 
 pub use engine_core::scene_audio::{CommittedAudioOnset, SceneAudioOwner};
-pub use spatial::scene_stereo_gains;
+pub use spatial::{scene_stereo_gains, scene_stereo_gains_at};
 #[cfg(windows)]
 pub use winmm::{WaveOutput, WinmmError, scaled_pcm};
 
@@ -62,7 +62,20 @@ impl NativeSceneAudio {
 		next: Option<(SceneAudioOwner, &SceneData, &Path)>,
 		presentation: SceneAudioPresentation,
 		is_current: impl Fn(&SceneAudioOwner) -> bool,
-		observe: impl FnMut(&SceneAudioVoice, bool) -> VoiceObservation,
+		mut observe: impl FnMut(&SceneAudioVoice, bool) -> VoiceObservation,
+	) {
+		self.synchronize_at(next, presentation, is_current, |voice, _, check| {
+			observe(voice, check)
+		});
+	}
+
+	/// The optional world position is fixed at the originating event for the life of the voice.
+	pub fn synchronize_at(
+		&mut self,
+		next: Option<(SceneAudioOwner, &SceneData, &Path)>,
+		presentation: SceneAudioPresentation,
+		is_current: impl Fn(&SceneAudioOwner) -> bool,
+		observe: impl FnMut(&SceneAudioVoice, Option<[f32; 3]>, bool) -> VoiceObservation,
 	) {
 		#[cfg(windows)]
 		self.windows

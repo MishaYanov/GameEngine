@@ -35,10 +35,31 @@ impl GameContentRect {
 		(self.width as f32 / self.height as f32).min(MAX_GAME_ASPECT as f32)
 	}
 
+	/// Coordinates and aspect for script targeting and portable replay.
+	pub fn pointer_sample(self, point: [f64; 2]) -> Option<[f32; 3]> {
+		let [x, y] = self.local_pointer(point)?;
+		Some([
+			x as f32 / self.width as f32,
+			y as f32 / self.height as f32,
+			self.aspect(),
+		])
+	}
 	/// Convert an absolute framebuffer position to content pixels. Bars are outside Game input.
 	pub fn local_pointer(self, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
 		let x = x - f64::from(self.x);
 		((0.0..f64::from(self.width)).contains(&x) && (0.0..f64::from(self.height)).contains(&y))
 			.then_some([x, y])
 	}
+}
+
+#[test]
+fn normalized_pointer_excludes_bars_and_tracks_resized_content() {
+	let rect = GameContentRect::fit(9000, 300).unwrap();
+	assert!(rect.pointer_sample([0., 10.]).is_none());
+	assert_eq!(
+		rect.pointer_sample([4500., 150.]),
+		Some([0.5, 0.5, rect.aspect()])
+	);
+	let resized = GameContentRect::fit(600, 800).unwrap();
+	assert_eq!(resized.pointer_sample([300., 400.]), Some([0.5, 0.5, 0.75]));
 }

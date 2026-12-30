@@ -1,0 +1,177 @@
+<fieldset [disabled]="inactive()">
+    @if (blocked()) { <p role="status">{{blocked()}}</p> }
+    @if (!blocked() || dirty()) {
+        <section>
+            <h3>Camera targeting</h3>
+            <label><input type="checkbox" [formField]="fields.enabled"/>Enable targeting</label>
+            @if (fields.enabled().value()) {
+                <p>Game.aim() casts from the pointer through the game camera. Use screen center for a fixed crosshair.</p>
+                <label><input type="checkbox" [formField]="fields.center"/>Use screen center</label>
+                <label>Maximum distance<input inputmode="decimal" [formField]="fields.distance"/></label>
+                <label>Collision layer mask<input inputmode="numeric" [formField]="fields.mask"/></label>
+                <p>Use 1 for layer 0, 2 for layer 1, or 4294967295 for all layers.</p>
+                <label>Exclude object
+                    <select [formField]="fields.exclude">
+                        <option value="">None</option>
+                        @for (key of objects(); track key) { <option [value]="key">{{key}}</option> }
+                    </select>
+                </label>
+            }
+        </section>
+        <section>
+            <h3>Script declarations</h3>
+            <p>Enter one ID per line, up to 64 per list. Runtime integers reset on restart or checkpoint restore.</p>
+            <label>Runtime values<textarea rows="3" placeholder="player.stamina" [formField]="fields.runtime"></textarea></label>
+            <p>Spatial events carry a position and an integer to the next simulation step.</p>
+            <label>Events<textarea rows="3" placeholder="impact" [formField]="fields.events"></textarea></label>
+        </section>
+        <section>
+            <h3>Typed variables</h3>
+            <p>Declare up to 32 variables. Only persistent values are stored in checkpoints.</p>
+            @for (variable of fields.variables; track variable; let i = $index) {
+                <fieldset class="row">
+                    <legend>Variable {{i + 1}}</legend>
+                    <label>Variable ID<input [formField]="variable.name"/></label>
+                    <label>Variable type
+                        <select [formField]="variable.kind">
+                            @for (type of variableKinds; track type.id) { <option [value]="type.id">{{type.label}}</option> }
+                        </select>
+                    </label>
+                    <label><input type="checkbox" [formField]="variable.persistent"/>Persistent</label>
+                    <button type="button" (click)="removeVariable(i)">Remove variable {{i + 1}}</button>
+                </fieldset>
+            }
+            <button type="button" [disabled]="fields.variables().value().length >= 32" (click)="addVariable()">Add variable</button>
+        </section>
+        <section>
+            <h3>Event effects</h3>
+            <p>Declare an event above, then add cues. Tick 0 runs on delivery. Later ticks count from that event.
+                Retriggering restarts pending cues. Cues at the same tick run in list order.</p>
+            @for (cue of fields.cues; track cue; let i = $index) {
+                <fieldset class="row">
+                    <legend>Cue {{i + 1}}</legend>
+                    <label>Event
+                        <select [formField]="cue.event">
+                            <option value="">Choose event</option>
+                            @for (id of events(); track id) { <option [value]="id">{{id}}</option> }
+                        </select>
+                    </label>
+                    <label>Tick<input inputmode="numeric" [formField]="cue.tick"/></label>
+                    <label>Effect
+                        <select [formField]="cue.kind">
+                            @for (kind of kinds; track kind.id) { <option [value]="kind.id">{{kind.label}}</option> }
+                        </select>
+                    </label>
+                    @let kind = cue.kind().value();
+                    @if (kind !== 'burst' && kind !== 'lens') {
+                        <label>Object
+                            <select [formField]="cue.entity">
+                                <option value="">Choose object</option>
+                                @for (key of objects(); track key) { <option [value]="key">{{key}}</option> }
+                            </select>
+                        </label>
+                    }
+                    @switch (kind) {
+                        @case ('lens') {
+                            <label>Field of view change in degrees<input inputmode="decimal" [formField]="cue.value"/></label>
+                            <label>Recovery in ticks<input inputmode="numeric" [formField]="cue.duration"/></label>
+                        }
+                        @case ('burst') {
+                            <label>Particles at event position<input inputmode="numeric" [formField]="cue.count"/></label>
+                        }
+                        @case ('visible') {
+                            <label><input type="checkbox" [formField]="cue.visible"/>Visible</label>
+                        }
+                        @case ('light') {
+                            <label><input type="checkbox" [formField]="cue.enabled"/>Light enabled</label>
+                            <label>Intensity<input inputmode="decimal" [formField]="cue.intensity"/></label>
+                        }
+                        @case ('animation') {
+                            <label>Clip index<input inputmode="numeric" [formField]="cue.clip"/></label>
+                            <label><input type="checkbox" [formField]="cue.looping"/>Loop clip</label>
+                        }
+                        @case ('material') {
+                            <label>Parameter
+                                <select [formField]="cue.parameter">
+                                    @for (channel of materials; track channel.name) {
+                                        <option [value]="channel.name">{{channel.label}} (0–{{channel.max}})</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>Target value<input inputmode="decimal" [formField]="cue.value"/></label>
+                            <label>Duration in ticks<input inputmode="numeric" [formField]="cue.duration"/></label>
+                        }
+                    }
+                    @if (kind === 'burst' || kind === 'light') {
+                        <label>Red<input inputmode="decimal" [formField]="cue.red"/></label>
+                        <label>Green<input inputmode="decimal" [formField]="cue.green"/></label>
+                        <label>Blue<input inputmode="decimal" [formField]="cue.blue"/></label>
+                    }
+                    <button type="button" (click)="removeCue(i)">Remove cue {{i + 1}}</button>
+                </fieldset>
+            }
+            <button type="button" [disabled]="!events().length || fields.cues().value().length >= 64" (click)="addCue()">Add cue</button>
+        </section>
+        <section>
+            <h3>Scene entrances</h3>
+            <p>Game.travel_to(scene, entrance) places the actor at the marker before the first camera update.</p>
+            @for (entry of fields.entrances; track entry; let i = $index) {
+                <fieldset class="row">
+                    <legend>Entrance {{i + 1}}</legend>
+                    <label>Destination scene
+                        <select [formField]="entry.scene">
+                            <option value="">Choose scene</option>
+                            @for (scene of scenes(); track scene) { <option [value]="scene">{{scene}}</option> }
+                        </select>
+                    </label>
+                    <label>Entrance ID<input [formField]="entry.name"/></label>
+                    <label>Arriving actor
+                        <select [formField]="entry.actor">
+                            <option value="">Choose actor</option>
+                            @for (key of objects(); track key) { <option [value]="key">{{key}}</option> }
+                        </select>
+                    </label>
+                    <label>Arrival marker
+                        <select [formField]="entry.marker">
+                            <option value="">Choose marker</option>
+                            @for (key of objects(); track key) { <option [value]="key">{{key}}</option> }
+                        </select>
+                    </label>
+                    <button type="button" (click)="removeEntrance(i)">Remove entrance {{i + 1}}</button>
+                </fieldset>
+            }
+            @if (objects().length < 2) { <p>Declare an actor and marker in gameplay objects to add an entrance.</p> }
+            <button type="button" [disabled]="objects().length < 2 || fields.entrances().value().length >= 128"
+                    (click)="addEntrance()">Add entrance</button>
+        </section>
+        <section>
+            <h3>Named screens</h3>
+            <p>Give each UI document a screen ID that gameplay scripts can open.</p>
+            @for (screen of fields.screens; track screen; let i = $index) {
+                <fieldset class="row">
+                    <legend>Screen {{i + 1}}</legend>
+                    <label>Screen ID<input [formField]="screen.name"/></label>
+                    <label>UI document
+                        <select [formField]="screen.asset">
+                            <option value="">Choose document</option>
+                            @if (missing()[i]) { <option [value]="screen.asset().value()">Unavailable — {{screen.asset().value()}}</option> }
+                            @for (doc of documents(); track doc.asset_id) { <option [value]="doc.asset_id">{{doc.path}}</option> }
+                        </select>
+                    </label>
+                    <button type="button" (click)="removeScreen(i)">Remove screen {{i + 1}}</button>
+                </fieldset>
+            }
+            @if (!documents().length) { <p>Create a UI document in the UI editor to add a screen.</p> }
+            <button type="button" [disabled]="!documents().length || fields.screens().value().length >= 16" (click)="addScreen()">Add screen</button>
+        </section>
+        <section>
+            @if (problem()) { <p role="alert">{{problem()}}</p> }
+            @if (error()) { <p role="alert">{{error()}}</p> }
+            @if (notice()) { <p role="status">{{notice()}}</p> }
+            <div class="actions">
+                <button type="button" class="primary" [disabled]="!dirty() || !!problem() || !!blocked()" (click)="apply()">Apply gameplay</button>
+                <button type="button" (click)="reset()">Reset to project</button>
+            </div>
+        </section>
+    }
+</fieldset>

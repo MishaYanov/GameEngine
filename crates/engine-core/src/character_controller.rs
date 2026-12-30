@@ -1,6 +1,8 @@
 //! Upright, root-level box controllers. Scene settings are separate from tick state.
 mod motion;
+mod stance;
 use motion::solve;
+pub use stance::CrouchSettings;
 
 use crate::{
 	EntityKey,
@@ -31,6 +33,8 @@ pub struct CharacterControllerSettings {
 	pub coyote_ticks: u32,
 	pub jump_buffer_ticks: u32,
 	pub jump_action: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub crouch: Option<CrouchSettings>,
 }
 impl Default for CharacterControllerSettings {
 	fn default() -> Self {
@@ -46,6 +50,7 @@ impl Default for CharacterControllerSettings {
 			coyote_ticks: 5,
 			jump_buffer_ticks: 5,
 			jump_action: "jump".into(),
+			crouch: None,
 		}
 	}
 }
@@ -80,6 +85,9 @@ impl CharacterControllerSettings {
 				.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 		{
 			return Err("Character jump action requires a bounded action ID".into());
+		}
+		if let Some(crouch) = &self.crouch {
+			crouch.validate(self)?;
 		}
 		Ok(())
 	}
@@ -121,10 +129,25 @@ pub(crate) fn validate_character_body(
 	{
 		return Err("Character collider/probe/step dimensions are unsupported".into());
 	}
+	if settings
+		.crouch
+		.as_ref()
+		.is_some_and(|c| c.height > half_extents[1] * 2.)
+	{
+		return Err("Crouch height exceeds character box height".into());
+	}
 	Ok(())
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct CharacterState {
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	pub crouched: bool,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub stand_blocked_by: Option<EntityKey>,
+	pub applied_delta: [f32; 3],
+	pub blocked_by: Option<EntityKey>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	standing: Option<stance::StandingBox>,
 	pub velocity: [f32; 3],
 	pub grounded: bool,
 	pub support: Option<EntityKey>,
@@ -140,6 +163,11 @@ pub struct CharacterState {
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct CommittedMotion {
+	pub crouched: bool,
+	pub stand_blocked_by: Option<EntityKey>,
+	pub applied_delta: [f32; 3],
+	pub blocked_by: Option<EntityKey>,
+	pub support: Option<EntityKey>,
 	pub entity: crate::runtime_lifecycle::RuntimeEntityHandle,
 	pub tick: u64,
 	pub grounded: bool,
@@ -155,6 +183,11 @@ impl CharacterState {
 
 	pub fn motion(&self, entity: crate::runtime_lifecycle::RuntimeEntityHandle) -> CommittedMotion {
 		CommittedMotion {
+			crouched: self.crouched,
+			stand_blocked_by: self.stand_blocked_by.clone(),
+			applied_delta: self.applied_delta,
+			blocked_by: self.blocked_by.clone(),
+			support: self.support.clone(),
 			entity,
 			tick: self.tick,
 			grounded: self.grounded,
@@ -167,6 +200,8 @@ impl CharacterState {
 }
 #[derive(Clone, Default, Serialize)]
 struct CharacterInput {
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	crouch: bool,
 	movement: [f32; 2],
 	held: bool,
 	pressed: bool,
@@ -200,6 +235,32 @@ impl CharacterRuntime {
 				return Err("Character controller count exceeds 64".into());
 			}
 			validate_character_body(entity, &component.settings)?;
+			if let Some(crouch) = &component.settings.crouch {
+				if !self.states.get(&entity.key).is_some_and(|s| s.crouched)
+					&& let Some(ColliderData::Box { half_extents, .. }) = &entity.collider
+					&& crouch.height >= half_extents[1] * 2.
+				{
+					return Err("Crouch height must be below standing box height".into());
+				}
+				let uses_action_asset = entity.player_controller.as_ref().is_some_and(|player| {
+					player.enabled
+						&& matches!(
+							player.settings.input,
+							crate::components::InputActionsRef::Asset { .. }
+						)
+				});
+				if !uses_action_asset
+					&& !project
+						.input_profile
+						.as_ref()
+						.is_some_and(|p| p.actions.iter().any(|a| a.id == crouch.action))
+				{
+					return Err(format!(
+						"Character crouch action {:?} is absent from the input profile",
+						crouch.action
+					));
+				}
+			}
 			for child in world.subtree_indices(index)? {
 				if child != index
 					&& world.data().entities[child].collider.is_some()
@@ -309,18 +370,22 @@ impl CharacterRuntime {
 		input.held = jump;
 		Ok(())
 	}
+	pub(crate) fn set_crouch(&mut self, key: &EntityKey, held: bool) -> Result<(), String> {
+		self.inputs.get_mut(key).ok_or("Missing character")?.crouch = held;
+		Ok(())
+	}
 	pub(crate) fn set_controller_intent(
 		&mut self,
 		key: &EntityKey,
 		movement: [f32; 2],
 		jump_held: bool,
 		jump_pressed: bool,
+		crouch: bool,
 	) -> Result<(), String> {
 		self.set_input(key, movement, jump_held)?;
-		self.inputs
-			.get_mut(key)
-			.expect("validated controller")
-			.pressed |= jump_pressed;
+		let input = self.inputs.get_mut(key).expect("validated controller");
+		input.pressed |= jump_pressed;
+		input.crouch = crouch;
 		Ok(())
 	}
 
@@ -352,10 +417,15 @@ impl CharacterRuntime {
 				continue;
 			}
 			let settings = &entity.character_controller.as_ref().unwrap().settings;
-			self.set_input(
+			self.set_controller_intent(
 				&key,
 				[movement[0], -movement[1]],
 				actions.ids.contains(&settings.jump_action),
+				false,
+				settings
+					.crouch
+					.as_ref()
+					.is_some_and(|c| actions.ids.contains(&c.action)),
 			)?;
 		}
 		Ok(())
@@ -394,6 +464,17 @@ impl CharacterRuntime {
 				.settings
 				.clone();
 			let input = self.inputs.get_mut(key).expect("character input registry");
+			before
+				.entry(key.clone())
+				.or_insert_with(|| world.data().entities[index].clone());
+			if let Some(crouch) = &settings.crouch {
+				let change =
+					state.update_stance(world, collisions, key, crouch, input.crouch, budget)?;
+				if !change.is_empty() {
+					collisions.synchronize(world, &change)?;
+					changes.merge(change);
+				}
+			}
 			let press = std::mem::take(&mut input.pressed);
 			let (applied, next) = solve(
 				world,
@@ -409,9 +490,6 @@ impl CharacterRuntime {
 				step.region_movement,
 				budget,
 			)?;
-			before
-				.entry(key.clone())
-				.or_insert_with(|| world.data().entities[index].clone());
 			let mut transform = world.data().entities[index].transform.clone();
 			transform.position = (Vec3::from_array(transform.position) + applied).to_array();
 			let change = world.set_transform(key, transform)?;

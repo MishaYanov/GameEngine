@@ -46,6 +46,9 @@ enum ReplayAction {
 		label: String,
 	},
 	CameraInput(CameraIntent),
+	PointerInput {
+		sample: Option<[f32; 3]>,
+	},
 	KeyboardInput {
 		#[serde(deserialize_with = "deserialize_keyboard_keys")]
 		keys: HashSet<String>,
@@ -85,13 +88,19 @@ enum ReplayAction {
 
 impl Replay {
 	fn validate(&self, extra_steps: u32) -> Result<(), String> {
-		if !matches!(self.schema_version, 1..=6) {
-			return Err("Supported replay schema versions are 1 through 6".into());
+		if !matches!(self.schema_version, 1..=7) {
+			return Err("Supported replay schema versions are 1 through 7".into());
 		}
 		let mut labels = HashSet::new();
 		let mut total = extra_steps;
 		for action in &self.actions {
 			match action {
+				ReplayAction::PointerInput { sample } => {
+					if self.schema_version < 7 {
+						return Err("pointer_input requires replay schema version 7".into());
+					}
+					engine_core::playtest_trace::validate_pointer(*sample)?;
+				}
 				ReplayAction::SetLocalPossession { .. } if self.schema_version < 6 => {
 					return Err("set_local_possession requires replay schema version 6".into());
 				}
@@ -312,7 +321,9 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 		.terrain_collider_resolver(Arc::new(move |_, scene| {
 			bridge::terrain_asset::prepare_colliders(&terrain_root, scene)
 		}))
-		.material_resolver(Arc::new(move |scene| bridge::material_asset::prepare_scene(&material_root, scene)))
+		.material_resolver(Arc::new(move |scene| {
+			bridge::material_asset::prepare_scene(&material_root, scene)
+		}))
 		.input_actions_resolver(Arc::new(move |scene| {
 			bridge::input_actions::load_scene(&input_root, scene)
 		}))
@@ -348,6 +359,13 @@ pub(super) fn run(options: Options) -> Result<Summary, String> {
 				ReplayAction::Mark { label } => replay_report
 					.markers
 					.push(ReplayMarker::capture(&engine, label)?),
+				ReplayAction::PointerInput { sample } => {
+					if !engine.session().is_playing() || engine.session().is_paused() {
+						return Err("pointer_input requires unpaused Play".into());
+					}
+					engine.submit_play_pointer(sample)?;
+					measures.commands += 1;
+				}
 				ReplayAction::CameraInput(sample) => {
 					let owner = engine
 						.camera_input_owner()

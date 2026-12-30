@@ -403,6 +403,7 @@
                         data-editor-shortcut-scope="inspector"
                         [entity]="sceneEditing.entity()" [batchSelection]="sceneEditing.batchSelection()"
                         (batchTransformRequested)="sceneEditing.batchTransform($event)"
+                        (pathPlacementRequested)="sceneEditing.placeAlongPath($event)"
                         (batchMeshSetupRequested)="sceneEditing.setupSelectedMeshes($event)"
                         (activationRequested)="sceneEditing.setActive($event)"
                         [contextKey]="sceneContext()"

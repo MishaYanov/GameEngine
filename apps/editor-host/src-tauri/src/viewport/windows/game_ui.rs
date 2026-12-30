@@ -15,7 +15,9 @@ pub(super) struct UiFrame {
 impl UiFrame {
 	pub(super) fn for_session(session: &runtime::editor::EditorSession) -> Option<Self> {
 		let project = session.project();
-		if project.game_hud.is_none() && project.game_pause_ui.is_none() {
+		let screen = session.play_progress::<gameplay_catalog::project_gameplay::Progress>()
+			.and_then(|progress| progress.screen());
+		if screen.is_none() && project.game_hud.is_none() && project.game_pause_ui.is_none() {
 			return None;
 		}
 		let status = session.play_status()?;
@@ -23,7 +25,7 @@ impl UiFrame {
 		let id = if modal {
 			project.game_pause_ui.clone()?
 		} else {
-			project.game_hud.clone()?
+			screen.or(project.game_hud.as_ref())?.clone()
 		};
 		Some(Self {
 			id,
@@ -122,6 +124,26 @@ impl Worker {
 		UiInputScope::of(workspace)
 	}
 
+	pub(super) fn sample_game_pointer(&self) -> Result<(), String> {
+		let sample = if self.cursor_inside
+			&& self.can_route_authored_ui()
+			&& self.game_camera_capture.is_none()
+			&& !self.bounds.popover_blocks_input()
+		{
+			let (point, [width, height]) = self.raw_input_surface();
+			point
+				.zip(GameContentRect::fit(width, height))
+				.and_then(|(p, rect)| rect.pointer_sample(p))
+		} else {
+			None
+		};
+		if let Ok(mut guard) = self.shared.lock() {
+			if let Some(workspace) = guard.as_mut().filter(|ws| !ws.playtest_replaying()) {
+				workspace.backend.submit_play_pointer(sample)?;
+			}
+		}
+		Ok(())
+	}
 	fn can_route_authored_ui(&self) -> bool {
 		self.active()
 			&& !self.failed

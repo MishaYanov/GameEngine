@@ -14,12 +14,41 @@ import type {GameplayInspection} from '../../../../core/editor/gameplay-inspecti
                 @if (data.reload_error) {
                     <pre role="alert">{{ data.reload_error }}</pre>
                 }
+                @if (data.budget; as fuel) {
+                    <p>Script budget · {{ percent(fuel) }}% of {{ fuel[1] }} fuel</p>
+                }
+                @if (data.time_scale) {
+                    <p>{{ data.controls_captured ? 'Overlay controls' : 'Game controls' }} · {{ data.time_scale }}×</p>
+                }
+                @if (variables().length) {
+                    <dl aria-label="Typed variables">
+                        @for (row of variables(); track row[0]) {
+                            <dt>{{ row[0] }}</dt><dd>{{ row[1] }}</dd>
+                        }
+                    </dl>
+                }
                 <dl aria-label="Live gameplay values">
                     @for (row of rows(); track row[0]) {
                         <dt>{{ row[0] }}</dt><dd>{{ row[1] }}</dd>
                     }
                 </dl>
-                @if (!rows().length) { <p>No values committed yet.</p> }
+                @if (runtimeRows().length) {
+                    <p>Run only</p>
+                    <dl aria-label="Runtime values">
+                        @for (row of runtimeRows(); track row[0]) {
+                            <dt>{{ row[0] }}</dt><dd>{{ row[1] }}</dd>
+                        }
+                    </dl>
+                }
+                @if (data.recent_events?.length) {
+                    <p>Recent events · newest first</p>
+                    <dl aria-label="Recent gameplay events">
+                        @for (event of data.recent_events; track $index) {
+                            <dt>{{ event.name }} ({{ event.position.join(', ') }})</dt><dd>{{ event.value }}</dd>
+                        }
+                    </dl>
+                }
+                @if (!rows().length && !runtimeRows().length && !variables().length) { <p>No values committed yet.</p> }
             } @else { <p>Reading gameplay values…</p> }
         </section>
     `,
@@ -30,13 +59,18 @@ import type {GameplayInspection} from '../../../../core/editor/gameplay-inspecti
         dl {display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1);
             max-height: 14rem; overflow: auto; font-family: monospace}
         dt {overflow-wrap: anywhere}
-        dd {font-variant-numeric: tabular-nums; text-align: end}
+        dd {max-width: 15rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; text-align: end}
         pre {white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10rem; overflow: auto}
     `,
 })
 export class GameplayMonitor {
     readonly runId = input.required<string>();
     private readonly editor = inject(EditorService);
+    protected readonly variables = computed(() => Object.entries(this.inspection()?.variables ?? {}));
+    protected percent([used, limit]: readonly [number, number]): string {
+        return (used * 100 / limit).toFixed(1);
+    }
+    protected readonly runtimeRows = computed(() => Object.entries(this.inspection()?.runtime ?? {}));
     protected readonly inspection = signal<GameplayInspection | null>(null);
     protected readonly error = signal('');
     protected readonly rows = computed(() => Object.entries(this.inspection()?.values ?? {}));

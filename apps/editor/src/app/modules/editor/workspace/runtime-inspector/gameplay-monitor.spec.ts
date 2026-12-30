@@ -16,7 +16,10 @@ it('rejects malformed, oversized and fractional gameplay values', () => {
 });
 
 it('shows committed values and clears the old run on restart', async () => {
-    const inspectGameplay = vi.fn().mockResolvedValue(data);
+    const sample = {...data, variables: {open: 'Saved · Flag(true)'}, budget: [100, 400], time_scale: 0.25,
+        controls_captured: true, runtime: {casting: 1}, recent_events: [{name: 'impact', position: [0, 1, 2], value: 7}]};
+    expect(() => readGameplayInspection({...sample, recent_events: [{...sample.recent_events[0], position: [1]}]})).toThrow();
+    const inspectGameplay = vi.fn().mockResolvedValue(readGameplayInspection(sample));
     const pending = signal(0);
     const authoringScope = vi.fn(async () => {
         // The actual command queue reads this signal while accepting a request.
@@ -32,6 +35,12 @@ it('shows committed values and clears the old run on restart', async () => {
     const root = fixture.nativeElement as HTMLElement;
     await vi.waitFor(() => expect(root.textContent).toContain('coins'));
     expect(root.textContent).toContain('-4');
+    expect(root.textContent).toContain('casting');
+    expect(root.textContent).toContain('25.0%');
+    expect(root.textContent).toContain('Overlay controls');
+    expect(root.textContent).toContain('Saved · Flag(true)');
+    expect(() => readGameplayInspection({...sample, budget: [401, 400]})).toThrow();
+    expect(root.textContent).toContain('impact (0, 1, 2)');
     pending.set(1);
     await fixture.whenStable();
     expect(authoringScope).toHaveBeenCalledTimes(1);

@@ -18,6 +18,7 @@ pub(super) fn input(
 	world: &RuntimeWorld,
 	state: &Progress,
 	tick: Option<&GameplayContext<'_>>,
+	version: i32,
 ) -> Result<GameWriter, String> {
 	let mut w = GameWriter::default();
 	w.byte(tick.is_none().into());
@@ -62,6 +63,9 @@ pub(super) fn input(
 			}
 		}
 	}
+	if version >= 2 {
+		extension(&mut w, rules, state, tick)?;
+	}
 	Ok(w)
 }
 
@@ -91,8 +95,11 @@ pub(super) fn actions(
 	rules: &Rules,
 	world: &RuntimeWorld,
 	bytes: &[u8],
-	entry: bool,
+	tick: Option<&GameplayContext<'_>>,
+	version: i32,
+	clear_events: bool,
 ) -> Result<Vec<Action>, String> {
+	let entry = tick.is_none();
 	let mut r = GameReader(bytes);
 	if r.byte()? != 0 {
 		return Err(r.text(4096)?.into());
@@ -102,6 +109,7 @@ pub(super) fn actions(
 		return Err("Gameplay command budget exceeded".into());
 	}
 	let mut out = Vec::with_capacity(count as usize);
+	let mut events = Vec::new();
 	let mut save = false;
 	let mut travel = false;
 	for _ in 0..count {
@@ -111,8 +119,93 @@ pub(super) fn actions(
 		}
 		let key = r.text(256)?;
 		let entity = || target(rules, world, key);
-		out.push(match tag {
-			0 if valid_id(key) => progress(Change::Set(key.into(), r.integer()? as i32))?,
+		let handle = || {
+			let key = entity()?;
+			tick.and_then(|t| t.runtime_handle(&key))
+				.ok_or_else(|| format!("Missing live gameplay object {key:?}"))
+		};
+		let command = match tag {
+			19 if version >= 2 => {
+				let asset = rules
+					.settings
+					.screens
+					.get(key)
+					.ok_or_else(|| format!("Undeclared gameplay screen {key}"))?
+					.clone();
+				let capture = r.boolean()?;
+				let scale = r.float()?;
+				if !(0.05..=1.).contains(&scale) {
+					return Err("Gameplay screen time scale must be between 0.05 and 1".into());
+				}
+				progress(Change::Screen(Some(super::progress::Screen {
+					asset,
+					capture,
+					scale,
+				})))?
+			}
+			20 if version >= 2 && key.is_empty() => progress(Change::Screen(None))?,
+			21 if version >= 2 => {
+				let value = super::Value::read(&mut r)?;
+				let persist = super::variables::persistent(&rules.settings.variables, key, &value)?;
+				progress(Change::Variable(key.into(), value, persist))?
+			}
+			12 if version >= 2 => Action::DriveCharacter {
+				target: handle()?,
+				movement_xz: [r.float()?, r.float()?],
+				jump_held: r.boolean()?,
+			},
+			13 if version >= 2 => Action::SelectCamera {
+				entity: if key.is_empty() {
+					None
+				} else {
+					Some(entity()?)
+				},
+			},
+			14 if version >= 2 => Action::AttachToView { entity: entity()? },
+			15 if version >= 2 => Action::PlayAnimation {
+				entity: entity()?,
+				clip_index: r.integer()?,
+				looping: r.boolean()?,
+			},
+			16 if version >= 2 => {
+				let parameter = *engine_core::material::MaterialFloat::ALL
+					.get(r.byte()? as usize)
+					.ok_or("Invalid material parameter")?;
+				Action::SetMaterialFloat {
+					target: handle()?,
+					parameter,
+					value: r.float()?,
+					duration_ticks: r.integer()?,
+				}
+			}
+			17 if version >= 2 => Action::SetLocalYaw {
+				entity: entity()?,
+				radians: r.float()?,
+			},
+			18 if version >= 2 => Action::ApplyRigidBodyImpulse {
+				target: handle()?,
+				impulse: r.vector()?,
+			},
+			10 if version >= 2
+				&& events.len() < 24
+				&& rules.settings.events.iter().any(|id| id == key) =>
+			{
+				events.push(super::SpatialEvent {
+					name: key.into(),
+					position: r.vector()?,
+					value: r.integer()? as i32,
+				});
+				continue;
+			}
+			11 if version >= 2 && rules.settings.runtime.iter().any(|id| id == key) => {
+				progress(Change::Runtime(key.into(), r.integer()? as i32))?
+			}
+			0 if valid_id(key)
+				&& !rules.settings.variables.contains_key(key)
+				&& !rules.settings.runtime.iter().any(|id| id == key) =>
+			{
+				progress(Change::Set(key.into(), r.integer()? as i32))?
+			}
 			0 => return Err("Invalid gameplay value key".into()),
 			1 => {
 				let rgba = [r.float()?, r.float()?, r.float()?, r.float()?];
@@ -144,14 +237,26 @@ pub(super) fn actions(
 				intensity: r.float()?,
 				color: r.vector()?,
 			},
-			5 => {
+			5 | 22 if tag == 5 || version >= 2 => {
 				if travel {
 					return Err("Only one gameplay scene request per step".into());
 				}
 				travel = true;
-				Action::RequestScene {
-					scene_id: SceneId::new(key)?,
+				let scene_id = SceneId::new(key)?;
+				if version >= 2 {
+					let arrival = if tag == 22 {
+						let a = super::arrivals::Arrival {
+							scene: scene_id.clone(),
+							name: r.text(64)?.into(),
+						};
+						a.resolve(&rules.settings)?;
+						Some(a)
+					} else {
+						None
+					};
+					out.push(progress(Change::Arrival(arrival))?);
 				}
+				Action::RequestScene { scene_id }
 			}
 			6 if key.len() <= GameplayStatus::MAX_TEXT_BYTES => {
 				let detail = r.text(GameplayStatus::MAX_TEXT_BYTES)?;
@@ -176,10 +281,14 @@ pub(super) fn actions(
 				enabled: r.boolean()?,
 			},
 			_ => return Err(format!("Invalid gameplay command {tag}")),
-		});
+		};
+		out.push(command);
 	}
 	if !r.0.is_empty() {
 		return Err("Trailing gameplay response bytes".into());
+	}
+	if !entry && (clear_events || !events.is_empty()) {
+		out.push(progress(Change::Events(rules.scene.clone(), events))?);
 	}
 	if save {
 		if travel {
@@ -192,4 +301,115 @@ pub(super) fn actions(
 		out.push(progress(Change::Save(rules.scene.clone(), version))?);
 	}
 	Ok(out)
+}
+
+fn extension(
+	w: &mut GameWriter,
+	rules: &Rules,
+	state: &Progress,
+	tick: Option<&GameplayContext<'_>>,
+) -> Result<(), String> {
+	w.integer((state.variables().len() + state.temporary.len()) as u32);
+	for (id, value) in state.variables().iter().chain(&state.temporary) {
+		w.text(id);
+		value.write(w);
+	}
+	w.integer(state.runtime.len() as u32);
+	for (key, value) in &state.runtime {
+		w.text(key);
+		w.integer(*value as u32);
+	}
+	let events = if tick.is_some() {
+		state.events_for(&rules.scene)
+	} else {
+		&[]
+	};
+	w.integer(events.len() as u32);
+	for event in events {
+		w.text(&event.name);
+		w.vector(event.position);
+		w.integer(event.value as u32);
+	}
+	let vectors: Vec<_> = rules
+		.settings
+		.actions
+		.iter()
+		.filter_map(|id| Some((id, tick?.input.action_vector(id)?)))
+		.collect();
+	w.integer(vectors.len() as u32);
+	for (id, [x, y]) in vectors {
+		w.text(id);
+		w.float(x);
+		w.float(y);
+	}
+	let characters: Vec<_> = rules
+		.settings
+		.objects
+		.iter()
+		.filter_map(|id| Some((id, tick?.character_state(id)?)))
+		.collect();
+	w.integer(characters.len() as u32);
+	for (id, c) in characters {
+		w.text(id.as_str());
+		w.byte(c.grounded.into());
+		w.byte(c.crouched.into());
+		w.vector(c.applied_delta);
+		for key in [&c.support, &c.blocked_by, &c.stand_blocked_by] {
+			w.text(key.as_ref().map_or("", EntityKey::as_str));
+		}
+	}
+	let sample = tick.and_then(|ctx| ctx.input.pointer_sample());
+	w.byte(sample.is_some().into());
+	if let (Some([x, y, _]), Some(ctx)) = (sample, tick) {
+		w.float(x);
+		w.float(y);
+		for v in ctx.input.pointer_delta() {
+			w.float(v);
+		}
+	}
+	let Some((ctx, settings)) = tick.zip(rules.settings.targeting.as_ref()) else {
+		w.byte(0);
+		return Ok(());
+	};
+	let (origin, direction) = if settings.center {
+		let p = glam::Vec3::from_array(ctx.camera.position);
+		let dir = (glam::Vec3::from_array(ctx.camera.target()) - p)
+			.try_normalize()
+			.ok_or("Invalid aim direction")?;
+		(p + dir * ctx.camera.near, dir)
+	} else if let Some([x, y, aspect]) = sample {
+		let inv = ctx.camera.view_projection(aspect)?.inverse();
+		let at = |z| inv.project_point3(glam::vec3(2. * x - 1., 2. * y - 1., z));
+		let origin = at(0.);
+		(
+			origin,
+			(at(0.5) - origin)
+				.try_normalize()
+				.ok_or("Invalid pointer ray")?,
+		)
+	} else {
+		w.byte(0);
+		return Ok(());
+	};
+	w.byte(1);
+	w.vector(origin.to_array());
+	w.vector(direction.to_array());
+	let hit = ctx.collisions.raycast(
+		origin.to_array(),
+		direction.to_array(),
+		settings.distance,
+		engine_core::collision::QueryFilter {
+			mask: settings.mask,
+			exclude: settings.exclude.as_ref(),
+			..Default::default()
+		},
+	)?;
+	w.byte(hit.is_some().into());
+	if let Some(hit) = hit {
+		w.text(hit.entity.as_str());
+		w.vector(hit.position);
+		w.vector(hit.normal);
+		w.float(hit.distance);
+	}
+	Ok(())
 }

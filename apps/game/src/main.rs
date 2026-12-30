@@ -260,7 +260,7 @@ impl GameApp {
 				)
 			});
 		let camera = self.editor.render_camera();
-		self.scene_audio.synchronize(
+		self.scene_audio.synchronize_at(
 			active,
 			SceneAudioPresentation {
 				audible: active_window && !self.editor.simulation_paused() && !self.smoke_test,
@@ -273,16 +273,20 @@ impl GameApp {
 				listener_position: camera.as_ref().map(|camera| camera.position),
 			},
 			|_| true,
-			|voice, check_occlusion| match (self.editor.play_world(), &camera) {
+			|voice, position, check_occlusion| match (self.editor.play_world(), &camera) {
 				(Some(world), Some(camera)) => VoiceObservation {
-					stereo_gain: runtime::scene_audio::scene_stereo_gains(
+					stereo_gain: runtime::scene_audio::scene_stereo_gains_at(
 						world,
 						camera,
 						&voice.entity,
 						voice.spatial,
+						position,
 					),
 					obstructed: if check_occlusion {
-						self.editor.audio_occlusion(&voice.entity, camera.position)
+						match position {
+							Some(point) => self.editor.event_occlusion(point, camera.position),
+							None => self.editor.audio_occlusion(&voice.entity, camera.position),
+						}
 					} else {
 						None
 					},

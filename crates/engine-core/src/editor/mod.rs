@@ -214,6 +214,9 @@ impl EditorSession {
 	pub fn audio_occlusion(&self, emitter: &EntityKey, listener: [f32; 3]) -> Option<bool> {
 		self.play.as_ref()?.active().audio_occlusion(emitter, listener)
 	}
+	pub fn event_occlusion(&self, position: [f32; 3], listener: [f32; 3]) -> Option<bool> {
+		self.play.as_ref()?.active().event_occlusion(position, listener)
+	}
 
 	/// The committed playback owner without building a viewport status snapshot.
 	pub fn scene_audio_scope(&self) -> Option<(&str, u64)> {
@@ -445,7 +448,7 @@ impl EditorSession {
 
 	pub fn render_camera(&self) -> crate::Camera {
 		if let Some(play) = &self.play {
-			return play.active().camera().clone();
+			return play.presentation_camera();
 		}
 		self.data.camera.to_camera()
 	}

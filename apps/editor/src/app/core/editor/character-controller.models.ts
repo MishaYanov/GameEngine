@@ -1,3 +1,5 @@
+import {validGameActionId} from '../game-input/game-input.models';
+
 export interface CharacterControllerSettings {
 	readonly walk_speed: number;
 	readonly ground_acceleration: number;
@@ -10,6 +12,7 @@ export interface CharacterControllerSettings {
 	readonly coyote_ticks: number;
 	readonly jump_buffer_ticks: number;
 	readonly jump_action: string;
+	readonly crouch?: {readonly action: string; readonly height: number; readonly speed: number};
 }
 export interface CharacterControllerAttachment {
 	readonly id: string;
@@ -32,6 +35,15 @@ export type ControllerNumberKey = (typeof CONTROLLER_FIELDS)[number]['key'];
 export function validControllerSettings(value: unknown): value is CharacterControllerSettings {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
 	const settings = value as Record<string, unknown>;
+	const crouch = settings['crouch'];
+	if (crouch !== undefined) {
+		if (typeof crouch !== 'object' || crouch === null || Array.isArray(crouch)) return false;
+		const {action, height, speed} = crouch as Record<string, unknown>;
+		if (typeof action !== 'string' || !validGameActionId(action) || action === settings['jump_action'] ||
+			typeof height !== 'number' || !Number.isFinite(Math.fround(height)) ||
+			height <= Math.max(Number(settings['step_height']), 2 * Number(settings['ground_probe'])) ||
+			typeof speed !== 'number' || !Number.isFinite(speed) || speed < 0 || speed > 100) return false;
+	}
 	return (
 		CONTROLLER_FIELDS.every(({ key, min, max }) => {
 			const v = settings[key];

@@ -24,9 +24,11 @@ impl GameApp {
 		};
 		let modal = status.paused && project.game_pause_ui.is_some();
 		let id = if modal {
-			&project.game_pause_ui
+			project.game_pause_ui.as_ref()
 		} else {
-			&project.game_hud
+			editor.play_progress::<engine_gameplay_catalog::project_gameplay::Progress>()
+				.and_then(|progress| progress.screen())
+				.or(project.game_hud.as_ref())
 		};
 		let Some(id) = id else {
 			input.hide();

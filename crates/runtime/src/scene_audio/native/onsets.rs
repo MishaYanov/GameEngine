@@ -120,7 +120,7 @@ impl WindowsSceneAudio {
 			self.reap();
 		}
 		for (onset, clip) in ready {
-			self.admit_clip(onset.voice, sequence(onset.cause), clip);
+			self.admit_clip(onset.voice, Some(onset.cause), clip);
 		}
 		if let Some((queued_owner, pending)) = self.pending.take()
 			&& &queued_owner == owner
@@ -132,7 +132,7 @@ impl WindowsSceneAudio {
 				.take(super::MAX_SCENE_VOICES.saturating_sub(admitted))
 			{
 				if let Some(clip) = self.clips.get(&onset.voice.clip).cloned() {
-					self.admit_clip(onset.voice, sequence(onset.cause), Ok(clip));
+					self.admit_clip(onset.voice, Some(onset.cause), Ok(clip));
 				} else if !self.cold_onsets.unavailable {
 					self.cold_onsets.onsets.push(onset);
 				}
@@ -144,11 +144,4 @@ impl WindowsSceneAudio {
 
 pub(super) fn belongs_to(onset: &CommittedAudioOnset, instance: &EntityKey) -> bool {
 	matches!(&onset.cause, AudioOnsetCause::Sequence { instance: owner, .. } if owner == instance)
-}
-
-fn sequence(cause: AudioOnsetCause) -> Option<EntityKey> {
-	match cause {
-		AudioOnsetCause::Sequence { instance, .. } => Some(instance),
-		_ => None,
-	}
 }

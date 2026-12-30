@@ -7,6 +7,8 @@
     @if (batchSelection().length > 1) {
         <editor-batch-transform-inspector [objects]="batchSelection()" [editable]="editable()"
                                           (edited)="batchTransformRequested.emit($event)"/>
+        <editor-path-inspector [objects]="batchSelection()" [context]="contextKey()" [editable]="editable()"
+                              (applied)="pathPlacementRequested.emit($event)"/>
         @if (bulkMeshSetupAvailable()) {
             <editor-batch-mesh-setup [objects]="batchSelection()" [editable]="editable()"
                                     (applied)="batchMeshSetupRequested.emit($event)"/>
@@ -221,6 +223,7 @@
                                                     aria-label="Linked prefab" data-reference-prefab tabindex="-1"/>
                 } @else if (selected.collider || !catalogCollider()) {
                     <editor-collider-inspector
+                        [ownerKey]="selected.key" [targets]="snapshot()?.document?.entities ?? []"
                         [collider]="selected.collider ?? null" [contextKey]="selection.identity" [editable]="editable()"
                         (editStarted)="editStarted.emit('collider')" (colliderChanged)="colliderChanged.emit($event)"
                         (draftInvalid)="colliderInvalid.emit()" (shapeChanged)="colliderShapeChanged.emit($event)"

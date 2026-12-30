@@ -76,13 +76,19 @@ pub struct PreparedProject {
 pub struct PlayableSourceReceipts {
 	asset_root: PathBuf,
 	files: Vec<PackageAsset>,
+	has_gameplay_sources: bool,
 	catalog: Option<PackageAsset>,
 	export_inputs: ExportInputs,
 }
 
 impl PlayableSourceReceipts {
 	pub fn verify(&self) -> Result<(), String> {
-		verify_source_receipts(&self.asset_root, &self.files, self.catalog.as_ref())?;
+		verify_source_receipts(
+			&self.asset_root,
+			&self.files,
+			self.catalog.as_ref(),
+			self.has_gameplay_sources,
+		)?;
 		self.export_inputs.verify(&self.asset_root)
 	}
 }
@@ -151,6 +157,8 @@ impl PreparedProject {
 		PlayableSourceReceipts {
 			asset_root: self.asset_root,
 			files: self.source_files,
+			has_gameplay_sources: self.project.gameplay_module.as_deref()
+				== Some(gameplay_catalog::project_gameplay::ID),
 			catalog: self.catalog_source,
 			export_inputs: self.export_inputs,
 		}
@@ -189,6 +197,7 @@ impl PreparedProject {
 			&self.asset_root,
 			&self.source_files,
 			self.catalog_source.as_ref(),
+			self.project.gameplay_module.as_deref() == Some(gameplay_catalog::project_gameplay::ID),
 		)?;
 		self.export_inputs.verify(&self.asset_root)
 	}
@@ -198,7 +207,25 @@ fn verify_source_receipts(
 	root: &Path,
 	files: &[PackageAsset],
 	catalog: Option<&PackageAsset>,
+	has_gameplay_sources: bool,
 ) -> Result<(), String> {
+	// File hashes catch edits and removals. A new module can also change how
+	// rustc resolves a previously compiled mod declaration.
+	if has_gameplay_sources {
+		let captured: BTreeSet<_> = files
+			.iter()
+			.map(|file| file.relative.as_path())
+			.filter(|path| path.starts_with("gameplay"))
+			.collect();
+		for path in bridge::script_assets::gameplay_sources(root)? {
+			if !captured.contains(path.as_path()) {
+				return Err(format!(
+					"Gameplay source {} appeared after preflight",
+					path.display()
+				));
+			}
+		}
+	}
 	for asset in files {
 		checked_asset_path(root, &asset.relative)
 			.and_then(|input| copy_verified_asset(&input, asset, &mut io::sink()))

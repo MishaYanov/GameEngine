@@ -422,6 +422,7 @@ impl ReplayRun {
 					self.controller = controller;
 					replay_engine_input(&mut workspace.backend, &self.held, self.controller)
 				}
+				ReplayAction::Pointer(sample) => workspace.backend.submit_play_pointer(sample),
 				ReplayAction::Look(intent) => workspace.backend.submit_camera_input(
 					&status.run_id,
 					status.scene_generation,

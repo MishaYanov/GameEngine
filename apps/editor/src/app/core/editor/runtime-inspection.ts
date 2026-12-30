@@ -70,6 +70,11 @@ export interface AnimatorInspection {
 	readonly blend_ticks: number | null;
 }
 export interface CharacterMotion {
+	readonly crouched?: boolean;
+	readonly stand_blocked_by?: string | null;
+	readonly support?: string | null;
+	readonly applied_delta?: readonly [number, number, number];
+	readonly blocked_by?: string | null;
 	readonly entity: RuntimeHandle;
 	readonly tick: number;
 	readonly grounded: boolean;
@@ -94,6 +99,10 @@ function motion(value: unknown): boolean {
 	if (!record(value) || !record(value['entity'])) return false;
 	const entity = value['entity'],
 		tick = value['tick'];
+	const delta = value['applied_delta'];
+	if (delta !== undefined && (!Array.isArray(delta) || delta.length !== 3 || !delta.every(Number.isFinite))) return false;
+	if (value['crouched'] !== undefined && typeof value['crouched'] !== 'boolean') return false;
+	if (['stand_blocked_by', 'support', 'blocked_by'].some(key => value[key] != null && !text(value[key]))) return false;
 	if (!integer(tick)) return false;
 	return (
 		text(entity['world_id']) &&

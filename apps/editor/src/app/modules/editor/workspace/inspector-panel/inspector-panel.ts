@@ -28,6 +28,8 @@ import {ColliderInspector} from '../collider/collider-inspector';
 import type {ColliderInteractionChange, ColliderKind} from '../collider/collider';
 import {BatchTransformInspector} from './batch-transform-inspector';
 import {BatchMeshSetup} from './batch-mesh-setup';
+import {PathInspector} from './path-inspector';
+import type {PathPlacement} from './path-placement';
 import {SceneComponentInspector} from '../components/scene-component-inspector';
 import {LinkedPrefabInspector} from '../prefabs/linked-prefab-inspector';
 import {
@@ -60,6 +62,7 @@ let nextInspectorId = 0;
         SceneComponentInspector,
         BatchTransformInspector,
         BatchMeshSetup,
+        PathInspector,
         LinkedPrefabInspector,
     ],
     templateUrl: './inspector-panel.html',
@@ -70,6 +73,7 @@ export class InspectorPanel {
     readonly batchSelection = input<readonly SceneEntity[]>([]);
     readonly batchTransformRequested = output<TransformFieldEdit>();
     readonly batchMeshSetupRequested = output<MeshSetupEdit>();
+    readonly pathPlacementRequested = output<readonly PathPlacement[]>();
     readonly activationRequested = output<boolean>();
     readonly lockRequested = output<void>();
     readonly askAgentRequested = output<void>();

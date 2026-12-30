@@ -1,0 +1,31 @@
+fieldset {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  border: var(--border-width) solid var(--color-input-edge);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+legend, code { color: var(--color-text); }
+label { display: grid; gap: var(--space-1); min-width: 0; }
+p, ul { margin: 0; }
+ul { padding-inline-start: var(--space-4); }
+[role='status'] { display: grid; gap: var(--space-1); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+input, select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--layout-control-height, 1.75rem);
+  border: var(--border-width) solid var(--color-input-edge);
+  border-radius: var(--radius-sm);
+  background: var(--color-input);
+  color: var(--color-text);
+  font: inherit;
+}

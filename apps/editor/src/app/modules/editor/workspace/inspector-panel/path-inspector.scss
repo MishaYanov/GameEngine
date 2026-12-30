@@ -1,0 +1,12 @@
+details { margin: var(--space-2); }
+summary { cursor: pointer; padding-block: var(--space-2); }
+fieldset { min-width: 0; margin: 0; padding: var(--space-2); }
+p { margin-block: var(--space-2); line-height: 1.45; overflow-wrap: anywhere; }
+[role=alert] { color: var(--color-warning); }
+label, .actions { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; margin-block: var(--space-2); }
+button { min-height: 26px; }
+button[aria-pressed=true] { border-color: var(--color-selection-edge); background: var(--color-selected); }
+svg { width: 100%; background: var(--color-canvas); }
+polyline { stroke: var(--color-text-secondary); stroke-width: 1.5; fill: none; }
+circle { fill: var(--color-text); stroke: var(--color-canvas); }
+circle:first-of-type { fill: var(--color-selection-edge); }

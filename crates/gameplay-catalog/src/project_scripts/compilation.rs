@@ -79,9 +79,11 @@ impl GameplaySources {
 
 	pub(crate) fn compile(&self) -> Result<Vec<u8>, String> {
 		let scratch = Scratch::new()?;
-		fs::create_dir(scratch.0.join("gameplay")).map_err(|error| error.to_string())?;
 		for (relative, source) in &self.0 {
-			fs::write(scratch.0.join(relative), source)
+			let target = scratch.0.join(relative);
+			let parent = target.parent().ok_or("Missing gameplay source directory")?;
+			fs::create_dir_all(parent)
+				.and_then(|_| fs::write(&target, source))
 				.map_err(|error| format!("{}: {error}", relative.display()))?;
 		}
 		compile_in(&scratch, "gameplay/main.rs", "gameplay/main.rs")
@@ -109,7 +111,7 @@ fn compile_in(scratch: &Scratch, entry: &str, path: &str) -> Result<Vec<u8>, Str
 			use std::os::windows::process::CommandExt;
 			command.creation_flags(0x08000000);
 		}
-		run_rustc(command, path)
+		run_rustc(command, entry, path)
 	};
 	rustc(&[
 		"--crate-name",
@@ -187,7 +189,7 @@ fn read_diagnostics(mut stderr: impl Read) -> io::Result<Vec<u8>> {
 	Ok(prefix)
 }
 
-fn run_rustc(mut command: Command, asset: &str) -> Result<(), String> {
+fn run_rustc(mut command: Command, entry: &str, asset: &str) -> Result<(), String> {
 	let mut child = command
 		.stdin(Stdio::null())
 		.stdout(Stdio::null())
@@ -230,9 +232,15 @@ fn run_rustc(mut command: Command, asset: &str) -> Result<(), String> {
 	if status.success() {
 		return Ok(());
 	}
+	let diagnostics = String::from_utf8_lossy(&message);
+	// Only standalone script assets use the synthetic script.rs filename.
+	let diagnostics = if entry == "script.rs" {
+		diagnostics.replace("script.rs:", &format!("{asset}:"))
+	} else {
+		diagnostics.into_owned()
+	};
 	Err(format!(
-		"{asset}: Rust script compilation failed\n{}",
-		String::from_utf8_lossy(&message).replace("script.rs:", &format!("{asset}:"))
+		"{asset}: Rust script compilation failed\n{diagnostics}"
 	))
 }
 
@@ -294,9 +302,12 @@ mod tests {
 		input.byte(0);
 		input.text("yard");
 		input.float(1. / 60.);
-		for _ in 0..4 {
+		// Empty state, actions, triggers, objects, variables, runtime values, events, axes and characters.
+		for _ in 0..9 {
 			input.integer(0);
 		}
+		input.byte(0); // No pointer sample.
+		input.byte(0); // No aim ray.
 		let response = module.invoke(input).unwrap();
 		let mut output = GameReader(&response);
 		assert_eq!(output.byte().unwrap(), 0);

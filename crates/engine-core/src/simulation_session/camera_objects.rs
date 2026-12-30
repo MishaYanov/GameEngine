@@ -216,7 +216,8 @@ impl SimulationSession {
 	}
 
 	pub fn owns_game_camera_view(&self) -> bool {
-		self.camera_objects.active.is_some()
+		self.module.owns_projection()
+			|| self.camera_objects.active.is_some()
 			|| self.camera_objects.unavailable
 			|| self.camera.is_following()
 			|| self.camera.orbit_state().is_some()

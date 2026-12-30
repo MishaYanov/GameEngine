@@ -302,12 +302,21 @@ pub struct GameplayContext<'a> {
 	pub triggers: &'a [TriggerEvent],
 	pub trigger_overlaps: TriggerView<'a>,
 	pub(super) lifecycle: &'a crate::runtime_lifecycle::RuntimeLifecycle,
+	pub(super) characters: &'a crate::character_controller::CharacterRuntime,
 	pub(super) rigid_bodies: Option<&'a crate::rigid_body_scene::BoundPhysics>,
 	pub(super) primary_scene: &'a SceneId,
 	pub(super) regions: &'a super::world_regions::WorldRegions,
 }
 
 impl GameplayContext<'_> {
+	/// Movement accepted at the previous fixed step, before this step's inputs.
+	pub fn character_state(
+		&self,
+		key: &EntityKey,
+	) -> Option<&crate::character_controller::CharacterState> {
+		self.characters.state(key)
+	}
+
 	/// Resolve an actor within the world this fixed step is planning against.
 	pub fn runtime_handle(&self, key: &EntityKey) -> Option<RuntimeEntityHandle> {
 		self.lifecycle.handle(key)
@@ -334,6 +343,22 @@ impl GameplayContext<'_> {
 }
 
 pub trait GameModule: Send {
+	/// Optional character and destination marker, resolved during private scene preparation only.
+	fn arrival(&self, _progress: ProgressView<'_>) -> Result<Option<(EntityKey, EntityKey)>, String> {
+		Ok(None)
+	}
+
+	/// Return a presentation lens derived from committed data, without accumulating changes on the rig.
+	fn presentation_camera(&self, camera: &crate::Camera, _progress: ProgressView<'_>) -> crate::Camera {
+		camera.clone()
+	}
+	fn owns_projection(&self) -> bool { false }
+
+	/// Route local input exclusively to this module while a gameplay overlay owns it.
+	fn captures_controls(&self, _progress: ProgressView<'_>) -> bool {
+		false
+	}
+
 	/// Optional run-owned tools for an authoring host. Simulation and packaged
 	/// hosts never poll these tools or look up project source files.
 	fn authoring_tools(&self) -> Option<&dyn std::any::Any> {

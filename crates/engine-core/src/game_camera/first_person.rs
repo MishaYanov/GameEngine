@@ -254,6 +254,23 @@ fn settle(value: f32) -> f32 {
 }
 
 impl GameCameraController {
+	/// Apply stance after the rig has rebuilt its pose. This is not a step
+	/// through terrain, so it must not feed the step or stride filters.
+	pub(crate) fn apply_character_stance(
+		&mut self,
+		world: &RuntimeWorld,
+		characters: &crate::character_controller::CharacterRuntime,
+	) -> Result<(), String> {
+		if let Some(rig) = self.first_person_state().filter(|rig| !rig.target_lost)
+			&& let Some(state) = characters.state(&rig.target.key)
+			&& let Some(drop) = state.eye_drop(world, &rig.target.key)
+		{
+			self.camera.position[1] -= drop;
+			self.camera.view_projection(1.)?;
+		}
+		Ok(())
+	}
+
 	pub(crate) fn first_person_from_world(
 		world: &RuntimeWorld,
 		lifecycle: &RuntimeLifecycle,

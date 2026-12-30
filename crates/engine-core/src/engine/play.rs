@@ -9,7 +9,9 @@ impl Engine {
 		self.session.arm_playtest_recording(identity)
 	}
 
-	pub fn finish_playtest_recording(&mut self) -> Result<crate::playtest_trace::PlaytestTrace, String> {
+	pub fn finish_playtest_recording(
+		&mut self,
+	) -> Result<crate::playtest_trace::PlaytestTrace, String> {
 		self.session.finish_playtest_recording()
 	}
 
@@ -35,7 +37,8 @@ impl Engine {
 		held: &[crate::InputButton],
 		physical: crate::input::PhysicalGamepadSample,
 	) {
-		self.session.record_accepted_playtest_controls(scope, held, physical);
+		self.session
+			.record_accepted_playtest_controls(scope, held, physical);
 	}
 
 	/// Start a temporary run from a native-validated ground position.
@@ -102,6 +105,10 @@ impl Engine {
 	}
 
 	/// Native input is ephemeral and does not create authored changes or advance the command revision.
+	pub fn submit_play_pointer(&mut self, sample: Option<[f32; 3]>) -> Result<(), String> {
+		self.session.submit_play_pointer(sample)
+	}
+
 	pub fn submit_camera_input(
 		&mut self,
 		run_id: &str,
@@ -341,7 +348,8 @@ impl Engine {
 				.set_game_controls_from_codes(held_codes, logical)?;
 			crate::editor::playtest::legacy_playtest_gamepad(logical)
 		};
-		self.session.record_accepted_playtest_codes(held_codes, observed);
+		self.session
+			.record_accepted_playtest_codes(held_codes, observed);
 		Ok(())
 	}
 

@@ -38,6 +38,7 @@ describe('Game Builder panel', () => {
     const generation = signal(1);
     const assets = signal(1);
     const expeditionAvailable = signal(false);
+    const gameplayAvailable = signal(false);
     const selection = signal(['tree-1']);
     const call = vi.fn(async (action: string, _data: unknown): Promise<unknown> => {
         switch (action) {
@@ -65,6 +66,7 @@ describe('Game Builder panel', () => {
         generation.set(1);
         assets.set(1);
         expeditionAvailable.set(false);
+        gameplayAvailable.set(false);
         status = {player: false, camera: false, input: false, spawn: false, map: false, lighting: true, npc: false, objective: false,
             supplies:false, animation:false, player_key: null, allow_proposals: false, pending: null, current: defaultDraft()};
         await TestBed.configureTestingModule({
@@ -73,7 +75,8 @@ describe('Game Builder panel', () => {
                 nativeAvailable: true, playing: () => false, workspaceGeneration: generation, assetCatalogVersion: assets,
                 capabilities: () => expeditionAvailable() ? {gameplay_modules: [{id: 'expedition', default_roles: []}]} : null,
                 snapshot: () => ({active_scene_id: 'main', revision: revision(), transaction: null, mode: 'edit',
-                    project: {startup_scene_id: 'main'}, document: {entities: [], bindings: {}}}),
+                    project: {startup_scene_id: 'main', gameplay_module: gameplayAvailable() ? 'project' : null},
+                    document: {entities: [], bindings: {}}}),
                 document: () => ({entities: []}), selection, gameBuilder: call, assets: async () => [],
                 modelAssets: () => [{name: 'Fir', path: 'trees/fir.glb', asset_id: 'fir'}], catalogueFiles: () => [],
             }}],
@@ -82,6 +85,23 @@ describe('Game Builder panel', () => {
         root = fixture.nativeElement;
         fixture.componentRef.setInput('active', true);
         await vi.waitFor(() => expect(root.textContent).toContain('1 / 6 ready'));
+    });
+
+    it('keeps project script edits across tabs and protects them when leaving', async () => {
+        expect(button('Gameplay')).toBeUndefined();
+        gameplayAvailable.set(true);
+        await fixture.whenStable();
+        await click('Gameplay');
+        const runtime = root.querySelector<HTMLTextAreaElement>('editor-project-gameplay-settings textarea')!;
+        runtime.value = 'runner.speed';
+        runtime.dispatchEvent(new Event('input', {bubbles: true}));
+        await click('Setup');
+        expect(fixture.componentInstance.canLeaveProject()).toBe(false);
+        await fixture.whenStable();
+        expect(button('Gameplay').getAttribute('aria-pressed')).toBe('true');
+        expect(runtime.value).toBe('runner.speed');
+        await click('Reset to project');
+        expect(fixture.componentInstance.canLeaveProject()).toBe(true);
     });
 
     it('opens the Expedition tab only when advertised and keeps edits across tabs', async () => {

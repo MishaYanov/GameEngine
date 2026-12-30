@@ -8,7 +8,10 @@ mod gameplay;
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]
 pub use gameplay::dispatch_gameplay;
-pub use gameplay::{GAMEPLAY_VERSION, Game, Gameplay};
+pub use gameplay::{
+	Aim, AimHit, CharacterMotion, GAMEPLAY_VERSION, Game, Gameplay, GameplayEvent,
+	MaterialParameter, Value,
+};
 
 #[doc(hidden)]
 pub const ABI_VERSION: i32 = 1;

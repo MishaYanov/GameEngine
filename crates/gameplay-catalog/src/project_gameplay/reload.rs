@@ -29,6 +29,8 @@ impl Live {
 			pending: Pending::Idle,
 			trial: None,
 			count: 0,
+			sample: None,
+			committed: None,
 		}))))
 	}
 
@@ -89,8 +91,18 @@ impl Live {
 		}
 	}
 
+	pub(super) fn sample(&self, used: u64, limit: u64) {
+		if let Ok(mut state) = self.0.lock() {
+			state.sample = Some([used, limit]);
+		}
+	}
 	fn finish(&self, error: Option<String>) {
 		let Ok(mut state) = self.0.lock() else { return };
+		if let Some(sample) = state.sample.take()
+			&& error.is_none()
+		{
+			state.committed = Some(sample);
+		}
 		let Some(trial) = state.trial.take() else {
 			return;
 		};
@@ -110,7 +122,18 @@ impl Live {
 	}
 }
 
+pub fn script_budget(session: &EditorSession) -> Option<[u64; 2]> {
+	session
+		.play_module_tools::<Live>()?
+		.0
+		.lock()
+		.ok()?
+		.committed
+}
+
 struct State {
+	sample: Option<[u64; 2]>,
+	committed: Option<[u64; 2]>,
 	initial: Option<(PathBuf, GameplaySources)>,
 	active: GameplayModule,
 	pending: Pending,
