@@ -1,6 +1,7 @@
 """Feature workspaces must only reclaim the current build's files."""
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,6 +13,44 @@ import unittest
 from unittest.mock import patch
 
 from scripts import feature_build as build
+
+
+class CleanupHookTests(unittest.TestCase):
+	def test_stop_hook_resolves_only_engine_checkouts_and_propagates_cleanup_failures(self):
+		repo = Path(__file__).resolve().parents[1]
+		hook = json.loads((repo / ".codex/hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][0]
+		if os.name == "nt":
+			command = [shutil.which("pwsh") or "powershell", "-NoProfile", "-Command", hook["commandWindows"]]
+		else:
+			command = ["sh", "-c", hook["command"]]
+		with tempfile.TemporaryDirectory(prefix="hook test ") as temp:
+			root = Path(temp).resolve()
+			scripts = root / "scripts"
+			scripts.mkdir()
+			helper = scripts / "feature_build.py"
+			helper.write_text("import sys\nassert sys.argv[1:] == ['clean']\nsys.exit(7)\n")
+			env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(root.parent))
+			for key in ("GAME_ENGINE_HOOK_ROOT", "GIT_DIR", "GIT_WORK_TREE"):
+				env.pop(key, None)
+
+			def check(expected):
+				result = subprocess.run(command, cwd=scripts, env=env, capture_output=True, timeout=20)
+				self.assertEqual(result.returncode, expected, result.stderr)
+				self.assertEqual(result.stderr, b"")
+
+			check(0)
+			env["GAME_ENGINE_HOOK_ROOT"] = str(root)
+			check(7)
+			del env["GAME_ENGINE_HOOK_ROOT"]
+			subprocess.run(["git", "init", "-q"], cwd=root, env=env, check=True)
+			check(0)
+			manifest = root / "crates/engine-core/Cargo.toml"
+			manifest.parent.mkdir(parents=True)
+			manifest.touch()
+			check(7)
+			env["GAME_ENGINE_HOOK_ROOT"] = str(root)
+			helper.write_text("print('cleaned')\n")
+			check(0)
 
 
 class FeatureBuildTests(unittest.TestCase):

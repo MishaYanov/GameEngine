@@ -5,8 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"$(git rev-parse --show-toplevel)/scripts/feature_build.py\" clean",
-            "commandWindows": "python -B \"$(git rev-parse --show-toplevel)/scripts/feature_build.py\" clean",
+            "command": "root=${GAME_ENGINE_HOOK_ROOT:-}; if [ -z \"$root\" ]; then root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0; [ -f \"$root/crates/engine-core/Cargo.toml\" ] || exit 0; fi; python3 -B \"$root/scripts/feature_build.py\" clean",
+            "commandWindows": "$root = $env:GAME_ENGINE_HOOK_ROOT; if (!$root) { $root = git rev-parse --show-toplevel 2>$null; if (!$root -or !(Test-Path -LiteralPath (Join-Path $root 'crates/engine-core/Cargo.toml') -PathType Leaf)) { exit 0 } }; python -B (Join-Path $root 'scripts/feature_build.py') clean; exit $LASTEXITCODE",
             "timeout": 120,
             "statusMessage": "Checking for abandoned Game Engine build files"
           }
